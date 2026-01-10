@@ -511,6 +511,31 @@ bool RlvActions::hasPostProcess()
 }
 
 // ============================================================================
+// Profile
+// [RLVa:ID]
+
+bool RlvActions::canEditProfile()
+{
+    return !gRlvHandler.hasBehaviour(RLV_BHVR_EDITPROFILE);
+}
+
+bool RlvActions::canEditPicks()
+{
+    return !gRlvHandler.hasBehaviour(RLV_BHVR_EDITPICKS);
+}
+
+bool RlvActions::canEditDisplayName()
+{
+    return !gRlvHandler.hasBehaviour(RLV_BHVR_EDITDISPLAYNAME);
+}
+
+bool RlvActions::canEditProfileImage()
+{
+    return !gRlvHandler.hasBehaviour(RLV_BHVR_EDITPFP);
+}
+
+// [/RLVa:ID]
+// ============================================================================
 // World interaction
 //
 

@@ -209,6 +209,10 @@ RlvBehaviourDictionary::RlvBehaviourDictionary()
     addEntry(new RlvBehaviourGenericProcessor<RLV_OPTION_NONE>("viewnote", RLV_BHVR_VIEWNOTE));
     addEntry(new RlvBehaviourGenericProcessor<RLV_OPTION_NONE>("viewscript", RLV_BHVR_VIEWSCRIPT));
     addEntry(new RlvBehaviourGenericProcessor<RLV_OPTION_NONE>("viewtexture", RLV_BHVR_VIEWTEXTURE));
+    addEntry(new RlvBehaviourGenericProcessor<RLV_OPTION_NONE>("editprofile", RLV_BHVR_EDITPROFILE)); // [RLVa:ID]
+    addEntry(new RlvBehaviourGenericProcessor<RLV_OPTION_NONE>("editpicks", RLV_BHVR_EDITPICKS));     // [RLVa:ID]
+    addEntry(new RlvBehaviourGenericToggleProcessor<RLV_BHVR_EDITDISPLAYNAME, RLV_OPTION_NONE>("editdisplayname")); // [RLVa:ID]
+    addEntry(new RlvBehaviourGenericProcessor<RLV_OPTION_NONE>("editpfp", RLV_BHVR_EDITPFP)); // [RLVa:ID]
 
     // Camera
     addEntry(new RlvBehaviourGenericToggleProcessor<RLV_BHVR_SETCAM, RLV_OPTION_NONE>("setcam"));
@@ -313,6 +317,7 @@ RlvBehaviourDictionary::RlvBehaviourDictionary()
     addEntry(new RlvForceProcessor<RLV_BHVR_SETCAM_FOV>("setcam_fov", RlvBehaviourInfo::BHVR_EXPERIMENTAL));
     addEntry(new RlvForceProcessor<RLV_BHVR_SETCAM_MODE>("setcam_mode", RlvBehaviourInfo::BHVR_EXPERIMENTAL));
     addEntry(new RlvForceProcessor<RLV_BHVR_SETGROUP>("setgroup"));
+    addEntry(new RlvForceProcessor<RLV_BHVR_SETPROFILEIMAGE>("setprofileimage")); // [RLVa:ID]
     addEntry(new RlvForceProcessor<RLV_BHVR_SIT>("sit"));
     addEntry(new RlvForceProcessor<RLV_BHVR_SITGROUND>("sitground"));
     addEntry(new RlvForceProcessor<RLV_BHVR_TPTO>("tpto"));

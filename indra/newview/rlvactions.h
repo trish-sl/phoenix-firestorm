@@ -335,6 +335,32 @@ public:
      */
     static bool isTouchThisIgnored(const LLViewerObject* pObj);
 
+    // =======
+    // Profile
+    // =======
+    // [RLVa:ID]
+public:
+    /*
+     * Returns true if the user is allowed to edit their profile content (about text, first life bio, images)
+     */
+    static bool canEditProfile();
+
+    /*
+     * Returns true if the user is allowed to create/edit/delete picks
+     */
+    static bool canEditPicks();
+
+    /*
+     * Returns true if the user is allowed to change their display name
+     */
+    static bool canEditDisplayName();
+
+    /*
+     * Returns true if the user is allowed to change their profile picture
+     */
+    static bool canEditProfileImage();
+    // [/RLVa:ID]
+
     // ===============
     // World (General)
     // ===============
