@@ -9251,6 +9251,9 @@ void LLVOAvatar::getOffObject()
         fsStopSitFollowCams(); // deactivate only the sources remembered for this seat
     }
 
+    mSitFollowCamSources.clear();
+        // </FS:Trish>
+
     // assumes that transform will not be updated with drawable still having a parent
     // or that drawable had no parent from the start
     LLVector3 cur_position_world = mDrawable->getWorldPosition();

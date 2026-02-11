@@ -71,6 +71,8 @@ private:
     // FSExperimentalRepairAnimations
 
 private:
+    // Follow-cam sources belonging to the current seat, retained for missing-parent recovery.
+    std::vector<LLUUID> mSitFollowCamSources;
 
 private:
     LLFrameTimer    mNameTagStateTimer; // Throttles name tag state/color evaluation

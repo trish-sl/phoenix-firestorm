@@ -6043,6 +6043,13 @@ void reset_view_final(bool proceed)
         return;
     }
 
+    // <FS:Trish>
+    if (gAgentCamera.getCameraMode() == CAMERA_MODE_FOLLOW)
+    {
+        gAgentCamera.resetFollowCamZoom();
+    }
+    // </FS:Trish>
+
     gAgentCamera.resetView(true, true);
     gAgentCamera.setLookAt(LOOKAT_TARGET_CLEAR);
 }
