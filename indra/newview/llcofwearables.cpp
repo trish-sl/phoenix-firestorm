@@ -289,6 +289,28 @@ protected:
 
 //////////////////////////////////////////////////////////////////////////
 
+// <FS:Trish> Outfit synchronization: refresh on COF inventory changes
+class LLCOFWearablesObserver : public LLInventoryObserver
+{
+public:
+    explicit LLCOFWearablesObserver(LLCOFWearables* panel)
+        : mPanel(panel)
+    {
+    }
+
+    void changed(U32 mask) override
+    {
+        if (mPanel)
+        {
+            mPanel->onCOFInventoryChanged();
+        }
+    }
+
+private:
+    LLCOFWearables* mPanel;
+};
+// </FS:Trish>
+
 LLCOFWearables::LLCOFWearables() : LLPanel(),
     mAttachments(NULL),
     mClothing(NULL),
@@ -300,7 +322,12 @@ LLCOFWearables::LLCOFWearables() : LLPanel(),
     mLastSelectedTab(NULL),
     mAccordionCtrl(NULL),
     mCOFVersion(-1),
-    mRefreshPending(false)
+    // <FS:Trish> Outfit synchronization: refresh on COF inventory changes
+    // mRefreshPending(false)
+    mRefreshPending(false),
+    mCOFObserver(nullptr),
+    mRefreshQueued(false)
+    // </FS:Trish>
 {
     mClothingMenu = new CofClothingContextMenu(this);
     mAttachmentMenu = new CofAttachmentContextMenu(this);
@@ -309,6 +336,14 @@ LLCOFWearables::LLCOFWearables() : LLPanel(),
 
 LLCOFWearables::~LLCOFWearables()
 {
+    // <FS:Trish> Outfit synchronization: refresh on COF inventory changes
+    if (mCOFObserver)
+    {
+        gInventory.removeObserver(mCOFObserver);
+        delete mCOFObserver;
+        mCOFObserver = nullptr;
+    }
+    // </FS:Trish>
     delete mClothingMenu;
     delete mAttachmentMenu;
     delete mBodyPartMenu;
@@ -366,6 +401,14 @@ bool LLCOFWearables::postBuild()
     mAccordionCtrl = getChild<LLTabContainer>("wearable_accordion");
     mAccordionCtrl->setCommitCallback(boost::bind(&LLCOFWearables::onSelectedTabChanged, this, _2));
     // </FS:Ansariel>
+
+    // <FS:Trish> Outfit synchronization: refresh on COF inventory changes
+    if (!mCOFObserver)
+    {
+        mCOFObserver = new LLCOFWearablesObserver(this);
+    }
+    gInventory.addObserver(mCOFObserver);
+    // </FS:Trish>
 
     return LLPanel::postBuild();
 }
@@ -474,6 +517,48 @@ void LLCOFWearables::onSelectedTabChanged(const LLSD& param)
     }
 }
 
+// <FS:Trish> Outfit synchronization: refresh on COF inventory changes
+void LLCOFWearables::onCOFInventoryChanged()
+{
+    if (mRefreshQueued)
+    {
+        return;
+    }
+
+    const LLUUID cof_id = LLAppearanceMgr::instance().getCOF();
+    if (cof_id.isNull())
+    {
+        return;
+    }
+
+    const uuid_set_t& changed_ids = gInventory.getChangedIDs();
+    bool affects_cof = false;
+    for (const LLUUID& id : changed_ids)
+    {
+        if (id == cof_id || gInventory.isObjectDescendentOf(id, cof_id))
+        {
+            affects_cof = true;
+            break;
+        }
+    }
+
+    if (!affects_cof)
+    {
+        return;
+    }
+
+    mRefreshQueued = true;
+    doOnIdleOneTime([this]()
+        {
+            mRefreshQueued = false;
+            if (getVisible())
+            {
+                refresh();
+            }
+        });
+}
+// </FS:Trish>
+
 void LLCOFWearables::refresh()
 {
     // Don't rebuild mid-drag, clearing the list would cancel the active reorder.
@@ -576,6 +661,31 @@ void LLCOFWearables::refresh()
 
         list->scrollToShowRect(scroll_pos);
     }
+
+    // <FS:Trish> Outfit synchronization: re-commit the selection after a refresh
+    LLFlatListView* selected_list = nullptr;
+    if (mClothing->numSelected())
+    {
+        selected_list = mClothing;
+    }
+    else if (mAttachments->numSelected())
+    {
+        selected_list = mAttachments;
+    }
+    else if (mBodyParts->numSelected())
+    {
+        selected_list = mBodyParts;
+    }
+
+    if (selected_list)
+    {
+        mLastSelectedList = selected_list;
+        onCommit();
+    }
+    else
+    {
+    }
+    // </FS:Trish>
 }
 
 
@@ -750,7 +860,13 @@ void LLCOFWearables::addClothingTypesDummies(const LLAppearanceMgr::wearables_by
 
 LLUUID LLCOFWearables::getSelectedUUID()
 {
-    if (!mLastSelectedList) return LLUUID::null;
+    // <FS:Trish>
+    // if (!mLastSelectedList) return LLUUID::null;
+    if (!mLastSelectedList)
+    {
+        return LLUUID::null;
+    }
+    // </FS:Trish>
 
     return mLastSelectedList->getSelectedUUID();
 }

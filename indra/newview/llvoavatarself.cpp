@@ -3302,6 +3302,10 @@ void LLVOAvatarSelf::onCustomizeStart(bool disable_camera_switch)
             gAgentAvatarp->mEndCustomizeCallback = new LLUpdateAppearanceOnDestroy;
         }
 
+        // <FS:Trish>
+        LLAppearanceMgr::instance().updateAppearanceFromCOF(false, true);
+        // </FS:Trish>
+        
         gAgentAvatarp->mIsEditingAppearance = true;
         gAgentAvatarp->mUseLocalAppearance = true;
         if (gSavedSettings.getBOOL("AppearanceCameraMovement") && !disable_camera_switch)

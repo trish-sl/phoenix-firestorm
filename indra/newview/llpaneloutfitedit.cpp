@@ -607,6 +607,10 @@ void LLPanelOutfitEdit::onOpen(const LLSD& key)
         displayCurrentOutfit();
         mInitialized = true;
     }
+
+    // <FS:Trish> Prevent BOM bake and outfit synchronization issues
+    update();
+    // </FS:Trish>
 }
 
 void LLPanelOutfitEdit::moveWearable(bool closer_to_body)
