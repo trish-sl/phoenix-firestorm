@@ -39,6 +39,11 @@ protected:
 
 public:
     // A texture a whole level or more finer than wanted is shrunk at once, as the Second
+    // The other inputs of that calculation, kept for the pipeline diagnostics log
+    static F32 sVRAMUsedMegabytes;
+    static F32 sVRAMTargetMegabytes;
+    static bool sSystemMemoryLow;
+    static S32 sVRAMLiveFreeMegabytes; // free on the GPU as the driver reports it, -1 when unused
 
 private:
     // render-architecture: steps of updateClass, init, addTextureStats, resetTextureStats and addFace,

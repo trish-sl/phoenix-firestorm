@@ -41,6 +41,9 @@ private:
 protected:
     // The desired discard last sent with a request, so a lower demand reaches the worker
     S32 mLastRequestedDesiredDiscard = -1;
+    F64 mMapTileRetryTime = 0.0;    // Frame time before which no new request is made
+    F32 mMapTileRetryDelay = 0.f;   // Current back-off in seconds, 0 after a successful fetch
+    F32 mFSSentPriority = -1.f;         // the priority the fetcher has for the request, -1 when unknown
 
 private:
     // render-architecture: steps of loadFromFastCache, scheduleCreateTexture, processTextureStats,

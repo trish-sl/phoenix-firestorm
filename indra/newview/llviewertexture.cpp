@@ -553,6 +553,11 @@ void LLViewerTexture::updateClass()
 
     bool is_sys_low = isSystemMemoryLow();
     bool is_low = is_sys_low || over_pct > 0.f;
+    // <FS:Trish>
+    sVRAMUsedMegabytes = used;
+    sVRAMTargetMegabytes = target;
+    sSystemMemoryLow = is_sys_low;
+    // </FS:Trish>
 
     static bool was_low = false;
 
@@ -2042,6 +2047,10 @@ bool LLViewerFetchedTexture::processFetchResults(S32& desired_discard, S32 curre
             (current_discard < 0 || mRawDiscardLevel < current_discard))
         {
             LL_PROFILE_ZONE_NAMED_CATEGORY_TEXTURE("vftuf - data good");
+            // <FS:Trish> A successful fetch clears any map tile back-off
+            mMapTileRetryDelay = 0.f;
+            mMapTileRetryTime = 0.0;
+            // </FS:Trish>
 
             // This is going to conflict with Develop, just pick from develop
             // where it uses setDimensions instead of setTexelsPerImage
@@ -2117,8 +2126,21 @@ bool LLViewerFetchedTexture::processFetchResults(S32& desired_discard, S32 curre
 
     if (!mIsFetching)
     {
+        // <FS:Trish> A transient fetch failure leaves the texture as it was instead of greying or capping it
+        //if ((decode_priority > 0)
+        //    && (mRawDiscardLevel < 0 || mRawDiscardLevel == INVALID_DISCARD_LEVEL)
+        //    && mFetchState > 1) // 1 - initial, make sure fetcher did at least something
         if ((decode_priority > 0)
+            && (mRawDiscardLevel < 0 || mRawDiscardLevel == INVALID_DISCARD_LEVEL)
+            && mFetchState > 1 // 1 - initial, make sure fetcher did at least something
+            && LLTextureFetch::isTransientFetchFailure(mFetchState, mLastHttpGetStatus))
+        {
             fsOnTransientFetchFailure(); // left as it was, with a back-off for refused requests
+            // </FS:Trish>
+        // <FS:Trish> The stock test, after the transient failure one above
+        }
+        else if ((decode_priority > 0)
+        // </FS:Trish>
             && (mRawDiscardLevel < 0 || mRawDiscardLevel == INVALID_DISCARD_LEVEL)
             && mFetchState > 1) // 1 - initial, make sure fetcher did at least something
         {
@@ -2294,6 +2316,16 @@ bool LLViewerFetchedTexture::updateFetch()
         LL_PROFILE_ZONE_NAMED_CATEGORY_TEXTURE("vftuf - current < min");
         make_request = false;
     }
+        make_request = false;
+    }
+    // </FS:Trish>
+    // <FS:Trish> Failed map tile still backing off
+    else if (!mIsFetching && mMapTileRetryTime > 0.0 && LLFrameTimer::getElapsedSeconds() < mMapTileRetryTime)
+    {
+        LL_PROFILE_ZONE_NAMED_CATEGORY_TEXTURE("vftuf - map tile back-off");
+        make_request = false;
+    }
+    // </FS:Trish>
 
     if (make_request)
     {

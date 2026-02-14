@@ -62,6 +62,10 @@
 #include <vector>
 
 // See the declaration
+F32 LLViewerTexture::sVRAMUsedMegabytes = 0.f;
+F32 LLViewerTexture::sVRAMTargetMegabytes = 0.f;
+bool LLViewerTexture::sSystemMemoryLow = false;
+S32 LLViewerTexture::sVRAMLiveFreeMegabytes = -1;
 
 // FSPerfTextureUploadFullRoomMB: how fast decoded textures may reach the GPU, set by
 
