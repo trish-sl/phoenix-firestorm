@@ -37,6 +37,9 @@
 //#include "llfloaterimnearbychat.h"
 #include "fsfloaternearbychat.h"
 // </FS:Ansariel> [FS communication UI]
+// <FS:Trish> Periodic offline IM fetch
+#include "llframetimer.h"
+// </FS:Trish>
 #include "llimview.h"
 #include "llinventoryobserver.h"
 #include "llinventorymodel.h"
@@ -85,6 +88,25 @@
 #include "NACLantispam.h"
 
 extern void on_new_message(const LLSD& msg);
+
+// <FS:Trish> Periodic offline IM fetch
+namespace
+{
+    bool sOfflineIMRequestInFlight = false;
+    bool sOfflineIMRequestEverSent = false;
+    LLUUID sOfflineIMRequestAgentId;
+    LLUUID sOfflineIMRequestSessionId;
+    LLFrameTimer sOfflineIMRequestTimer;
+
+    struct OfflineIMRequestGuard
+    {
+        ~OfflineIMRequestGuard()
+        {
+            sOfflineIMRequestInFlight = false;
+        }
+    };
+}
+// </FS:Trish>
 
 // Strip out "Resident" for display, but only if the message came from a user
 // (rather than a script)
@@ -2530,46 +2552,116 @@ void LLIMProcessing::processNewMessage(LLUUID from_id,
 
 void LLIMProcessing::requestOfflineMessages()
 {
-    static bool requested = false;
-    if (!requested
-        && gMessageSystem
-        && !gDisconnected
-        && isAgentAvatarValid()
-        && gAgent.getRegion()
-        && gAgent.getRegion()->capabilitiesReceived()
-        && LLMuteList::getInstance()->updateLoadState())
+    // <FS:Trish> Periodically fetch offline IMs while online
+    //static bool requested = false;
+    //if (!requested
+        //&& gMessageSystem
+        //&& !gDisconnected
+        //&& isAgentAvatarValid()
+        //&& gAgent.getRegion()
+        //&& gAgent.getRegion()->capabilitiesReceived()
+        //&& LLMuteList::getInstance()->updateLoadState())
+    //{
+        //std::string cap_url = gAgent.getRegionCapability("ReadOfflineMsgs");
+//
+        //// <FS:Ansariel> Optional legacy offline messages
+        //if (!gSavedSettings.getBOOL("FSUseReadOfflineMsgsCap"))
+        //{
+            //cap_url = "";
+        //}
+        //// </FS:Ansariel>
+//
+        //// Auto-accepted inventory items may require the avatar object
+        //// to build a correct name.  Likewise, inventory offers from
+        //// muted avatars require the mute list to properly mute.
+        //if (cap_url.empty()
+            //|| gAgent.getRegionCapability("AcceptFriendship").empty()
+            //|| gAgent.getRegionCapability("AcceptGroupInvite").empty())
+        //{
+            //// Offline messages capability provides no session/transaction ids for message AcceptFriendship and IM_GROUP_INVITATION to work
+            //// So make sure we have the caps before using it.
+            //requestOfflineMessagesLegacy();
+        //}
+        //else
+        //{
+            //LLCoros::instance().launch("LLIMProcessing::requestOfflineMessagesCoro",
+                //boost::bind(&LLIMProcessing::requestOfflineMessagesCoro, cap_url));
+        //}
+        //requested = true;
+    //}
+    static LLCachedControl<F32> fetch_interval_seconds(gSavedSettings, "FSOfflineIMFetchIntervalSeconds");
+
+    if (gAgent.getID() != sOfflineIMRequestAgentId || gAgent.getSessionID() != sOfflineIMRequestSessionId)
     {
-        std::string cap_url = gAgent.getRegionCapability("ReadOfflineMsgs");
-
-        // <FS:Ansariel> Optional legacy offline messages
-        if (!gSavedSettings.getBOOL("FSUseReadOfflineMsgsCap"))
-        {
-            cap_url = "";
-        }
-        // </FS:Ansariel>
-
-        // Auto-accepted inventory items may require the avatar object
-        // to build a correct name.  Likewise, inventory offers from
-        // muted avatars require the mute list to properly mute.
-        if (cap_url.empty()
-            || gAgent.getRegionCapability("AcceptFriendship").empty()
-            || gAgent.getRegionCapability("AcceptGroupInvite").empty())
-        {
-            // Offline messages capability provides no session/transaction ids for message AcceptFriendship and IM_GROUP_INVITATION to work
-            // So make sure we have the caps before using it.
-            requestOfflineMessagesLegacy();
-        }
-        else
-        {
-            LLCoros::instance().launch("LLIMProcessing::requestOfflineMessagesCoro",
-                boost::bind(&LLIMProcessing::requestOfflineMessagesCoro, cap_url));
-        }
-        requested = true;
+        sOfflineIMRequestAgentId = gAgent.getID();
+        sOfflineIMRequestSessionId = gAgent.getSessionID();
+        sOfflineIMRequestEverSent = false;
+        sOfflineIMRequestInFlight = false;
+        sOfflineIMRequestTimer.reset();
     }
+
+    if (sOfflineIMRequestInFlight)
+    {
+        return;
+    }
+
+    if (!gMessageSystem
+        || gDisconnected
+        || !isAgentAvatarValid()
+        || !gAgent.getRegion()
+        || !gAgent.getRegion()->capabilitiesReceived()
+        || !LLMuteList::getInstance()->updateLoadState())
+    {
+        return;
+    }
+
+    const bool should_request = !sOfflineIMRequestEverSent
+        || (allow_periodic && sOfflineIMRequestTimer.getElapsedTimeF32() >= fetch_interval_seconds);
+
+    if (!should_request)
+    {
+        return;
+    }
+
+    sOfflineIMRequestEverSent = true;
+    sOfflineIMRequestInFlight = true;
+    sOfflineIMRequestTimer.reset();
+
+    std::string cap_url = gAgent.getRegionCapability("ReadOfflineMsgs");
+
+    // <FS:Ansariel> Optional legacy offline messages
+    if (!gSavedSettings.getBOOL("FSUseReadOfflineMsgsCap"))
+    {
+        cap_url = "";
+    }
+    // </FS:Ansariel>
+
+    // Auto-accepted inventory items may require the avatar object
+    // to build a correct name.  Likewise, inventory offers from
+    // muted avatars require the mute list to properly mute.
+    if (cap_url.empty()
+        || gAgent.getRegionCapability("AcceptFriendship").empty()
+        || gAgent.getRegionCapability("AcceptGroupInvite").empty())
+    {
+        // Offline messages capability provides no session/transaction ids for message AcceptFriendship and IM_GROUP_INVITATION to work
+        // So make sure we have the caps before using it.
+        requestOfflineMessagesLegacy();
+        sOfflineIMRequestInFlight = false;
+    }
+    else
+    {
+        LLCoros::instance().launch("LLIMProcessing::requestOfflineMessagesCoro",
+            boost::bind(&LLIMProcessing::requestOfflineMessagesCoro, cap_url));
+    }
+    // </FS:Trish>
 }
 
 void LLIMProcessing::requestOfflineMessagesCoro(std::string url)
 {
+    // <FS:Trish> Periodic offline IM fetch
+    OfflineIMRequestGuard in_flight_guard;
+    // </FS:Trish>
+
     LLCore::HttpRequest::policy_t httpPolicy(LLCore::HttpRequest::DEFAULT_POLICY_ID);
     LLCoreHttpUtil::HttpCoroutineAdapter::ptr_t
         httpAdapter = std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>("requestOfflineMessagesCoro", httpPolicy);
@@ -2682,7 +2774,32 @@ void LLIMProcessing::requestOfflineMessagesCoro(std::string url)
         }
 
         EInstantMessage dialog = static_cast<EInstantMessage>(message_data["dialog"].asInteger());
+        // <FS:Trish> Accept the session id under any of its payload names
+        // ReadOfflineMsgs payloads are not fully consistent across server versions.
+        // </FS:Trish>
         LLUUID session_id = message_data["transaction-id"].asUUID();
+        // <FS:Trish> Accept the session id under any of its payload names
+        if (session_id.isNull())
+        {
+            session_id = message_data["transaction_id"].asUUID();
+        }
+        if (session_id.isNull())
+        {
+            session_id = message_data["session-id"].asUUID();
+        }
+        if (session_id.isNull())
+        {
+            session_id = message_data["session_id"].asUUID();
+        }
+        if (session_id.isNull())
+        {
+            session_id = message_data["id"].asUUID();
+        }
+        if (session_id.isNull())
+        {
+            session_id = message_data["im_session_id"].asUUID();
+        }
+        // </FS:Trish>
         if (session_id.isNull() && dialog == IM_FROM_TASK)
         {
             session_id = message_data["asset_id"].asUUID();
@@ -2726,4 +2843,3 @@ void LLIMProcessing::requestOfflineMessagesLegacy()
     msg->addUUIDFast(_PREHASH_SessionID, gAgent.getSessionID());
     gAgent.sendReliableMessage();
 }
-
