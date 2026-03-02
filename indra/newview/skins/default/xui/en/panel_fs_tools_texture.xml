@@ -1775,14 +1775,7 @@
    default_image_name="Default"
    fallback_image="materials_ui_x_24.png"
    tool_tip="Click to choose a picture"
-   caption_text.font="DejaVu"
-   caption_text.font.size="LSmall">
-   <texture_picker.mouseenter_callback
-      function="BuildTool.ShowFindAllButton"
-      parameter="btn_select_same_diff"/>
-   <texture_picker.mouseleave_callback
-      function="BuildTool.HideFindAllButton"
-      parameter="btn_select_same_diff"/>
+>
 </texture_picker>
 
 <color_swatch
@@ -1801,7 +1794,7 @@
 
 <button
    enabled="true"
-   visible="false"
+   visible="true"
    layout="topleft"
    follows="right|top"
    height="23"
@@ -1834,19 +1827,12 @@
    label="Normal"
    name="bumpytexture control"
    tool_tip="Click to choose a picture"
-   caption_text.font="DejaVu"
-   caption_text.font.size="LSmall">
-   <texture_picker.mouseenter_callback
-      function="BuildTool.ShowFindAllButton"
-      parameter="btn_select_same_norm"/>
-   <texture_picker.mouseleave_callback
-      function="BuildTool.HideFindAllButton"
-      parameter="btn_select_same_norm"/>
+>
 </texture_picker>
 
 <button
    enabled="true"
-   visible="false"
+   visible="true"
    layout="topleft"
    follows="right|top"
    height="23"
@@ -1879,14 +1865,7 @@
    label="Specular"
    name="shinytexture control"
    tool_tip="Click to choose a picture"
-   caption_text.font="DejaVu"
-   caption_text.font.size="LSmall">
-   <texture_picker.mouseenter_callback
-      function="BuildTool.ShowFindAllButton"
-      parameter="btn_select_same_spec"/>
-   <texture_picker.mouseleave_callback
-      function="BuildTool.HideFindAllButton"
-      parameter="btn_select_same_spec"/>
+>
 </texture_picker>
 
 <color_swatch
@@ -1906,7 +1885,7 @@
 
 <button
    enabled="true"
-   visible="false"
+   visible="true"
    layout="topleft"
    follows="right|top"
    height="23"
