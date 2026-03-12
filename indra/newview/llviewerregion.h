@@ -556,6 +556,10 @@ public:
     void resetInterestList();
 
   private:
+    // <FS:Trish>
+    void requestSeedCapabilities();
+    // </FS:Trish>
+
     static S32  sNewObjectCreationThrottle;
     LLViewerRegionImpl * mImpl;
     LLFrameTimer         mRegionTimer;

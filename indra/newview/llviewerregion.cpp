@@ -3655,19 +3655,62 @@ void LLViewerRegion::setSeedCapability(const std::string& url)
     delete mImpl->mEventPoll;
     mImpl->mEventPoll = NULL;
 
+    // <FS:Trish>
+    setCapabilitiesReceived(false);
+    mImpl->mSeedCapAttempts = 0;
+    mImpl->mSecondCapabilitiesTracker.clear();
+    // </FS:Trish>
     mImpl->mCapabilities.clear();
     setCapability("Seed", url);
+
+    // <FS:Trish>
+    requestSeedCapabilities();
+}
+    // </FS:Trish>
+
+// <FS:Trish>
+void LLViewerRegion::refreshSeedCapabilities(const std::string& url)
+{
+    if (getCapability("Seed") != url)
+    {
+        setSeedCapability(url);
+        return;
+    }
+// </FS:Trish>
+
+    // <FS:Trish>
+    // Keep the currently usable capability map and event poll alive while
+    // the replacement request is in flight. This avoids making inventory
+    // unavailable during recovery or a reconnect to an existing region.
+    mImpl->mSeedCapAttempts = 0;
+    mImpl->mSecondCapabilitiesTracker.clear();
+    requestSeedCapabilities();
+}
+
+void LLViewerRegion::requestSeedCapabilities()
+{
+    // Make any earlier in-flight request stale before starting the refresh.
+    // </FS:Trish>
 
     std::string coroname =
         LLCoros::instance().launch("LLViewerRegionImpl::requestBaseCapabilitiesCoro",
         boost::bind(&LLViewerRegionImpl::requestBaseCapabilitiesCoro, getHandle()));
 
-    // setSeedCapability can be called from other coros,
-    // launch() acts like a suspend()
-    // Make sure we are still good to do
+    // <FS:Trish>
+    // // setSeedCapability can be called from other coros,
+    // // launch() acts like a suspend()
+    // // Make sure we are still good to do
+    // LLCoros::checkStop();
+    //
+    // LL_INFOS("AppInit", "Capabilities") << "Launching " << coroname << " requesting seed capabilities from " << url << " for region " << getRegionID() << LL_ENDL;
+    // Seed capability requests can be launched from other coroutines,
+    // and launch() acts like a suspend(). Make sure we are still good to do.
+    // </FS:Trish>
     LLCoros::checkStop();
 
-    LL_INFOS("AppInit", "Capabilities") << "Launching " << coroname << " requesting seed capabilities from " << url << " for region " << getRegionID() << LL_ENDL;
+    // <FS:Trish>
+    LL_INFOS("AppInit", "Capabilities") << "Launching " << coroname << " requesting seed capabilities for region " << getRegionID() << LL_ENDL;
+    // </FS:Trish>
 }
 
 S32 LLViewerRegion::getNumSeedCapRetries()
@@ -4168,4 +4211,3 @@ void LLViewerRegion::applyCacheMiscExtras(LLViewerObject* obj)
         }
     }
 }
-
