@@ -921,6 +921,10 @@ void LLSurface::decompressDCTPatch(LLBitPack &bitpack, LLGroupHeader *gopp, bool
 
 
         decode_patch(bitpack, patch);
+        {
+            return;
+        }
+        // </FS:Trish>
         decompress_patch(patchp->getDataZ(), patch, &ph);
 
         // Update edges for neighbors.  Need to guarantee that this gets done before we generate vertical stats.

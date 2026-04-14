@@ -127,6 +127,11 @@ bool LLPartData::unpack(LLDataPacker &dp)
         dp.unpackU8(mBlendFuncSource,"pdblendsource");
         dp.unpackU8(mBlendFuncDest,"pdblenddest");
         size -= PS_PART_DATA_BLEND_SIZE;
+        // <FS:Trish> Both bytes come from the network and later pick an entry in a fixed table of GL factors. An
+        // unknown factor becomes the default of its side, the other side keeps what the script asked for.
+        mBlendFuncSource = mBlendFuncSource < LL_PART_BF_COUNT ? mBlendFuncSource : (U8)LL_PART_BF_SOURCE_ALPHA;
+        mBlendFuncDest = mBlendFuncDest < LL_PART_BF_COUNT ? mBlendFuncDest : (U8)LL_PART_BF_ONE_MINUS_SOURCE_ALPHA;
+        // </FS:Trish>
     }
     else
     {

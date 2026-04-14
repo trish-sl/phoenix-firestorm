@@ -2529,6 +2529,9 @@ bool LLVolume::unpackVolumeFacesInternal(const LLSD& mdl)
 
             //copy out vertices
             U32 num_verts = static_cast<U32>(pos.size())/(3*2);
+            {
+            }
+            // </FS:Trish>
             if (num_verts == 0)
             {
                 LL_WARNS() << "Zero vertices for face index: " << i << LL_ENDL;

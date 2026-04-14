@@ -4618,7 +4618,10 @@ void LLAgent::processScriptControlChange(LLMessageSystem *msg, void **)
             msg->getBOOL("Data", "PassToAgent", passon, block_index );
             for (i = 0; i < TOTAL_CONTROLS; i++)
             {
-                if (controls & ( 1 << i))
+                // <FS:Trish> UB shift in script control flag processing
+                // if (controls & ( 1 << i))
+                if (controls & (U32(1) << i))
+                // </FS:Trish>
                 {
                     if (passon)
                     {
@@ -4638,7 +4641,10 @@ void LLAgent::processScriptControlChange(LLMessageSystem *msg, void **)
             msg->getBOOL("Data", "PassToAgent", passon, block_index );
             for (i = 0; i < TOTAL_CONTROLS; i++)
             {
-                if (controls & ( 1 << i))
+                // <FS:Trish> UB shift in script control flag processing
+                // if (controls & ( 1 << i))
+                if (controls & (U32(1) << i))
+                // </FS:Trish>
                 {
                     if (passon)
                     {

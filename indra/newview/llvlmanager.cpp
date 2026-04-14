@@ -115,6 +115,10 @@ void LLVLManager::unpackData(const S32 num_packets)
         LLGroupHeader goph;
 
         decode_patch_group_header(bit_pack, &goph);
+        {
+            continue;
+        }
+        // </FS:Trish>
         if (LAND_LAYER_CODE == datap->mType)
         {
             datap->mRegionp->getLand().decompressDCTPatch(bit_pack, &goph, false);

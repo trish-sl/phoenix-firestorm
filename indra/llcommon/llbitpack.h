@@ -170,6 +170,11 @@ public:
                     }
 #endif
                     mLoad = *(mBuffer + mBufferSize++);
+//#ifdef _DEBUG
+//                    if (mBufferSize > mMaxSize)
+//#endif
+//                    mLoad = *(mBuffer + mBufferSize++);
+// </FS:Trish>
                     mLoadSize = MAX_DATA_BITS;
                 }
                 *retval <<= 1;
@@ -182,6 +187,7 @@ public:
         return mBufferSize;
     }
 
+    // </FS:Trish>
     U32 flushBitPack()
     {
         if (mLoadSize)
