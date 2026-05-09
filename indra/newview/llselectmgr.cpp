@@ -6977,6 +6977,12 @@ void LLSelectMgr::renderSilhouettes(bool for_hud)
                 LLViewerObject* objectp = node->getObject();
                 if (!objectp)
                     continue;
+                // <FS:Trish> MOAP focus draws no build-mode selection outline outside build mode
+                // When media-on-a-prim grabs focus outside build mode, avoid drawing
+                // build-style selection highlight for that focused object.
+                if (!LLToolMgr::instance().inBuildMode() && focus_item_id.notNull() && objectp->getID() == focus_item_id)
+                    continue;
+                // </FS:Trish>
 
                 if (objectp->mDrawable
                     && objectp->mDrawable->getVOVolume()
