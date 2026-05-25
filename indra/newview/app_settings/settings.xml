@@ -25994,6 +25994,17 @@ Change of this parameter will affect the layout of buttons in notification toast
     </map>
     <!-- <FS:Zi> Do not allow "Restore To Last Position" for no-copy items -->
     <key>AllowNoCopyRezRestoreToWorld</key>
+    <key>FSGroupChatCloseGracePeriod</key>
+    <map>
+      <key>Comment</key>
+      <string>Time in seconds after closing a group chat during which incoming messages for that group are dropped instead of reopening the floater (prevents in-flight messages from reopening closed group chats). Set to 0 to disable.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>S32</string>
+      <key>Value</key>
+      <integer>30</integer>
+    </map>
     <key>FSDebugReflectionProbeCulls</key>
     <map>
       <key>Comment</key>
