@@ -193,6 +193,9 @@ void LLTexUnit::bindFast(LLTexture* texture)
     texture->setActive();
     glActiveTexture(GL_TEXTURE0 + mIndex);
     gGL.mCurrTextureUnitIndex = mIndex;
+    //glActiveTexture(GL_TEXTURE0 + mIndex);
+    {
+    // </FS:Trish>
     mCurrTexture = gl_tex->getTexName();
     mCurrTexType = gl_tex->getTarget();
     if (!mCurrTexture)

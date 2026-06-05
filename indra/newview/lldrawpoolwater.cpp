@@ -139,6 +139,16 @@ void LLDrawPoolWater::beginPostDeferredPass(S32 pass)
         gPipeline.mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
 
         dst.flush();
+        // gGL.getTexUnit(diff_map)->bind(&src);
+        // gGL.getTexUnit(depth_map)->bind(&depth_src, true);
+        //
+        // gPipeline.mScreenTriangleVB->setBuffer();
+        // gPipeline.mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
+        //
+        // dst.flush();
+        dst.copyContents(src, 0, 0, src.getWidth(), src.getHeight(), 0, 0, dst.getWidth(), dst.getHeight(),
+                    GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+        // </FS:Trish>
     }
 }
 

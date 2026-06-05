@@ -26,8 +26,75 @@ bool fs_alloc_failed(bool depth, const std::shared_ptr<std::atomic<bool>>& flag)
 // GCP: screen-space reflections
 
 // GCP: screen-space reflections
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, source.mFBO);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, mFBO);
 
 // copyContents and copyContentsToFramebuffer (fe85b9f7a70)
+void LLRenderTarget::copyContents(LLRenderTarget& source, S32 srcX0, S32 srcY0, S32 srcX1, S32 srcY1, S32 dstX0, S32 dstY0, S32 dstX1,
+                                  S32 dstY1, U32 mask, U32 filter)
+{
+    // Tracy only, too frequent for FSRenderGPUTimings
+
+    GLboolean write_depth = mask & GL_DEPTH_BUFFER_BIT ? GL_TRUE : GL_FALSE;
+
+    LLGLDepthTest depth(write_depth, write_depth);
+
+    gGL.flush();
+    if (!source.mFBO || !mFBO)
+    {
+        LL_WARNS() << "Cannot copy framebuffer contents for non FBO render targets." << LL_ENDL;
+        return;
+    }
+
+    // Firestorm's render targets all allocate depth as
+    // GL_DEPTH_COMPONENT24, so the newer Alchemy depth/stencil mismatch
+    // fallback is unnecessary here.
+    // FSRenderReverseZ: or all as GL_DEPTH_COMPONENT32F, but the shadow maps and their
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, source.mFBO);
+    stop_glerror();
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, mFBO);
+    stop_glerror();
+    check_framebuffer_status();
+    stop_glerror();
+    glBlitFramebuffer(srcX0, srcY0, srcX1, srcY1,
+        dstX0, dstY0, dstX1, dstY1, mask, filter);
+    stop_glerror();
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    stop_glerror();
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    stop_glerror();
+    glBindFramebuffer(GL_FRAMEBUFFER, sCurFBO);
+    stop_glerror();
+}
+
+// static
+void LLRenderTarget::copyContentsToFramebuffer(LLRenderTarget& source, S32 srcX0, S32 srcY0, S32 srcX1, S32 srcY1, S32 dstX0, S32 dstY0,
+                                               S32 dstX1, S32 dstY1, U32 mask, U32 filter)
+{
+    if (!source.mFBO)
+    {
+        LL_WARNS() << "Cannot copy framebuffer contents for non FBO render targets." << LL_ENDL;
+        return;
+    }
+
+    {
+        // Tracy only, too frequent for FSRenderGPUTimings
+        GLboolean write_depth = mask & GL_DEPTH_BUFFER_BIT ? GL_TRUE : GL_FALSE;
+
+        LLGLDepthTest depth(write_depth, write_depth);
+
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, source.mFBO);
+        stop_glerror();
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+        stop_glerror();
+        check_framebuffer_status();
+        stop_glerror();
+        glBlitFramebuffer(srcX0, srcY0, srcX1, srcY1, dstX0, dstY0, dstX1, dstY1, mask, filter);
+        stop_glerror();
+        glBindFramebuffer(GL_FRAMEBUFFER, sCurFBO);
+        stop_glerror();
+    }
+}
 
 // swapFBORefs for targets with a depth texture: the depth is attached to the framebuffer, so it moves
 

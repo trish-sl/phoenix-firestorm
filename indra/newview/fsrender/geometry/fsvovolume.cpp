@@ -307,6 +307,15 @@ bool fs_texture_anim_skipped(LLVOVolume* vol, bool& mTextureAnimWasVisible, bool
     }
 
     const bool visible = vol->isVisible();
+    const bool became_visible = visible && !mTextureAnimWasVisible;
+    mTextureAnimWasVisible = visible;
+
+    // Prepare the texture matrix and render batch once even while off-screen,
+    // then avoid ongoing animation work until the object is visible.
+    if (!mTextureAnimPrepared || visible)
+    {
+        if (became_visible)
+        {
             vol->updateTextureVirtualSize();
         }
         mTextureAnimPrepared = true;

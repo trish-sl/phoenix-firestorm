@@ -1105,13 +1105,19 @@ bool should_stagger_image_set(bool compressed)
 #else
     // glTexSubImage2D doesn't work with compressed textures on select tested Nvidia GPUs on Windows 10 -Cosmic,2023-03-08
     // Setting media textures off-thread seems faster when not using sub_image_lines (Nvidia/Windows 10) -Cosmic,2023-03-31
-    return !compressed && on_main_thread() && !gGLManager.mIsIntel;
+    // <FS:Trish> OpenGL DSA (fe85b9f7a70): AMD uploads whole images
+    //return !compressed && on_main_thread() && !gGLManager.mIsIntel;
+    return !compressed && on_main_thread() && !gGLManager.mIsIntel && !gGLManager.mIsAMD;
+    // </FS:Trish>
 #endif
 }
 
 // Equivalent to calling glSetSubImage2D(target, miplevel, x_offset, y_offset, width, height, pixformat, pixtype, src), assuming the total width of the image is data_width
 // However, instead there are multiple calls to glSetSubImage2D on smaller slices of the image
-void sub_image_lines(U32 target, S32 miplevel, S32 x_offset, S32 y_offset, S32 width, S32 height, U32 pixformat, U32 pixtype, const U8* src, S32 data_width)
+// <FS:Trish> OpenGL DSA (fe85b9f7a70): the texture name for glTextureSubImage2D
+//void sub_image_lines(U32 target, S32 miplevel, S32 x_offset, S32 y_offset, S32 width, S32 height, U32 pixformat, U32 pixtype, const U8* src, S32 data_width)
+void sub_image_lines(U32 target, LLGLuint texname, S32 miplevel, S32 x_offset, S32 y_offset, S32 width, S32 height, U32 pixformat, U32 pixtype, const U8* src, S32 data_width)
+// </FS:Trish>
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_TEXTURE;
 
@@ -1146,7 +1152,17 @@ void sub_image_lines(U32 target, S32 miplevel, S32 x_offset, S32 y_offset, S32 w
         {
             // If this keeps crashing, pass down data_size, looks like it is using
             // imageraw->getData(); for data, but goes way over allocated size limit
-            glTexSubImage2D(target, miplevel, x_offset, y_pos, width, batch_size, pixformat, pixtype, src);
+            // <FS:Trish> OpenGL DSA (fe85b9f7a70)
+            //glTexSubImage2D(target, miplevel, x_offset, y_pos, width, batch_size, pixformat, pixtype, src);
+            if (gGLManager.mHasDSA && texname != 0)
+            {
+                glTextureSubImage2D(texname, miplevel, x_offset, y_pos, width, batch_size, pixformat, pixtype, src);
+            }
+            else
+            {
+                glTexSubImage2D(target, miplevel, x_offset, y_pos, width, batch_size, pixformat, pixtype, src);
+            }
+            // </FS:Trish>
             src += line_width * batch_size;
         }
     }
@@ -1157,7 +1173,17 @@ void sub_image_lines(U32 target, S32 miplevel, S32 x_offset, S32 y_offset, S32 w
         {
             // If this keeps crashing, pass down data_size, looks like it is using
             // imageraw->getData(); for data, but goes way over allocated size limit
-            glTexSubImage2D(target, miplevel, x_offset, y_pos, width, 1, pixformat, pixtype, src);
+            // <FS:Trish> OpenGL DSA (fe85b9f7a70)
+            //glTexSubImage2D(target, miplevel, x_offset, y_pos, width, 1, pixformat, pixtype, src);
+            if (gGLManager.mHasDSA && texname != 0)
+            {
+                glTextureSubImage2D(texname, miplevel, x_offset, y_pos, width, 1, pixformat, pixtype, src);
+            }
+            else
+            {
+                glTexSubImage2D(target, miplevel, x_offset, y_pos, width, 1, pixformat, pixtype, src);
+            }
+            // </FS:Trish>
             src += line_width;
         }
     }
@@ -1246,15 +1272,28 @@ bool LLImageGL::setSubImage(const U8* datap, S32 data_width, S32 data_height, S3
         const bool use_sub_image = should_stagger_image_set(isCompressed());
         if (!use_sub_image)
         {
-            // *TODO: Why does this work here, in setSubImage, but not in
-            // setManualImage? Maybe because it only gets called with the
-            // dimensions of the full image?  Or because the image is never
-            // compressed?
-            glTexSubImage2D(mTarget, 0, x_pos, y_pos, width, height, mFormatPrimary, mFormatType, sub_datap);
+            // <FS:Trish> OpenGL DSA (fe85b9f7a70)
+            //// *TODO: Why does this work here, in setSubImage, but not in
+            //// setManualImage? Maybe because it only gets called with the
+            //// dimensions of the full image?  Or because the image is never
+            //// compressed?
+            //glTexSubImage2D(mTarget, 0, x_pos, y_pos, width, height, mFormatPrimary, mFormatType, sub_datap);
+            if (gGLManager.mHasDSA)
+            {
+                glTextureSubImage2D(tex_name, 0, x_pos, y_pos, width, height, mFormatPrimary, mFormatType, sub_datap);
+            }
+            else
+            {
+                glTexSubImage2D(mTarget, 0, x_pos, y_pos, width, height, mFormatPrimary, mFormatType, sub_datap);
+            }
+            // </FS:Trish>
         }
         else
         {
-            sub_image_lines(mTarget, 0, x_pos, y_pos, width, height, mFormatPrimary, mFormatType, sub_datap, data_width);
+            // <FS:Trish> OpenGL DSA (fe85b9f7a70)
+            //sub_image_lines(mTarget, 0, x_pos, y_pos, width, height, mFormatPrimary, mFormatType, sub_datap, data_width);
+            sub_image_lines(mTarget, tex_name, 0, x_pos, y_pos, width, height, mFormatPrimary, mFormatType, sub_datap, data_width);
+            // </FS:Trish>
         }
         gGL.getTexUnit(0)->disable();
         stop_glerror();
@@ -1295,9 +1334,24 @@ bool LLImageGL::setSubImageFromFrameBuffer(S32 fb_x, S32 fb_y, S32 x_pos, S32 y_
 }
 
 // static
-void LLImageGL::generateTextures(S32 numTextures, U32 *textures)
+// <FS:Trish> OpenGL DSA (fe85b9f7a70): glCreateTextures needs the target
+//void LLImageGL::generateTextures(S32 numTextures, U32 *textures)
+void LLImageGL::generateTextures(S32 numTextures, U32 *textures, LLGLenum target)
+// </FS:Trish>
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_TEXTURE;
+
+    // <FS:Trish> OpenGL DSA (fe85b9f7a70)
+    // Do not pool glCreateTextures. Unlike glGenTextures which just reserves names,
+    // glCreateTextures fully instantiates the texture objects in the driver. Creating
+    // 1024 objects at once can cause severe driver instability and heap corruption.
+    if (gGLManager.mHasDSA)
+    {
+        glCreateTextures(target, numTextures, textures);
+        return;
+    }
+    // </FS:Trish>
+
     static constexpr U32 pool_size = 1024;
     static thread_local U32 name_pool[pool_size]; // pool of texture names
     static thread_local U32 name_count = 0; // number of available names in the pool
@@ -1533,7 +1587,10 @@ void LLImageGL::setManualImage(U32 target, S32 miplevel, S32 intformat, S32 widt
             if (src)
             {
                 LL_PROFILE_ZONE_NAMED("glTexImage2D copy");
-                sub_image_lines(target, miplevel, 0, 0, width, height, pixformat, pixtype, src, width);
+                // <FS:Trish> OpenGL DSA (fe85b9f7a70)
+                //sub_image_lines(target, miplevel, 0, 0, width, height, pixformat, pixtype, src, width);
+                sub_image_lines(target, 0, miplevel, 0, 0, width, height, pixformat, pixtype, src, width);
+                // </FS:Trish>
             }
         }
         //alloc_tex_image(width, height, intformat, 1);
@@ -1567,7 +1624,10 @@ bool LLImageGL::createGLTexture()
     }
 
 
-    LLImageGL::generateTextures(1, &mTexName);
+    // <FS:Trish> OpenGL DSA (fe85b9f7a70): glCreateTextures needs the target
+    //LLImageGL::generateTextures(1, &mTexName);
+    LLImageGL::generateTextures(1, &mTexName, mTarget);
+    // </FS:Trish>
     stop_glerror();
     if (!mTexName)
     {
@@ -1727,7 +1787,10 @@ bool LLImageGL::createGLTexture(S32 discard_level, const U8* data_in, bool data_
     }
     else
     {
-        LLImageGL::generateTextures(1, &new_texname);
+        // <FS:Trish> OpenGL DSA (fe85b9f7a70): glCreateTextures needs the target
+        //LLImageGL::generateTextures(1, &new_texname);
+        LLImageGL::generateTextures(1, &new_texname, mTarget);
+        // </FS:Trish>
         {
             gGL.getTexUnit(0)->bind(this, false, false, new_texname);
             glTexParameteri(LLTexUnit::getInternalType(mBindTarget), GL_TEXTURE_BASE_LEVEL, 0);

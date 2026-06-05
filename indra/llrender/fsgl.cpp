@@ -27,6 +27,9 @@ PFNGLMAXSHADERCOMPILERTHREADSKHRPROC fs_glMaxShaderCompilerThreads = nullptr;
 void LLGLManager::fsInitExtensions()
 {
     // OpenGL DSA (fe85b9f7a70)
+    // The DSA call sites in this tree use the OpenGL 4.5 entry points loaded
+    // below. Do not enable the path from the extension string alone.
+    mHasDSA = mGLVersion >= 4.49f;
 
     // Parallel shader compile (FSPerfParallelShaderCompile). Loaded outside the
 
@@ -43,5 +46,22 @@ void LLGLManager::fsCheckDSAEntryPoints()
 {
 #if LL_GL_FUNC_POINTER
     // OpenGL DSA (fe85b9f7a70): needs every entry point it calls; off on AMD/Windows
+    if (mHasDSA && (!glCreateBuffers || !glNamedBufferData || !glNamedBufferSubData ||
+                    !glCreateTextures || !glTextureSubImage2D))
+    {
+        LL_WARNS("RenderInit") << "Disabling OpenGL DSA: driver did not expose all required entry points ("
+                               << mGLVendor << ", " << mGLRenderer << ", " << mDriverVersionVendorString << ")"
+                               << LL_ENDL;
+        mHasDSA = false;
+    }
+
+#if LL_WINDOWS
+                               << mGLRenderer << ", " << mDriverVersionVendorString << ")" << LL_ENDL;
+    {
+        LL_WARNS("RenderInit") << "Disabling OpenGL DSA on AMD/Windows; using legacy texture and VBO updates ("
+                               << mGLRenderer << ", " << mDriverVersionVendorString << ")" << LL_ENDL;
+        mHasDSA = false;
+    }
+#endif
 #endif
 }

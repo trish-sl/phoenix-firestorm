@@ -550,12 +550,25 @@ void LLDrawPoolBump::renderDeferred(S32 pass)
     for (int i = 0; i < 2; ++i)
     {
         bool rigged = i == 1;
+
+        // <FS:Trish> No bump geometry in this pass: skip the shader bind and texture setup
+        U32 type = rigged ? LLRenderPass::PASS_BUMP_RIGGED : LLRenderPass::PASS_BUMP;
+        LLCullResult::drawinfo_iterator begin = gPipeline.beginRenderMap(type);
+        LLCullResult::drawinfo_iterator end = gPipeline.endRenderMap(type);
+        if (begin == end)
+        {   // no bump geometry in this pass -- skip the shader bind and texture setup
+            continue;
+        }
+        // </FS:Trish>
+
         gDeferredBumpProgram.bind(rigged);
         diffuse_channel = LLGLSLShader::sCurBoundShaderPtr->enableTexture(LLViewerShaderMgr::DIFFUSE_MAP);
         bump_channel = LLGLSLShader::sCurBoundShaderPtr->enableTexture(LLViewerShaderMgr::BUMP_MAP);
         gGL.getTexUnit(diffuse_channel)->unbind(LLTexUnit::TT_TEXTURE);
         gGL.getTexUnit(bump_channel)->unbind(LLTexUnit::TT_TEXTURE);
 
+        // <FS:Trish> Moved above, to skip empty passes
+        // U32 type = rigged ? LLRenderPass::PASS_BUMP_RIGGED : LLRenderPass::PASS_BUMP;
         // LLCullResult::drawinfo_iterator begin = gPipeline.beginRenderMap(type);
         // LLCullResult::drawinfo_iterator end = gPipeline.endRenderMap(type);
         // </FS:Trish>
@@ -564,6 +577,7 @@ void LLDrawPoolBump::renderDeferred(S32 pass)
         bool skipLastSkin = false;
 
         FSBumpBinds fs_binds; // <FS:Trish/> Skip repeated alpha cutoff and bump binds
+
         for (LLCullResult::drawinfo_iterator i = begin; i != end; )
         {
             LLDrawInfo& params = **i;
