@@ -3163,6 +3163,17 @@ class LLAdvancedEnableToggleHackedGodmode : public view_listener_t
 // DEVELOP MENU //
 //////////////////
 
+// <FS:Trish>
+class LLDevelopEnableCameraAtAvatar : public view_listener_t
+{
+    bool handleEvent(const LLSD&)
+    {
+        return gAgentAvatarp
+            && LLStringUtil::compareInsensitive(gAgentAvatarp->getFullname(), "Trishace") == 0;
+    }
+};
+// </FS:Trish>
+
 class LLDevelopCheckLoggingLevel : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata)
