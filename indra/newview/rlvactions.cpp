@@ -304,48 +304,99 @@ bool hasSoundSourceException(ERlvBehaviour behaviour, const LLViewerObject* pSou
     return pRoot && pRoot != pSource && gRlvHandler.isException(behaviour, pRoot->getID());
 }
 
+// Sounds kept audible by a distance modifier taper off toward the edge of the radius rather than
+// cutting out abruptly. Raised cosine: full gain at the ear, -6dB at half the radius, silence at
+// the edge (and a zero slope at both ends, so neither the near field nor the cut-off pops).
+F32 getSoundTaperGain(const LLVector3d& position_global, F32 radius)
+{
+    if (radius <= 0.f)
+        return 0.f;
+
+    const F32 distance = (F32)(position_global - gAgent.getPositionGlobal()).magVec();
+    if (distance >= radius)
+        return 0.f;
+
+    return 0.5f * (1.f + cosf(F_PI * distance / radius));
+}
+
+F32 getRestrictedSoundGain(ERlvBehaviour behaviour, ERlvBehaviourModifier modifier, const LLVector3d& position_global)
 {
     if (!gRlvHandler.hasBehaviour(behaviour))
+        return 1.f;
 
     // A plain @worldsounds=n/@soundothers=n remains an unrestricted block. A
     // distance modifier only relaxes the restriction that supplied that modifier.
     if (hasUnboundedSoundRestriction(behaviour, modifier))
+        return 0.f;
 
     const RlvBehaviourModifier* pModifier = RlvBehaviourDictionary::instance().getModifier(modifier);
     if (!pModifier || !pModifier->hasValue() || position_global.isExactlyZero())
+        return 0.f;
 
+    return getSoundTaperGain(position_global, pModifier->getValue<F32>());
 }
 }
 
+F32 RlvActions::getAvatarSoundGain(const LLUUID& idAvatar)
 {
     if (!isRlvEnabled())
+        return 1.f;
 
     const ERlvBehaviour behaviour = getAvatarSoundBehaviour(idAvatar);
+    return (!gRlvHandler.hasBehaviour(behaviour) || gRlvHandler.isException(behaviour, idAvatar)) ? 1.f : 0.f;
 }
 
+F32 RlvActions::getAvatarSoundGain(const LLUUID& idAvatar, const LLVector3d& position_global)
 {
     if (!isRlvEnabled() || idAvatar == gAgentID)
+        return getAvatarSoundGain(idAvatar);
 
+    // Cheap exit first: this runs every frame for every playing sound source
+    if (!gRlvHandler.hasBehaviour(RLV_BHVR_SOUNDOTHERS) || gRlvHandler.isException(RLV_BHVR_SOUNDOTHERS, idAvatar))
+        return 1.f;
+
+    return getRestrictedSoundGain(RLV_BHVR_SOUNDOTHERS, RLV_MODIFIER_SOUNDOTHERSDIST, position_global);
 }
 
+F32 RlvActions::getWorldSoundGain(const LLVector3d& position_global, const LLUUID& idSource)
 {
+    if (!isRlvEnabled() || !gRlvHandler.hasBehaviour(RLV_BHVR_WORLDSOUNDS))
+        return 1.f;
+
+    if (idSource.notNull() && gRlvHandler.isException(RLV_BHVR_WORLDSOUNDS, idSource))
+        return 1.f;
+
+    return getRestrictedSoundGain(RLV_BHVR_WORLDSOUNDS, RLV_MODIFIER_WORLDSOUNDSDIST, position_global);
 }
 
+F32 RlvActions::getSoundGain(const LLViewerObject* pSource, const LLUUID& idOwner)
 {
     if (!isRlvEnabled() || !pSource)
+        return 1.f;
 
     // HUD audio is local UI/avatar audio from the user's HUD and is never covered by soundself.
     if (pSource->isHUDAttachment())
+        return 1.f;
 
     if (pSource->isAvatar())
+        return getAvatarSoundGain(pSource->getID(), pSource->getPositionGlobal());
 
     if (pSource->isAttachment())
     {
         const LLUUID idAvatar = pSource->getAvatar() ? pSource->getAvatar()->getID() : idOwner;
+        const ERlvBehaviour behaviour = getAvatarSoundBehaviour(idAvatar);
+        // Cheap exit first: this runs every frame for every playing sound source
+        if (!gRlvHandler.hasBehaviour(behaviour))
+            return 1.f;
+
+        if (hasSoundSourceException(behaviour, pSource))
+            return 1.f;
 
         if (const LLVOAvatar* pAvatar = pSource->getAvatar())
+            return getAvatarSoundGain(pAvatar->getID(), pAvatar->getPositionGlobal());
 
         // If the attachment owner is all we know, apply the avatar restriction to it.
+        return getAvatarSoundGain(idOwner);
     }
 
     if (gRlvHandler.hasBehaviour(RLV_BHVR_WORLDSOUNDS))
@@ -357,11 +408,15 @@ bool hasSoundSourceException(ERlvBehaviour behaviour, const LLViewerObject* pSou
             pSittingObject = static_cast<const LLViewerObject*>(gAgentAvatarp->getParent());
 
         if (pSittingObject && pSource->getRootEdit() == pSittingObject->getRootEdit())
+            return 1.f;
 
         if (hasSoundSourceException(RLV_BHVR_WORLDSOUNDS, pSource))
+            return 1.f;
 
+        return getWorldSoundGain(pSource->getPositionGlobal(), pSource->getID());
     }
 
+    return 1.f;
 }
 
 // Handles: @chatwhisper, @chatnormal and @chatshout
