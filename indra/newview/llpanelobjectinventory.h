@@ -33,6 +33,12 @@
 
 #include "llinventory.h"
 
+// <FS:Trish> Script running state in object contents
+#include <map>
+#include <set>
+#include <unordered_map>
+// </FS:Trish>
+
 class LLScrollContainer;
 class LLFolderView;
 class LLFolderViewFolder;
@@ -65,6 +71,11 @@ public:
     LLFolderViewModelInventory& getRootViewModel() { return mInventoryViewModel; }
 
     void doToSelected(const LLSD& userdata);
+    // <FS:Trish> Script running state in object contents
+    void toggleScript();
+    void stopScripts();
+    bool canStopScripts() const;
+    // </FS:Trish>
 
     void refresh();
     const LLUUID& getTaskUUID() { return mTaskUUID;}
@@ -75,6 +86,7 @@ public:
     LLFolderView* getRootFolder() const { return mFolders; }
     LLInventoryFilter& getFilter() { return mInventoryViewModel.getFilter(); }
     const LLInventoryFilter& getFilter() const { return mInventoryViewModel.getFilter(); }
+
 
     virtual void draw();
     virtual void deleteAllChildren();
@@ -113,6 +125,13 @@ protected:
 
 private:
     std::unordered_map<LLUUID, LLFolderViewItem*> mItemMap;
+
+    // <FS:Trish> Script running state in object contents
+    static std::set<LLPanelObjectInventory*> sInstances;
+
+    std::map<LLUUID, bool> mScriptRunningState;
+    std::set<LLUUID> mScriptRunningRequested;
+    // </FS:Trish>
 
     LLScrollContainer* mScroller;
     LLFolderView* mFolders;

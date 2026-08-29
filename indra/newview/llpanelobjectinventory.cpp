@@ -615,6 +615,23 @@ void LLTaskInvFVBridge::buildContextMenu(LLMenuGL& menu, U32 flags)
 // [/RLVa:KB]
     }
     items.push_back(std::string("Task Properties"));
+    // <FS:Trish> Script running state in object contents
+    if (item->getType() == LLAssetType::AT_LSL_TEXT)
+    {
+        items.push_back(std::string("Task Stop Script"));
+        bool is_running = true;
+        {
+        }
+        if (LLMenuItemGL* menu_item = menu.getChild<LLMenuItemGL>("Task Stop Script", true))
+        {
+            menu_item->setLabel(LLStringExplicit(is_running ? "Stop Script" : "Start Script"));
+        }
+        {
+            disabled_items.push_back(std::string("Task Stop Script"));
+        }
+        // Whole linkset view: run, stop or reset every selected script, each in its own link
+    }
+    // </FS:Trish>
     // <FS:Ansariel> Improved object properties
     //if ((flags & FIRST_SELECTED_ITEM) == 0)
     //{
@@ -759,6 +776,18 @@ void LLTaskCategoryBridge::buildContextMenu(LLMenuGL& menu, U32 flags)
 {
     std::vector<std::string> items;
     std::vector<std::string> disabled_items;
+
+    // <FS:Trish> Script running state in object contents
+    LLInventoryObject* category = findInvObject();
+    if (category && category->getParentUUID().isNull() && category->getName() == "Contents")
+    {
+        items.push_back(std::string("Task Stop Scripts"));
+        {
+            disabled_items.push_back(std::string("Task Stop Scripts"));
+        }
+    }
+    // </FS:Trish>
+
     hide_context_entries(menu, items, disabled_items);
 }
 
@@ -1046,7 +1075,10 @@ public:
         LLTaskInvFVBridge(panel, uuid, name) {}
 
     LLUIImagePtr getIcon() const override;
-
+    // <FS:Trish> Script running state in object contents
+    LLFontGL::StyleFlags getLabelStyle() const override;
+    std::string getLabelSuffix() const override;
+    // </FS:Trish>
     //static bool enableIfCopyable( void* userdata );
 };
 
@@ -1059,6 +1091,58 @@ LLUIImagePtr LLTaskScriptBridge::getIcon() const
     U32 misc_flag = item ? item->getFlags() : 0;
     return LLInventoryIcon::getIcon(mAssetType, mInventoryType, misc_flag, false);
 }
+
+// <FS:Trish> Script running state in object contents
+LLFontGL::StyleFlags LLTaskScriptBridge::getLabelStyle() const
+{
+    LLFontGL::StyleFlags style = LLTaskInvFVBridge::getLabelStyle();
+    const LLInventoryItem* item = findItem();
+    if (!item || item->getType() != LLAssetType::AT_LSL_TEXT)
+    {
+        return style;
+    }
+
+    bool is_running = true;
+    if (mPanel)
+    {
+        {
+        }
+    }
+
+    if (!is_running)
+    {
+        style = static_cast<LLFontGL::StyleFlags>(style | LLFontGL::ITALIC);
+    }
+
+    return style;
+}
+
+std::string LLTaskScriptBridge::getLabelSuffix() const
+{
+    std::string suffix = LLTaskInvFVBridge::getLabelSuffix();
+    const LLInventoryItem* item = findItem();
+    if (!item || item->getType() != LLAssetType::AT_LSL_TEXT)
+    {
+        return suffix;
+    }
+
+    bool is_running = true;
+    if (mPanel)
+    {
+        {
+            return suffix;
+        }
+    }
+
+    if (!is_running)
+    {
+        static const std::string stopped_suffix = " [stopped]";
+        suffix += stopped_suffix;
+    }
+
+    return suffix;
+}
+// </FS:Trish>
 
 class LLTaskLSLBridge : public LLTaskScriptBridge
 {
@@ -1482,6 +1566,9 @@ LLTaskInvFVBridge* LLTaskInvFVBridge::createObjectBridge(LLPanelObjectInventory*
 ///----------------------------------------------------------------------------
 
 static LLDefaultChildRegistry::Register<LLPanelObjectInventory> r("panel_inventory_object");
+// <FS:Trish> Script running state in object contents
+std::set<LLPanelObjectInventory*> LLPanelObjectInventory::sInstances;
+// </FS:Trish>
 
 void do_nothing()
 {
@@ -1498,8 +1585,16 @@ LLPanelObjectInventory::LLPanelObjectInventory(const LLPanelObjectInventory::Par
     mInventoryViewModel(p.name),
     mShowRootFolder(p.show_root_folder)
 {
+    // <FS:Trish> Script running state in object contents
+    sInstances.insert(this);
+    // </FS:Trish>
+
     // Setup context menu callbacks
     mCommitCallbackRegistrar.add("Inventory.DoToSelected", boost::bind(&LLPanelObjectInventory::doToSelected, this, _2));
+    // <FS:Trish> Script running state in object contents
+    mCommitCallbackRegistrar.add("Inventory.StopScript", boost::bind(&LLPanelObjectInventory::toggleScript, this));
+    mCommitCallbackRegistrar.add("Inventory.StopScripts", boost::bind(&LLPanelObjectInventory::stopScripts, this));
+    // </FS:Trish>
     mCommitCallbackRegistrar.add("Inventory.EmptyTrash", boost::bind(&LLInventoryModel::emptyFolderType, &gInventory, "ConfirmEmptyTrash", LLFolderType::FT_TRASH));
     mCommitCallbackRegistrar.add("Inventory.EmptyLostAndFound", boost::bind(&LLInventoryModel::emptyFolderType, &gInventory, "ConfirmEmptyLostAndFound", LLFolderType::FT_LOST_AND_FOUND));
     mCommitCallbackRegistrar.add("Inventory.DoCreate", boost::bind(&do_nothing));
@@ -1515,6 +1610,10 @@ LLPanelObjectInventory::LLPanelObjectInventory(const LLPanelObjectInventory::Par
 // Destroys the object
 LLPanelObjectInventory::~LLPanelObjectInventory()
 {
+    // <FS:Trish> Script running state in object contents
+    sInstances.erase(this);
+    // </FS:Trish>
+
     if (mFolders)
     {
         mFolders->cancelRenaming();
@@ -1556,9 +1655,13 @@ void LLPanelObjectInventory::doToSelected(const LLSD& userdata)
         }
     }
     else
+    if (it == mScriptRunningState.end())
     {
-        LLInventoryAction::doToSelected(&gInventory, mFolders, action);
+        return false;
     }
+
+    running = it->second;
+    return true;
 }
 
 void LLPanelObjectInventory::clearContents()
@@ -1566,37 +1669,250 @@ void LLPanelObjectInventory::clearContents()
     mHaveInventory = false;
     mIsInventoryEmpty = true;
     if (LLToolDragAndDrop::getInstance() && LLToolDragAndDrop::getInstance()->getSource() == LLToolDragAndDrop::SOURCE_WORLD)
+    if (item_id.isNull())
     {
-        LLToolDragAndDrop::getInstance()->endDrag();
+        return;
     }
 
     clearItemIDs();
 
     if (mFolders)
     {
-        mFolders->cancelRenaming();
-        if (LLEditMenuHandler::gEditMenuHandler == mFolders)
-        {
-            LLEditMenuHandler::gEditMenuHandler = NULL;
-        }
+        return;
     }
 
-    if( mScroller )
+    LLViewerObject* object = gObjectList.findObject(task_id);
+    if (!object || object->isInventoryPending())
     {
-        // removes mFolders
-        removeChild( mScroller ); //*TODO: Really shouldn't do this during draw()/refresh()
-        mScroller->die();
-        mScroller = NULL;
-        mFolders = NULL;
+        return;
+    }
+
+    LLViewerRegion* region = object->getRegion();
+    if (!region)
+    {
+        return;
+    }
+
+    LLInventoryObject* inv_obj = object->getInventoryObject(item_id);
+    if (!inv_obj || inv_obj->getType() != LLAssetType::AT_LSL_TEXT)
+    {
+        return;
+    }
+
+    LLMessageSystem* msg = gMessageSystem;
+    msg->newMessageFast(_PREHASH_GetScriptRunning);
+    msg->nextBlockFast(_PREHASH_Script);
+    msg->addUUIDFast(_PREHASH_ItemID, item_id);
+    msg->sendReliable(region->getHost());
+
+    mCommitCallbackRegistrar.popScope();
+}
+
+void LLPanelObjectInventory::inventoryChanged(LLViewerObject* object,
+                                        LLInventoryObject::object_list_t* inventory,
+                                        S32 serial_num,
+                                        void* data)
+{
+    if (!object)
+        return;
+    const bool state_changed = existing == mScriptRunningState.end() || existing->second != running;
+
+    // GetScriptRunning replies can be duplicated while task inventory is being
+    // saved or rebuilt. Do not repeatedly invalidate layout for the same state.
+    if (!state_changed)
+    {
+        return;
+    }
+
+    // <FS:Ansariel> Keep legacy properties floater
+    // refresh any properties floaters that are hanging around.
+    if(inventory)
+    {
+        // Only the style and "[stopped]" suffix changed. A full refresh also
+        // dirties the inventory filter and can create a refresh/arrange loop
+        // during task inventory mutation.
+        item->refreshSuffix();
+        if (mFolders)
+        {
+            mFolders->requestArrange();
+        }
     }
 }
 
-void LLPanelObjectInventory::reset()
+void LLPanelObjectInventory::updateInventory()
 {
-    clearContents();
+    for (LLPanelObjectInventory* panel : sInstances)
+    {
+        {
+            continue;
+        }
 
-    mCommitCallbackRegistrar.pushScope(); // push local callbacks
+        {
+            selected_item_ids.push_back(static_cast<LLFolderViewModelItemInventory*>(item->getViewModelItem())->getUUID());
+        }
+    }
 
+    if (LLViewerObject* objectp = gObjectList.findObject(mTaskUUID))
+    {
+        LLInventoryObject* inventory_root = objectp->getInventoryRoot();
+        LLInventoryObject::object_list_t contents;
+        objectp->getInventoryContents(contents);
+
+        if (inventory_root)
+    LLInventoryObject::object_list_t contents;
+    object->getInventoryContents(contents);
+        {
+            reset();
+            mIsInventoryEmpty = false;
+            createFolderViews(inventory_root, contents);
+            mFolders->setEnabled(true);
+        }
+        else
+        {
+    }
+}
+
+void LLPanelObjectInventory::doToSelected(const LLSD& userdata)
+{
+    }
+    else
+    {
+        LLInventoryAction::doToSelected(&gInventory, mFolders, action);
+    }
+}
+
+// <FS:Trish> Script running state in object contents
+// Any link of the linkset
+bool LLPanelObjectInventory::canStopScripts() const
+{
+    if (!object || object->isInventoryPending() || !object->permModify())
+    {
+        return false;
+    }
+
+    LLInventoryObject::object_list_t contents;
+    object->getInventoryContents(contents);
+    for (const LLPointer<LLInventoryObject>& inventory : contents)
+    {
+        if (inventory && inventory->getType() == LLAssetType::AT_LSL_TEXT)
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+void LLPanelObjectInventory::stopScripts()
+{
+    if (!canStopScripts())
+    {
+        return;
+    }
+
+    LLViewerObject* object = gObjectList.findObject(mTaskUUID);
+    LLViewerRegion* region = object ? object->getRegion() : nullptr;
+    if (!object || !region)
+    {
+        return;
+    }
+
+    LLInventoryObject::object_list_t contents;
+    object->getInventoryContents(contents);
+    for (const LLPointer<LLInventoryObject>& inventory : contents)
+    {
+        if (!inventory || inventory->getType() != LLAssetType::AT_LSL_TEXT)
+        {
+            continue;
+        }
+
+        LLMessageSystem* msg = gMessageSystem;
+        msg->newMessageFast(_PREHASH_SetScriptRunning);
+        msg->nextBlockFast(_PREHASH_AgentData);
+        msg->addUUIDFast(_PREHASH_AgentID, gAgent.getID());
+        msg->addUUIDFast(_PREHASH_SessionID, gAgent.getSessionID());
+        msg->nextBlockFast(_PREHASH_Script);
+        msg->addUUIDFast(_PREHASH_ObjectID, mTaskUUID);
+        msg->addUUIDFast(_PREHASH_ItemID, inventory->getUUID());
+        msg->addBOOLFast(_PREHASH_Running, false);
+        msg->sendReliable(region->getHost());
+
+    }
+}
+
+void LLPanelObjectInventory::toggleScript()
+{
+    // Whole linkset view: the clicked script decides, every selected script follows in its own link
+    if (!canStopScripts() || !mFolders)
+    {
+        return;
+    }
+
+    LLFolderViewItem* selected_item = mFolders->getCurSelectedItem();
+    if (!selected_item)
+    {
+        return;
+    }
+
+    const LLFolderViewModelItemInventory* selected_inventory =
+        dynamic_cast<const LLFolderViewModelItemInventory*>(selected_item->getViewModelItem());
+    if (!selected_inventory)
+    {
+        return;
+    }
+
+    LLViewerObject* object = gObjectList.findObject(mTaskUUID);
+    LLViewerRegion* region = object ? object->getRegion() : nullptr;
+    LLInventoryObject* inventory = object ? object->getInventoryObject(selected_inventory->getUUID()) : nullptr;
+    if (!object || !region || !inventory || inventory->getType() != LLAssetType::AT_LSL_TEXT)
+    {
+        return;
+    }
+
+    bool is_running = true;
+    {
+    }
+    const bool new_running_state = !is_running;
+
+    // The context-menu label and action are based on the current item, but
+    // users expect that action to apply to every selected script in the task.
+    for (LLFolderViewItem* item : mFolders->getSelectionList())
+    {
+        const LLFolderViewModelItemInventory* selected_inventory = item ?
+            dynamic_cast<const LLFolderViewModelItemInventory*>(item->getViewModelItem()) : nullptr;
+        LLInventoryObject* selected_script = selected_inventory ?
+            object->getInventoryObject(selected_inventory->getUUID()) : nullptr;
+        if (!selected_script || selected_script->getType() != LLAssetType::AT_LSL_TEXT)
+        {
+            continue;
+        }
+
+        LLMessageSystem* msg = gMessageSystem;
+        msg->newMessageFast(_PREHASH_SetScriptRunning);
+        msg->nextBlockFast(_PREHASH_AgentData);
+        msg->addUUIDFast(_PREHASH_AgentID, gAgent.getID());
+        msg->addUUIDFast(_PREHASH_SessionID, gAgent.getSessionID());
+        msg->nextBlockFast(_PREHASH_Script);
+        msg->addUUIDFast(_PREHASH_ObjectID, mTaskUUID);
+        msg->addUUIDFast(_PREHASH_ItemID, selected_script->getUUID());
+        msg->addBOOLFast(_PREHASH_Running, new_running_state);
+        msg->sendReliable(region->getHost());
+
+    }
+}
+// </FS:Trish>
+
+void LLPanelObjectInventory::clearContents()
+{
+    mHaveInventory = false;
+    mIsInventoryEmpty = true;
+    // <FS:Trish> Script running state in object contents
+    mScriptRunningState.clear();
+    mScriptRunningRequested.clear();
+    // </FS:Trish>
+    if (LLToolDragAndDrop::getInstance() && LLToolDragAndDrop::getInstance()->getSource() == LLToolDragAndDrop::SOURCE_WORLD)
+    {
+        LLToolDragAndDrop::getInstance()->endDrag();
     // Reset the inventory model to show all folders by default
     mInventoryViewModel.getFilter().setShowFolderState(LLInventoryFilter::SHOW_ALL_FOLDERS);
 
@@ -1612,6 +1928,10 @@ void LLPanelObjectInventory::reset()
     p.view_model = &mInventoryViewModel;
     p.root = NULL;
     p.options_menu = "menu_inventory.xml";
+    // <FS:Trish> Script running state in object contents
+    // Enable label styling and suffixes (used for stopped scripts).
+    p.use_label_suffix = true;
+    // </FS:Trish>
 
     // <FS:Ansariel> Inventory specials
     p.for_inventory = true;
@@ -1654,69 +1974,6 @@ void LLPanelObjectInventory::inventoryChanged(LLViewerObject* object,
                                         void* data)
 {
     if (!object)
-        return;
-
-    //LL_INFOS() << "invetnory arrived: \n"
-    //      << " panel UUID: " << panel->mTaskUUID << "\n"
-    //      << " task  UUID: " << object->mID << LL_ENDL;
-    if (mTaskUUID == object->mID)
-    {
-        mInventoryNeedsUpdate = true;
-    }
-
-    // <FS:Ansariel> Keep legacy properties floater
-    // refresh any properties floaters that are hanging around.
-    if(inventory)
-    {
-        for (LLInventoryObject::object_list_t::const_iterator iter = inventory->begin();
-             iter != inventory->end(); )
-        {
-            LLInventoryObject* item = *iter++;
-            LLFloaterProperties* floater = LLFloaterReg::findTypedInstance<LLFloaterProperties>("properties", item->getUUID());
-            if(floater)
-            {
-                floater->refresh();
-            }
-        }
-    }
-    // </FS:Ansariel>
-}
-
-void LLPanelObjectInventory::updateInventory()
-{
-    //LL_INFOS() << "inventory arrived: \n"
-    //      << " panel UUID: " << panel->mTaskUUID << "\n"
-    //      << " task  UUID: " << object->mID << LL_ENDL;
-    // We're still interested in this task's inventory.
-    bool inventory_has_focus = mHaveInventory && mFolders && gFocusMgr.childHasKeyboardFocus(mFolders);
-
-    std::vector<LLUUID> selected_item_ids;
-    if (mHaveInventory && mFolders)
-    {
-        std::set<LLFolderViewItem*> selected_items = mFolders->getSelectionList();
-        for (LLFolderViewItem* item : selected_items)
-        {
-            selected_item_ids.push_back(static_cast<LLFolderViewModelItemInventory*>(item->getViewModelItem())->getUUID());
-        }
-    }
-
-    if (LLViewerObject* objectp = gObjectList.findObject(mTaskUUID))
-    {
-        LLInventoryObject* inventory_root = objectp->getInventoryRoot();
-        LLInventoryObject::object_list_t contents;
-        objectp->getInventoryContents(contents);
-
-        if (inventory_root)
-        {
-            reset();
-            mIsInventoryEmpty = false;
-            createFolderViews(inventory_root, contents);
-            mFolders->setEnabled(true);
-        }
-        else
-        {
-            // TODO: create an empty inventory
-            mIsInventoryEmpty = true;
         }
 
         mHaveInventory = !mIsInventoryEmpty || !objectp->isInventoryDirty();
@@ -1881,6 +2138,10 @@ void LLPanelObjectInventory::createViewsForCategory(LLInventoryObject::object_li
 
                 view->addToFolder(folder);
                 addItemID(obj->getUUID(), view);
+
+                if (obj->getType() == LLAssetType::AT_LSL_TEXT)
+                {
+                }
             }
         }
     }
@@ -2088,6 +2349,8 @@ LLFolderViewItem* LLPanelObjectInventory::getItemByID( const LLUUID& id )
 {
     auto map_it = mItemMap.find(id);
     if (map_it != mItemMap.end())
+    LLInventoryObject::object_list_t contents;
+    object->getInventoryContents(contents);
     {
         return map_it->second;
     }
@@ -2154,11 +2417,18 @@ bool LLPanelObjectInventory::isSelectionRemovable()
     }
 
     for (LLFolderViewItem* item : selection_set)
+    for (LLFolderViewItem* item : mFolders->getSelectionList())
     {
         const LLFolderViewModelItemInventory *listener = dynamic_cast<const LLFolderViewModelItemInventory*>(item->getViewModelItem());
         if (!listener || !listener->isItemRemovable() || listener->isItemInTrash())
         {
             return false;
+            continue;
+        }
+
+        LLMessageSystem* msg = gMessageSystem;
+        msg->sendReliable(region->getHost());
+
         }
     }
 
