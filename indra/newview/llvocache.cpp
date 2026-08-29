@@ -1063,7 +1063,10 @@ S32 LLVOCachePartition::cull(LLCamera &camera, bool do_occlusion)
 
     ((LLViewerOctreeGroup*)mOctree->getListener(0))->rebound();
 
-    if(LLViewerCamera::sCurCameraID != LLViewerCamera::CAMERA_WORLD)
+    // <FS:Trish>
+    // if(LLViewerCamera::sCurCameraID != LLViewerCamera::CAMERA_WORLD)
+    if(LLViewerCamera::sCurCameraID != LLViewerCamera::CAMERA_WORLD || gCubeSnapshot)
+    // </FS:Trish>
     {
         return 0; //no need for those cameras.
     }
