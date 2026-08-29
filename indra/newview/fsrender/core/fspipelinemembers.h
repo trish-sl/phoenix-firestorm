@@ -111,6 +111,21 @@ public:
     void setExposureAdaptation(LLGLSLShader* shader, F32& exp_min, F32& exp_max); // Eye adaptation controls
 
     // FSPerfShadowPointCloudFromCull: shadow receiver bounds taken once per sun shadow update from the camera cull
+    void gatherShadowReceiverBounds();
+    bool getCulledVisibleExtents(LLCamera& camera, LLVector3& min, LLVector3& max);
+    std::vector<LLVector4a> mShadowReceiverBounds;  // per group: object bounds center, size, extents min, max
+    bool mUseShadowReceiverBounds = false;
+    // FSPerfShadowMergedBatches: the untextured opaque shadow batches of every pass type in one
+    // With FSPerfShadowSinglePassAlpha the grass (FS_SHADOW_SP_GRASS) and the GLTF alpha masked casters
+    // (FS_SHADOW_SP_GLTF_MASK) are recorded too.
+                           FS_SHADOW_SP_MATERIAL_MASK, FS_SHADOW_SP_GRASS, FS_SHADOW_SP_GLTF_MASK,
+                           FS_SHADOW_SP_KINDS };
+    // once over the union cull; each cascade then only takes its groups' draw infos and marks its drawables
+    bool                    mFSShadowSharedSort = false;    // the sun cascade loop uses the shared sort
+    void fsShadowSharedSortBegin(LLCamera& camera, LLCullResult& union_result);
+    void fsShadowSharedSortCascade(LLCamera& camera, LLCullResult& result);
+    void fsShadowSharedSortEnd();
+    // FSPerfParallelShadowCull (fsparallelcull.cpp): the sun cascade loop sets every cascade up and
 
     bool postSortBuildRenderMapParallel(LLCamera& camera); // FSPerfParallelPostSort
 
@@ -118,11 +133,31 @@ public:
 
 
     // Reflection probe faces share two sun cascades fitted around the probe instead of
+    // culling and rendering their own pair for each of the 12 faces. Returns false to use the normal path.
+    bool generateProbeSunShadow(LLCamera& camera, const LLVector3& light_dir, const LLPlane& shadow_near_clip,
+                                const glm::mat4& inv_view, glm::mat4* view, glm::mat4* proj);
+    struct ProbeShadowCache
+    {
+        bool mValid = false;
+        LLVector3 mEye;
+        LLVector3 mLightDir;
+        U32 mShadowTex[2] = { 0, 0 };
+        U32 mShadowWidth = 0;
+        U32 mCasterTypes = 0; // caster render types enabled (dynamic probes add avatars, the default probe has no objects)
+        F32 mTime = 0.f;
+        LLVector4 mClipPlanes;
+        glm::mat4 mView[2];
+        glm::mat4 mProj[2];
+    };
+    ProbeShadowCache mProbeShadowCache;
 
     // FSRenderVolumetricFog: the drawables of the local lights near the camera (mNearbyLights), nearest first
 
     const LLDrawable::ordered_drawable_set_t& getLights() const { return mLights; } // probe light signatures
 
+    // culled (0 = no limit), see RenderShadowMinCasterTexels
+    static F32              sShadowMinCasterSize;
+    static bool             isShadowCasterTooSmall(LLSpatialGroup* group, F32 min_size);
 
     // The scene before the post-water alpha pass, colour and depth together, for the
     void fsStageScreenSpaceReflections();
@@ -136,11 +171,34 @@ public:
     void renderSpotVolumetrics();
     // Dust motes in the sunbeams and projector cones (FSRenderDustMotes). The two
 
+    // What an avatars only snapshot includes besides avatars and attachments, read from
+
     // Weighted blended order-independent transparency (the hybrid OIT's fringe, FSRenderAlphaVBOIT). One target,
 
     // FSRenderAlphaGlassScattering (McGuire and Mara 2016): with it, mWBOITTarget's second attachment is
 
     // Coloured shadows (FSRenderColoredShadows). Sun cascades 0-1 each get an RGBA8
+    // Shadow performance
+    static bool             isBeyondAvatarShadowDistance(const LLVOAvatar* avatar);
+    static bool             fsShadowSkipsAvatar(const LLVOAvatar* avatar); // FSRenderAvatarShadowCascades
+    U32                     mShadowFrame = 0;               // main view shadow updates so far
+    bool                    mFarCascadeValid[4] = {};       // the map holds a render the throttle can reuse
+    U32                     mFarCascadeTex[4] = {};         // ...in this depth texture
+    F32                     mFarCascadeClip[4] = {};        // split distances the far maps were rendered for
+    LLVector3               mFarCascadeEye;                 // camera and sun at the last forced update
+    LLVector3               mFarCascadeAt;
+    LLVector3               mFarCascadeLight;
+    struct SpotShadowState
+    {
+        const LLDrawable*   mLight = nullptr;               // identity only, never dereferenced
+        LLVector3           mCenter;
+        LLQuaternion        mRotation;
+        LLVector3           mScale;
+        LLVector3           mParams;
+        F32                 mRadius = 0.f;
+        U32                 mTex = 0;
+        U32                 mFrame = 0;
+        bool                mValid = false;
 
     // Projector shadow slots past the first two. Slots 0 and 1 keep the stock path
 

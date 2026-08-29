@@ -30,6 +30,25 @@
 #include "fsrender/core/pipeline_internal.h"
 #include "fsrender/shadows/pipeline_shadows_internal.h"
 
+// <FS:Trish> FSPerfShadowSharedStateSort
+//
+// In RenderShadowCullMode 1 the sun cascades share one octree cull (the union). Each cascade then took
+// the union groups in its own frustum (bucketShadowCull) and ran a full stateSort over them: rebuilding
+// meshes and geometry, the priority rebuild queue, the delayed mesh rebuilds, and walking every group's
+// draw map into its render map. The rebuilds only find work the first time a group is seen, and a
+// group's draw map walk gives the same draw infos in every cascade, so three cascades did most of this
+// three times.
+// With the option on, fsShadowSharedSortBegin does the rebuild work once over the union, right after
+// the union cull, and keeps each union group's draw infos (what postSort's render map loop would push
+// for it) in one list. Each cascade then only:
+//  - takes the union groups in its frustum, with the same tests as bucketShadowCull, and appends their
+//    kept draw infos to its render map (fs_bucket_shared_shadow_cull): the render map stateSort built;
+//  - marks its groups visible for its camera, marks the drawables of its drawable groups (avatars,
+//    terrain, trees) visible into its cull and puts their faces in the face pools, as stateSort did
+// Everything after that (the static cache, single pass recording, alpha and rigged casters, the avatar
+// cascade and distance limits) reads the same render map and face pools as before. The draw infos are
+// kept as raw pointers for the sun cascade loop only: nothing in the loop rebuilds a group once the
+// shared sort ran, and fsShadowSharedSortEnd empties the list at its end.
 // (FSSharedShadowGroup: pipeline_shadows_internal.h, with the lists fs_bucket_shared_shadow_cull reads)
 std::vector<FSSharedShadowGroup> sFSSharedShadowGroups;    // the union's live visible groups, in cull order
 fs_postsort_infos_t              sFSSharedShadowInfos;     // (pass, draw info) of each, group after group
@@ -38,6 +57,7 @@ U64 sFSSharedShadowStatCascades = 0;
 U64 sFSSharedShadowStatCascadeInfos = 0;
 namespace
 {
+    std::vector<U32>                 sFSSharedShadowChunkCounts; // draw infos per group, filled by the chunk jobs
 
     // FSPerfShadowBatchStats
     U64 sFSSharedShadowStatUpdates = 0;

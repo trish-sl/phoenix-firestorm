@@ -30,6 +30,18 @@
 #include "fsrender/core/pipeline_internal.h"
 
 // </FS:Ansariel>
+// Avatars and animesh past FSRenderAvatarShadowDistance from the camera cast no shadow
+//static
+bool LLPipeline::isBeyondAvatarShadowDistance(const LLVOAvatar* avatar)
+{
+    static LLCachedControl<F32> avatar_shadow_distance(gSavedSettings, "FSRenderAvatarShadowDistance", 0.f);
+    const F32 max_dist = avatar_shadow_distance;
+    if (max_dist <= 0.f || !avatar || avatar->isSelf())
+    {
+        return false;
+    }
+}
+
 void fs_check_avatar_only_session()
 void fs_end_avatar_only_session(bool restore)
         fsDrawScreenTriangle(mScreenTriangleVB);

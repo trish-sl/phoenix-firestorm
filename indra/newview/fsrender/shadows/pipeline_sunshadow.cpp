@@ -742,10 +742,30 @@ void LLPipeline::generateSunShadow(LLCamera& camera)
     // split range it was rendered for; only its eye space matrix follows the camera. Moving or
     // turning the camera, or the sun moving, renders them all at once.
     bool (&skip_cascade)[4] = f.skip_cascade; // all false: FSSunShadowFrame
+    if (!gCubeSnapshot)
+    {
+        static LLCachedControl<U32> far_cascade_interval(gSavedSettings, "FSRenderShadowFarCascadeInterval", 1);
         ++mShadowFrame;
 
         // a FOV or aspect change moves the splits and frustum, and tiled snapshots render sub-frusta
         // FSRenderMovingShadowHold: a held map is used for as long as the view's slice of it still fits inside it
+        if (force)
+        {
+            mFarCascadeEye = camera.getOrigin();
+            mFarCascadeAt = camera.getAtAxis();
+            mFarCascadeLight = lightDir;
+        }
+        else
+        {
+            for (U32 j = 2; j < 4; ++j)
+            {
+                const U32 period = j == 2 ? interval : interval * 2;
+                const U32 phase = j == 2 ? 0 : 1;
+                const bool due = (mShadowFrame % period) == phase;
+                skip_cascade[j] = !due && (S32)j <= RenderShadowSplits && mFarCascadeValid[j] &&
+                                  mFarCascadeTex[j] == mRT->shadow[j].getDepth();
+            }
+            // FSRenderMovingShadowHold: a held map must still hold this frame's view, or all render now.
         }
 
         // The last held map ends the sun shadows where the range ended when it was drawn (shadow_clip.w is
@@ -985,6 +1005,7 @@ void LLPipeline::fsShadowSunCascades(FSSunShadowFrame& f)
         f.union_result = &sUnionShadowResult;
             fsShadowCascade(f, j);  // render-architecture 1c: the loop body, one cascade
         }
+        fsShadowSharedSortEnd(); // <FS:Trish/> FSPerfShadowSharedStateSort: its draw info list is for this loop only
 
 }
 
@@ -1809,6 +1830,18 @@ void LLPipeline::fsShadowProjectors(FSSunShadowFrame& f)
 
 
 // <FS:Trish> Probe capture sun shadows: cascades fitted to the cube around the probe, valid for every face
+// A cube face camera has a 90 degree FOV, so anything a face sees closer than view depth d lies in the
+// axis aligned cube of half size d around the probe. Fitting each cascade to that cube instead of one
+// face's frustum makes the shadow maps valid for every face of the probe; each face only needs its own
+// shadow matrix (it includes the face's inverse view). The split distances are made face independent
+// for the same reason. Probe shadows are low resolution and blurred, so the looser ortho fit doesn't show.
+bool LLPipeline::generateProbeSunShadow(LLCamera& camera, const LLVector3& light_dir, const LLPlane& shadow_near_clip,
+                                        const glm::mat4& inv_view, glm::mat4* view, glm::mat4* proj)
+{
+    static LLCachedControl<bool> shared_probe_shadows(gSavedSettings, "RenderReflectionProbeSharedShadows", false);
+    if (!shared_probe_shadows || mRT != &mAuxillaryRT || !mRT->shadow[0].isComplete() || !mRT->shadow[1].isComplete())
+    {
+        mProbeShadowCache.mValid = false; // the per-face path draws into these maps with its own matrices
         return false;
     }
 

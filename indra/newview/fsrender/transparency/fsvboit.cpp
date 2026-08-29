@@ -50,6 +50,12 @@
         }
 
         // the warp set up on a unit LLRender doesn't track, its own active unit put back after
+        const F32 split = llmax((F32)split_setting, 0.f);
+        LLVector4a cam;
+        cam.load3(origin.mV);
+        for (LLCullResult::sg_iterator i = begin; i != end; ++i)
+        {
+            LLSpatialGroup* group = *i;
             LLSpatialBridge* bridge = group->getSpatialPartition()->asBridge();
             const LLVector4a* ext = bridge ? bridge->getSpatialExtents() : group->getExtents();
             if (split > 0.f)

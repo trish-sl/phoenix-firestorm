@@ -31,18 +31,39 @@ out vec4 frag_color;
 // Inputs
 in vec2 vary_fragcoord;
 
-vec4 getPosition(vec2 pos_screen);
+// See sunLightF.glsl: non-zero for a projector slot no shadow-casting spot light occupies.
+uniform ivec2 spot_shadow_inactive;
+
+vec4 getPositionWithDepth(vec2 pos_screen, float depth);
+float getDepth(vec2 pos_screen);
+bool isFarDepth(float d);
 vec4 getNorm(vec2 pos_screen);
 
 float sampleDirectionalShadow(vec3 shadow_pos, vec3 norm, vec2 pos_screen);
 float sampleSpotShadow(vec3 shadow_pos, vec3 norm, int index, vec2 pos_screen);
 float calcAmbientOcclusion(vec4 pos, vec3 norm, vec2 pos_screen);
+uniform int sun_up_factor;
+// </FS:Trish>
 
 void main()
 {
     vec2 pos_screen = vary_fragcoord.xy;
-    vec4 pos  = getPosition(pos_screen);
-    vec4 norm = getNorm(pos_screen);
+    float depth = getDepth(pos_screen);
+
+    // Sky: the shadow terms are already fully lit beyond the last split, and the lighting pass
+    // never reads the occlusion of a sky fragment -- so the eight SSAO taps are spent on nothing.
+    // The blur rejects sky samples by plane distance, so neighbours do not see the difference.
+    if (isFarDepth(depth))
+    {
+        frag_color = vec4(1.0);
+        return;
+    }
+
+    vec4 pos  = getPositionWithDepth(pos_screen, depth);
+    // <FS:Trish> The shading and the geometric normal from one fetch of the normal attachment, not
+    // one for getNorm and one per getGeoNorm below
+    //vec4 norm = getNorm(pos_screen);
+    vec3 fs_geo_norm;
 
     vec4 col;
     col.r = sampleDirectionalShadow(pos.xyz, norm.xyz, pos_screen);

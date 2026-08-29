@@ -16,7 +16,9 @@
 #include "fsrender/shadows/fsshadowdepthfit.h"
 #include "fsrender/core/fsdrawutil.h" // render-architecture: fsDrawScreenTriangle
 #include "fsrender/core/fsgpu.h"
+    constexpr S32 BLOCK = 16;               // texels per side one output texel covers (FS_FIT_BLOCK in the shader)
     FSGPUFence sFence;
+    F32 sResult[2] = { 0.f, 0.f };   // nearest, farthest: the RG32F texel as it is stored
     FSGPUBuffer sPBO;               // main thread; the GL thread reads it by the name gl_poll is given
     // The read back buffer mapped for good (OpenGL 4.4), so the result is read from memory once the fence has passed.
     // glGetBufferSubData waited on the AMD driver's own worker threads, up to 8 s at a time when they were busy,
@@ -34,3 +36,8 @@
             glDeleteBuffers(1, &sMapBuffer);
         fsDrawScreenTriangle(screen_triangle);
         if (!sLevels.empty() || sPBO.isAllocated() || sHave)
+    // target is still bound, so glReadPixels reads it. In the texture's own format (RG, float): read
+    // as RGBA it needs a format conversion, which a driver may do outside the plain asynchronous copy
+    // path, by waiting for the GPU to finish all the work before it (a GPU left idle shows up in the
+    // "shadow depth fit" GPU zone: 1.5 to 2.5 ms on an AMD RX 7900 XTX, 0.14 ms on NVIDIA).
+        glReadPixels(0, 0, 1, 1, GL_RG, GL_FLOAT, nullptr);

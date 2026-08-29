@@ -13,3 +13,7 @@
  * License along with this library; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  *
+extern LLGLSLShader gFSShadowSPTreeProgram;                 // treeShadowV / treeShadowSkinnedV, material alpha masks, grass
+// pbrShadowAlphaMaskV, GLTF alpha masked casters (FSPerfShadowSinglePassAlpha). Optional: when it fails to
+// build, those casters keep their per cascade passes and the rest of the single pass still runs.
+extern LLGLSLShader gFSShadowSPGLTFAlphaMaskProgram;

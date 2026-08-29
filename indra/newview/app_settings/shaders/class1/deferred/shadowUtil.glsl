@@ -74,6 +74,10 @@ float pcfShadow(sampler2DShadow shadowMap, vec3 norm, vec4 stc, float bias_mul, 
         return texture(shadowMap, stc.xyz);
     }
     vec2 grad = fsReceiverDepthSlope(pm, pos, norm, fsSunDepthPerUV(pm)); // <FS:Trish/> receiver plane bias of the taps
+    // Each map's own size: the far cascades can be smaller than the near ones
+    vec2 res = vec2(textureSize(shadowMap, 0));
+    vec2 texel = 1.0 / res;
+#endif
 #else
     return 1.0;
 #endif

@@ -19,3 +19,7 @@
 #include "fsrender/gpudriven/fsgpudrivenlegacy.h"
 #include "fsrender/gpudriven/fsgpudrivenpbr.h"
 #include "fsrender/shadows/fsshadowsinglepass.h"
+void fsGDDShadowAlphaCollectSP(U32 kind, std::vector<LLPipeline::FSShadowSPEntry>& list, F32 fixed_cutoff)
+        if (!collect(kind, list[i].mParams, list[i].mMask, fixed_cutoff))
+            default:                        return single_pass ? (gFSShadowSPGLTFAlphaMaskProgram.isComplete() ? &gFSShadowSPGLTFAlphaMaskProgram : nullptr) :
+                                                   &gDeferredShadowGLTFAlphaMaskProgram;

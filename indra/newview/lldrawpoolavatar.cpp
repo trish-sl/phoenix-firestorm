@@ -386,6 +386,13 @@ void LLDrawPoolAvatar::renderShadow(S32 pass)
         return;
     }
 
+    // <FS:Trish> Avatars far from the camera cast no shadow
+    if (LLPipeline::isBeyondAvatarShadowDistance(avatarp))
+    {
+        return;
+    }
+    // </FS:Trish>
+
     LLVOAvatar::AvatarOverallAppearance oa = avatarp->getOverallAppearance();
     bool impostor = !LLPipeline::sImpostorRender && avatarp->isImpostor();
     // no shadows if the shadows are causing this avatar to breach the limit.
@@ -394,6 +401,20 @@ void LLDrawPoolAvatar::renderShadow(S32 pass)
         // No shadows for impostored (including jellydolled) or invisible avs.
         return;
     }
+
+    // <FS:Trish> RenderAvatarShadowDetail
+    // Optionally skip the costlier avatar shadow passes (alpha blend is the most
+    // expensive and least visually important; alpha mask next). Default 2 = full.
+    static LLCachedControl<S32> avatar_shadow_detail(gSavedSettings, "RenderAvatarShadowDetail", 2);
+    if (pass == SHADOW_PASS_AVATAR_ALPHA_BLEND && avatar_shadow_detail() < 2)
+    {
+        return;
+    }
+    if (pass == SHADOW_PASS_AVATAR_ALPHA_MASK && avatar_shadow_detail() < 1)
+    {
+        return;
+    }
+    // </FS:Trish>
 
     LLDrawPoolAvatar::sShadowPass = pass;
 
