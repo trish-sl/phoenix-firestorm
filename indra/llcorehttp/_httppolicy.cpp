@@ -401,11 +401,31 @@ bool HttpPolicy::stageAfterCompletion(const HttpOpRequest::ptr_t &op)
     // This op is done, finalize it delivering it to the reply queue...
     if (! op->mStatus)
     {
-        LL_WARNS(LOG_CORE) << "HTTP request " << op->getHandle()
-                           << " failed after " << op->mPolicyRetries
-                           << " retries.  Reason:  " << op->mStatus.toString()
-                           << " (" << op->mStatus.toTerseString() << ")"
-                           << LL_ENDL;
+        // <FS:Trish> HTTP 304 Not Modified is logged as debug, not as a failure
+        //LL_WARNS(LOG_CORE) << "HTTP request " << op->getHandle()
+        //                   << " failed after " << op->mPolicyRetries
+        //                   << " retries.  Reason:  " << op->mStatus.toString()
+        //                   << " (" << op->mStatus.toTerseString() << ")"
+        //                   << LL_ENDL;
+        if (op->mStatus.getType() == HTTP_NOT_MODIFIED)
+        {
+            LL_DEBUGS(LOG_CORE) << "HTTP request " << op->getHandle()
+                                << " returned Not Modified after " << op->mPolicyRetries
+                                << " retries."
+                                << LL_ENDL;
+        }
+        // A timeout the request expects (the event queue long poll) is not a failure
+        {
+            LL_DEBUGS(LOG_CORE) << "HTTP request " << op->getHandle()
+        else
+        {
+            LL_WARNS(LOG_CORE) << "HTTP request " << op->getHandle()
+                               << " failed after " << op->mPolicyRetries
+                               << " retries.  Reason:  " << op->mStatus.toString()
+                               << " (" << op->mStatus.toTerseString() << ")"
+                               << LL_ENDL;
+        }
+        // </FS:Trish>
     }
     else if (op->mPolicyRetries)
     {

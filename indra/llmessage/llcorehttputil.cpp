@@ -275,11 +275,32 @@ void HttpCoroHandler::onCompleted(LLCore::HttpHandle handle, LLCore::HttpRespons
         result = LLSD::emptyMap();
         LLCore::HttpStatus::type_enum_t errType = status.getType();
 
-        LL_WARNS("CoreHTTP")
-            << "Possible failure [" << status.toTerseString() << "] cannot "<< response->getRequestMethod()
-            << " url '" << response->getRequestURL()
-            << "' because " << status.toString()
-            << LL_ENDL;
+        // <FS:Trish> HTTP 304 Not Modified is logged as debug, not as a failure
+        //LL_WARNS("CoreHTTP")
+        //    << "Possible failure [" << status.toTerseString() << "] cannot "<< response->getRequestMethod()
+        //    << " url '" << response->getRequestURL()
+        //    << "' because " << status.toString()
+        //    << LL_ENDL;
+        if (status.getType() == HTTP_NOT_MODIFIED)
+        {
+            LL_DEBUGS("CoreHTTP")
+                << "HTTP 304 Not Modified for " << response->getRequestMethod()
+                << " url '" << response->getRequestURL() << "'"
+                << LL_ENDL;
+        }
+        // A timeout the request expects (the event queue long poll) is not a failure
+                << " url '" << response->getRequestURL() << "'"
+                << LL_ENDL;
+        }
+        else
+        {
+            // No query in the log: a signed download URL carries a short-lived key there
+            LL_WARNS("CoreHTTP")
+                << "Possible failure [" << status.toTerseString() << "] cannot "<< response->getRequestMethod()
+                << "' because " << status.toString()
+                << LL_ENDL;
+        }
+        // </FS:Trish>
         if ((errType >= 400) && (errType < 500))
         {
             LLSD body = this->parseBody(response, parseSuccess);
