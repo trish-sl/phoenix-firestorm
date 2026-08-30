@@ -9257,6 +9257,14 @@ void LLVOAvatar::sitOnObject(LLViewerObject *sit_object)
     {
         return;
     }
+    // <FS:Trish>
+    if (sit_object->mDrawable.isNull())
+    {
+        // Seat has no drawable (delayed creation or already dead); the
+        // render-relative sit transform can't be computed against it.
+        return;
+    }
+    // </FS:Trish>
     LLQuaternion inv_obj_rot = ~sit_object->getRenderRotation();
     LLVector3 obj_pos = sit_object->getRenderPosition();
 
