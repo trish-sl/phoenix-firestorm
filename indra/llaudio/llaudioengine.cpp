@@ -462,7 +462,10 @@ void LLAudioEngine::idle()
     {
         if (mBuffers[i])
         {
-            if (!mBuffers[i]->mInUse && mBuffers[i]->mLastUseTimer.getElapsedTimeF32() > 30.f)
+            // <FS:Trish> Pinned buffers are never flushed (from Roger Luedecke)
+            //if (!mBuffers[i]->mInUse && mBuffers[i]->mLastUseTimer.getElapsedTimeF32() > 30.f)
+            if (!mBuffers[i]->mInUse && !mBuffers[i]->isPinned() && mBuffers[i]->mLastUseTimer.getElapsedTimeF32() > 30.f)
+            // </FS:Trish>
             {
                 //LL_INFOS() << "Flushing unused buffer!" << LL_ENDL;
                 mBuffers[i]->mAudioDatap->mBufferp = NULL;
@@ -563,7 +566,10 @@ LLAudioBuffer * LLAudioEngine::getFreeBuffer()
     {
         if (mBuffers[i])
         {
-            if (!mBuffers[i]->mInUse)
+            // <FS:Trish> Pinned buffers are never reused (from Roger Luedecke)
+            //if (!mBuffers[i]->mInUse)
+            if (!mBuffers[i]->mInUse && !mBuffers[i]->isPinned())
+            // </FS:Trish>
             {
                 if (mBuffers[i]->mLastUseTimer.getElapsedTimeF32() > max_age)
                 {
@@ -656,7 +662,10 @@ void LLAudioEngine::cleanupBuffer(LLAudioBuffer *bufferp)
 }
 
 
-bool LLAudioEngine::preloadSound(const LLUUID &uuid)
+// <FS:Trish> Pin preloaded UI sounds in memory (from Roger Luedecke)
+//bool LLAudioEngine::preloadSound(const LLUUID &uuid)
+bool LLAudioEngine::preloadSound(const LLUUID &uuid, bool pin_buffer)
+// </FS:Trish>
 {
     LL_DEBUGS("AudioEngine")<<"( "<<uuid<<" )"<<LL_ENDL;
 
@@ -665,8 +674,28 @@ bool LLAudioEngine::preloadSound(const LLUUID &uuid)
         return false;
     // </FS:ND>
 
-    getAudioData(uuid); // We don't care about the return value, this is just to make sure
-                                    // that we have an entry, which will mean that the audio engine knows about this
+    // <FS:Trish> Pin preloaded UI sounds in memory (from Roger Luedecke)
+    //getAudioData(uuid); // We don't care about the return value, this is just to make sure
+    //                                // that we have an entry, which will mean that the audio engine knows about this
+    LLAudioData *adp = getAudioData(uuid);
+    if (!adp)
+        return false;
+
+    if (pin_buffer)
+    {
+        adp->setPinned(true);
+    }
+
+    if (adp->hasDecodedData() && !adp->getBuffer())
+    {
+        adp->load();
+        if (adp->getBuffer() && pin_buffer)
+        {
+            adp->getBuffer()->setPinned(true);
+        }
+        return true;
+    }
+    // </FS:Trish>
 
     if (LLAudioDecodeMgr::getInstance()->addDecodeRequest(uuid))
     {

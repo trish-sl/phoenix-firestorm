@@ -767,6 +767,16 @@ bool tryFinishAudio(const LLUUID &decode_id, LLPointer<LLVorbisDecodeState> deco
     if (valid)
     {
         adp->setHasWAVLoadFailed(false);
+        // <FS:Trish> Pin preloaded UI sounds in memory (from Roger Luedecke)
+        if (adp->isPinned() && !adp->getBuffer())
+        {
+            adp->load();
+            if (adp->getBuffer())
+            {
+                adp->getBuffer()->setPinned(true);
+            }
+        }
+        // </FS:Trish>
     }
 
     return true;

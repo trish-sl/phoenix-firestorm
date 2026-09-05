@@ -57,7 +57,10 @@ const F32 DEFAULT_MIN_DISTANCE = 2.0f;
 #define LL_MAX_AUDIO_CHANNELS 30
 // <FS:Ansariel> FIRE-4276: Increase number of audio buffers
 //#define LL_MAX_AUDIO_BUFFERS 40   // Some extra for preloading, maybe?
-#define LL_MAX_AUDIO_BUFFERS 60
+// <FS:Trish> Pinned UI sounds (from Roger Luedecke)
+//#define LL_MAX_AUDIO_BUFFERS 60
+#define LL_MAX_AUDIO_BUFFERS 100 // Extra headroom for Firestorm's additional pinned UI sounds
+// </FS:Trish>
 // </FS:Ansariel>
 
 class LLAudioSource;
@@ -153,7 +156,10 @@ public:
     // NaCl End
     void triggerSound(SoundData& soundData);
 
-    bool preloadSound(const LLUUID &id);
+    // <FS:Trish> Pinned UI sounds (from Roger Luedecke)
+    //bool preloadSound(const LLUUID &id);
+    bool preloadSound(const LLUUID &id, bool pin_buffer = false);
+    // </FS:Trish>
 
     void addAudioSource(LLAudioSource *asp);
     void cleanupAudioSource(LLAudioSource *asp);
@@ -512,6 +518,8 @@ public:
     virtual bool loadWAV(const std::string& filename) = 0;
     virtual U32 getLength() = 0;
 
+    bool isPinned() const { return mPinned; }
+    // </FS:Trish>
     friend class LLAudioEngine;
     friend class LLAudioChannel;
     friend class LLAudioData;
@@ -520,6 +528,17 @@ protected:
     LLAudioData *mAudioDatap;
     LLFrameTimer mLastUseTimer;
 };
+
+// <FS:Trish> Pinned UI sounds (from Roger Luedecke)
+inline void LLAudioData::setPinned(const bool pinned)
+{
+    mPinned = pinned;
+    if (mBufferp)
+    {
+        mBufferp->setPinned(pinned);
+    }
+}
+// </FS:Trish>
 
 struct SoundData
 {
