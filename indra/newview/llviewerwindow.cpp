@@ -27,6 +27,8 @@
 #include "llviewerprecompiledheaders.h"
 #include "llviewerwindow.h"
 #include "fsrender/lighting/fsmirrorplanar.h" // <FS:Trish/>
+#include "fsnativepopout.h"
+// </FS:Trish>
 
 
 // system library includes
@@ -2748,6 +2750,10 @@ void LLViewerWindow::initWorldUI()
 // Destroy the UI
 void LLViewerWindow::shutdownViews()
 {
+    // <FS:Trish>
+    FSNativePopout::shutdown();
+    // </FS:Trish>
+
     // clean up warning logger
     RecordToChatConsole::getInstance()->stopRecorder();
     LL_INFOS() << "Warning logger is cleaned." << LL_ENDL ;
@@ -3456,6 +3462,13 @@ bool LLViewerWindow::handleKey(KEY key, MASK mask)
         LLViewerEventRecorder::instance().logKeyEvent(key,mask);
         return true;
     }
+
+    // <FS:Trish>
+    if (FSNativePopout::handleKey(key, mask, gKeyboard->getKeyRepeated(key)))
+    {
+        return true;
+    }
+    // </FS:Trish>
 
     LLFocusableElement* keyboard_focus = gFocusMgr.getKeyboardFocus();
 
@@ -7283,6 +7296,10 @@ void LLViewerWindow::dumpState()
 
 void LLViewerWindow::stopGL()
 {
+    // <FS:Trish>
+    FSNativePopout::reset();
+    // </FS:Trish>
+
     //Note: --bao
     //if not necessary, do not change the order of the function calls in this function.
     //if change something, make sure it will not break anything.

@@ -36,6 +36,8 @@
 #include "fsrender/avatars/fsavatartribudget.h" // <FS:Trish/> FSRenderAvatarTriangleBudget
 #include "fsrender/debug/fsgpuworkdiag.h" // <FS:Trish/> FSDiagnosticsGPUWork
 // <FS:Trish> Native desktop pop-out windows for floaters
+#include "fsnativepopout.h"
+// </FS:Trish>
 
 // Viewer includes
 #include "llversioninfo.h"
@@ -1905,6 +1907,9 @@ bool LLAppViewer::doFrame()
                 gGLActive = true;
 
                 display();
+                // <FS:Trish> Native desktop pop-out windows for floaters
+                FSNativePopout::draw();
+                // </FS:Trish>
 
                 if (LLStartUp::getStartupState() == STATE_STARTED) // <FS:Beq/> FIRE-34590 - Bugsplat caused by updating maps before world is loaded.
                 {
@@ -2130,6 +2135,9 @@ void LLAppViewer::flushLFSIO()
 
 bool LLAppViewer::cleanup()
 {
+    FSNativePopout::shutdown();
+    // </FS:Trish>
+
 #if LL_VELOPACK
     // Apply any pending Velopack update before shutdown
     if (velopack_is_update_pending())
@@ -5403,6 +5411,10 @@ void LLAppViewer::fastQuit(S32 error_code)
 
 void LLAppViewer::requestQuit()
 {
+    // <FS:Trish> Native desktop pop-out windows for floaters
+    // Include detached document editors in the normal unsaved-change checks.
+    FSNativePopout::reset();
+    // </FS:Trish>
     LL_INFOS() << "requestQuit" << LL_ENDL;
 
     LLViewerRegion* region = gAgent.getRegion();
@@ -6647,6 +6659,12 @@ void LLAppViewer::idle()
         gEventNotifier.update();
 
         gIdleCallbacks.callFunctions();
+        // <FS:Trish> Native desktop pop-out windows for floaters
+        if (gViewerWindow)
+        {
+            FSNativePopout::update(gViewerWindow->getWindow()->getFullscreen(), gViewerWindow->getDisplayScale());
+        }
+        // </FS:Trish>
         gInventory.idleNotifyObservers();
         LLAvatarTracker::instance().idleNotifyObservers();
     }
