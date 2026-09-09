@@ -270,6 +270,12 @@ S32 LLVOVolume::fsUnpackTerseTE(LLMessageSystem* mesgsys, U32 block_num, S32 tex
 }
 
 // FSMeshLODRebuild
+    mSculptChanged = true;
+    if (mDrawable.notNull())
+    {
+        gPipeline.markRebuild(mDrawable, LLDrawable::REBUILD_GEOMETRY);
+    }
+}
 
 // LL #1173: see LLVOVolume::updateReflectionProbePtr, which calls this
 void LLVOVolume::fsUpdateReflectionProbePtr()
