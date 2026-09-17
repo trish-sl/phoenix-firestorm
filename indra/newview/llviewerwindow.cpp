@@ -6469,13 +6469,25 @@ bool LLViewerWindow::rawSnapshot(LLImageRaw *raw, S32 image_width, S32 image_hei
     if (!keep_window_aspect || (image_width > window_width) || (image_height > window_height))
     {
         if ((image_width <= gGLManager.mGLMaxTextureSize && image_height <= gGLManager.mGLMaxTextureSize) &&
-            (image_width > window_width || image_height > window_height) && LLPipeline::sRenderDeferred && !show_ui)
-        {
-            // <FS:Ansariel> FIRE-15667: 24bit depth maps
-            //U32 color_fmt = type == LLSnapshotModel::SNAPSHOT_TYPE_DEPTH ? GL_DEPTH_COMPONENT : GL_RGBA;
-            U32 color_fmt = (type == LLSnapshotModel::SNAPSHOT_TYPE_DEPTH || type == LLSnapshotModel::SNAPSHOT_TYPE_DEPTH24) ? GL_DEPTH_COMPONENT : GL_RGBA;
-            // </FS:Ansariel>
-            if (scratch_space.allocate(image_width, image_height, color_fmt, true))
+            // U32 color_fmt = (type == LLSnapshotModel::SNAPSHOT_TYPE_DEPTH || type == LLSnapshotModel::SNAPSHOT_TYPE_DEPTH24) ? GL_DEPTH_COMPONENT : GL_RGBA;
+            // // </FS:Ansariel>
+            // if (scratch_space.allocate(image_width, image_height, color_fmt, true))
+            // GL_RGBA8, not GL_RGBA, and not GL_DEPTH_COMPONENT for the depth layers.
+            //
+            // Storage is immutable, so this format reaches glTexStorage2D, which only accepts
+            // sized ones -- an unsized format comes back GL_INVALID_ENUM and the target fails to
+            // allocate. That failure is silent here: the block below is simply skipped, the
+            // screen buffers are never widened to the requested size, and the snapshot drops to
+            // the tiled path underneath, where the whole post chain runs once per window-sized
+            // tile. Bloom, chromatic aberration, vignette and DoF are then computed against a
+            // tile rather than the frame, which is visible as each effect restarting at the tile
+            // seams past the first.
+            //
+            // The depth layers ask for depth through the `true` below, which allocates the real
+            // (sized) depth attachment that the GL_DEPTH_COMPONENT readback further down reads.
+            // This is the colour attachment, and it needs a colour format whatever the layer is.
+            if (scratch_space.allocate(image_width, image_height, GL_RGBA8, true))
+            // </FS:Trish>
             {
                 original_width = (S32)gPipeline.mRT->width;
                 original_height = (S32)gPipeline.mRT->height;
@@ -6515,6 +6527,7 @@ bool LLViewerWindow::rawSnapshot(LLImageRaw *raw, S32 image_width, S32 image_hei
             snapshot_width  = (S32)(ratio * image_width) ;
             snapshot_height = (S32)(ratio * image_height) ;
             scale_factor = llmax(1.0f, 1.0f / ratio) ;
+
             FSViewerWindow::warnTiledSnapshot(scale_factor, image_width, image_height); // <FS:Trish/> tiled fallback notice
         }
     }
@@ -6792,8 +6805,15 @@ bool LLViewerWindow::simpleSnapshot(LLImageRaw* raw, S32 image_width, S32 image_
     S32 original_height = LLPipeline::sRenderDeferred ? (S32)gPipeline.mRT->height : gViewerWindow->getWorldViewHeightRaw();
 
     LLRenderTarget scratch_space;
-    U32 color_fmt = GL_RGBA;
-    if (scratch_space.allocate(image_width, image_height, color_fmt, true))
+    // <FS:Trish>
+    // U32 color_fmt = GL_RGBA;
+    // if (scratch_space.allocate(image_width, image_height, color_fmt, true))
+    // Sized format, for the reason spelled out in rawSnapshot: immutable storage means
+    // glTexStorage2D sees this, and it rejects unsized formats. There is no tiled fallback on
+    // this path -- a failure here means the screen buffers are never resized and the readback
+    // below pulls image_width x image_height out of window-sized ones.
+    if (scratch_space.allocate(image_width, image_height, GL_RGBA8, true))
+    // </FS:Trish>
     {
         if (gPipeline.allocateScreenBuffer(image_width, image_height))
         {
