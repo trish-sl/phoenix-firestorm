@@ -161,15 +161,26 @@ inline F64 llabs(const F64 a)
     return F64(std::fabs(a));
 }
 
-constexpr S32 lltrunc(F32 f)
+// <FS:Trish> Simplify lltrunc (bb95096a257)
+//constexpr S32 lltrunc(F32 f)
+//{
+    //return narrow(f);
+//}
+//
+//constexpr S32 lltrunc(F64 f)
+//{
+    //return narrow(f);
+//}
+inline S32 lltrunc(F32 f)
 {
-    return narrow(f);
+    return (S32)std::trunc(f);
 }
 
-constexpr S32 lltrunc(F64 f)
+inline S32 lltrunc(F64 f)
 {
-    return narrow(f);
+    return (S32)std::trunc(f);
 }
+// </FS:Trish>
 
 inline S32 llfloor(F32 f)
 {
