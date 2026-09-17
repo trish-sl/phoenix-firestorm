@@ -1403,7 +1403,10 @@ void LLShaderMgr::initAttribsAndUniforms()
     mReservedUniforms.push_back("sceneMap");
     mReservedUniforms.push_back("sceneDepth");
     mReservedUniforms.push_back("reflectionProbes");
-    mReservedUniforms.push_back("irradianceProbes");
+    // <FS:Trish> Probe irradiance as SH coefficients (6b6821cb4c9)
+    //mReservedUniforms.push_back("irradianceProbes");
+    mReservedUniforms.push_back("shCoeffs");
+    // </FS:Trish>
     mReservedUniforms.push_back("heroProbes");
     mReservedUniforms.push_back("cloud_noise_texture");
     mReservedUniforms.push_back("cloud_noise_texture_next");

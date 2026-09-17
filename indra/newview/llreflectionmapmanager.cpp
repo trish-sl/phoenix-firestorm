@@ -662,7 +662,12 @@ U32 LLReflectionMapManager::probeCount()
 
 U32 LLReflectionMapManager::probeMemory()
 {
-    return (mDynamicProbeCount * 6 * (mProbeResolution * mProbeResolution) * 4) / 1024 / 1024 + (mDynamicProbeCount * 6 * (LL_IRRADIANCE_MAP_RESOLUTION * LL_IRRADIANCE_MAP_RESOLUTION) * 4) / 1024 / 1024;
+    // <FS:Trish> Reflections: Probe irradiance as 9 SH coefficients instead of a convolved cubemap
+    //return (mDynamicProbeCount * 6 * (mProbeResolution * mProbeResolution) * 4) / 1024 / 1024 + (mDynamicProbeCount * 6 * (LL_IRRADIANCE_MAP_RESOLUTION * LL_IRRADIANCE_MAP_RESOLUTION) * 4) / 1024 / 1024;
+    // The SH coefficient strip is 9 x probes x RGBA16F -- tens of kilobytes, below the
+    // resolution this reports in.
+    return (mDynamicProbeCount * 6 * (mProbeResolution * mProbeResolution) * 4) / 1024 / 1024;
+    // </FS:Trish>
 }
 
 GLuint LLReflectionMapManager::allocateQuery()
@@ -1063,10 +1068,19 @@ void LLReflectionMapManager::updateProbeFace(LLReflectionMap* probe, U32 face)
 
         if (isRadiancePass())
         {
+            mMipChain[0].bindTarget();
+            // </FS:Trish>
+
             //generate radiance map (even if this is not the irradiance map, we need the mip chain for the irradiance map)
             gRadianceGenProgram.bind();
             mVertexBuffer->setBuffer();
 
+            // <FS:Trish> Reflections: Probe irradiance as 9 SH coefficients instead of a convolved cubemap
+            static LLStaticHashedString sSourceIdx("sourceIdx");
+            static LLStaticHashedString sMipLevel("mipLevel");
+            static LLStaticHashedString sRoughness("roughness");
+            static LLStaticHashedString sWidth("u_width");
+            // </FS:Trish>
             S32 channel = gRadianceGenProgram.enableTexture(LLShaderMgr::REFLECTION_PROBES, LLTexUnit::TT_CUBE_MAP_ARRAY);
             mTexture->bind(channel);
             gRadianceGenProgram.uniform1i(sSourceIdx, sourceIdx);
@@ -1111,13 +1125,9 @@ void LLReflectionMapManager::updateProbeFace(LLReflectionMap* probe, U32 face)
             }
 
             gRadianceGenProgram.unbind();
-        }
-        else
-        {
-            //generate irradiance map
-            gIrradianceGenProgram.bind();
-            S32 channel = gIrradianceGenProgram.enableTexture(LLShaderMgr::REFLECTION_PROBES, LLTexUnit::TT_CUBE_MAP_ARRAY);
-            mTexture->bind(channel);
+            // <FS:Trish> Reflections: Probe irradiance as 9 SH coefficients instead of a convolved cubemap
+            mMipChain[0].flush();
+            // </FS:Trish>
 
             gIrradianceGenProgram.uniform1i(sSourceIdx, sourceIdx);
             gIrradianceGenProgram.uniform1f(LLShaderMgr::REFLECTION_PROBE_MAX_LOD, mMaxProbeLOD);
@@ -1183,6 +1193,11 @@ void LLReflectionMapManager::updateProbeFace(LLReflectionMap* probe, U32 face)
             //gIrradianceGenProgram.unbind();
             projectIrradianceSH(probe, sourceIdx); // fsreflectionmapmanager.cpp
             // </FS:Trish>
+        }
+        // <FS:Trish> Reflections: Probe irradiance as 9 SH coefficients instead of a convolved cubemap
+//
+        //mMipChain[0].flush();
+        // </FS:Trish>
     }
 }
 
@@ -1741,6 +1756,12 @@ void LLReflectionMapManager::initReflectionMaps()
     U32 probe_resolution = nhpo2(llclamp(ref_probe_res(), (U32)64, (U32)512));
     if (mTexture.isNull() || mReflectionProbeCount != mDynamicProbeCount || mProbeResolution != probe_resolution || mReset)
     {
+    // <FS:Trish> Reflections: Probe irradiance as 9 SH coefficients instead of a convolved cubemap
+    //if (mTexture.isNull() || mReflectionProbeCount != mDynamicProbeCount || mProbeResolution != probe_resolution || mReset)
+    // No irradiance resolution to size any more: irradiance is nine SH coefficients whatever
+    // the environment looks like, so the setting that used to pick a cubemap edge length is gone.
+    // </FS:Trish>
+    if (mTexture.isNull() || mReflectionProbeCount != mDynamicProbeCount || mProbeResolution != probe_resolution ||
         if(mProbeResolution != probe_resolution)
         {
             mRenderTarget.release();
@@ -1753,17 +1774,32 @@ void LLReflectionMapManager::initReflectionMaps()
         mProbeResolution = probe_resolution;
         mMaxProbeLOD = log2f((F32)mProbeResolution) - 1.f; // number of mips - 1
 
+        // <FS:Trish> Reflections: Probe irradiance as 9 SH coefficients instead of a convolved cubemap
+        // Signed storage: the linear and quadratic bands are negative over half the sphere, so
+        // none of the unsigned float formats the radiance chain uses can hold these.
+        mSHCoeffs.release();
+        mSHCoeffs.allocate(LL_SH_COEFF_COUNT, mReflectionProbeCount + 2, GL_RGBA16F);
+        // </FS:Trish>
+
         if (mTexture.isNull() ||
             mTexture->getWidth() != mProbeResolution ||
             mReflectionProbeCount + 2 != mTexture->getCount())
         {
+// <FS:Trish> Reflections: Probe irradiance as 9 SH coefficients instead of a convolved cubemap
+#if 0 // Cubemap copy critically flawed and overflows
+// </FS:Trish>
             if (mTexture)
             {
                 mTexture = new LLCubeMapArray(*mTexture, mProbeResolution, mReflectionProbeCount + 2);
-
-                mIrradianceMaps = new LLCubeMapArray(*mIrradianceMaps, LL_IRRADIANCE_MAP_RESOLUTION, mReflectionProbeCount);
+                // <FS:Trish> Reflections: Probe irradiance as 9 SH coefficients instead of a convolved cubemap
+//
+                //mIrradianceMaps = new LLCubeMapArray(*mIrradianceMaps, LL_IRRADIANCE_MAP_RESOLUTION, mReflectionProbeCount);
+                // </FS:Trish>
             }
             else
+// <FS:Trish> Reflections: Probe irradiance as 9 SH coefficients instead of a convolved cubemap
+#endif
+// </FS:Trish>
             {
                 mTexture = new LLCubeMapArray();
 
@@ -1862,7 +1898,10 @@ void LLReflectionMapManager::cleanup()
     mMipChain.clear();
 
     mTexture = nullptr;
-    mIrradianceMaps = nullptr;
+    // <FS:Trish> Reflections: Probe irradiance as 9 SH coefficients instead of a convolved cubemap
+    //mIrradianceMaps = nullptr;
+    mSHCoeffs.release();
+    // </FS:Trish>
 
     mProbes.clear();
     mKillList.clear();

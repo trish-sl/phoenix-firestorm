@@ -113,7 +113,10 @@ public:
         SCENE_MAP,                          //  "sceneMap"
         SCENE_DEPTH,                        //  "sceneDepth"
         REFLECTION_PROBES,                  //  "reflectionProbes"
-        IRRADIANCE_PROBES,                  //  "irradianceProbes"
+        // <FS:Trish> Probe irradiance as SH coefficients (6b6821cb4c9)
+        //IRRADIANCE_PROBES,                  //  "irradianceProbes"
+        SH_COEFFS,                          //  "shCoeffs"
+        // </FS:Trish>
         HERO_PROBE,                         //  "heroProbes"
         CLOUD_NOISE_MAP,                    //  "cloud_noise_texture"
         CLOUD_NOISE_MAP_NEXT,               //  "cloud_noise_texture_next"
