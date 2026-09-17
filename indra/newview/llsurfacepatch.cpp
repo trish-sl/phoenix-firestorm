@@ -268,8 +268,11 @@ void LLSurfacePatch::eval(const U32 x, const U32 y, const U32 stride, LLVector3 
 }
 
 
-template<>
-void LLSurfacePatch::calcNormal</*PBR=*/false>(const U32 x, const U32 y, const U32 stride)
+// <FS:Trish>
+// template<>
+// void LLSurfacePatch::calcNormal</*PBR=*/false>(const U32 x, const U32 y, const U32 stride)
+void LLSurfacePatch::calcNormal(const U32 x, const U32 y, const U32 stride)
+// </FS:Trish>
 {
     U32 patch_width = mSurfacep->mPVArray.mPatchWidth;
     U32 surface_stride = mSurfacep->getGridsPerEdge();
@@ -581,6 +584,58 @@ void LLSurfacePatch::calcNormalFlat(LLVector3& normal_out, const U32 x, const U3
     normal_out = normal;
 }
 
+// <FS:Trish>
+// template<>
+// void LLSurfacePatch::calcNormal</*PBR=*/true>(const U32 x, const U32 y, const U32 stride)
+// {
+//     llassert(mDataNorm);
+//     constexpr U32 index = 0;
+//
+//     const U32 surface_stride = mSurfacep->getGridsPerEdge();
+//     LLVector3& normal_out = *(mDataNorm + surface_stride * y + x);
+//     calcNormalFlat(normal_out, x, y, index);
+// }
+//
+// // Calculate the flat normal of a triangle whose least coordinate is specified by the given x,y values.
+// // If index = 0, calculate the normal of the first triangle, otherwise calculate the normal of the second.
+// void LLSurfacePatch::calcNormalFlat(LLVector3& normal_out, const U32 x, const U32 y, const U32 index)
+// {
+//     llassert(index == 0 || index == 1);
+//
+//     U32 patch_width = mSurfacep->mPVArray.mPatchWidth;
+//     U32 surface_stride = mSurfacep->getGridsPerEdge();
+//
+//     // Vertex stride is always 1 because we want the flat surface of the current triangle face
+//     constexpr U32 stride = 1;
+//
+//     const F32 mpg = mSurfacep->getMetersPerGrid() * stride;
+//
+//     S32 poffsets[2][2][2];
+//     poffsets[0][0][0] = x;
+//     poffsets[0][0][1] = y;
+//
+//     poffsets[0][1][0] = x;
+//     poffsets[0][1][1] = y + stride;
+//
+//     poffsets[1][0][0] = x + stride;
+//     poffsets[1][0][1] = y;
+//
+//     poffsets[1][1][0] = x + stride;
+//     poffsets[1][1][1] = y + stride;
+//
+//     const LLSurfacePatch *ppatches[2][2];
+//
+//     // LLVector3 p1, p2, p3, p4;
+//
+//     ppatches[0][0] = this;
+//     ppatches[0][1] = this;
+//     ppatches[1][0] = this;
+//     ppatches[1][1] = this;
+//
+//     U32 i, j;
+//     for (i = 0; i < 2; i++)
+//     {
+//         for (j = 0; j < 2; j++)
 const LLVector3 &LLSurfacePatch::getNormal(const U32 x, const U32 y) const
 {
     U32 surface_stride = mSurfacep->getGridsPerEdge();
@@ -696,9 +751,14 @@ void LLSurfacePatch::updateNormals()
     {
         for (j = 0; j <= grids_per_patch_edge; j++)
         {
-            calcNormal<PBR>(grids_per_patch_edge, j, 2);
-            calcNormal<PBR>(grids_per_patch_edge - 1, j, 2);
-            calcNormal<PBR>(grids_per_patch_edge - 2, j, 2);
+            // <FS:Trish>
+            // calcNormal<PBR>(grids_per_patch_edge, j, 2);
+            // calcNormal<PBR>(grids_per_patch_edge - 1, j, 2);
+            // calcNormal<PBR>(grids_per_patch_edge - 2, j, 2);
+            calcNormal(grids_per_patch_edge, j, 2);
+            calcNormal(grids_per_patch_edge - 1, j, 2);
+            calcNormal(grids_per_patch_edge - 2, j, 2);
+            // </FS:Trish>
         }
 
         dirty_patch = true;
@@ -721,9 +781,14 @@ void LLSurfacePatch::updateNormals()
 
         for (i = 0; i <= grids_per_patch_edge; i++)
         {
-            calcNormal<PBR>(i, grids_per_patch_edge, 2);
-            calcNormal<PBR>(i, grids_per_patch_edge - 1, 2);
-            calcNormal<PBR>(i, grids_per_patch_edge - 2, 2);
+            // <FS:Trish>
+            // calcNormal<PBR>(i, grids_per_patch_edge, 2);
+            // calcNormal<PBR>(i, grids_per_patch_edge - 1, 2);
+            // calcNormal<PBR>(i, grids_per_patch_edge - 2, 2);
+            calcNormal(i, grids_per_patch_edge, 2);
+            calcNormal(i, grids_per_patch_edge - 1, 2);
+            calcNormal(i, grids_per_patch_edge - 2, 2);
+            // </FS:Trish>
         }
 
         dirty_patch = true;
@@ -744,8 +809,12 @@ void LLSurfacePatch::updateNormals()
 
         for (j = 0; j < grids_per_patch_edge; j++)
         {
-            calcNormal<PBR>(0, j, 2);
-            calcNormal<PBR>(1, j, 2);
+            // <FS:Trish>
+            // calcNormal<PBR>(0, j, 2);
+            // calcNormal<PBR>(1, j, 2);
+            calcNormal(0, j, 2);
+            calcNormal(1, j, 2);
+            // </FS:Trish>
         }
         dirty_patch = true;
     }
@@ -766,8 +835,12 @@ void LLSurfacePatch::updateNormals()
 
         for (i = 0; i < grids_per_patch_edge; i++)
         {
-            calcNormal<PBR>(i, 0, 2);
-            calcNormal<PBR>(i, 1, 2);
+            // <FS:Trish>
+            // calcNormal<PBR>(i, 0, 2);
+            // calcNormal<PBR>(i, 1, 2);
+            calcNormal(i, 0, 2);
+            calcNormal(i, 1, 2);
+            // </FS:Trish>
         }
         dirty_patch = true;
     }
@@ -866,10 +939,16 @@ void LLSurfacePatch::updateNormals()
             // We've got a northeast patch in the same surface.
             // The z and normals will be handled by that patch.
         }
-        calcNormal<PBR>(grids_per_patch_edge, grids_per_patch_edge, 2);
-        calcNormal<PBR>(grids_per_patch_edge, grids_per_patch_edge - 1, 2);
-        calcNormal<PBR>(grids_per_patch_edge - 1, grids_per_patch_edge, 2);
-        calcNormal<PBR>(grids_per_patch_edge - 1, grids_per_patch_edge - 1, 2);
+        // <FS:Trish>
+        // calcNormal<PBR>(grids_per_patch_edge, grids_per_patch_edge, 2);
+        // calcNormal<PBR>(grids_per_patch_edge, grids_per_patch_edge - 1, 2);
+        // calcNormal<PBR>(grids_per_patch_edge - 1, grids_per_patch_edge, 2);
+        // calcNormal<PBR>(grids_per_patch_edge - 1, grids_per_patch_edge - 1, 2);
+        calcNormal(grids_per_patch_edge, grids_per_patch_edge, 2);
+        calcNormal(grids_per_patch_edge, grids_per_patch_edge - 1, 2);
+        calcNormal(grids_per_patch_edge - 1, grids_per_patch_edge, 2);
+        calcNormal(grids_per_patch_edge - 1, grids_per_patch_edge - 1, 2);
+        // </FS:Trish>
         dirty_patch = true;
     }
 
@@ -880,7 +959,10 @@ void LLSurfacePatch::updateNormals()
         {
             for (i=2; i < grids_per_patch_edge - 2; i++)
             {
-                calcNormal<PBR>(i, j, 2);
+                // <FS:Trish>
+                // calcNormal<PBR>(i, j, 2);
+                calcNormal(i, j, 2);
+                // </FS:Trish>
             }
         }
         dirty_patch = true;
@@ -897,8 +979,10 @@ void LLSurfacePatch::updateNormals()
     }
 }
 
-template void LLSurfacePatch::updateNormals</*PBR=*/false>();
-template void LLSurfacePatch::updateNormals</*PBR=*/true>();
+// <FS:Trish>
+// template void LLSurfacePatch::updateNormals</*PBR=*/false>();
+// template void LLSurfacePatch::updateNormals</*PBR=*/true>();
+// </FS:Trish>
 
 void LLSurfacePatch::updateEastEdge()
 {

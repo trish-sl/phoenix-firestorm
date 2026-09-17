@@ -1643,13 +1643,29 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         S32 detail = gSavedSettings.getS32("RenderTerrainPBRDetail");
         detail = llclamp(detail, TERRAIN_PBR_DETAIL_MIN, TERRAIN_PBR_DETAIL_MAX);
         const S32 mapping = clamp_terrain_mapping(gSavedSettings.getS32("RenderTerrainPBRPlanarSampleCount"));
+        // <FS:Trish>
+        // Faceted terrain shading is a fragment-stage choice, not a surface-data one: a
+        // per-triangle normal has no per-vertex representation on a mesh whose vertices are
+        // shared, so pbrterrainF derives it from position derivatives instead. See
+        // terrain_geometric_normal().
+        const bool flat_normals = gSavedSettings.getBOOL("RenderTerrainPBRNormalsEnabled");
+        // </FS:Trish>
         for (U32 paint_type = 0; paint_type < TERRAIN_PAINT_TYPE_COUNT; ++paint_type)
         {
             LLGLSLShader* shader = &gDeferredPBRTerrainProgram[paint_type];
-            shader->mName = llformat("Deferred PBR Terrain Shader %d %s %s",
+            // <FS:Trish>
+            // shader->mName = llformat("Deferred PBR Terrain Shader %d %s %s",
+            //         detail,
+            //         (paint_type == TERRAIN_PAINT_TYPE_PBR_PAINTMAP ? "paintmap" : "heightmap-with-noise"),
+            //         (mapping == 1 ? "flat" : "triplanar"));
+            shader->mName = llformat("Deferred PBR Terrain Shader %d %s %s %s",
+            // </FS:Trish>
                     detail,
                     (paint_type == TERRAIN_PAINT_TYPE_PBR_PAINTMAP ? "paintmap" : "heightmap-with-noise"),
-                    (mapping == 1 ? "flat" : "triplanar"));
+                    // <FS:Trish>
+                    (mapping == 1 ? "flat" : "triplanar"),
+                    (flat_normals ? "faceted" : "smooth"));
+                    // </FS:Trish>
             shader->mFeatures.hasSrgb = true;
             shader->mFeatures.isAlphaLighting = true;
             shader->mFeatures.calculatesAtmospherics = true;
@@ -1665,6 +1681,12 @@ bool LLViewerShaderMgr::loadShadersDeferred()
             shader->addPermutation("TERRAIN_PBR_DETAIL", llformat("%d", detail));
             shader->addPermutation("TERRAIN_PAINT_TYPE", llformat("%d", paint_type));
             shader->addPermutation("TERRAIN_PLANAR_TEXTURE_SAMPLE_COUNT", llformat("%d", mapping));
+            // <FS:Trish>
+            if (flat_normals)
+            {
+                shader->addPermutation("TERRAIN_FLAT_NORMALS", "1");
+            }
+            // </FS:Trish>
 
             add_common_permutations(shader);
 
