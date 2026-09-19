@@ -1935,6 +1935,31 @@ void LLPanelObjectInventory::clearContents()
     if (LLToolDragAndDrop::getInstance() && LLToolDragAndDrop::getInstance()->getSource() == LLToolDragAndDrop::SOURCE_WORLD)
     {
         LLToolDragAndDrop::getInstance()->endDrag();
+    if (mFolders)
+    {
+        mFolders->cancelRenaming();
+        if (LLEditMenuHandler::gEditMenuHandler == mFolders)
+        {
+            LLEditMenuHandler::gEditMenuHandler = NULL;
+        }
+    }
+
+    if( mScroller )
+    {
+        // removes mFolders
+        removeChild( mScroller ); //*TODO: Really shouldn't do this during draw()/refresh()
+        mScroller->die();
+        mScroller = NULL;
+        mFolders = NULL;
+    }
+}
+
+void LLPanelObjectInventory::reset()
+{
+    clearContents();
+
+    mCommitCallbackRegistrar.pushScope(); // push local callbacks
+
     // Reset the inventory model to show all folders by default
     mInventoryViewModel.getFilter().setShowFolderState(LLInventoryFilter::SHOW_ALL_FOLDERS);
 
@@ -2241,6 +2266,41 @@ void LLPanelObjectInventory::refresh()
     if (!has_inventory)
     {
         clearInventoryTask();
+    if (mIsInventoryEmpty)
+    {
+        std::string text;
+        if (!mHaveInventory && mTaskUUID.notNull())
+        {
+            text = LLTrans::getString("LoadingContents");
+        }
+        else if (mHaveInventory)
+        {
+            text = LLTrans::getString("NoContents");
+        }
+
+        if (!text.empty())
+        {
+            LLFontGL::getFontSansSerif()->renderUTF8(text, 0,
+                (S32)(getRect().getWidth() * 0.5f),
+                10,
+                LLColor4(1, 1, 1, 1),
+                LLFontGL::HCENTER,
+                LLFontGL::BOTTOM);
+        }
+    }
+}
+
+void LLPanelObjectInventory::deleteAllChildren()
+{
+    if (mFolders)
+    {
+        mFolders->cancelRenaming();
+        if (LLEditMenuHandler::gEditMenuHandler == mFolders)
+        {
+            LLEditMenuHandler::gEditMenuHandler = NULL;
+        }
+    }
+    mScroller = NULL;
     }
 
     mInventoryViewModel.setTaskID(mTaskUUID);
