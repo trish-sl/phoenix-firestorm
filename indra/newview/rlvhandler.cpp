@@ -536,6 +536,9 @@ ERlvCmdRet RlvHandler::processCommand(std::reference_wrapper<const RlvCommand> r
                     if (!RLV_RET_SUCCEEDED(eRet))
                     {
                         RlvCommand rlvCmdRem(rlvCmd, RLV_TYPE_REMOVE);
+                        // rlvCmd refers to the copy stored in the RlvObject which removeCommand() is about to destroy, so point it
+                        // back at the caller's command (still alive and still on top of the stack) before m_OnCommand uses it below
+                        rlvCmd = m_CurCommandStack.top();
                         itObj->second.removeCommand(rlvCmdRem);
                         if (itObj->second.m_Commands.empty())
                         {

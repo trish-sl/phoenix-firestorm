@@ -710,6 +710,7 @@ void RlvAttachmentLockWatchdog::onSavedAssetIntoInventory(const LLUUID& idItem)
         if ( (!itAttach->second.fAssetSaved) && (idItem == itAttach->second.idItem) )
         {
             LLAttachmentsMgr::instance().addAttachmentRequest(itAttach->second.idItem, itAttach->first, true, true);
+            itAttach->second.fAssetSaved = true;
             itAttach->second.tsAttach = LLFrameTimer::getElapsedSeconds();
         }
     }
@@ -1179,7 +1180,7 @@ bool RlvFolderLocks::isLockedFolder(LLUUID idFolder, ERlvLockMask eLockTypeMask,
             std::list<LLUUID>* pidRlvObjList = (RLV_LOCK_REMOVE == eCurLockType) ? &idsRlvObjRem : &idsRlvObjAdd;
             if ( (0 == eCurLockType) || ((SCOPE_NODE == pLockDescr->eLockScope) && (idFolder != idFolderCur)) ||
                  (pidRlvObjList->end() != std::find(pidRlvObjList->begin(), pidRlvObjList->end(), pLockDescr->idRlvObj)) ||
-                 (0 == (pLockDescr->eLockType & eSourceTypeMask)) )
+                 (0 == (pLockDescr->lockSource.first & eSourceTypeMask)) )
             {
                 continue;
             }

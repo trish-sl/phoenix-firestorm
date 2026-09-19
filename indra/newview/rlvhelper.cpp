@@ -597,8 +597,8 @@ void RlvBehaviourModifier::clearValues(const LLUUID& idRlvObj)
                                   }), m_Values.end());
     if (origCount != m_Values.size())
     {
-        onValueChange();
         m_ChangeSignal(getValue());
+        onValueChange();
     }
 }
 
@@ -627,8 +627,8 @@ void RlvBehaviourModifier::removeValue(const RlvBehaviourModifierValue& modValue
         if (m_Values.end() != itValue)
         {
             m_Values.erase(itValue);
-            onValueChange();
             m_ChangeSignal(getValue());
+            onValueChange();
         }
     }
 }
@@ -639,8 +639,8 @@ void RlvBehaviourModifier::setPrimaryObject(const LLUUID& idPrimaryObject)
     {
         m_pValueComparator->m_idPrimaryObject = idPrimaryObject;
         m_Values.sort(boost::bind(&RlvBehaviourModifierComp::operator(), m_pValueComparator, _1, _2));
-        onValueChange();
         m_ChangeSignal(getValue());
+        onValueChange();
     }
 }
 
@@ -658,8 +658,8 @@ void RlvBehaviourModifier::setValue(const RlvBehaviourModifierValue& modValue, c
             std::get<0>(*itValue) = modValue;
             if (m_pValueComparator)
                 m_Values.sort(boost::bind(&RlvBehaviourModifierComp::operator(), m_pValueComparator, _1, _2));
-            onValueChange();
             m_ChangeSignal(getValue());
+            onValueChange();
         }
         else
         {
@@ -688,6 +688,15 @@ bool RlvBehaviourModifier::convertOptionValue(const std::string& optionValue, co
         {
             LLVector3 vecOption;
             if (3 == sscanf(optionValue.c_str(), "%f/%f/%f", vecOption.mV + 0, vecOption.mV + 1, vecOption.mV + 2))
+            {
+                modValue = vecOption;
+                return true;
+            }
+        }
+        else if (modType == typeid(LLVector3d))
+        {
+            LLVector3d vecOption;
+            if (3 == sscanf(optionValue.c_str(), "%lf/%lf/%lf", vecOption.mdV + 0, vecOption.mdV + 1, vecOption.mdV + 2))
             {
                 modValue = vecOption;
                 return true;
@@ -1750,13 +1759,14 @@ void RlvForceWear::done()
     // Process removals
     //
 
-    uuid_vec_t remItems;
+    uuid_vec_t remWearableItems;
+    uuid_vec_t remAttachmentItems;
 
     // Wearables
     if (m_remWearables.size())
     {
         for (const LLViewerWearable* pWearable : m_remWearables)
-            remItems.push_back(pWearable->getItemID());
+            remWearableItems.push_back(pWearable->getItemID());
         m_remWearables.clear();
     }
 
@@ -1774,7 +1784,7 @@ void RlvForceWear::done()
     {
         LLAgentWearables::userRemoveMultipleAttachments(m_remAttachments);
         for (const LLViewerObject* pAttachObj : m_remAttachments)
-            remItems.push_back(pAttachObj->getAttachmentItemID());
+            remAttachmentItems.push_back(pAttachObj->getAttachmentItemID());
         m_remAttachments.clear();
     }
 
@@ -1813,15 +1823,21 @@ void RlvForceWear::done()
     //          |======================================================|
     // Add    : | LLAppearanceMgr | <custom>         | LLAppearanceMgr |
     // Remove : | LLAppearanceMgr | LLAppearanceMgr  | LLGestureMgr    |
-    LLPointer<LLInventoryCallback> cb = new LLUpdateAppearanceOnDestroy(false, false, boost::bind(RlvForceWear::updatePendingAttachments));
+    // <FS:Trish> FIRE-37073 RLVa wearing layers should respect layer order
+    //LLPointer<LLInventoryCallback> cb = new LLUpdateAppearanceOnDestroy(false, false, boost::bind(RlvForceWear::updatePendingAttachments));
+    LLPointer<LLInventoryCallback> cb = new LLUpdateAppearanceOnDestroy(false, true, boost::bind(RlvForceWear::updatePendingAttachments));
+    // </FS:Trish>
 
-    if (!remItems.empty())
+    // Clothing can wait for AIS to acknowledge removal before its local COF link disappears.
+    // This preserves the FIRE-33455 behavior without leaving intentionally detached objects
+    // visible in the COF, where an intervening appearance reconciliation can reattach them.
+    if (!remWearableItems.empty())
     {
-        // NOTE: immediate_delete (last parameter) has to stay 'true'. Attachments were already detached above (ObjectDetach)
-        //       so their COF links must be gone before anything else runs updateAppearanceFromCOF() (re-attaches them,
-        //       FIRE-36976) or updateCOF(append) (slams stale links back into COF). The COF version desync this used to
-        //       cause is handled in remove_inventory_item() and AISUpdate::doUpdate() (FIRE-33455).
-        LLAppearanceMgr::instance().removeItemsFromAvatar(remItems, no_op, cb, true);
+        LLAppearanceMgr::instance().removeItemsFromAvatar(remWearableItems, no_op, cb, false);
+    }
+    if (!remAttachmentItems.empty())
+    {
+        LLAppearanceMgr::instance().removeItemsFromAvatar(remAttachmentItems, no_op, cb, true);
     }
 
     if ( (addBodyParts.empty()) && (!addClothing.empty()) && (m_addGestures.empty()) )

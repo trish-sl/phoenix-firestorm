@@ -83,7 +83,12 @@ vec3 blurVariable(sampler2D source, vec2 tc, float kernelSize, vec2 direction, f
   incrementalGaussian.xy *= incrementalGaussian.yz;
 
   // Go through the remaining 8 vertical samples (4 on each side of the center)
-  for (float i = 1.0; i <= numBlurPixelsPerSide; i++) {
+  // A script picks the kernel size, so the loop ends by itself after BLUR_MAX_STEPS and stops early for a smaller kernel.
+  // The test is written so that a size that isn't a number stops it at once.
+  const int BLUR_MAX_STEPS = 64;
+  for (int blur_step = 1; blur_step <= BLUR_MAX_STEPS; ++blur_step) {
+    float i = float(blur_step);
+    if (!(i <= numBlurPixelsPerSide)) break;
     avgValue += texture(source, tc - i * direction / screen_res) * incrementalGaussian.x;
     avgValue += texture(source, tc + i * direction / screen_res) * incrementalGaussian.x;
     coefficientSum += 2.0 * incrementalGaussian.x;
@@ -143,6 +148,9 @@ void main()
                 fragTC = vec2(pixelWidth * floor(fragTC.x / pixelWidth), pixelHeight * floor(fragTC.y / pixelHeight));
                 fragColor = texture(diffuseRect, fragTC).rgb;
             }
+            break;
+        default:    // any other mode (the viewer clamps to 0..5, one past the last): the scene as it is, not an unset colour
+            fragColor = texture(diffuseRect, fragTC).rgb;
             break;
     }
 

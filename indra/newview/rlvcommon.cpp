@@ -507,11 +507,15 @@ void RlvUtil::filterLocation(std::string& strUTF8Text)
 #pragma GCC diagnostic pop
 #endif
     for (LLWorld::region_list_t::const_iterator itRegion = regions.begin(); itRegion != regions.end(); ++itRegion)
-        boost::replace_all_regex(strUTF8Text, boost::regex("\\b" + escape_for_regex((*itRegion)->getName()) + "\\b", boost::regex::icase), strHiddenRegion);
+    {
+        // An empty name would turn into "\b\b" and insert the replacement at every word boundary
+        if (!(*itRegion)->getName().empty())
+            boost::replace_all_regex(strUTF8Text, boost::regex("\\b" + escape_for_regex((*itRegion)->getName()) + "\\b", boost::regex::icase), strHiddenRegion);
+    }
 
-    // Filter any mention of the parcel name
+    // Filter any mention of the parcel name (unnamed parcels, or parcel info that hasn't arrived yet, have an empty name)
     LLViewerParcelMgr* pParcelMgr = LLViewerParcelMgr::getInstance();
-    if (pParcelMgr)
+    if ( (pParcelMgr) && (!pParcelMgr->getAgentParcelName().empty()) )
         boost::replace_all_regex(strUTF8Text, boost::regex("\\b" + escape_for_regex(pParcelMgr->getAgentParcelName()) + "\\b", boost::regex::icase), RlvStrings::getString(RlvStringKeys::Hidden::Parcel));
 }
 

@@ -317,7 +317,8 @@ inline bool RlvInventory::isFoldedFolder(const LLInventoryCategory* pFolder, boo
 {
     return
       // If legacy naming isn't enabled we can return early if the folder name doesn't start with a '.' (= the most common case)
-      (pFolder) && ( (RlvSettings::getEnableLegacyNaming()) || (RLV_FOLDER_PREFIX_HIDDEN == pFolder->getName().at(0)) ) &&
+      // NOTE: folder names can be empty (see RlvWearableItemCollector::onCollectFolder) so don't use at(0) which would throw
+      (pFolder) && ( (RlvSettings::getEnableLegacyNaming()) || ((!pFolder->getName().empty()) && (RLV_FOLDER_PREFIX_HIDDEN == pFolder->getName()[0])) ) &&
       (
         // .(<attachpt>) type folder
         (0 != RlvAttachPtLookup::getAttachPointIndex(pFolder))

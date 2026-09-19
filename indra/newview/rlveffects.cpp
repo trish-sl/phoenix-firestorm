@@ -338,7 +338,26 @@ void RlvSphereEffect::setShaderUniforms(LLGLSLShader* pShader)
             break;
         case ESphereOrigin::Avatar:
         default:
-            posSphereOrigin.setVec((isAgentAvatarValid()) ? gAgentAvatarp->getRenderPosition() : gAgent.getPositionAgent(), 1.0f);
+            // <FS:Trish> FIRE-30896 Follow the hover height
+            if (isAgentAvatarValid())
+            {
+                LLVector3 hover_offset;
+                if (!gAgentAvatarp->isSitting())
+                {
+                    hover_offset = gAgentAvatarp->getHoverOffset();
+                }
+                else if (gAgentAvatarp->getParent() && gAgentAvatarp->mDrawable.notNull())
+                {
+                    // Sitting on an object, the offset follows the seat rotation
+                    hover_offset = gAgentAvatarp->getHoverOffset() * gAgentAvatarp->mDrawable->getRotation();
+                }
+                posSphereOrigin.setVec(gAgentAvatarp->getRenderPosition() + hover_offset, 1.0f);
+            }
+            else
+            {
+                posSphereOrigin.setVec(gAgent.getPositionAgent(), 1.0f);
+            }
+            // </FS:Trish>
             break;
     }
     glm::vec4 posSphereOriginGl(glm::make_vec4(posSphereOrigin.mV));
@@ -356,8 +375,12 @@ void RlvSphereEffect::setShaderUniforms(LLGLSLShader* pShader)
     pShader->uniform2f(LLShaderMgr::RLV_EFFECT_PARAM3, (GLfloat)(eDistExtend & (int)ESphereDistExtend::Min), (GLfloat)(eDistExtend & (int)ESphereDistExtend::Max));
 
     // Pass effect params
-    const glm::vec4 effectParams(glm::make_vec4(m_Params.get().mV));
-    pShader->uniform4fv(LLShaderMgr::RLV_EFFECT_PARAM4, 1, glm::value_ptr(effectParams));
+    // (they come from a script: a set with an infinite or undefined number in it isn't sent, the effect keeps the last good one)
+    if (const LLVector4 params = m_Params.get(); params.isFinite())
+    {
+        const glm::vec4 effectParams(glm::make_vec4(params.mV));
+        pShader->uniform4fv(LLShaderMgr::RLV_EFFECT_PARAM4, 1, glm::value_ptr(effectParams));
+    }
 }
 
 void RlvSphereEffect::renderPass(LLGLSLShader* pShader, const LLShaderEffectParams* pParams) const
