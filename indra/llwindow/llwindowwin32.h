@@ -48,6 +48,8 @@ inline constexpr DWORD WM_POST_UNINSTALL_MSG_UPDATE = 2;
 
 typedef void (*LLW32MsgCallback)(const MSG &msg);
 
+struct LLImeCompositionSnapshot;
+
 class LLWindowWin32 : public LLWindow
 {
 public:
@@ -191,7 +193,7 @@ protected:
     void    fillCompositionLogfont(LOGFONT *logfont);
     U32     fillReconvertString(const LLWString &text, S32 focus, S32 focus_length, RECONVERTSTRING *reconvert_string);
     void    handleStartCompositionMessage();
-    void    handleCompositionMessage(U32 indexes);
+    void    handleCompositionMessage(const LLImeCompositionSnapshot& snapshot);
     bool    handleImeRequests(WPARAM request, LPARAM param, LRESULT *result);
     void    updateImeCache(); // <FS:Trish/> IME cache (0a60e89c347)
 
