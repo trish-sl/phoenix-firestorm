@@ -312,7 +312,10 @@ public:
     void renderGeomDeferred(LLCamera& camera, bool do_occlusion = false);
     void renderGeomPostDeferred(LLCamera& camera);
     void renderGeomShadow(LLCamera& camera);
-    void bindLightFunc(LLGLSLShader& shader);
+    // <FS:Trish>
+    // void bindLightFunc(LLGLSLShader& shader);
+    void bindBrdfLut(LLGLSLShader& shader);
+    // </FS:Trish>
 
     // bind shadow maps
     // if setup is true, wil lset texture compare mode function and filtering options

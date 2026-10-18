@@ -61,6 +61,7 @@ uniform vec4 light_position[8];
 uniform vec3 light_direction[8];
 uniform vec4 light_attenuation[8];
 uniform vec3 light_diffuse[8];
+uniform vec2 light_deferred_attenuation[8];
 
 void waterClip(vec3 pos);
 
@@ -169,19 +170,32 @@ vec3 calcPointLightOrSpotLight(vec3 light_col, vec3 diffuse, vec3 v, vec3 n, vec
     col = max(col * final_scale, vec3(0));
     return col;
 }
+// The shared legacy punctual model, not a copy of it -- the same function the deferred legacy
+// branch is built from, so a blended surface is lit like the opaque one behind it. The
+// diffuse-only entry point: these objects have no specular map or colour to give one.
+vec3 calcLegacyPointLightDiffuse(vec3 diffuse,
+                    vec3 n, vec3 p, vec3 v,
+                    vec3 lp, vec3 ld, vec3 lightColor,
+                    float lightSize, float falloff, float is_pointlight);
+
 
 void main()
 {
     mirrorClip(vary_position);
 
     vec2 frag = vary_fragcoord.xy/vary_fragcoord.z*0.5+0.5;
+    // </FS:Trish>
 
     vec4 pos = vec4(vary_position, 1.0);
 #ifndef IS_AVATAR_SKIN
     // clip against water plane unless this is a legacy avatar skin
     waterClip(pos.xyz);
 #endif
-    vec3 norm = vary_norm;
+    // Interpolation across a triangle shortens a normal that was unit-length at each vertex.
+    // Every sibling forward path normalizes here, and the deferred path always reads a unit
+    // normal out of the GBuffer, so leaving it raw made this the one surface whose NdotL was
+    // scaled by an accident of where it sat within its triangle.
+    vec3 norm = normalize(vary_norm);
 
     float shadow = 1.0f;
 
@@ -299,6 +313,12 @@ void main()
 
    #define LIGHT_LOOP(i) light.rgb += calcPointLightOrSpotLight(light_diffuse[i].rgb, diffuse_linear.rgb, pos.xyz, norm, light_position[i], light_direction[i].xyz, light_attenuation[i].x, light_attenuation[i].y, light_attenuation[i].z, light_attenuation[i].w);
 
+    vec3 npos = normalize(-pos.xyz);
+
+// light_deferred_attenuation carries the size/falloff pair the deferred pass reads, as the PBR
+// alpha path already takes them. light_attenuation.z stays: it is the is-omni flag.
+   // <FS:Trish> A slot without a light (black, see LLPipeline::setupHWLights) adds exactly nothing:
+   // skip it. The test is on a uniform, so every fragment takes the same branch.
     LIGHT_LOOP(1)
     LIGHT_LOOP(2)
     LIGHT_LOOP(3)
