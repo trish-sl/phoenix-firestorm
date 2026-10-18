@@ -46,6 +46,24 @@
 #include "llframetimer.h"
 
 // ProbeCull logging state
+namespace
+{
+    std::map<std::string, U32> sCullCounts;
+    F32 sLastCullSummary = 0.f;
+
+    const char* probe_type_name(const LLReflectionMap* probe)
+    {
+        if (probe->mViewerObject)
+        {
+            return "manual";
+        }
+        if (probe->mOrphaned)
+        {
+            return "orphan";
+        }
+        return probe->mGroup ? "auto" : "terrain";
+    }
+}
 
 // Importance-weighted update order (FSPerfProbeUpdatePriority), used by update_score in llreflectionmapmanager.cpp
 F32 update_importance(LLReflectionMap* p)
@@ -54,6 +72,42 @@ F32 update_importance(LLReflectionMap* p)
 void LLReflectionMapManager::updateInvalidationAndCullLog()
 {
     // Sky change (see invalidate())
+    if (mInvalidate)
+    {
+        mInvalidate = false;
+        for (auto& probe : mProbes)
+        {
+            probe->mLastUpdateTime = 0.f;
+        }
+        if (cullLogEnabled())
+        {
+            LL_INFOS("ProbeCull") << "+invalidated " << mProbes.size() << " probes (sky change), regenerating in place" << LL_ENDL;
+        }
+    }
+
+    if (cullLogEnabled() && (gFrameTimeSeconds - sLastCullSummary) > 5.f)
+    {
+        sLastCullSummary = gFrameTimeSeconds;
+        if (!sCullCounts.empty())
+        {
+            U32 with_slot = 0, in_view = 0, occluded = 0;
+            for (auto& probe : mProbes)
+            {
+                with_slot += probe->mCubeIndex != -1 ? 1 : 0;
+                in_view += probe->mInView ? 1 : 0;
+                occluded += probe->mOccluded ? 1 : 0;
+            }
+
+            std::ostringstream counts;
+            for (const auto& [reason, count] : sCullCounts)
+            {
+                counts << " [" << reason << ": " << count << "]";
+            }
+            LL_INFOS("ProbeCull") << "last 5s:" << counts.str() << " -- probes " << mProbes.size() << ", with slot " << with_slot
+                << " of " << mReflectionProbeCount << ", in view " << in_view << ", occluded " << occluded << LL_ENDL;
+            sCullCounts.clear();
+        }
+    }
 }
 
 // Occlusion reset, manual probe eclipses, and each probe's distance and in-view state, once per update()
@@ -621,6 +675,13 @@ void LLReflectionMapManager::fsBeginProbeCapture(LLReflectionMap* probe, bool fs
 // A probe is deleted (deleteProbe())
 void LLReflectionMapManager::fsForgetSlotOwner(LLReflectionMap* probe)
 {
+    for (auto& owner : mSlotOwner)
+    {
+        if (owner == probe)
+        {
+            owner = nullptr;
+        }
+    }
 }
 
 void LLReflectionMapManager::fsForgetRealtimeProbe(LLReflectionMap* probe)
@@ -771,6 +832,21 @@ bool LLReflectionMapManager::fsDefaultProbePending(std::vector<LLReflectionMap*>
 LLReflectionMap* LLReflectionMapManager::fsAdoptOrphan(LLSpatialGroup* group, const LLVector4a& center)
 {
     // A group rebuilt over the same octree node
+    for (auto& probe : mProbes)
+    {
+        if (probe->mOrphaned && probe->getNumRefs() == 1)
+        {
+            LLVector4a delta;
+            delta.setSub(probe->mGroupCenter, center);
+            if (delta.getLength3().getF32() < 0.5f)
+            {
+                probe->mGroup = group;
+                probe->mOrphaned = false;
+                logCull("+orphan adopted by rebuilt group", probe);
+                return probe;
+            }
+        }
+    }
     return nullptr;
 }
 

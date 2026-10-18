@@ -86,7 +86,10 @@ public:
     bool isActive() const;
 
     // perform occlusion query/readback
-    void doOcclusion(const LLVector4a& eye);
+    // <FS:Trish>
+    //void doOcclusion(const LLVector4a& eye);
+    void doOcclusion(const LLVector4a& eye, bool in_frustum = true);
+    // </FS:Trish>
 
     // return false if this probe isn't currently relevant (for example, disabled due to graphics preferences)
     bool isRelevant() const;

@@ -123,22 +123,17 @@ void LLDrawPoolWater::beginPostDeferredPass(S32 pass)
         LLGLDepthTest depth(GL_TRUE, GL_TRUE, GL_ALWAYS);
 
         LLRenderTarget& src = gPipeline.mRT->screen;
-        LLRenderTarget& depth_src = gPipeline.mRT->deferredScreen;
-        LLRenderTarget& dst = gPipeline.mWaterDis;
+        // <FS:Trish> Water copy target sized to the pack being rendered, copied with copyContents
+        // LLRenderTarget& depth_src = gPipeline.mRT->deferredScreen;
+        //LLRenderTarget& dst = gPipeline.mWaterDis;
+        LLRenderTarget& dst = gPipeline.getWaterDisTarget(); // <FS:Trish/> sized to the pack being rendered
 
-        dst.bindTarget();
-        gCopyDepthProgram.bind();
-
-        S32 diff_map = gCopyDepthProgram.getTextureChannel(LLShaderMgr::DIFFUSE_MAP);
-        S32 depth_map = gCopyDepthProgram.getTextureChannel(LLShaderMgr::DEFERRED_DEPTH);
-
-        gGL.getTexUnit(diff_map)->bind(&src);
-        gGL.getTexUnit(depth_map)->bind(&depth_src, true);
-
-        gPipeline.mScreenTriangleVB->setBuffer();
-        gPipeline.mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
-
-        dst.flush();
+        // dst.bindTarget();
+        // gCopyDepthProgram.bind();
+        //
+        // S32 diff_map = gCopyDepthProgram.getTextureChannel(LLShaderMgr::DIFFUSE_MAP);
+        // S32 depth_map = gCopyDepthProgram.getTextureChannel(LLShaderMgr::DEFERRED_DEPTH);
+        //
         // gGL.getTexUnit(diff_map)->bind(&src);
         // gGL.getTexUnit(depth_map)->bind(&depth_src, true);
         //
@@ -253,15 +248,19 @@ void LLDrawPoolWater::renderPostDeferred(S32 pass)
         shader->bindTexture(LLViewerShaderMgr::BUMP_MAP2, tex_b);
     }
 
-    shader->bindTexture(LLShaderMgr::WATER_EXCLUSIONTEX, &gPipeline.mWaterExclusionMask);
     // <FS:Trish> Water scratch targets are sized to the pack being rendered
+    //shader->bindTexture(LLShaderMgr::WATER_EXCLUSIONTEX, &gPipeline.mWaterExclusionMask);
+    shader->bindTexture(LLShaderMgr::WATER_EXCLUSIONTEX, &gPipeline.getWaterExclusionTarget()); // <FS:Trish/>
+    // </FS:Trish>
 
     shader->uniform1f(LLShaderMgr::BLEND_FACTOR, blend_factor);
 
     F32      fog_density = pwater->getModifiedWaterFogDensity(underwater);
 
-    shader->bindTexture(LLShaderMgr::WATER_SCREENTEX, &gPipeline.mWaterDis);
     // <FS:Trish> Water scratch targets are sized to the pack being rendered
+    //shader->bindTexture(LLShaderMgr::WATER_SCREENTEX, &gPipeline.mWaterDis);
+    shader->bindTexture(LLShaderMgr::WATER_SCREENTEX, &water_dis); // <FS:Trish/>
+    // </FS:Trish>
     // <FS:Beq> set but unused "fog_color"
     // if (mShaderLevel == 1)
     // {

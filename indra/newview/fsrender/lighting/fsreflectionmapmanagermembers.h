@@ -32,10 +32,20 @@
 public:
     void invalidate();
 
+    static bool cullLogEnabled();
+    static void logCull(const char* reason, const LLReflectionMap* probe);
+
 private:
     friend class FSProbeBlend; // FSRenderProbeRefreshBlend
 
+    void assignCubeIndex(LLReflectionMap* probe);
+    void releaseCubeIndex(LLReflectionMap* probe, const char* reason);
+    bool evictCubeIndex(U32 budget);
+    void clearSlotOwners();
 
+    std::vector<LLReflectionMap*> mSlotOwner;
+
+    bool mInvalidate = false;
     // Parts of update() and updateProbeFace(), defined in fsrender/lighting/fsreflectionmapmanager.cpp
     void updateInvalidationAndCullLog();
     void updateProbeVisibility(const LLVector4a& camera_pos);

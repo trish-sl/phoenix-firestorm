@@ -59,6 +59,14 @@ public:
     F32 mNeighborRadius = -1.f;
 
     // Probe culling stability
+    U8 mOccludedResults = 0;
+    bool mDiscardOcclusionResult = false;
+    bool mInView = false;
+    S32 mRetainedCubeIndex = -1;
+    bool mRetainedComplete = false;
+    bool mOrphaned = false;
+    F32 mOrphanTime = 0.f;
+    LLVector4a mGroupCenter;
 
 
     // Irradiance kept across refreshes (FSPerfProbeReuseIrradiance): when its last irradiance

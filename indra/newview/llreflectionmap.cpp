@@ -39,6 +39,7 @@ extern U32 get_box_fan_indices(LLCamera* camera, const LLVector4a& center);
 
 LLReflectionMap::LLReflectionMap()
 {
+    mGroupCenter.clear(); // <FS:Trish/>
 }
 
 LLReflectionMap::~LLReflectionMap()
@@ -87,7 +88,9 @@ void LLReflectionMap::autoAdjustOrigin()
 
         if (part && part->mPartitionType == LLViewerRegion::PARTITION_VOLUME)
         {
-            mPriority = 0;
+            // <FS:Trish> Guard probe sampling against NaN and index overflow
+            //mPriority = 0;
+            // </FS:Trish>
             // cast a ray towards 8 corners of bounding box
             // nudge origin towards center of empty space
 
@@ -175,7 +178,9 @@ void LLReflectionMap::autoAdjustOrigin()
     }
     else if (mViewerObject && !mViewerObject->isDead())
     {
-        mPriority = 1;
+        // <FS:Trish> Guard probe sampling against NaN and index overflow
+        //mPriority = 1;
+        // </FS:Trish>
         mOrigin.load3(mViewerObject->getPositionAgent().mV);
 
         if (mViewerObject->getVolume() && ((LLVOVolume*)mViewerObject.get())->getReflectionProbeIsBox())
@@ -227,7 +232,10 @@ F32 LLReflectionMap::getNearClip() const
     {
         ret = mViewerObject->getReflectionProbeNearClip();
     }
-    else if (mGroup)
+    // <FS:Trish> an orphaned probe is an automatic probe
+    //else if (mGroup)
+    else if (mGroup || mOrphaned) // <FS:Trish/> an orphaned probe is an automatic probe
+    // </FS:Trish>
     {
         ret = mRadius * 0.5f; // default to half radius for automatic object probes
     }
@@ -318,8 +326,18 @@ bool LLReflectionMap::isRelevant() const
     // Automatic        true       false
 
     const bool is_manual    = mViewerObject != nullptr ;
-    const bool is_automatic = mGroup != nullptr && !is_manual;
-    const bool is_terrain   = mGroup == nullptr;
+    // <FS:Trish> An orphan lost its group but is an automatic probe (see mOrphaned)
+    //const bool is_automatic = mGroup != nullptr && !is_manual;
+    //const bool is_terrain   = mGroup == nullptr;
+    const bool is_automatic = (mGroup != nullptr || mOrphaned) && !is_manual;
+    const bool is_terrain   = mGroup == nullptr && !mOrphaned;
+    // </FS:Trish>
+
+    if (is_automatic && mInsideManualProbe)
+    {
+        return false;
+    }
+
     switch (sRenderReflectionProbeLevel)
     {
     case (S32)ProbeLevel::NONE:
@@ -343,7 +361,10 @@ bool LLReflectionMap::isRelevant() const
 }
 
 
-void LLReflectionMap::doOcclusion(const LLVector4a& eye)
+// <FS:Trish>
+//void LLReflectionMap::doOcclusion(const LLVector4a& eye)
+void LLReflectionMap::doOcclusion(const LLVector4a& eye, bool in_frustum) // <FS:Trish/>
+// </FS:Trish>
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_PIPELINE;
     if (LLGLSLShader::sProfileEnabled)
@@ -365,10 +386,12 @@ void LLReflectionMap::doOcclusion(const LLVector4a& eye)
     if (o.getLength3().getF32() < dist)
     { // eye is inside radius, don't attempt to occlude
         mOccluded = false;
+        mOccludedResults = 0; // <FS:Trish/>
         return;
     }
 
     if (fsSkipOcclusionOutOfFrustum(in_frustum)) { return; } // <FS:Trish/>
+
     if (mOcclusionQuery == 0)
     { // no query was previously issued, allocate one and issue
         LL_PROFILE_ZONE_NAMED_CATEGORY_PIPELINE("rmdo - glGenQueries");
@@ -389,7 +412,9 @@ void LLReflectionMap::doOcclusion(const LLVector4a& eye)
             glGetQueryObjectuiv(mOcclusionQuery, GL_QUERY_RESULT, &result);
             mOccluded = result == 0;
             // <FS:Trish> Cull only once every result for a while has said occluded (fsApplyOcclusionResult)
+            //mOccluded = result == 0;
             fsApplyOcclusionResult(result);
+            // </FS:Trish>
             mOcclusionPendingFrames = 0;
         }
         else

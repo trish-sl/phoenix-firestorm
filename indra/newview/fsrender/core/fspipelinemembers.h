@@ -205,6 +205,9 @@ public:
     // Coloured projector shadows (FSRenderColoredShadows and
 
     // Water scratch targets for the pack being rendered (see RenderTargetPack::waterDis)
+    LLRenderTarget& getWaterDisTarget() { return mRT == &mAuxillaryRT ? mRT->waterDis : mWaterDis; }
+    // Optional pre-alpha depth snapshot for RLVa sphere post effect.
+    LLRenderTarget              mRlvSphereDepth;
 
 
 private:

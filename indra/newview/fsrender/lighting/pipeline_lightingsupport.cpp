@@ -186,6 +186,12 @@ void LLPipeline::doWaterHaze()
 
 void LLPipeline::doWaterExclusionMask()
 {
+    //mWaterExclusionMask.bindTarget();
+    //glClearColor(1, 1, 1, 1);
+    //mWaterExclusionMask.clear();
+    //mWaterExclusionPool->render();
+    //
+    //mWaterExclusionMask.flush();
     // </FS:Trish>
     glClearColor(0, 0, 0, 0);
 }

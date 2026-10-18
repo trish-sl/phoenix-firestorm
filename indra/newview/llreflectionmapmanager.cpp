@@ -163,8 +163,24 @@ void LLReflectionMapManager::initCubeFree()
     }
 }
 
+// <FS:Trish> Reflections: Fuse probe walks, gate the hero probe and hoist radiance prefilter setup
+// Order probes for the cube-slot handout below: placed probes first, then by distance.
+//
+// This order decides which probes exist in VRAM at all, so it is where artist intent has to be
+// honoured. Distance alone did the opposite: mDistance is (distance to origin - radius), so a
+// large influence volume reads as nearer than a small one the camera is equally far inside --
+// an automatic probe covering a 16m octree node has a radius of about 13.9, and a manual probe
+// on a 2m prim standing in the same spot has 1. The placed probe lost the slot every time.
+//
+// A probe's radius is not a statement about its importance when the octree chose it and is
+// exactly that when a person did, so priority leads and distance orders within each group.
+// Automatic probes are a fallback for space nobody placed a probe in; they should be what gives
+// when there is not enough room for everything.
+// </FS:Trish>
+
 struct CompareProbeDistance
 {
+    // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
     //LLReflectionMap* mDefaultProbe;
 //
     //bool operator()(const LLPointer<LLReflectionMap>& lhs, const LLPointer<LLReflectionMap>& rhs)
@@ -360,6 +376,7 @@ void LLReflectionMapManager::update()
 
 
     updateInvalidationAndCullLog(); // <FS:Trish/> sky change (see invalidate()) and ProbeCull summary
+
     const auto [skip_unchanged, fs_max_stale, fs_reuse_irradiance, fs_slow_sky] = fsSchedulingOptions(); // <FS:Trish/> scheduling options (fsreflectionmapmanager.cpp)
     bool did_update = false;
 
@@ -411,21 +428,29 @@ void LLReflectionMapManager::update()
         LLReflectionMap* probe = mProbes[i];
         llassert(probe != nullptr);
 
-        if (probe && probe->mCubeIndex != -1 && mUpdatingProbe != probe)
+        // <FS:Trish> A slot is freed only well past the budget (release_limit) or when the probe is no longer relevant
+        //if (probe && probe->mCubeIndex != -1 && mUpdatingProbe != probe)
+        if (probe && probe->mCubeIndex != -1 && mUpdatingProbe != probe &&
+            (i >= release_limit || !probe->isRelevant()))
         { // free this index
-            mCubeFree.push_back(probe->mCubeIndex);
-
-            probe->mCubeArray = nullptr;
-            probe->mCubeIndex = -1;
-            probe->mComplete = false;
-            probe->mFadeIn = 0;
+            //mCubeFree.push_back(probe->mCubeIndex);
+            //
+            //probe->mCubeArray = nullptr;
+            //probe->mCubeIndex = -1;
+            //probe->mComplete = false;
+            //probe->mFadeIn = 0;
+            releaseCubeIndex(probe, probe->isRelevant() ? "slot released (far past budget)" : "slot released (no longer relevant)");
         }
+        // </FS:Trish>
     }
 
     // next distribute the free indices
     U32 count = llmin(mReflectionProbeCount, (U32)mProbes.size());
 
     for (U32 i = 1; i < count && !mCubeFree.empty(); ++i)
+    //for (U32 i = 1; i < count && !mCubeFree.empty(); ++i)
+    // </FS:Trish>
+    for (U32 i = 1; i < count; ++i) // <FS:Trish/> evictCubeIndex can make room
     {
         // find the closest probe that needs a cube index
         LLReflectionMap* probe = mProbes[i];
@@ -438,10 +463,16 @@ void LLReflectionMapManager::update()
         if (probe->mCubeIndex == -1 && probe->isRelevant())
         // </FS:Trish>
         {
-            S32 idx = allocateCubeIndex();
-            llassert(idx > 0); //if we're still in this loop, mCubeFree should not be empty and allocateCubeIndex should be returning good indices
-            probe->mCubeArray = mTexture;
-            probe->mCubeIndex = idx;
+            // <FS:Trish>
+            //S32 idx = allocateCubeIndex();
+            //llassert(idx > 0); //if we're still in this loop, mCubeFree should not be empty and allocateCubeIndex should be returning good indices
+            //probe->mCubeArray = mTexture;
+            //probe->mCubeIndex = idx;
+            {
+                break;
+            }
+            assignCubeIndex(probe);
+            // </FS:Trish>
         }
     }
 
@@ -512,6 +543,8 @@ void LLReflectionMapManager::update()
             const bool recently_refreshed = fs_recently_refreshed(probe); // <FS:Trish/> RenderReflectionProbeMinRefresh (fsreflectionmapmanager.cpp)
             if (!did_update &&
                 i < mReflectionProbeCount &&
+                !probe->mOrphaned && // <FS:Trish/>
+                !recently_refreshed && // <FS:Trish/>
                 (oldestProbe == nullptr ||
                     check_priority(probe, oldestProbe)))
             {
@@ -644,6 +677,7 @@ LLReflectionMap* LLReflectionMapManager::addProbe(LLSpatialGroup* group)
     if (group)
     {
         probe->mOrigin = group->getOctreeNode()->getCenter();
+        probe->mGroupCenter = probe->mOrigin; // <FS:Trish/> autoAdjustOrigin moves mOrigin
     }
 
     if (gCubeSnapshot)
@@ -727,9 +761,28 @@ void LLReflectionMapManager::getReflectionMaps(std::vector<LLReflectionMap*>& ma
     U32 lastIdx = 0;
     for (U32 i = 0; count < maps.size() && i < mProbes.size(); ++i)
     {
-        mProbes[i]->mLastBindTime = gFrameTimeSeconds; // something wants to use this probe, indicate it's been requested
-        if (mProbes[i]->mCubeIndex != -1)
+        // <FS:Trish> Reflections: Fuse probe walks, gate the hero probe and hoist radiance prefilter setup
+        //mProbes[i]->mLastBindTime = gFrameTimeSeconds; // something wants to use this probe, indicate it's been requested
+        //if (mProbes[i]->mCubeIndex != -1)
+        // Every probe that does not make the list gets its index cleared, not just the ones
+        // without a cube slot. A probe that is occluded or not yet complete used to keep the
+        // index it held on some earlier frame, and that slot now belongs to a different probe:
+        // the neighbour packer rejects -1 but has no way to tell a stale index from a live one,
+        // so a neighbour entry could point at an unrelated probe.
+        // </FS:Trish>
+        // <FS:Trish>
+        //if (mProbes[i]->mCubeIndex != -1 && mProbes[i]->mComplete &&
+        //    !(honor_occlusion && mProbes[i]->mOccluded))
+        if (mProbes[i]->mCubeIndex != -1 && mProbes[i]->mComplete &&
+            !(honor_occlusion && mProbes[i]->mOccluded) &&
+            !(cull_frustum && mProbes[i] != mDefaultProbe &&
+              !camera->sphereInFrustum(LLVector3(mProbes[i]->mOrigin.getF32ptr()), mProbes[i]->mRadius)))
+        // </FS:Trish>
         {
+            // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+            //if (!mProbes[i]->mOccluded && mProbes[i]->mComplete)
+            //{
+                //maps[count++] = mProbes[i];
                 //modelview.affineTransform(mProbes[i]->mOrigin, oa);
                 //mProbes[i]->mMinDepth = -oa.getF32ptr()[2] - mProbes[i]->mRadius;
                 //mProbes[i]->mMaxDepth = -oa.getF32ptr()[2] + mProbes[i]->mRadius;
@@ -772,12 +825,14 @@ void LLReflectionMapManager::getReflectionMaps(std::vector<LLReflectionMap*>& ma
 
 LLReflectionMap* LLReflectionMapManager::registerSpatialGroup(LLSpatialGroup* group)
 {
-    // <FS:Beq> [FIRE-35070] Don't register probes if we're not using them
-    if( LLPipeline::sReflectionProbeLevel == (S32)LLReflectionMap::ProbeLevel::NONE)
-    {
-        return nullptr;
-    }
-    // </FS:Beq>
+    // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+    //// <FS:Beq> [FIRE-35070] Don't register probes if we're not using them
+    //if( LLPipeline::sReflectionProbeLevel == (S32)LLReflectionMap::ProbeLevel::NONE)
+    //{
+        //return nullptr;
+    //}
+    //// </FS:Beq>
+    // </FS:Trish>
     if (!group)
     {
         return nullptr;
@@ -793,7 +848,9 @@ LLReflectionMap* LLReflectionMapManager::registerSpatialGroup(LLSpatialGroup* gr
     {
         return nullptr;
     }
+
     if (LLReflectionMap* fs_orphan = fsAdoptOrphan(group, node->getCenter())) { return fs_orphan; } // <FS:Trish/> a group rebuilt over the same octree node
+
     return addProbe(group);
 }
 
@@ -1872,6 +1929,7 @@ void LLReflectionMapManager::initReflectionMaps()
         }
 
         fsOnHardReset(); // <FS:Trish/> the cube array may have just been reallocated
+
         mCubeFree.clear();
         initCubeFree();
 
