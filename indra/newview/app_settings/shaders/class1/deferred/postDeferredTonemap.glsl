@@ -54,15 +54,35 @@ void main()
 {
     //this is the one of the rare spots where diffuseRect contains linear color values (not sRGB)
     vec4 diff = texture(diffuseRect, vary_fragcoord);
+    bool fs_display_encoded = false; // <FS:Trish/> diff.rgb already sRGB encoded (the grading below)
+    // <FS:Trish> A pixel that overflowed half float (additive light, glow) holds Inf: the tone curves gave NaN
+    // for it and the clamp made it black, a dark speck in the brightest spot. As the brightest value instead,
+    // and NaN as black
+    diff.rgb = mix(min(diff.rgb, vec3(65504.0)), vec3(0.0), fsIsNaN(diff.rgb));
+    // </FS:Trish>
 
 #ifndef NO_POST
     diff.rgb = toneMap(diff.rgb);
+        // <FS:Trish> The gamma corrected programs encode to sRGB just below: stay encoded instead of
+        // decoding and encoding again (six pow per pixel)
+#ifdef GAMMA_CORRECT
+        diff.rgb = gradeDisplay(linear_to_srgb(diff.rgb));
+        fs_display_encoded = true;
+#else
+#endif
+        // </FS:Trish>
 #else
     diff.rgb = clamp(diff.rgb, vec3(0.0), vec3(1.0));
 #endif
 
 #ifdef GAMMA_CORRECT
-    diff.rgb = linear_to_srgb(diff.rgb);
+    // <FS:Trish> Unless the grading left it encoded
+    //diff.rgb = linear_to_srgb(diff.rgb);
+    if (!fs_display_encoded)
+    {
+        diff.rgb = linear_to_srgb(diff.rgb);
+    }
+    // </FS:Trish>
 
 #ifdef LEGACY_GAMMA
     diff.rgb = legacyGamma(diff.rgb);

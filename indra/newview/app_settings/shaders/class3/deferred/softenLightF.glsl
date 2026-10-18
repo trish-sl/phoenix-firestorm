@@ -200,6 +200,12 @@ void main()
     vec3 sunlit_linear = sunlit;
     vec3 amblit_linear = amblit;
 
+        // <FS:Trish> The fourth power as two squarings, not a pow
+        //float toward_sun = pow(max(dot(-to_eye, light_dir), 0.0), 4.0);
+        float toward_sun = max(dot(-to_eye, light_dir), 0.0);
+        toward_sun *= toward_sun;
+        toward_sun *= toward_sun;
+        // </FS:Trish>
     vec3  radiance  = vec3(0);
 
     if (GET_GBUFFER_FLAG(gb.gbufferFlag, GBUFFER_FLAG_HAS_PBR))

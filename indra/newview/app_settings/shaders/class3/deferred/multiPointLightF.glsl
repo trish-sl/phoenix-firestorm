@@ -65,8 +65,26 @@ void pbrPunctual(vec3 diffuseColor, vec3 specularColor,
                     out float nl,
                     out vec3 diff,
                     out vec3 spec);
+// <FS:Trish> The same with the pixel's multiple-scattering factor passed in (deferredUtil.glsl):
+// taken once before the loop instead of a LUT fetch per light
+void pbrPunctual(vec3 diffuseColor, vec3 specularColor,
+                    float perceptualRoughness,
+                    float metallic,
+                    vec3 n,
+                    vec3 v,
+                    vec3 l,
+                    out float nl,
+                    out vec3 diff,
+                    out vec3 spec,
+                    vec3 ms_comp);
+vec3 fsPbrMultiscatterComp(vec3 specularColor, float perceptualRoughness, vec3 n, vec3 v);
+// </FS:Trish>
 
 GBufferInfo getGBuffer(vec2 screenpos);
+// The surface's position and normal along the agent axes, taken once per pixel
+vec3 fsPointShadowPosAgent(vec3 pos);
+vec3 fsPointShadowDirAgent(vec3 v);
+vec3 fsPointShadowMapAgent(int slot, vec3 pos_agent, vec3 n_agent, vec3 shading_light);
 
 void main()
 {
@@ -81,6 +99,11 @@ void main()
     GBufferInfo gb = getGBuffer(tc);
 
     vec3 n = gb.normal;
+    // <FS:Trish> Along the agent axes once, not once per shadowed light
+    vec3 fs_pos_agent = fsPointShadowPosAgent(pos);
+    vec3 fs_n_agent = fsPointShadowDirAgent(n);
+#endif
+    // </FS:Trish>
 
     vec4 spec    = gb.specular;
     vec3 diffuse = gb.albedo.rgb;
@@ -102,6 +125,8 @@ void main()
         vec3 diffuseColor;
         vec3 specularColor;
         calcDiffuseSpecular(baseColor, metallic, diffuseColor, specularColor);
+        // <FS:Trish/> Multiple-scattering factor (FSRenderMultiscatter), the same for every light of the pixel
+        vec3 fs_ms_comp = fsPbrMultiscatterComp(specularColor, perceptualRoughness, n, v);
 
         for (int light_idx = 0; light_idx < LIGHT_COUNT; ++light_idx)
         {
@@ -127,6 +152,11 @@ void main()
                 vec3 specPunc = vec3(0);
                 pbrPunctual(diffuseColor, specularColor, perceptualRoughness, metallic, n.xyz, v, lv, nl, diff, specPunc);
                 final_color += intensity * clamp(nl * (diff + specPunc), vec3(0), vec3(10));
+                // <FS:Trish> The pixel's multiple-scattering factor, taken once before the loop
+                //pbrPunctual(diffuseColor, specularColor, perceptualRoughness, metallic, n.xyz, v, lv, nl, diff, specPunc);
+                pbrPunctual(diffuseColor, specularColor, perceptualRoughness, metallic, n.xyz, v, lv, nl, diff, specPunc, fs_ms_comp);
+                // </FS:Trish>
+                    intensity *= fsPointShadowMapAgent(fs_lls_slots[light_idx], fs_pos_agent, fs_n_agent, light[light_idx].xyz);
                 final_color += intensity * clampRadiance(nl * (diff + specPunc));
             }
         }
@@ -182,6 +212,7 @@ void main()
                     // angles that product runs past what a half-float target can hold, and an
                     // inf here spreads to the whole frame through bloom. Colour-preserving, so
                     // a highlight that hits the ceiling dims rather than changing hue.
+                        col *= fsPointShadowMapAgent(fs_lls_slots[i], fs_pos_agent, fs_n_agent, light[i].xyz);
                     final_color += clampRadiance(col);
                 }
                 }

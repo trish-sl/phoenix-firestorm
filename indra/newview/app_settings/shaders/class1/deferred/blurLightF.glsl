@@ -35,6 +35,7 @@ uniform vec2 delta;
 uniform vec2 screen_res;
 uniform vec3 kern[4];
 uniform float kern_scale;
+uniform mat4 inv_proj;
 
 in vec2 vary_fragcoord;
 
@@ -72,6 +73,11 @@ void main()
     float pointplanedist_tolerance_pow2 = pos.z*pos.z*0.00005;
 
     // perturb sampling origin slightly in screen-space to hide edge-ghosting artifacts where smoothing radius is quite large
+    // Each tap only needs its distance from this fragment's plane, dot(n, P) - dot(n, pos), where
+    // P = inv_proj * ndc / w. Fold n into the matrix once here and that becomes two dot products
+    // per tap instead of a full unprojection.
+    vec4 wRow = vec4(inv_proj[0].w, inv_proj[1].w, inv_proj[2].w, inv_proj[3].w);
+
     tc *= screen_res;
     float tc_mod = 0.5*(tc.x + tc.y);
     tc_mod -= floor(tc_mod);

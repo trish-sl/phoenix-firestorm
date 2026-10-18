@@ -83,9 +83,33 @@ float pcfShadow(sampler2DShadow shadowMap, vec3 norm, vec4 stc, float bias_mul, 
 #endif
 }
 
+// <FS:Trish> A projector lights nothing outside its frustum, and its map holds nothing there: the
+// clamped edge texels the taps read were meaningless. Both projector slots are looked up for
+// every pixel in the shadow range, so most pixels leave here before any tap.
+bool fsOutsideSpotMap(vec4 stc)
+{
+    if (stc.w <= 0.0)
+    {
+        return true; // behind the projector
+    }
+    vec2 uv = stc.xy / stc.w;
+    return any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)));
+}
+// </FS:Trish>
+
 float pcfSpotShadow(sampler2DShadow shadowMap, vec4 stc, float bias_scale, vec2 pos_screen)
 {
 #if defined(SPOT_SHADOW)
+    // <FS:Trish> Outside the projector's map, see fsOutsideSpotMap
+    //if (stc.w <= 0.0)
+    //{
+    //    return 1.0; // behind the projector: the divide would mirror the map
+    //}
+    if (fsOutsideSpotMap(stc))
+    {
+        return 1.0;
+    }
+    // </FS:Trish>
     stc.xyz /= stc.w;
     stc.z += spot_shadow_bias * bias_scale;
     if (cube_snapshot != 0)
@@ -109,6 +133,12 @@ float pcfSpotShadow(sampler2DShadow shadowMap, vec4 stc, float bias_scale, vec2 
 #endif
 }
 
+    if (fsOutsideSpotMap(stc))
+    {
+        return 1.0;
+    }
+    float depth_per_metre = fsSpotDepthPerMetre(m, stc);
+    float z_bias = FS_SPOT_BIAS_TEXELS * fsSpotTexelMetres(m, stc, proj_shadow_res) * depth_per_metre;
     if (cube_snapshot != 0)
     {
         return texture(shadowMap, stc.xyz);
@@ -146,13 +176,20 @@ float sampleDirectionalShadow(vec3 pos, vec3 norm, vec2 pos_screen)
             float w = 1.0;
             w -= max(spos.z-far_split.z, 0.0)/transition_domain.z;
             //w = clamp(w, 0.0, 1.0);
-            float contrib = pcfShadow(shadowMap3, norm, lpos, 1.0, pos_screen, light_dir)*w;
-            //if (contrib > 0)
+            w = clamp(w, 0.0, 1.0); // <FS:Trish/> closely spaced splits overlap their bands and pushed w below 0, so the weights could sum to 0
+            // <FS:Trish> Under the cascade dither one of the two overlapping cascades weighs exactly 0:
+            // skip its lookup (up to 25 taps) instead of multiplying it by 0. The same sum.
+            if (w != 0.0)
             {
-                shadow += contrib;
-                weight += w;
+                //float contrib = pcfShadow(shadowMap3, norm, lpos, 1.0, pos_screen, light_dir)*w;
+                float contrib = pcfShadow(shadowMap3, norm, lpos, 1.0, pos_screen, light_dir, shadow_matrix[3], spos.xyz, fs_shadow_bias_metres[3], fs_shadow_plane_matrix[3])*w; // <FS:Trish/> FSRenderShadowBiasMetric, the plane matrix
+                //if (contrib > 0)
+                {
+                    shadow += contrib;
+                    weight += w;
+                }
             }
-            shadow += max((pos.z+shadow_clip.z)/(shadow_clip.z-shadow_clip.w)*2.0-1.0, 0.0);
+            // </FS:Trish>
         }
 
         if (spos.z < near_split.y && spos.z > far_split.z)
@@ -163,12 +200,20 @@ float sampleDirectionalShadow(vec3 pos, vec3 norm, vec2 pos_screen)
             w -= max(spos.z-far_split.y, 0.0)/transition_domain.y;
             w -= max(near_split.z-spos.z, 0.0)/transition_domain.z;
             //w = clamp(w, 0.0, 1.0);
-            float contrib = pcfShadow(shadowMap2, norm, lpos, 1.0, pos_screen, light_dir)*w;
-            //if (contrib > 0)
+            w = clamp(w, 0.0, 1.0); // <FS:Trish/> closely spaced splits overlap their bands and pushed w below 0, so the weights could sum to 0
+            // <FS:Trish> Under the cascade dither one of the two overlapping cascades weighs exactly 0:
+            // skip its lookup (up to 25 taps) instead of multiplying it by 0. The same sum.
+            if (w != 0.0)
             {
-                shadow += contrib;
-                weight += w;
+                //float contrib = pcfShadow(shadowMap2, norm, lpos, 1.0, pos_screen, light_dir)*w;
+                float contrib = pcfShadow(shadowMap2, norm, lpos, 1.0, pos_screen, light_dir, shadow_matrix[2], spos.xyz, fs_shadow_bias_metres[2], fs_shadow_plane_matrix[2])*w; // <FS:Trish/> FSRenderShadowBiasMetric, the plane matrix
+                //if (contrib > 0)
+                {
+                    shadow += contrib;
+                    weight += w;
+                }
             }
+            // </FS:Trish>
         }
 
         if (spos.z < near_split.x && spos.z > far_split.y)
@@ -179,12 +224,20 @@ float sampleDirectionalShadow(vec3 pos, vec3 norm, vec2 pos_screen)
             w -= max(spos.z-far_split.x, 0.0)/transition_domain.x;
             w -= max(near_split.y-spos.z, 0.0)/transition_domain.y;
             //w = clamp(w, 0.0, 1.0);
-            float contrib = pcfShadow(shadowMap1, norm, lpos, 1.0, pos_screen, light_dir)*w;
-            //if (contrib > 0)
+            w = clamp(w, 0.0, 1.0); // <FS:Trish/> closely spaced splits overlap their bands and pushed w below 0, so the weights could sum to 0
+            // <FS:Trish> Under the cascade dither one of the two overlapping cascades weighs exactly 0:
+            // skip its lookup (up to 25 taps) instead of multiplying it by 0. The same sum.
+            if (w != 0.0)
             {
-                shadow += contrib;
-                weight += w;
+                //float contrib = pcfShadow(shadowMap1, norm, lpos, 1.0, pos_screen, light_dir)*w;
+                float contrib = pcfShadow(shadowMap1, norm, lpos, 1.0, pos_screen, light_dir, shadow_matrix[1], spos.xyz, fs_shadow_bias_metres[1], fs_shadow_plane_matrix[1])*w; // <FS:Trish/> FSRenderShadowBiasMetric, the plane matrix
+                //if (contrib > 0)
+                {
+                    shadow += contrib;
+                    weight += w;
+                }
             }
+            // </FS:Trish>
         }
 
         if (spos.z > far_split.x)
@@ -194,12 +247,20 @@ float sampleDirectionalShadow(vec3 pos, vec3 norm, vec2 pos_screen)
             float w = 1.0;
             w -= max(near_split.x-spos.z, 0.0)/transition_domain.x;
             //w = clamp(w, 0.0, 1.0);
-            float contrib = pcfShadow(shadowMap0, norm, lpos, 1.0, pos_screen, light_dir)*w;
-            //if (contrib > 0)
+            w = clamp(w, 0.0, 1.0); // <FS:Trish/> closely spaced splits overlap their bands and pushed w below 0, so the weights could sum to 0
+            // <FS:Trish> Under the cascade dither one of the two overlapping cascades weighs exactly 0:
+            // skip its lookup (up to 25 taps) instead of multiplying it by 0. The same sum.
+            if (w != 0.0)
             {
-                shadow += contrib;
-                weight += w;
+                //float contrib = pcfShadow(shadowMap0, norm, lpos, 1.0, pos_screen, light_dir)*w;
+                float contrib = pcfShadow(shadowMap0, norm, lpos, 1.0, pos_screen, light_dir, shadow_matrix[0], spos.xyz, fs_shadow_bias_metres[0], fs_shadow_plane_matrix[0])*w; // <FS:Trish/> FSRenderShadowBiasMetric, the plane matrix
+                //if (contrib > 0)
+                {
+                    shadow += contrib;
+                    weight += w;
+                }
             }
+            // </FS:Trish>
         }
 
         shadow /= weight;

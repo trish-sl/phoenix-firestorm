@@ -726,6 +726,17 @@ float microfacetDistribution(PBRInfo pbrInputs)
     return roughnessSq / (M_PI * f * f);
 }
 
+// <FS:Trish> ms_comp: the pixel's multiple-scattering factor (fsPbrMultiscatterComp below), which is
+// the same for every light of a pixel; the light loops take it once instead of a LUT fetch per light
+//void pbrPunctual(vec3 diffuseColor, vec3 specularColor,
+//                    float perceptualRoughness,
+//                    float metallic,
+//                    vec3 n, // normal
+//                    vec3 v, // surface point to camera
+//                    vec3 l,
+//                    out float nl,
+//                    out vec3 diff,
+//                    out vec3 spec) //surface point to light
 void pbrPunctual(vec3 diffuseColor, vec3 specularColor,
                     float perceptualRoughness,
                     float metallic,
@@ -734,7 +745,9 @@ void pbrPunctual(vec3 diffuseColor, vec3 specularColor,
                     vec3 l,
                     out float nl,
                     out vec3 diff,
-                    out vec3 spec) //surface point to light
+                    out vec3 spec, //surface point to light
+                    vec3 ms_comp)
+// </FS:Trish>
 {
     // make sure specular highlights from punctual lights don't fall off of polished surfaces
     perceptualRoughness = max(perceptualRoughness, MIN_PBR_ROUGHNESS);
@@ -790,12 +803,62 @@ void pbrPunctual(vec3 diffuseColor, vec3 specularColor,
 
     diff = diffuseContrib;
     spec = specContrib;
+#ifdef FS_MULTISCATTER
+    // The factor is a parameter now (fsPbrMultiscatterComp): the loops compute it once per pixel
+    // and pass it in. An earlier version cached it in global variables written from inside the
+    // light loops; an AMD driver hung with this option on, and mutable globals in loops are the
+    // one unusual construct it added, so the shader stays stateless: a value in, no globals
+    spec *= ms_comp;
+#endif
+    // </FS:Trish>
+}
+
+// <FS:Trish> The multiple-scattering factor of a pixel for pbrPunctual (FSRenderMultiscatter): what
+// the per call form computed inside, from the same floored roughness and clamped N.V, so a light
+// loop evaluates the LUT once per pixel rather than once per light. 1 when the option is off and
+// while a probe is captured (cube_snapshot), as before.
+vec3 fsPbrMultiscatterComp(vec3 specularColor, float perceptualRoughness, vec3 n, vec3 v)
+{
+        return pbrEnergyCompensation(specularColor, max(perceptualRoughness, MIN_PBR_ROUGHNESS), clamp(abs(dot(n, v)), 0.001, 1.0));
+    return vec3(1.0);
+}
+
+// As before: one light, the factor computed in the call
+void pbrPunctual(vec3 diffuseColor, vec3 specularColor,
+                    float perceptualRoughness,
+                    float metallic,
+                    vec3 n, // normal
+                    vec3 v, // surface point to camera
+                    vec3 l, // surface point to light
+                    out float nl,
+                    out vec3 diff,
+                    out vec3 spec)
+{
+    pbrPunctual(diffuseColor, specularColor, perceptualRoughness, metallic, n, v, l, nl, diff, spec,
+                fsPbrMultiscatterComp(specularColor, perceptualRoughness, n, v));
 }
 
     perceptualRoughness = max(perceptualRoughness, MIN_PBR_ROUGHNESS);
     float NdotL = clamp(dot(n, l), 0.0, 1.0);
     float NdotH = clamp(dot(n, h), 0.0, 1.0);
     float LdotH = clamp(dot(l, h), 0.0, 1.0);
+// pbrCalcPointLightOrSpotLight with the pixel's multiple-scattering factor passed in (see
+// pbrPunctual): the forward passes evaluate up to seven light slots per fragment
+vec3 pbrCalcPointLightOrSpotLight(vec3 diffuseColor, vec3 specularColor,
+                    float perceptualRoughness,
+                    float metallic,
+                    vec3 n, // normal
+                    vec3 p, // pixel position
+                    vec3 v, // view vector (negative normalized pixel position)
+                    vec3 lp, // light position
+                    vec3 ld, // light direction (for spotlights)
+                    vec3 lightColor,
+                    float lightSize, float falloff, float is_pointlight, float ambiance,
+                    vec3 ms_comp)
+{
+    vec3 color = vec3(0,0,0);
+
+    vec3 lv = lp.xyz - p;
 
     float lightDist = length(lv);
 
@@ -813,10 +876,16 @@ void pbrPunctual(vec3 diffuseColor, vec3 specularColor,
 
         float nl = 0;
         vec3 diffPunc = vec3(0);
+        pbrPunctual(diffuseColor, specularColor, perceptualRoughness, metallic, n.xyz, v, lv, nl, diffPunc, specPunc, ms_comp);
         color = intensity * clampRadiance(nl * (diffPunc + specPunc));
     }
     float final_scale = 1.0;
     if (classic_mode > 0)
+        final_scale = 0.9;
+    return color * final_scale;
+}
+// </FS:Trish>
+
 vec3 pbrCalcPointLightOrSpotLight(vec3 diffuseColor, vec3 specularColor,
                     float perceptualRoughness,
                     float metallic,
