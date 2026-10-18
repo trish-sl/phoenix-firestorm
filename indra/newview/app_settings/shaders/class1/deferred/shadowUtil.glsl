@@ -37,11 +37,15 @@ uniform sampler2DShadow shadowMap4;
 uniform sampler2DShadow shadowMap5;
 #endif
 
+uniform int cube_snapshot;
+
 uniform vec3 sun_dir;
 uniform vec3 moon_dir;
 uniform vec2 shadow_res;
 uniform vec2 proj_shadow_res;
 uniform mat4 shadow_matrix[6];
+// <FS:Trish> transpose(inverse(shadow_matrix[i])) (LLPipeline::bindDeferredShader): takes a plane's
+// coefficients from view space into the map's texture space, for the receiver plane depth gradient
 uniform vec4 shadow_clip;
 uniform float shadow_bias;
 uniform float shadow_offset;
@@ -65,6 +69,11 @@ float pcfShadow(sampler2DShadow shadowMap, vec3 norm, vec4 stc, float bias_mul, 
     shadow += texture(shadowMap, stc.xyz+vec3(-1.5/shadow_res.x, -0.5/shadow_res.y, 0.0));
     shadow += texture(shadowMap, stc.xyz+vec3(-0.5/shadow_res.x,  1.5/shadow_res.y, 0.0));
     return clamp(shadow * 0.125, 0.0, 1.0);
+    if (cube_snapshot != 0)
+    {
+        return texture(shadowMap, stc.xyz);
+    }
+    vec2 grad = fsReceiverDepthSlope(pm, pos, norm, fsSunDepthPerUV(pm)); // <FS:Trish/> receiver plane bias of the taps
 #else
     return 1.0;
 #endif
@@ -75,7 +84,10 @@ float pcfSpotShadow(sampler2DShadow shadowMap, vec4 stc, float bias_scale, vec2 
 #if defined(SPOT_SHADOW)
     stc.xyz /= stc.w;
     stc.z += spot_shadow_bias * bias_scale;
-    stc.x = floor(proj_shadow_res.x * stc.x + fract(pos_screen.y*0.666666666)) / proj_shadow_res.x; // snap
+    if (cube_snapshot != 0)
+    {
+        return texture(shadowMap, stc.xyz);
+    }
 
     float cs = texture(shadowMap, stc.xyz);
     float shadow = cs;
@@ -93,6 +105,11 @@ float pcfSpotShadow(sampler2DShadow shadowMap, vec4 stc, float bias_scale, vec2 
 #endif
 }
 
+    if (cube_snapshot != 0)
+    {
+        return texture(shadowMap, stc.xyz);
+    }
+    vec2 texel = 1.0 / proj_shadow_res;
 float sampleDirectionalShadow(vec3 pos, vec3 norm, vec2 pos_screen)
 {
 #if defined(SUN_SHADOW)

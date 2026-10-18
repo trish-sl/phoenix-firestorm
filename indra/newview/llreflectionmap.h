@@ -137,6 +137,9 @@ public:
     // currently only 0 or 1
     // 0 - automatic probe
     // 1 - manual probe
+    // <FS:Trish> Guard probe sampling against NaN and index overflow
+    // Set once when the probe is registered.
+    // </FS:Trish>
     U32 mPriority = 0;
 
     // occlusion culling state

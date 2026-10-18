@@ -317,6 +317,7 @@ uniform vec3 POISSON3D_SAMPLES[128] = vec3[128](
 
 vec3 getPoissonSample(int i) {
     return POISSON3D_SAMPLES[i] * 2 - 1;
+{
 }
 
 float tapScreenSpaceReflection(int totalSamples, vec2 tc, vec3 viewPos, vec3 n, inout vec4 collectedColor, sampler2D source, float glossiness)

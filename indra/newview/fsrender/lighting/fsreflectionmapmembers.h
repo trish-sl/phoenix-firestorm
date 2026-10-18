@@ -30,6 +30,16 @@
 // Included inside class LLReflectionMap (llreflectionmap.h), once, at the end of the class body: no include guard.
 
 public:
+    // True if this probe's influence volume completely swallows other's, to the point where
+    // other cannot change any pixel this one already covers. Stricter than plain containment
+    // for sphere volumes (see the implementation).
+    bool eclipses(const LLReflectionMap* other, F32 margin) const;
+
+    // Refresh origin and radius from the viewer object this probe is attached to, if any.
+    void syncToViewerObject();
+
+    // True if this probe has moved or resized enough that its neighbor list may be stale.
+    bool neighborsAreStale() const;
 
     // Parts of doOcclusion, defined in fsreflectionmap.cpp
     // out of the frustum: not occluded, no query (true: doOcclusion returns)
@@ -41,7 +51,12 @@ public:
     // a result pending too many frames is from an old view: discard it
     void fsDiscardStaleOcclusion();
 
+    // automatic probe completely covered by a manual probe
+    bool mInsideManualProbe = false;
 
+    // influence volume the neighbor list was built against
+    LLVector4a mNeighborOrigin;
+    F32 mNeighborRadius = -1.f;
 
     // Probe culling stability
 

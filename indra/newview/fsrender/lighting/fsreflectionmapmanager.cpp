@@ -51,17 +51,87 @@ void LLReflectionMapManager::updateProbeVisibility(const LLVector4a& camera_pos)
 {
     // Occlusion results only mean something while the queries run; they stop whenever sUseOcclusion leaves its
     // "query" level (UseOcclusion, a feature-table veto, wireframe). Clear mOccluded then, or an occluded probe
+    // would stay hidden for the rest of the session.
+    if (LLPipeline::sUseOcclusion <= 1)
+    {
+        for (auto& probe : mProbes)
+        {
+            probe->mOccluded = false;
+        }
+    }
+
+    // Make probes track the viewer objects they are attached to, then work out which automatic
+    // probes a manual probe has made redundant.
+    //
+    // An automatic probe is a fallback for space nobody placed a probe in. Where a placed probe
+    // has swallowed its whole influence volume it can no longer change a single pixel (see
+    // eclipses() for what "swallowed" has to mean for that to be true of each volume shape),
+    // so the cube slot and the place in the update queue it holds are pure waste. Only probes
+    // that are actually rendering get to evict anything, or a probe still generating would
+    // leave a hole where the one it displaced used to be.
+    {
+        LL_PROFILE_ZONE_NAMED_CATEGORY_DISPLAY("rmmu - manual eclipse");
+
+        // Slack, applied in whichever direction preserves the current state: a probe sitting on
+        // the boundary of a manual probe that is moving would otherwise flip every frame, and
+        // each flip costs it a full twelve-pass regeneration.
+        const F32 ECLIPSE_HYSTERESIS = 0.5f;
+
+        std::vector<LLReflectionMap*> manual_probes;
 
         // Every automatic probe against every manual one each frame showed up in idle profiles.
+        // Probes move slowly and the hysteresis absorbs a short delay, so classify a few times a second,
+        // or right away when probes come or go. Following the viewer objects stays per frame.
+        constexpr F32 ECLIPSE_CHECK_INTERVAL = 0.25f;
+        static F32 last_eclipse_check = -1.f;
+        static size_t last_probe_count = 0;
+        const bool check_eclipses = mProbes.size() != last_probe_count ||
+            gFrameTimeSeconds - last_eclipse_check >= ECLIPSE_CHECK_INTERVAL || gFrameTimeSeconds < last_eclipse_check;
+        if (check_eclipses)
+        {
+            last_eclipse_check = gFrameTimeSeconds;
+            last_probe_count = mProbes.size();
+        }
 
+        for (auto& probe : mProbes)
+        {
+            probe->syncToViewerObject();
 
             if (check_eclipses &&
+                probe != mDefaultProbe && probe->mViewerObject && probe->mComplete &&
+                probe->mCubeIndex != -1 && probe->mFadeIn >= 1.f && probe->isRelevant())
+            {
+                manual_probes.push_back(probe);
+            }
+        }
+
+        for (auto& probe : mProbes)
         {
             if (!check_eclipses)
             {
                 break;
             }
+            if (probe == mDefaultProbe || probe->mViewerObject)
+            { // only automatic probes are ever displaced
+                continue;
+            }
 
+            F32 margin = probe->mInsideManualProbe ? ECLIPSE_HYSTERESIS : -ECLIPSE_HYSTERESIS;
+
+            bool eclipsed = false;
+            for (auto* manual : manual_probes)
+            {
+                if (manual->eclipses(probe, margin))
+                {
+                    eclipsed = true;
+                    break;
+                }
+            }
+
+            if (eclipsed != probe->mInsideManualProbe)
+            {
+                logCull(eclipsed ? "eclipsed by manual probe" : "+un-eclipsed (manual probe gone)", probe);
+            }
             probe->mInsideManualProbe = eclipsed;
         }
     }
@@ -72,9 +142,27 @@ void LLReflectionMapManager::updateProbeVisibility(const LLVector4a& camera_pos)
     for (auto& probe : mProbes)
     {
         // On screen! Spare the poor probe. A few meters of margin, so a probe at the edge of the view
+        probe->mInView = probe == mDefaultProbe ||
 
+        if (probe == mDefaultProbe)
+        {
+            // 64m for the purposes of prioritization once it has been generated once, and a
+            // hard boost while it has not
+            probe->mDistance = probe->mComplete ? 64.f : -4096.f;
+            continue;
+        }
+
+        if (!probe->isRelevant())
+        { // sorts to the very back, so the release pass below reclaims its cube slot
             probe->mDistance = FLT_MAX;
             probe->mInView = false; // or the in-view ordering would sort it ahead of relevant ones
+            probe->mFSRecentlyInView = false;
+            continue;
+        }
+
+        LLVector4a d;
+        d.setSub(camera_pos, probe->mOrigin);
+        probe->mDistance = d.getLength3().getF32() - probe->mRadius;
     }
 }
 
@@ -294,6 +382,29 @@ void LLReflectionMapManager::projectIrradianceSH(LLReflectionMap* probe, S32 sou
     }
 }
 
+void renderReflectionProbe(LLReflectionMap* probe,
+                           std::map<LLSpatialGroup*, int> group_count,
+                           std::map<LLViewerObject*, int> object_count,
+                           std::map<F32*, int> location_count)
+{
+    renderReflectionProbe(probe);
+    if (!probe || !probe->isRelevant())
+    {
+        return;
+    }
+
+    const bool duplicate = (probe->mGroup && group_count[probe->mGroup] > 1)
+                        || (probe->mViewerObject && object_count[probe->mViewerObject] > 1)
+                        || location_count[probe->mOrigin.getF32ptr()] > 1;
+    const bool manual = probe->mViewerObject != nullptr;
+    const bool automatic = probe->mGroup != nullptr && !manual;
+    gGL.diffuseColor4f(manual ? 1.f : 0.f, automatic ? 0.f : 1.f, automatic ? 1.f : 0.f, 1.f);
+    glPointSize(duplicate ? 18.f : 9.f);
+    gGL.begin(gGL.POINTS);
+    gGL.vertex3fv(probe->mOrigin.getF32ptr());
+    gGL.end();
+    gGL.flush();
+}
 
 // Realtime probe faces spread over frames (FSPerfProbeRealtimeFacesPerFrame)
 
@@ -530,6 +641,18 @@ void fs_apply_probe_filter_quality()
 // Start of updateUniforms()
 void LLReflectionMapManager::fsSyncProbesToViewerObjects()
 {
+    // Have active manual probes live-track the object they're associated with, BEFORE anything
+    // derives from their origin or radius.
+    //
+    // getReflectionMaps takes mMinDepth/mMaxDepth from these values and sorts the array on
+    // mMinDepth, and refBucket (the shader's lower bound for its scan) is only valid while that
+    // sort holds. Refreshing afterwards would describe where the probe was in the bucket and upload
+    // where it is in refSphere, and the shader scans straight past a probe whose bucket entry no
+    // longer covers it.
+    for (auto& probe : mProbes)
+    {
+        probe->syncToViewerObject();
+    }
 }
 
 // initReflectionMaps() has dropped every probe's slot
@@ -565,6 +688,10 @@ void fs_shift_probe(LLReflectionMap* probe, const LLVector4a& offset)
 // Start of LLReflectionMapManager::updateNeighbors()
 void fs_stamp_neighbor_volume(LLReflectionMap* probe)
 {
+    // Recorded whether or not there is a list to build. The default probe never has neighbours,
+    // and without this it would report itself stale on every frame forever.
+    probe->mNeighborOrigin = probe->mOrigin;
+    probe->mNeighborRadius = probe->mRadius;
 }
 
 // update(), before the walk over the probes
