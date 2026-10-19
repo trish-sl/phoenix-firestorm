@@ -404,6 +404,9 @@ public:
 
     // Threads:  Ttf
     /*virtual*/ void finishWork(S32 param, bool completed); // called from finishRequest() (WORK THREAD)
+    // <FS:Trish>
+    /*virtual*/ U32 getRetryDelayMs(); // called from processRequest() (WORK THREAD)
+    // </FS:Trish>
 
     // Threads:  Tmain
     /*virtual*/ bool deleteOK(); // called from update()

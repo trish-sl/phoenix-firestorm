@@ -469,23 +469,30 @@ void LLQueuedThread::processRequest(LLQueuedThread::QueuedRequest* req)
         if (req)
         {
             // <FS:Beq> Deferred retry requests
-            // Avoid loop when idle by restoring a sleep
-            // note that when there is nothing to do the thread still sleeps normally.
-            using namespace std::chrono_literals;
-
-            const auto throttle_time = 2ms;
-            if (req->mDeferUntil > LL::WorkQueue::TimePoint::clock::now())
-            {
-                ms_sleep((U32)throttle_time.count());
-            }
-            // if we're still not ready to retry then requeue
+            // <FS:Trish> Schedule queued-thread retries by due time instead of sleep-and-requeue
+            //// Avoid loop when idle by restoring a sleep
+            //// note that when there is nothing to do the thread still sleeps normally.
+            //using namespace std::chrono_literals;
+            //
+            //const auto throttle_time = 2ms;
+            //if (req->mDeferUntil > LL::WorkQueue::TimePoint::clock::now())
+            //{
+            //    ms_sleep((U32)throttle_time.count());
+            //}
+            //// if we're still not ready to retry then requeue
+            // Keep deferred work in the timed queue. Sleeping here would also
+            // delay ready requests and HTTP completion servicing.
+            // </FS:Trish>
             if (req->mDeferUntil > LL::WorkQueue::TimePoint::clock::now())
             {
                 LL_PROFILE_ZONE_NAMED("qtpr - defer requeue");
 
                 lockData();
                 req->setStatus(STATUS_QUEUED);
-                mRequestQueue.post([this, req]() { processRequest(req); });
+                // <FS:Trish> Schedule queued-thread retries by due time
+                //mRequestQueue.post([this, req]() { processRequest(req); });
+                mRequestQueue.post([this, req]() { processRequest(req); }, req->mDeferUntil);
+                // </FS:Trish>
                 unlockData();
                 mIdleThread = true;
                 return;
@@ -511,7 +518,10 @@ void LLQueuedThread::processRequest(LLQueuedThread::QueuedRequest* req)
             else
             {
                 LL_PROFILE_ZONE_NAMED_CATEGORY_THREAD("qtpr - retry");
-                //put back on queue and try again in 0.1ms
+                // <FS:Trish> Schedule queued-thread retries by due time
+                ////put back on queue and try again in 0.1ms
+                // Retry later without occupying the worker while we wait.
+                // </FS:Trish>
                 lockData();
                 req->setStatus(STATUS_QUEUED);
 
