@@ -102,7 +102,31 @@ void FSPinnedFriends::loadPinned()
         }
     }
 
+    // <FS:Trish> Friends pinned in the Contacts window had a list of their own: move them here, once. Not through
+    // savePinned(), which drops everyone who isn't in the friends list at that moment.
+    if (LLSD old_pins = gSavedPerAccountSettings.getLLSD("FSFavoriteContacts"); old_pins.size() > 0)
+    {
+        for (const auto& id : llsd::inArray(old_pins))
+        {
+            if (id.asUUID().notNull())
+            {
+                mPinnedFriends.insert(id.asUUID());
+            }
+        }
+
+        LLSD all_pins = LLSD::emptyArray();
+        for (const auto& id : mPinnedFriends)
+        {
+            all_pins.append(id);
+        }
+        gSavedPerAccountSettings.setLLSD("FSPinnedFriends", all_pins);
+        gSavedPerAccountSettings.setLLSD("FSFavoriteContacts", LLSD::emptyArray());
+    }
+    // </FS:Trish>
+
     LL_INFOS("PinnedFriends") << "Loaded " << mPinnedFriends.size() << " pinned friends from per-account settings" << LL_ENDL;
+
+    mPinnedChangedSignal(); // <FS:Trish/> the Contacts window can be open before login completes: let it sort again
 }
 
 void FSPinnedFriends::savePinned()

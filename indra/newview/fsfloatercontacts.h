@@ -77,6 +77,10 @@ public:
 private:
     using listitem_vec_t = std::vector<LLScrollListItem*>;
 
+    S32 compareFriendItems(S32 col_idx, const LLScrollListItem* a, const LLScrollListItem* b);
+    void onPinnedFriendsChanged();
+    void updatePinnedSeparator();
+
     std::string             getActiveTabName() const;
     LLUUID                  getCurrentItemID() const;
     void                    getCurrentItemIDs(uuid_vec_t& selected_uuids) const;
@@ -199,6 +203,7 @@ private:
     void updateRlvRestrictions(ERlvBehaviour behavior);
     boost::signals2::connection mRlvBehaviorCallbackConnection{};
     boost::signals2::connection mContactSetChangedConnection{};
+    boost::signals2::connection mPinnedFriendsChangedConnection{};
 
     std::string getFullName(const LLAvatarName& av_name) const;
 

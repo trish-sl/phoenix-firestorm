@@ -1374,6 +1374,17 @@
         <key>Value</key>
             <integer>0</integer>
         </map>
+     <key>FSFavoriteContacts</key>
+        <map>
+        <key>Comment</key>
+            <string>Old list of friends pinned in the Contacts window. Its entries move to FSPinnedFriends at login, then it stays empty.</string>
+        <key>Persist</key>
+            <integer>1</integer>
+        <key>Type</key>
+            <string>LLSD</string>
+        <key>Value</key>
+            <array></array>
+        </map>
      <key>FSFavoriteGroups</key>
         <map>
         <key>Comment</key>
