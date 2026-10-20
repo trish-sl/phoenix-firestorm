@@ -5224,6 +5224,16 @@ void LLVOAvatar::updateFootstepSounds()
         return;
     }
 
+    // <FS:Trish> Check for footstep animations before the ground height queries
+    const LLUUID AGENT_FOOTSTEP_ANIMS[] = {ANIM_AGENT_WALK, ANIM_AGENT_RUN, ANIM_AGENT_LAND};
+    const S32 NUM_AGENT_FOOTSTEP_ANIMS = LL_ARRAY_SIZE(AGENT_FOOTSTEP_ANIMS);
+
+    if (!gAudiop || !isAnyAnimationSignaled(AGENT_FOOTSTEP_ANIMS, NUM_AGENT_FOOTSTEP_ANIMS))
+    {
+        return;
+    }
+    // </FS:Trish>
+
     //-------------------------------------------------------------------------
     // Find the ground under each foot, these are used for a variety
     // of things that follow
@@ -5257,10 +5267,12 @@ void LLVOAvatar::updateFootstepSounds()
         }
     }
 
-    const LLUUID AGENT_FOOTSTEP_ANIMS[] = {ANIM_AGENT_WALK, ANIM_AGENT_RUN, ANIM_AGENT_LAND};
-    const S32 NUM_AGENT_FOOTSTEP_ANIMS = LL_ARRAY_SIZE(AGENT_FOOTSTEP_ANIMS);
+    // <FS:Trish> Moved above the ground height queries
+    //const LLUUID AGENT_FOOTSTEP_ANIMS[] = {ANIM_AGENT_WALK, ANIM_AGENT_RUN, ANIM_AGENT_LAND};
+    //const S32 NUM_AGENT_FOOTSTEP_ANIMS = LL_ARRAY_SIZE(AGENT_FOOTSTEP_ANIMS);
 
-    if ( gAudiop && isAnyAnimationSignaled(AGENT_FOOTSTEP_ANIMS, NUM_AGENT_FOOTSTEP_ANIMS) )
+    //if ( gAudiop && isAnyAnimationSignaled(AGENT_FOOTSTEP_ANIMS, NUM_AGENT_FOOTSTEP_ANIMS) )
+    // </FS:Trish>
     {
         bool playSound = false;
         LLVector3 foot_pos_agent;
@@ -13825,7 +13837,10 @@ bool LLVOAvatar::isUsingServerBakes() const
     F32 expect_wt = mUseServerBakes ? 1.0f : 0.0f;
     if (!is_approx_equal(wt,expect_wt))
     {
-        LL_WARNS() << "wt " << wt << " differs from expected " << expect_wt << LL_ENDL;
+        // <FS:Trish> Log once per avatar instead of on every call
+        //LL_WARNS() << "wt " << wt << " differs from expected " << expect_wt << LL_ENDL;
+        LL_WARNS_ONCE() << "Avatar " << getID() << ": wt " << wt << " differs from expected " << expect_wt << LL_ENDL;
+        // </FS:Trish>
     }
 #endif
 
