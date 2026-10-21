@@ -38,3 +38,9 @@ public:
     void invalidateFastBinds(); // see LLTexUnit::invalidateFastBind
 
     // Alchemy PBR port (af229ee18e3)
+    // The GBuffer normal attachment is GL_RGBA16 when the deferred targets are HDR and
+    // GL_RGB10_A2 when they are not, which changes how many bits its blue channel has to spend
+    // on the packed geometric normal -- 16 versus 10. Latched by addDeferredAttachments from the
+    // same decision that picks the format, because llrender cannot read settings and a shader
+    // compiled against the wrong assumption unpacks noise.
+    static bool sGBufferNormHDR;

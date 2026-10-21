@@ -6,6 +6,9 @@
  * Second Life Viewer Source Code
  * Copyright (C) 2022, Linden Research, Inc.
  *
+ * Alchemy Viewer Source Code
+ * Copyright © 2026, Rye <rye@alchemyviewer.org>
+ *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
  * License as published by the Free Software Foundation;
@@ -979,21 +982,34 @@ void LLReflectionMapManager::updateProbeFace(LLReflectionMap* probe, U32 face)
         gGL.flush();
         U32 res = mProbeResolution * 2;
 
-        static LLStaticHashedString resScale("resScale");
-        static LLStaticHashedString direction("direction");
-        static LLStaticHashedString znear("znear");
-        static LLStaticHashedString zfar("zfar");
-
+        // <FS:Trish> Render: Port Alchemy PBR BRDF and occlusion corrections
+        //static LLStaticHashedString resScale("resScale");
+        //static LLStaticHashedString direction("direction");
+        //static LLStaticHashedString znear("znear");
+        //static LLStaticHashedString zfar("zfar");
+//
+        // </FS:Trish>
         LLRenderTarget* screen_rt = &gPipeline.mAuxillaryRT.screen;
+        // <FS:Trish> Render: Port Alchemy PBR BRDF and occlusion corrections
+        static LLStaticHashedString sResScale("resScale");
+        static LLStaticHashedString sDirection("direction");
+        // </FS:Trish>
 
         // perform a gaussian blur on the super sampled render before downsampling
         {
             gGaussianProgram.bind();
-            gGaussianProgram.uniform1f(resScale, 1.f / (mProbeResolution * 2));
-            S32 diffuseChannel = gGaussianProgram.enableTexture(LLShaderMgr::DEFERRED_DIFFUSE, LLTexUnit::TT_TEXTURE);
+            // <FS:Trish> Render: Port Alchemy PBR BRDF and occlusion corrections
+            //gGaussianProgram.uniform1f(resScale, 1.f / (mProbeResolution * 2));
+            //S32 diffuseChannel = gGaussianProgram.enableTexture(LLShaderMgr::DEFERRED_DIFFUSE, LLTexUnit::TT_TEXTURE);
+            gGaussianProgram.uniform1f(sResScale, 1.f / (mProbeResolution * 2));
+            S32 diffuseChannel = gGaussianProgram.enableTexture(LLShaderMgr::DEFERRED_DIFFUSE);
+            // </FS:Trish>
 
             // horizontal
-            gGaussianProgram.uniform2f(direction, 1.f, 0.f);
+            // <FS:Trish> Render: Port Alchemy PBR BRDF and occlusion corrections
+            //gGaussianProgram.uniform2f(direction, 1.f, 0.f);
+            gGaussianProgram.uniform2f(sDirection, 1.f, 0.f);
+            // </FS:Trish>
             gGL.getTexUnit(diffuseChannel)->bind(screen_rt);
             mRenderTarget.bindTarget();
             gPipeline.mScreenTriangleVB->setBuffer();
@@ -1001,7 +1017,10 @@ void LLReflectionMapManager::updateProbeFace(LLReflectionMap* probe, U32 face)
             mRenderTarget.flush();
 
             // vertical
-            gGaussianProgram.uniform2f(direction, 0.f, 1.f);
+            // <FS:Trish> Render: Port Alchemy PBR BRDF and occlusion corrections
+            //gGaussianProgram.uniform2f(direction, 0.f, 1.f);
+            gGaussianProgram.uniform2f(sDirection, 0.f, 1.f);
+            // </FS:Trish>
             gGL.getTexUnit(diffuseChannel)->bind(&mRenderTarget);
             screen_rt->bindTarget();
             gPipeline.mScreenTriangleVB->setBuffer();
@@ -1013,7 +1032,10 @@ void LLReflectionMapManager::updateProbeFace(LLReflectionMap* probe, U32 face)
         S32 mips = (S32)(log2((F32)mProbeResolution) + 0.5f);
 
         gReflectionMipProgram.bind();
-        S32 diffuseChannel = gReflectionMipProgram.enableTexture(LLShaderMgr::DEFERRED_DIFFUSE, LLTexUnit::TT_TEXTURE);
+        // <FS:Trish> Render: Port Alchemy PBR BRDF and occlusion corrections
+        //S32 diffuseChannel = gReflectionMipProgram.enableTexture(LLShaderMgr::DEFERRED_DIFFUSE, LLTexUnit::TT_TEXTURE);
+        S32 diffuseChannel = gReflectionMipProgram.enableTexture(LLShaderMgr::DEFERRED_DIFFUSE);
+        // </FS:Trish>
 
         for (int i = 0; i < mMipChain.size(); ++i)
         {
@@ -1029,7 +1051,10 @@ void LLReflectionMapManager::updateProbeFace(LLReflectionMap* probe, U32 face)
             }
 
 
-            gReflectionMipProgram.uniform1f(resScale, 1.f/(mProbeResolution*2));
+            // <FS:Trish> Render: Port Alchemy PBR BRDF and occlusion corrections
+            //gReflectionMipProgram.uniform1f(resScale, 1.f/(mProbeResolution*2));
+            gReflectionMipProgram.uniform1f(sResScale, 1.f/(mProbeResolution*2));
+            // </FS:Trish>
 
             gPipeline.mScreenTriangleVB->setBuffer();
             gPipeline.mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
@@ -1879,6 +1904,13 @@ void LLReflectionMapManager::initReflectionMaps()
 
         buff->getVertexStrider(v);
 
+        // <FS:Trish> Render: Port Alchemy PBR BRDF and occlusion corrections
+        // NOTE: z=-1 is load-bearing. radianceGenV/irradianceGenV use this position for BOTH
+        // the clip-space gl_Position AND (rotated by modelview) the cubemap SAMPLE DIRECTION,
+        // so z is the forward axis of the convolution -- do NOT flatten it. The clip-volume
+        // conflict under reverse-Z (z=-1 is outside ZERO_TO_ONE) is resolved in the shaders,
+        // which remap only the output clip z while keeping the direction from this raw z=-1.
+        // </FS:Trish>
         v[0] = LLVector3(-1, -1, -1);
         v[1] = LLVector3(1, -1, -1);
         v[2] = LLVector3(-1, 1, -1);
@@ -1914,9 +1946,15 @@ void LLReflectionMapManager::cleanup()
     mUpdatingProbe = nullptr;
     fsCleanup(); // <FS:Trish/> realtime probe, FSProbeBlend and FSProbeRelight
 
-    glDeleteBuffers(1, &mUBO);
-    mUBO = 0;
     // <FS:Trish> Render: Port Alchemy PBR BRDF and occlusion corrections
+    //glDeleteBuffers(1, &mUBO);
+    //mUBO = 0;
+    if (mUBO != 0)
+    {
+        glDeleteBuffers(1, &mUBO);
+        mUBO = 0;
+    }
+    // </FS:Trish>
 
     cleanupQueryPool();
 

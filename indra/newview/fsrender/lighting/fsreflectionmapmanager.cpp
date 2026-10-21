@@ -4,6 +4,17 @@
  * sky invalidation, manual probe eclipses, SH irradiance projection, realtime face spreading, unchanged-probe
  * skipping, irradiance reuse and probe sampling uniforms. Split from llreflectionmapmanager.cpp
  * (2026-12-11), code moved unchanged. The members are declared in llreflectionmapmanager.h.
+ *
+ * Alchemy Viewer Source Code
+ * Copyright © 2026, Rye <rye@alchemyviewer.org>
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation;
+ * version 2.1 of the License only.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/lighting/fsreflectionmapmanager.h"
@@ -417,6 +428,26 @@ U64 fs_probe_light_signature(const LLReflectionMap* probe)
 
 
 // Debug builds: check ReflectionProbeData's scalar tail against the shader's ReflectionProbes block
+#if !LL_RELEASE_FOR_DOWNLOAD
+namespace
+{
+    // Validate the scalar tail against the shader uniform block layout.
+    const bool s_probe_layout_registered = []
+    {
+#define LL_PROBE_LAYOUT(m) \
+        { -1, #m, (U32)offsetof(LLReflectionMapManager::ReflectionProbeData, m), false }
+        LLGLSLShader::registerEngineBlockLayout("ReflectionProbes",
+        {
+            LL_PROBE_LAYOUT(refmapCount),
+            LL_PROBE_LAYOUT(heroShape),
+            LL_PROBE_LAYOUT(heroMipCount),
+            LL_PROBE_LAYOUT(heroProbeCount),
+        });
+#undef LL_PROBE_LAYOUT
+        return true;
+    }();
+}
+#endif // !LL_RELEASE_FOR_DOWNLOAD
 
 // Importance-weighted update order (FSPerfProbeUpdatePriority), set once per update()
 bool sImportancePriority = false;

@@ -155,6 +155,9 @@ PBRMix sample_pbr(
 {
     PBRMix mix;
     mix.col = texture(tex_col, uv);
+    // Base colour and emissive are sRGB-encoded and bound without hardware decode, so convert
+    // them to linear here. Data slots (orm, normal) are linear and read raw.
+    mix.col = textureGrad(tex_col, uv, uv_ddx, uv_ddy);
     mix.col.rgb = srgb_to_linear(mix.col.rgb);
 #if (TERRAIN_PBR_DETAIL >= TERRAIN_PBR_DETAIL_OCCLUSION)
     mix.orm = texture(tex_orm, uv).xyz;

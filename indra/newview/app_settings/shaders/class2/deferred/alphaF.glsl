@@ -75,6 +75,8 @@ float sampleDirectionalShadow(vec3 pos, vec3 norm, vec2 pos_screen);
 #endif
 
 float getAmbientClamp();
+float blinnPhongLobe(float nh, float glossiness);
+void applyGlossEnv(inout vec3 color, vec3 glossenv, vec4 spec, vec3 pos, vec3 norm);
 
 void mirrorClip(vec3 pos);
 

@@ -42,6 +42,13 @@ vec4 getNorm(vec2 pos_screen);
 float sampleDirectionalShadow(vec3 shadow_pos, vec3 norm, vec2 pos_screen);
 float sampleSpotShadow(vec3 shadow_pos, vec3 norm, int index, vec2 pos_screen);
 float calcAmbientOcclusion(vec4 pos, vec3 norm, vec2 pos_screen);
+vec3 getGeoNorm(vec2 pos_screen);
+vec4 getNormAndGeoNorm(vec2 screenpos, out vec3 geo); // <FS:Trish/> deferredUtil.glsl: both from one fetch
+// <FS:Trish> FSPerfSunShadowSkipBackFaces: 1 skips the sun shadow lookup on plain surfaces turned well away from the sun
+uniform int fs_sun_back_skip;
+vec4 getNormRaw(vec2 screenpos);
+uniform vec3 sun_dir;
+uniform vec3 moon_dir;
 uniform int sun_up_factor;
 // </FS:Trish>
 
@@ -70,6 +77,9 @@ void main()
     col.g = calcAmbientOcclusion(pos, norm.xyz, pos_screen);
     col.b = sampleSpotShadow(pos.xyz, norm.xyz, 0, pos_screen);
     col.a = sampleSpotShadow(pos.xyz, norm.xyz, 1, pos_screen);
+    // Geometric normal, not the shading one. The occlusion test compares neighbouring depths
+    // against this plane, and depth knows nothing about normal-mapped detail -- testing against a
+    // perturbed normal makes a flat wall occlude itself wherever its map has texture.
 
     frag_color = clamp(col, vec4(0), vec4(1));
 }
