@@ -387,7 +387,7 @@ void FSFloaterIMContainer::addFloater(LLFloater* floaterp,
     }
 
     LLUUID session_id = floaterp->getKey();
-    mSessions[session_id] = floaterp;
+    mSessions[session_id] = floaterp->getHandle(); // handle, see the header
     floaterp->mCloseSignal.connect(boost::bind(&FSFloaterIMContainer::onCloseFloater, this, session_id));
 }
 
@@ -452,7 +452,10 @@ bool FSFloaterIMContainer::hasFloater(LLFloater* floaterp)
 
 void FSFloaterIMContainer::onCloseFloater(LLUUID& id)
 {
-    LLFloater* session_floater = mSessions[id];
+    // handle, see the header
+    //LLFloater* session_floater = mSessions[id];
+    avatarID_panel_map_t::iterator found = mSessions.find(id);
+    LLFloater* session_floater = (found != mSessions.end()) ? found->second.get() : nullptr;
     bool was_session_shown = session_floater && session_floater->isShown();
 
     mSessions.erase(id);
@@ -469,7 +472,10 @@ void FSFloaterIMContainer::onCloseFloater(LLUUID& id)
 void FSFloaterIMContainer::onNewMessageReceived(const LLSD& msg)
 {
     LLUUID session_id = msg["session_id"].asUUID();
-    LLFloater* floaterp = get_ptr_in_map(mSessions, session_id);
+    // handle, see the header
+    //LLFloater* floaterp = get_ptr_in_map(mSessions, session_id);
+    avatarID_panel_map_t::iterator found = mSessions.find(session_id);
+    LLFloater* floaterp = (found != mSessions.end()) ? found->second.get() : nullptr;
     LLFloater* current_floater = LLMultiFloater::getActiveFloater();
 
     // KC: Don't flash tab on friend status changes per setting
@@ -707,9 +713,9 @@ void FSFloaterIMContainer::sessionIDUpdated(const LLUUID& old_session_id, const 
 {
     if (avatarID_panel_map_t::iterator found = mSessions.find(old_session_id); found != mSessions.end())
     {
-        LLFloater* floaterp = found->second;
+        LLHandle<LLFloater> floater_handle = found->second; // handle, see the header
         mSessions.erase(found);
-        mSessions[new_session_id] = floaterp;
+        mSessions[new_session_id] = floater_handle;
     }
 }
 
