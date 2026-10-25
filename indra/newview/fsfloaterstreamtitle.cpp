@@ -365,7 +365,15 @@ bool FSFloaterStreamTitle::tick()
     {
         mPeriod = SCROLL_STEP_DELAY;
         mEventTimer.reset();
-        mCurrentDrawnTitle.erase(mCurrentDrawnTitle.begin());
+        // Drop one whole UTF-8 character, not just its lead byte, so non-ASCII
+        // titles don't show broken characters while scrolling. erase() is
+        // also safe on an empty string, unlike erase(begin()).
+        size_t char_len = 1;
+        while (char_len < mCurrentDrawnTitle.size() && (static_cast<U8>(mCurrentDrawnTitle[char_len]) & 0xC0) == 0x80)
+        {
+            ++char_len;
+        }
+        mCurrentDrawnTitle.erase(0, char_len);
     }
 
     mTitletext->setText(mCurrentDrawnTitle);

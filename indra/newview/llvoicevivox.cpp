@@ -2447,6 +2447,10 @@ void LLVivoxVoiceClient::sendCaptureAndRenderDevices()
             writeString(stream.str());
         }
 
+        // <FS:Trish> Don't keep the audio device mutex while this coroutine sleeps: everything
+        // else that takes it (FMOD device changes, WebRTC device updates) would stall or give up
+        lock.unlock();
+        // </FS:Trish>
         llcoro::suspendUntilTimeout(UPDATE_THROTTLE_SECONDS);
         // <FS:minerjr> [FIRE-36022] - Removing my USB headset crashes entire viewer
         }

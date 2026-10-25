@@ -1480,6 +1480,9 @@ void LLFloaterPreference::setRecommendedSettings()
 {
     resetAutotuneSettings();
     gSavedSettings.getControl("RenderVSyncEnable")->resetToDefault(true);
+    // <FS:Trish> Reset to recommended graphics turns off Depth of Field
+    gSavedSettings.getControl("RenderDepthOfField")->resetToDefault(true);
+    // </FS:Trish>
 
     LLFeatureManager::getInstance()->applyRecommendedSettings();
 

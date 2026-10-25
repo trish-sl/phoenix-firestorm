@@ -3579,13 +3579,17 @@ bool LLAppViewer::initConfiguration()
     }
 
     // <FS:Beq> Start profiling immediately unless deferred.
-#ifdef TRACE_ENABLE
+    // <FS:Trish> TRACE_ENABLE is never defined (the Tracy macro is TRACY_ENABLE) and the namespace is LLProfiler
+//#ifdef TRACE_ENABLE
+#ifdef TRACY_ENABLE
     if(!gSavedSettings.getBOOL("DeferProfilingUntilConnected"))
     {
         gSavedSettings.setBOOL( "ProfilingActive", true );
-        LLProfiling::active = true;
+        //LLProfiling::active = true;
+        LLProfiler::active = true;
     }
 #endif
+    // </FS:Trish>
     // </FS:Beq>
 
     LLFastTimerView::sAnalyzePerformance = gSavedSettings.getBOOL("AnalyzePerformance");

@@ -208,7 +208,10 @@ std::string LLAvatarName::getCompleteName(bool use_parentheses, bool force_use_c
             }
             else if (mLegacyLastName.empty() && !sTrimResidentSurname)
             {
-                name = mDisplayName + " (" + mLegacyLastName + " Resident)";
+                // <FS:Trish> Show the first name; the last name is the empty one here
+                //name = mDisplayName + " (" + mLegacyLastName + " Resident)";
+                name = mDisplayName + " (" + mLegacyFirstName + " Resident)";
+                // </FS:Trish>
             }
             else
             {

@@ -1565,6 +1565,9 @@ void LLTexLayer::renderMorphMasks(S32 x, S32 y, S32 width, S32 height, const LLC
                                 *alpha_cursor++ = pixel[3];
                                 pixel += 4;
                             }
+                            // <FS:Trish> Actually skip the rest of the texture row, as the comment above intends
+                            pixel += (textureW - width) * 4;
+                            // </FS:Trish>
                         }
                         // </FS:ND>
                     }

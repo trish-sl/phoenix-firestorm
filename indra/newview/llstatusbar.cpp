@@ -267,6 +267,8 @@ LLStatusBar::~LLStatusBar()
     }
     // </FS:Ansariel>
 
+    delete bakeTimeout; // <FS:Trish/> it holds a pointer to this status bar
+
     // LLView destructor cleans up children
 }
 
@@ -714,6 +716,7 @@ void LLStatusBar::refresh()
         agent_region = current_region;
         bakingStarted = false;
         mRebakeStuck = false;
+        delete bakeTimeout; // <FS:Trish/> drop a stuck timer still pending from the old region
     }
     if (navmesh.isRebaking())
     {
@@ -733,11 +736,29 @@ void LLStatusBar::refresh()
             updateParcelIcons();
         }
     }
-    else if (pathfinding_mode != navmesh.getMode())
+    // <FS:Trish> Reset the stuck state once a rebake is over, so the next rebake in the same
+    // region blinks again and gets its own 30 second timer
+    //else if (pathfinding_mode != navmesh.getMode())
+    //{
+    //    pathfinding_mode = navmesh.getMode();
+    //    updateParcelIcons();
+    //}
+    else
     {
-        pathfinding_mode = navmesh.getMode();
-        updateParcelIcons();
+        if (bakingStarted)
+        {
+            bakingStarted = false;
+            mRebakeStuck = false;
+            delete bakeTimeout; // its destructor clears bakeTimeout
+        }
+
+        if (pathfinding_mode != navmesh.getMode())
+        {
+            pathfinding_mode = navmesh.getMode();
+            updateParcelIcons();
+        }
     }
+    // </FS:Trish>
     // </FS:Zi>
 
     LLRect r;

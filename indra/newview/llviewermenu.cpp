@@ -1606,7 +1606,10 @@ public:
         else
         {
             // <FS:Beq> we need to force the 360 mode user flag to true or this override will fail. Don;t set area search though as that can have other effects.
-            gAgent.set360CaptureActive(false);
+            // <FS:Trish> Set the flag to true as the comment says; with false, closing Area Search turned the manual 360 mode off
+            //gAgent.set360CaptureActive(false);
+            gAgent.set360CaptureActive(true);
+            // </FS:Trish>
             // <FS:Beq/>
             gAgent.changeInterestListMode(IL_MODE_360);
         }

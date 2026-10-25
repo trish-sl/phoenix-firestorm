@@ -346,10 +346,13 @@ void FSPanelLogin::addFavoritesToStartLocation()
     // Load favorites into the combo.
     std::string user_defined_name = getChild<LLComboBox>("username_combo")->getSimple();
     std::string canonical_user_name = canonicalize_username(user_defined_name);
-    auto resident_pos = canonical_user_name.find("Resident");
-    if (resident_pos != std::string::npos)
+    // Single-word accounts are stored without a last name: drop a "Resident" last name, in any case,
+    // but leave a first name that merely contains "Resident" alone
+    static const std::string resident_last_name = " resident";
+    if (canonical_user_name.length() > resident_last_name.length() &&
+        LLStringUtil::compareInsensitive(canonical_user_name.substr(canonical_user_name.length() - resident_last_name.length()), resident_last_name) == 0)
     {
-        canonical_user_name = canonical_user_name.substr(0, resident_pos - 1);
+        canonical_user_name.erase(canonical_user_name.length() - resident_last_name.length());
     }
     std::string current_grid = getChild<LLComboBox>("server_combo")->getSimple();
     std::string current_user = canonical_user_name + " @ " + current_grid;
