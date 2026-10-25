@@ -310,6 +310,15 @@ void LLViewerPartSourceScript::update(const F32 dt)
                 part->mFlags |= LLPartData::LL_PART_HUD;
             }
 
+            // <FS:Trish>
+            // #5961 Burst radius is ignored for these, clear it before the first particle gets placed
+            if (part->mFlags & LLPartData::LL_PART_FOLLOW_SRC_MASK ||   // SVC-193, VWR-717
+                part->mFlags & LLPartData::LL_PART_TARGET_LINEAR_MASK)
+            {
+                mPartSysData.mBurstRadius = 0;
+            }
+            // </FS:Trish>
+
             if (part->mFlags & LLPartData::LL_PART_RIBBON_MASK && mLastPart)
             { //set previous particle's parent to this particle to chain ribbon together
                 mLastPart->mParent = part;

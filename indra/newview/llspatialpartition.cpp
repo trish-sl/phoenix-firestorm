@@ -3978,7 +3978,11 @@ public:
     {
         LLDrawable* drawable = (LLDrawable*)entry->getDrawable();
 
-        if (!drawable || !gPipeline.hasRenderType(drawable->getRenderType()) || !drawable->isVisible())
+        // <FS:Trish> Terrain stays pickable while culled (SL #5980)
+        //if (!drawable || !gPipeline.hasRenderType(drawable->getRenderType()) || !drawable->isVisible())
+        // #5980 Terrain under opaque water is occluded by the water clip plane,
+        // but should still be pickable while culled
+        if (!drawable || !gPipeline.hasRenderType(drawable->getRenderType())
         {
             return false;
         }
