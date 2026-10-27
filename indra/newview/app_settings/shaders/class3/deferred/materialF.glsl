@@ -53,6 +53,7 @@ in vec3 vary_position;
 
 void mirrorClip(vec3 pos);
 vec4 encodeNormal(vec3 n, float env, float gbuffer_flag);
+float filterSpecularRoughness(float perceptualRoughness, vec3 n);
 
 #if (DIFFUSE_ALPHA_MODE == DIFFUSE_ALPHA_MODE_BLEND)
 
@@ -308,6 +309,11 @@ void main()
     float env = env_intensity * spec.a;
     float glossiness = specular_color.a;
     vec3 norm = getNormal(glossiness);
+    glossiness = 1.0 - filterSpecularRoughness(1.0 - glossiness, norm);
+
+    // Evaluate normal derivatives before any potentially non-uniform discard.
+    mirrorClip(vary_position);
+    alphaMask(diffcol.a);
 
     float emissive = getEmissive(diffcol);
 
@@ -379,7 +385,9 @@ void main()
             float lit = min(nl*6.0, 1.0);
 
             float sa = nh;
-            float fres = pow(1 - vh, 5) * 0.4+0.5;
+            float f = 1 - vh;
+            float f2 = f * f;
+            float fres = (f2 * f2 * f) * 0.4 + 0.5;
             float gtdenom = 2 * nh;
             float gt = max(0,(min(gtdenom * nv / vh, gtdenom * nl / vh)));
 

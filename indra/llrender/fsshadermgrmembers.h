@@ -34,3 +34,11 @@ public:
     bool fsBatchShaderObject(GLenum error, GLuint ret); // loadShaderFile(): true when the object joins the open batch
 
 
+    // The binary cache's index (shaderdata.llsd) is written at the end of a shader load (persistShaderCacheMetadata).
+    // A program built after that (the tiled sun light's class programs, built at their first use) saved its binary
+    // but stayed out of the index, so it was compiled again at every launch: seconds of a frozen first frame.
+    // saveCachedProgramBinary marks the index dirty; fsPersistCacheIndexIfDirty() writes it on the disk thread once
+    // nothing was saved for a few seconds. The end of a load, which wrote it, marks it clean.
+    F64 mFSCacheIndexDirtySince = 0.0;          // 0 clean, else when the last binary was saved
+    void fsPersistCacheIndexIfDirty();
+

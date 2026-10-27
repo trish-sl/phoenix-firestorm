@@ -643,6 +643,7 @@ GLuint LLShaderMgr::loadShaderFile(const std::string& filename, S32 & shader_lev
     extra_code_text[extra_code_count++] = strdup("#define GET_GBUFFER_FLAG(data, flag)    (abs(data-flag)< 0.1)\n");
 
     fsAddGlobalShaderDefines(extra_code_text, extra_code_count, defines); // <FS:Trish/>
+
     if (defines)
     {
         for (auto iter = defines->begin(); iter != defines->end(); ++iter)
@@ -1021,10 +1022,16 @@ void LLShaderMgr::initShaderCache(bool enabled, const LLUUID& old_cache_version,
     mShaderCacheEnabled = gGLManager.mGLVersion >= 4.09 && enabled;
     fsCheckShaderCacheSupport(mShaderCacheEnabled); // <FS:Trish/>
 
-    if(!mShaderCacheEnabled || mShaderCacheVersion.notNull())
     // <FS:Trish> Shader binary cache hardening (ad57913d7d1)
+    //if(!mShaderCacheEnabled || mShaderCacheVersion.notNull())
+    if (!mShaderCacheEnabled || mShaderCacheVersion == current_cache_version)
+    // </FS:Trish>
         return;
 
+    // <FS:Trish> Shader binary cache hardening (ad57913d7d1)
+    // Source edits can change the version during an in-process shader reload.
+    mShaderBinaryCache.clear();
+    // </FS:Trish>
     mShaderCacheVersion = current_cache_version;
 
     mShaderCacheDir = gDirUtilp->getExpandedFilename(LL_PATH_CACHE, "shader_cache");
@@ -1176,6 +1183,13 @@ bool LLShaderMgr::loadCachedProgramBinary(LLGLSLShader* shader)
 {
     if (!mShaderCacheEnabled) return false;
 
+    // <FS:Trish> Shader binary cache hardening (ad57913d7d1)
+    if (!shader || shader->mProgramObject == 0)
+    {
+        return false;
+    }
+    // </FS:Trish>
+
     glProgramParameteri(shader->mProgramObject, GL_PROGRAM_BINARY_RETRIEVABLE_HINT, GL_TRUE);
 
     auto binary_iter = mShaderBinaryCache.find(shader->mShaderHash);
@@ -1245,6 +1259,13 @@ bool LLShaderMgr::saveCachedProgramBinary(LLGLSLShader* shader)
 {
     if (!mShaderCacheEnabled) return true;
 
+    // <FS:Trish> Shader binary cache hardening (ad57913d7d1)
+    if (!shader || shader->mProgramObject == 0)
+    {
+        return false;
+    }
+    // </FS:Trish>
+
     ProgramBinaryData binary_info = ProgramBinaryData();
     glGetProgramiv(shader->mProgramObject, GL_PROGRAM_BINARY_LENGTH, &binary_info.mBinaryLength);
     if (binary_info.mBinaryLength > 0)
@@ -1258,6 +1279,8 @@ bool LLShaderMgr::saveCachedProgramBinary(LLGLSLShader* shader)
         if (error == GL_NO_ERROR)
         {
             std::string out_path = gDirUtilp->add(mShaderCacheDir, shader->mShaderHash.asString() + ".shaderbin");
+                mShaderBinaryCache.insert_or_assign(shader->mShaderHash, binary_info);
+                mFSCacheIndexDirtySince = LLTimer::getTotalSeconds(); // in the index soon, if not built in a load
             std::error_code ec;
             LLFile filep = LLFile(out_path, LLFile::out | LLFile::binary, ec);
             if (filep)
@@ -1268,6 +1291,7 @@ bool LLShaderMgr::saveCachedProgramBinary(LLGLSLShader* shader)
                 binary_info.mLastUsedTime = (F32)LLTimer::getTotalSeconds();
 
                 mShaderBinaryCache.insert_or_assign(shader->mShaderHash, binary_info);
+                mFSCacheIndexDirtySince = LLTimer::getTotalSeconds(); // <FS:Trish/> in the index soon (fsPersistCacheIndexIfDirty)
                 return true;
             }
         }
@@ -1513,6 +1537,10 @@ void LLShaderMgr::initAttribsAndUniforms()
 
     mReservedUniforms.push_back("matrixPalette");
     mReservedUniforms.push_back("translationPalette");
+    // <FS:Trish> Rigged mesh skinning rewrite (ad57913d7d1)
+    mReservedUniforms.push_back("matrixPaletteSize");
+    mReservedUniforms.push_back("skin_origin");
+    // </FS:Trish>
 
 // <FS:CR> Import Vignette from Exodus
     mReservedUniforms.push_back("vignette");

@@ -132,7 +132,6 @@ void main()
     vec3  light_dir   = (sun_up_factor == 1) ? sun_dir : moon_dir;
     vec3  pos         = vary_position;
 
-    waterClip(pos);
 
     vec4 basecolor = texture(diffuseMap, base_color_texcoord.xy).rgba;
     basecolor.rgb = srgb_to_linear(basecolor.rgb);
@@ -165,10 +164,17 @@ void main()
         sunlit *= 1.35;
     vec3 sunlit_linear = sunlit;
 
-    vec2 frag = vary_fragcoord.xy/vary_fragcoord.z*0.5+0.5;
+    // screen-space reflection's edge fade and start. materialF already does this.
+    //vec2 frag = vary_fragcoord.xy/vary_fragcoord.z*0.5+0.5;
+    vec2 frag = gl_FragCoord.xy / screen_res;
+    // </FS:Trish>
 
 #ifdef HAS_SUN_SHADOW
-    scol = sampleDirectionalShadow(pos.xyz, norm.xyz, frag);
+    // <FS:Trish> pbrBaseLight multiplies scol by N.L (clamped to 0), so it doesn't matter facing away from the light
+    //scol = sampleDirectionalShadow(pos.xyz, norm.xyz, frag);
+    {
+    }
+    // </FS:Trish>
 #endif
 
     vec3 orm = texture(specularMap, metallic_roughness_texcoord.xy).rgb; //orm is packed into "emissiveRect" to keep the data in linear color space

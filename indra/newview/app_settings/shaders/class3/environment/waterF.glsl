@@ -146,6 +146,21 @@ void generateWaveNormals(out vec3 wave1, out vec3 wave2, out vec3 wave3)
 
     vec2 bigwave = vec2(refCoord.w, view.w);
 
+    if (blend_factor <= 0.0)
+    {
+        wave1 = texture(bumpMap, bigwave).xyz * 2.0 - 1.0;
+        wave2 = texture(bumpMap, littleWave.xy).xyz * 2.0 - 1.0;
+        wave3 = texture(bumpMap, littleWave.zw).xyz * 2.0 - 1.0;
+        return;
+    }
+    if (blend_factor >= 1.0)
+    {
+        wave1 = texture(bumpMap2, bigwave).xyz * 2.0 - 1.0;
+        wave2 = texture(bumpMap2, littleWave.xy).xyz * 2.0 - 1.0;
+        wave3 = texture(bumpMap2, littleWave.zw).xyz * 2.0 - 1.0;
+        return;
+    }
+
     vec3 wave1_a = texture(bumpMap, bigwave).xyz * 2.0 - 1.0;
     vec3 wave2_a = texture(bumpMap, littleWave.xy).xyz * 2.0 - 1.0;
     vec3 wave3_a = texture(bumpMap, littleWave.zw).xyz * 2.0 - 1.0;
@@ -207,6 +222,34 @@ void main()
 
     vec3 wavef = (wave1 + wave2 * 0.4 + wave3 * 0.6) * 0.5;
 
+    //distort2 = clamp(distort2, vec2(0), vec2(0.999));
+    distort2 = clamp(vec2(1.0) - abs(vec2(1.0) - abs(distort2)), vec2(0), vec2(0.999));
+    // </FS:Trish>
+
+    float water_mask = texture(exclusionTex, distort).r;
+
+    // Settle the exclusion mask and the shoreline fade before any lighting. Where they reduce
+    // this fragment to the refraction colour (or to nothing), the atmospherics, shadow PCF,
+    // probe sampling and BRDF below would all be blended away by a weight of zero. Every
+    // fetch above that needs implicit derivatives has already happened, so leaving early here
+    // cannot disturb a neighbour's mip selection.
+    float fade = 1;
+#ifdef TRANSPARENT_WATER
+    float depth = texture(depthMap, distort).r;
+
+    if (fade <= 0.0)
+    {
+        // The final mix below is mix(fb, color, 0), and the alpha term is never positive.
+        frag_color = vec4(clamp(fb.rgb, vec3(0), vec3(65504)), 0.0);
+        return;
+    }
+#else
+    if (water_mask < 1)
+        discard;
+
+    vec4 fb = applyWaterFogViewLinear(viewVec*2048.0, vec4(1.0));
+#endif
+
     vec3 df3 = vec3(0);
     vec2 df2 = vec2(0);
 
@@ -214,11 +257,12 @@ void main()
     vec3 amblit;
     vec3 additive;
     vec3 atten;
-    calcAtmosphericVarsLinear(pos.xyz, wavef, vary_light_dir, sunlit, amblit, additive, atten);
+    // <FS:Trish> Called below with the view space normal: wavef is tangent space here, and the
+    // ambient term compared it with the view space light direction
+    //calcAtmosphericVarsLinear(pos.xyz, wavef, vary_light_dir, sunlit, amblit, additive, atten);
+    // </FS:Trish>
 
     calculateFresnelFactors(df3, df2, normalize(view.xyz), wave1, wave2, wave3, wavef);
-
-    vec3 waver = wavef*3;
 
     vec3 up = transform_normal(vN, vT, vB, vec3(0,0,1));
     float vdu = -dot(viewVec, up)*2;
@@ -228,6 +272,7 @@ void main()
     wave_ibl = transform_normal(vN, vT, vB, normalize(wave_ibl));
 
     vec3 norm = transform_normal(vN, vT, vB, normalize(wavef));
+    calcAtmosphericVarsLinear(pos.xyz, norm, vary_light_dir, sunlit, amblit, additive, atten); // <FS:Trish/> see above
 
     vdu = clamp(vdu, 0, 1);
     //wavef.z *= max(vdu*vdu*vdu, 0.1);
@@ -237,7 +282,6 @@ void main()
     //wavef = vec3(0, 0, 1);
     wavef = transform_normal(vN, vT, vB, wavef);
 
-    float dist2 = dist;
     dist = max(dist, 5.0);
 
     //figure out distortion vector (ripply)
@@ -344,4 +388,10 @@ void main()
 
     frag_color = min(vec4(1),max(vec4(color.rgb, spec * water_mask), vec4(0)));
 }
+    //float spec = min(max(max(punctual.r, punctual.g), punctual.b), 0);
 
+    // Keep HDR highlights for the exposure/tone-map pass and bound half-float output.
+    //frag_color = vec4(clamp(color.rgb, vec3(0), vec3(65504)), clamp(spec * water_mask, 0.0, 1.0));
+    frag_color = vec4(clamp(color.rgb, vec3(0), vec3(65504)), 0.0);
+    // </FS:Trish>
+}

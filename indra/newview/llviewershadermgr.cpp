@@ -551,20 +551,44 @@ void LLViewerShaderMgr::setShaders()
 
     {
         static LLCachedControl<bool> shader_cache_enabled(gSavedSettings, "RenderShaderCacheEnabled", true);
-        static LLUUID old_cache_version;
-        static LLUUID current_cache_version;
-        if (current_cache_version.isNull())
+        // static LLUUID old_cache_version;
+        // static LLUUID current_cache_version;
+        // if (current_cache_version.isNull())
+        LLUUID old_cache_version;
+        LLUUID current_cache_version;
+        bool sources_read = false;
+        // </FS:Trish>
         {
             HBXXH128 hash_obj;
             hash_obj.update(LLVersionInfo::instance().getVersion());
+            // <FS:Trish>
+            // Program binaries are driver-specific.  Do not reuse binaries
+            // after an OpenGL driver update even when the viewer version is
+            // unchanged.
+            hash_obj.update(gGLManager.mDriverVersionVendorString);
+            sources_read = hashShaderSources(hash_obj,
+                gDirUtilp->getExpandedFilename(LL_PATH_APP_SETTINGS, "shaders") + "/");
+            // </FS:Trish>
             current_cache_version = hash_obj.digest();
 
             old_cache_version = LLUUID(gSavedSettings.getString("RenderShaderCacheVersion"));
             gSavedSettings.setString("RenderShaderCacheVersion", current_cache_version.asString());
         }
 
+        // <FS:Trish>
+        // initShaderCache(
+        //     shader_cache_enabled,
+        bool use_shader_cache = shader_cache_enabled && sources_read;
+#if LL_WINDOWS
+        use_shader_cache = use_shader_cache &&
+            !(gGLManager.mIsAMD && gSavedSettings.getBOOL("RenderAMDDisableShaderCache"));
+#endif
+        LL_INFOS("ShaderLoading") << "Shader binary cache enabled: " << use_shader_cache << LL_ENDL;
+        // </FS:Trish>
         initShaderCache(
-            shader_cache_enabled,
+            // <FS:Trish>
+            use_shader_cache,
+            // </FS:Trish>
             old_cache_version,
             current_cache_version,
             LLAppViewer::instance()->isSecondInstance());
@@ -658,7 +682,10 @@ void LLViewerShaderMgr::setShaders()
         return;
     }
 
+    // <FS:Trish> As upstream: a phase that fails is warned about and the viewer carries on (it was made fatal, unintended)
+    //gPipeline.mShadersLoaded = false;
     gPipeline.mShadersLoaded = true;
+    // </FS:Trish>
 
     bool loaded = loadShadersWater();
 
@@ -669,8 +696,11 @@ void LLViewerShaderMgr::setShaders()
     else
     {
         if (fs_retry_after_failed_load(*this, "water", reentrance)) { return; } // <FS:Trish/> shader settings revert on a failed load: retry without the new options rather than exit
+        // <FS:Trish> a warning, as upstream (made fatal, unintended)
+        //LL_ERRS("Shader") << "Failed to load required water shaders. See preceding shader compilation/link errors." << LL_ENDL;
         LL_WARNS() << "Failed to load water shaders." << LL_ENDL;
         llassert(loaded);
+        // </FS:Trish>
     }
 
     if (loaded)
@@ -683,8 +713,11 @@ void LLViewerShaderMgr::setShaders()
         else
         {
             if (fs_retry_after_failed_load(*this, "effects", reentrance)) { return; } // <FS:Trish/> shader settings revert on a failed load: retry without the new options rather than exit
+            // <FS:Trish> a warning, as upstream (made fatal, unintended)
+            //LL_ERRS("Shader") << "Failed to load required effects shaders. See preceding shader compilation/link errors." << LL_ENDL;
             LL_WARNS() << "Failed to load effects shaders." << LL_ENDL;
             llassert(loaded);
+            // </FS:Trish>
         }
     }
 
@@ -698,8 +731,11 @@ void LLViewerShaderMgr::setShaders()
         else
         {
             if (fs_retry_after_failed_load(*this, "interface", reentrance)) { return; } // <FS:Trish/> shader settings revert on a failed load: retry without the new options rather than exit
+            // <FS:Trish> a warning, as upstream (made fatal, unintended)
+            //LL_ERRS("Shader") << "Failed to load required interface shaders. See preceding shader compilation/link errors." << LL_ENDL;
             LL_WARNS() << "Failed to load interface shaders." << LL_ENDL;
             llassert(loaded);
+            // </FS:Trish>
         }
     }
 
@@ -717,9 +753,18 @@ void LLViewerShaderMgr::setShaders()
             // Set the actual level
             mShaderLevel[SHADER_AVATAR] = avatar_class;
 
-            loaded = loadShadersAvatar();
-            llassert(loaded);
+            if (!loaded)
+            {
+            // </FS:Trish>
                 if (fs_retry_after_failed_load(*this, "avatar", reentrance)) { return; } // <FS:Trish/> shader settings revert on a failed load: retry without the new options rather than exit
+                // <FS:Trish> a warning, as upstream's llassert (made fatal, unintended)
+                //LL_ERRS("Shader") << "Failed to load required avatar shaders. See preceding shader compilation/link errors." << LL_ENDL;
+                LL_WARNS("Shader") << "Failed to load avatar shaders." << LL_ENDL;
+                llassert(loaded);
+                // </FS:Trish>
+            // <FS:Trish>
+            }
+            // </FS:Trish>
         }
         else
         {
@@ -732,9 +777,28 @@ void LLViewerShaderMgr::setShaders()
     }
 
     llassert(loaded);
-    loaded = loaded && loadShadersDeferred();
-    llassert(loaded);
+    if (!loaded)
+    {
+    // </FS:Trish>
         if (fs_retry_after_failed_load(*this, "deferred", reentrance)) { return; } // <FS:Trish/> shader settings revert on a failed load: retry without the new options rather than exit
+        // <FS:Trish> a warning, as upstream's llassert, and on (made fatal, unintended)
+        //LL_ERRS("Shader") << "Failed to load required deferred shaders. See preceding shader compilation/link errors." << LL_ENDL;
+        //reentrance = false;
+        //return;
+        LL_WARNS("Shader") << "Failed to load deferred shaders." << LL_ENDL;
+        llassert(loaded);
+        // </FS:Trish>
+    // <FS:Trish>
+    }
+    gPipeline.mShadersLoaded = true;
+    // </FS:Trish>
+    // <FS:Trish> shader settings revert on a failed load: only a load that worked marks the settings good
+    //fs_shader_load_succeeded();
+    if (loaded)
+    {
+        fs_shader_load_succeeded();
+    }
+    // </FS:Trish>
 
     if (!LLAppViewer::instance()->isSecondInstance())
     {
