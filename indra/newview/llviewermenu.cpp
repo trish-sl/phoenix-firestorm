@@ -60,6 +60,10 @@
 // [/SL:KB]
 #include "llcompilequeue.h"
 #include "fscameralinks.h" // <FS:Trish/>
+#include "llfloatertopobjects.h" // <FS:Trish/> Top Scripts in the Build menu
+// <FS:Trish>
+#include "fsregionluascripts.h"
+// </FS:Trish>
 #include "llconsole.h"
 #include "lldebugview.h"
 #include "lldiskcache.h"
@@ -13275,6 +13279,7 @@ void initialize_menus()
     commit.add("Tools.LookAtSelection", boost::bind(&handle_look_at_selection, _2));
     commit.add("Tools.ScriptInfo",boost::bind(&handle_script_info));
     commit.add("View.CopyCameraLink", boost::bind(&FSCameraLinks::copyCurrentViewLink)); // <FS:Trish/>
+    commit.add("Tools.ShowTopScripts", [](LLUICtrl*, const LLSD&) { LLFloaterTopObjects::showTopScripts(); }); // <FS:Trish/>
     commit.add("Tools.BuyOrTake", boost::bind(&handle_buy_or_take));
     commit.add("Tools.TakeCopy", boost::bind(&handle_take_copy));
     view_listener_t::addMenu(new LLToolsSaveToObjectInventory(), "Tools.SaveToObjectInventory");
@@ -13516,6 +13521,11 @@ void initialize_menus()
 
     //Develop (clear cache immediately)
     commit.add("Develop.ClearCache", boost::bind(&handle_cache_clear_immediately) );
+    // <FS:Trish>
+    view_listener_t::addMenu(new LLDevelopEnableCameraAtAvatar(), "Develop.EnableCameraAtAvatar");
+    commit.add("Develop.RegionLuaScripts",
+        boost::bind(&FSRegionLuaScripts::handleMenuAction, &FSRegionLuaScripts::instance(), _2));
+    // </FS:Trish>
 
     // Develop (Fonts debugging)
     commit.add("Develop.Fonts.Dump", boost::bind(&LLFontGL::dumpFonts));

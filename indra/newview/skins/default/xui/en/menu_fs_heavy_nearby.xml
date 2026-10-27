@@ -1,0 +1,7 @@
+	<menu_item_call
+	 label="Zoom To"
+	 layout="topleft"
+	 name="zoom">
+		 parameter="zoom"/>
+		 parameter="zoom"/>
+	</menu_item_call>

@@ -29,9 +29,14 @@
 
 #include "llfloater.h"
 #include "llavatarname.h"
+// <FS:Trish> Right click menu, and a notice when the region doesn't answer
+#include "llframetimer.h"
+#include <memory>
+// </FS:Trish>
 
 class LLUICtrl;
 class LLScrollListCtrl;
+class LLListContextMenu; // <FS:Trish/>
 
 // Bits for simulator performance query flags
 enum LAND_STAT_FLAGS
@@ -69,6 +74,15 @@ public:
 
     static void setMode(U32 mode);
     void disableRefreshBtn();
+
+    // <FS:Trish> Open Top Scripts and ask the region for it (Build menu). The region decides
+    // whether it answers: it may only send the list to its estate managers.
+    static void showTopScripts();
+    // Right click menu: "zoom" or "edit" on the selected row
+    void onMenuAction(const std::string& action);
+    bool onMenuEnable(const std::string& action);
+    void draw() override;
+    // </FS:Trish>
 
 private:
     LLFloaterTopObjects(const LLSD& key);
@@ -124,6 +138,13 @@ private:
 
     static LLFloaterTopObjects* sInstance;
     LLScrollListCtrl* mObjectsScrollList;
+
+    // <FS:Trish> Right click menu, and the request still waiting for the region's answer
+    std::unique_ptr<LLListContextMenu> mMenu;
+    bool mAwaitingReply = false;
+    LLFrameTimer mRequestTimer;
+    void updateManagerButtons();
+    // </FS:Trish>
 };
 
 #endif
