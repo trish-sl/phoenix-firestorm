@@ -313,8 +313,8 @@ private:
 
     std::string                             mInterestListMode;  // How agent wants regions to send updates
     // <FS:Beq> Area search fixes
-    bool mFSAreaSearchActive;
-    bool m360CaptureActive;
+    bool mFSAreaSearchActive{ false };
+    bool m360CaptureActive{ false };
     // </FS:Beq>
 
     //--------------------------------------------------------------------
