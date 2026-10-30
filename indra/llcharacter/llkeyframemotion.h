@@ -452,6 +452,7 @@ protected:
     F32                             mLastLoopedTime;
     bool                            mPlaybackTail = false; // <FS:AR/> [FIRE-33029] Animation preview playback controls
     AssetStatus                     mAssetStatus;
+    U32                             mFetchRetries = 0; // <FS:Trish/> Download retries after a failed fetch
 
 public:
     void setCharacter(LLCharacter* character) { mCharacter = character; }
