@@ -69,6 +69,9 @@ public:
 
 private:
     // FSExperimentalRepairAnimations
+    void            repairAnimations();
+    LLFrameTimer    mAnimRepairTimer;
+    std::map<LLUUID, U32> mAnimRepairAttempts;
 
 private:
     // Follow-cam sources belonging to the current seat, retained for missing-parent recovery.

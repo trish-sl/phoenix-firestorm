@@ -3200,6 +3200,8 @@ void LLVOAvatar::idleUpdate(LLAgent &agent, const F64 &time)
     // record time and refresh "tooSlow" status
     updateTooSlow();
 
+    repairAnimations(); // <FS:Trish/> FSExperimentalRepairAnimations
+
     static LLCachedControl<bool> disable_all_render_types(gSavedSettings, "DisableAllRenderTypes");
     if (!(gPipeline.hasRenderType(mIsControlAvatar ? LLPipeline::RENDER_TYPE_CONTROL_AV : LLPipeline::RENDER_TYPE_AVATAR))
         && !disable_all_render_types && !isSelf())
