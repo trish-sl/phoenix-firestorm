@@ -43,6 +43,10 @@
 void fs_upload_palette(const LLVOAvatar::MatrixPaletteCache& mpc, U32 count, const LLVOAvatar* avatar,
                        const LLMeshSkinInfo* skin)
 {
+            false,
+            (GLfloat*)&(mpc.mGLMp[0]));
+        LLGLSLShader::sCurBoundShaderPtr->uniform1i(LLViewerShaderMgr::AVATAR_MATRIX_SIZE, count);
+        LLGLSLShader::sCurBoundShaderPtr->uniform3fv(LLViewerShaderMgr::SKIN_ORIGIN, 1, mpc.mSkinOrigin.mV);
 
 // Skip setting up avatar shadow passes disabled by RenderAvatarShadowDetail.
 S32 fsAvatarShadowDetail()

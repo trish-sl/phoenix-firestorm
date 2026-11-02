@@ -11461,6 +11461,13 @@ const LLVOAvatar::MatrixPaletteCache& LLVOAvatar::updateSkinInfoMatrixPalette(co
     fsSweepMatrixPaletteCache(); // <FS:Trish/> drop the palettes of skins not used for a while
     MatrixPaletteCache& entry = mMatrixPaletteCache[hash];
     // <FS:Trish>
+    // if (entry.mFrame != gFrameCount)
+    // Follow the compiled shader permutation, not a live setting that may have
+    // changed without a shader reload.
+    // </FS:Trish>
+    // <FS:Trish> Cached at shader load, a string keyed map lookup here runs for every rigged mesh in every pass
+    const bool use_local_origin = LLViewerShaderMgr::sRiggedLocalOrigin;
+    // </FS:Trish>
 
     if (entry.mFrame != gFrameCount)
     // <FS:Trish> FSPerfParallelSkinPalettes: take a palette the pose workers built this frame
@@ -11468,19 +11475,41 @@ const LLVOAvatar::MatrixPaletteCache& LLVOAvatar::updateSkinInfoMatrixPalette(co
         return entry;
     if (fsReuseUnchangedPalette(entry, skin, use_local_origin, reuse_palette))
         return entry;
+    if (entry.mFrame != gFrameCount || entry.mUsesLocalOrigin != use_local_origin)
+    // </FS:Trish>
     {
         LL_PROFILE_ZONE_SCOPED_CATEGORY_AVATAR;
 
         entry.mFrame = gFrameCount;
+        // <FS:Trish>
+        entry.mUsesLocalOrigin = use_local_origin;
+        // </FS:Trish>
 
         //build matrix palette
         U32 count = LLSkinningUtil::getMeshJointCount(skin);
+        // <FS:Trish>
+        if (count == 0)
+        {
+            entry.mMatrixPalette.clear();
+            entry.mGLMp.clear();
+            entry.mSkinOrigin.clear();
+            return entry;
+        }
+        // </FS:Trish>
         entry.mMatrixPalette.resize(count);
         LLSkinningUtil::initSkinningMatrixPalette(&(entry.mMatrixPalette[0]), count, skin, this);
 
         fsRecordPaletteJointSerials(entry, skin, count, reuse_palette); // <FS:Trish/>
         const LLMatrix4a* mat = &(entry.mMatrixPalette[0]);
 
+        // <FS:Trish>
+        // Joint matrices contain agent-space translations.  Rebase those values
+        // around the avatar root so all per-vertex skinning operands stay small;
+        // the origin is uploaded separately and added back after model-view
+        // transformation in skinTransformH().
+        entry.mSkinOrigin = use_local_origin
+            ? (mRoot ? mRoot->getWorldPosition() : getPositionAgent()) : LLVector3::zero;
+        // </FS:Trish>
         entry.mGLMp.resize(count * 12);
 
         F32* mp = &(entry.mGLMp[0]);
@@ -11494,17 +11523,26 @@ const LLVOAvatar::MatrixPaletteCache& LLVOAvatar::updateSkinInfoMatrixPalette(co
             mp[idx + 0] = m[0];
             mp[idx + 1] = m[1];
             mp[idx + 2] = m[2];
-            mp[idx + 3] = m[12];
+            // <FS:Trish>
+            // mp[idx + 3] = m[12];
+            mp[idx + 3] = m[12] - entry.mSkinOrigin.mV[VX];
+            // </FS:Trish>
 
             mp[idx + 4] = m[4];
             mp[idx + 5] = m[5];
             mp[idx + 6] = m[6];
-            mp[idx + 7] = m[13];
+            // <FS:Trish>
+            // mp[idx + 7] = m[13];
+            mp[idx + 7] = m[13] - entry.mSkinOrigin.mV[VY];
+            // </FS:Trish>
 
             mp[idx + 8] = m[8];
             mp[idx + 9] = m[9];
             mp[idx + 10] = m[10];
-            mp[idx + 11] = m[14];
+            // <FS:Trish>
+            // mp[idx + 11] = m[14];
+            mp[idx + 11] = m[14] - entry.mSkinOrigin.mV[VZ];
+            // </FS:Trish>
         }
     }
 

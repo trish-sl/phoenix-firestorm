@@ -222,6 +222,13 @@ void fsAddSkinningDefines(std::map<std::string, std::string>& attribs)
 {
     LLVertexBuffer::invalidateAttributeSetup();
 
+    const bool precise_skinning = gSavedSettings.getBOOL("RenderRiggedPreciseMath") &&
+        gGLManager.mGLSLVersionMajor >= 4;
+    attribs["SKIN_PRECISE"] = precise_skinning ? "precise" : "";
+    if (precise_skinning)
+    {
+        attribs["RIGGED_PRECISE_MATH"] = "1";
+    }
 }
 
 void fsAddGlobalDefines(std::map<std::string, std::string>& attribs)

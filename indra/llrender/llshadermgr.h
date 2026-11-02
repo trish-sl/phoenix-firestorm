@@ -232,6 +232,10 @@ public:
 
         AVATAR_MATRIX,                      //  "matrixPalette"
         AVATAR_TRANSLATION,                 //  "translationPalette"
+        // <FS:Trish> Rigged mesh skinning rewrite (229da7eb377)
+        AVATAR_MATRIX_SIZE,                 //  "matrixPaletteSize"
+        SKIN_ORIGIN,                        //  "skin_origin"
+        // </FS:Trish>
 
         // <FS:CR> Import Vignette from Exodus
         RENDER_VIGNETTE,                    //  "vignette"

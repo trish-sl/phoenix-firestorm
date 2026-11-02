@@ -884,6 +884,7 @@ std::string LLViewerShaderMgr::loadBasicShaders()
         std::to_string(LLSkinningUtil::getMaxJointCount());
 
     fsAddSkinningDefines(attribs); // <FS:Trish/>
+
     static LLCachedControl<bool> emissive(gSavedSettings, "RenderEnableEmissiveBuffer", false);
 
     if (emissive)

@@ -23,6 +23,11 @@
  * $/LicenseInfo$
  */
 
+#ifdef RIGGED_PRECISE_MATH
+invariant gl_Position;
+precise gl_Position;
+#endif
+
 #define DIFFUSE_ALPHA_MODE_IGNORE 0
 #define DIFFUSE_ALPHA_MODE_BLEND 1
 #define DIFFUSE_ALPHA_MODE_MASK 2
@@ -33,8 +38,9 @@ uniform mat4 projection_matrix;
 uniform mat4 modelview_projection_matrix;
 
 #ifdef HAS_SKIN
-mat4 getObjectSkinnedTransform();
-#else
+mat3x4 getSkinBlend();
+vec3 skinNormal(mat3x4 b, vec3 pos, vec3 dir, mat4 m);
+vec4 skinTransformH(mat3x4 b, vec3 pos, mat4 m);
 uniform mat3 normal_matrix;
 #endif
 
@@ -76,7 +82,9 @@ void main()
 
     mat = modelview_matrix * mat;
 
-    vec3 pos = (mat*vec4(position.xyz,1.0)).xyz;
+#ifdef HAS_SKIN
+    mat3x4 skin = getSkinBlend();
+    vec3 pos = skinTransformH(skin, position.xyz, modelview_matrix).xyz;
 
     vary_position = pos;
 

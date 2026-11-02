@@ -25,18 +25,34 @@
 in vec4 weight4;
 
 uniform mat3x4 matrixPalette[MAX_JOINTS_PER_MESH_OBJECT];
+// Number of valid entries uploaded for this mesh.  This prevents malformed or
+// partially loaded rig weights from reading stale uniform-array entries.
+uniform int matrixPaletteSize;
+uniform vec3 skin_origin;
 
 mat4 getObjectSkinnedTransform()
 {
     int i;
 
-    vec4 w = fract(weight4);
+mat3x4 getSkinBlend()
+{
+    SKIN_PRECISE vec4 w = fract(weight4);
     vec4 index = floor(weight4);
 
-    index = min(index, vec4(MAX_JOINTS_PER_MESH_OBJECT-1));
+    int last_palette_index = min(max(matrixPaletteSize - 1, 0), MAX_JOINTS_PER_MESH_OBJECT - 1);
+    index = min(index, vec4(float(last_palette_index)));
     index = max(index, vec4( 0.0));
 
-    w *= 1.0/(w.x+w.y+w.z+w.w);
+    SKIN_PRECISE float weight_sum = w.x + w.y + w.z + w.w;
+    if (weight_sum <= 0.00001)
+    {
+        // Broken/partially loaded weights must not turn the entire vertex into
+        // NaNs.  Keep it attached to the root joint until valid weights arrive.
+        w = vec4(1.0, 0.0, 0.0, 0.0);
+        index = vec4(0.0);
+        weight_sum = 1.0;
+    }
+    w *= 1.0 / weight_sum;
 
     int i1 = int(index.x);
     int i2 = int(index.y);
@@ -60,13 +76,58 @@ mat4 getObjectSkinnedTransform()
     ret[2] = vec4(mat[2], 0);
     ret[3] = vec4(trans, 1.0);
 
-    return ret;
+    SKIN_PRECISE mat3x4 ret;
+    ret[0] = vec4(mat[0], trans.x);
+    ret[1] = vec4(mat[1], trans.y);
+    ret[2] = vec4(mat[2], trans.z);
 
-#ifdef IS_AMD_CARD
+// TODO: Consider if this hack is still necessary. Any driver could potentially optimize this out if the return is before the unreachable code or if the assigned variable is unused.
    // If it's AMD make sure the GLSL compiler sees the arrays referenced once by static index. Otherwise it seems to optimise the storage awawy which leads to unfun crashes and artifacts.
    mat3x4 dummy1 = matrixPalette[0];
    mat3x4 dummy2 = matrixPalette[MAX_JOINTS_PER_MESH_OBJECT-1];
 #endif
 
+    return ret;
 }
 
+vec3 skinDirection(mat3x4 skin, vec3 direction)
+{
+    SKIN_PRECISE vec3 result = mat3(skin) * direction;
+    return result;
+}
+
+vec3 skinPoint(mat3x4 skin, vec3 position)
+{
+    SKIN_PRECISE vec3 result = mat3(skin) * position + vec3(skin[0].w, skin[1].w, skin[2].w);
+    return result;
+}
+
+mat4 skinMatrix(mat3x4 skin)
+{
+    SKIN_PRECISE mat4 result;
+    result[0] = vec4(skin[0].xyz, 0.0);
+    result[1] = vec4(skin[1].xyz, 0.0);
+    result[2] = vec4(skin[2].xyz, 0.0);
+    result[3] = vec4(skinPoint(skin, vec3(0.0)) + skin_origin, 1.0);
+    return result;
+}
+
+vec4 skinTransformH(mat3x4 skin, vec3 position, mat4 transform)
+{
+    // Keep origin cancellation separate from the small local vertex position.
+    SKIN_PRECISE vec4 local_position = transform * vec4(skinPoint(skin, position), 0.0);
+    SKIN_PRECISE vec4 origin = transform * vec4(skin_origin, 1.0);
+    SKIN_PRECISE vec4 result = local_position + origin;
+    return result;
+}
+
+vec3 skinNormal(mat3x4 skin, vec3 position, vec3 direction, mat4 transform)
+{
+    SKIN_PRECISE vec3 result = mat3(transform) * skinDirection(skin, direction);
+    return result;
+}
+
+mat4 getObjectSkinnedTransform()
+{
+    return skinMatrix(getSkinBlend());
+}
