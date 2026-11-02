@@ -29,6 +29,37 @@
 
 
 bool gltf_blend_has_transparency(const LLGLTFMaterial* mat)
+{
+    if (!mat || (mat->mAlphaMode != LLGLTFMaterial::ALPHA_MODE_BLEND &&
+        mat->mAlphaMode != LLGLTFMaterial::ALPHA_MODE_MASK))
+    {
+        return false;
+    }
+
+    if (mat->mAlphaMode == LLGLTFMaterial::ALPHA_MODE_BLEND)
+    {
+        if (mat->mBaseColor.mV[3] < 0.999f)
+        {
+            return true;
+        }
+    }
+    else if (mat->mAlphaMode == LLGLTFMaterial::ALPHA_MODE_MASK)
+    {
+        if (mat->mBaseColor.mV[3] + 0.0001f < mat->mAlphaCutoff)
+        {
+            return true;
+        }
+    }
+
+    const LLFetchedGLTFMaterial* fetched = dynamic_cast<const LLFetchedGLTFMaterial*>(mat);
+    if (fetched && fetched->mBaseColorTexture.notNull())
+    {
+        const S32 comps = fetched->mBaseColorTexture->getComponents();
+        return (comps == 4 || comps == 2);
+    }
+
+    return mat->mTextureId[LLGLTFMaterial::GLTF_TEXTURE_INFO_BASE_COLOR].notNull();
+}
 
 // TE data in a terse update, from LLVOVolume::processUpdateMessage; an update that couldn't be applied
 // asks for a full one, and large linksets are resynced after a burst
