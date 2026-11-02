@@ -315,7 +315,9 @@ void LLNetMap::draw()
         return;
     }
     LL_PROFILE_ZONE_SCOPED;
-    static LLFrameTimer map_timer;
+    // <FS:Trish> Per instance now, see mObjectImageTimer
+    //static LLFrameTimer map_timer;
+    // </FS:Trish>
 
     // <FS:Ansariel>: Synchronize netmap scale throughout instances
     if (mScale != sScale)
@@ -548,9 +550,29 @@ void LLNetMap::draw()
         LLVector3d posCenterGlobal = viewPosToGlobal(llfloor(posCenter.mV[VX]), llfloor(posCenter.mV[VY]));
 
         static LLCachedControl<bool> s_fShowObjects(gSavedSettings, "MiniMapObjects") ;
-        if ( (s_fShowObjects) && ((mUpdateObjectImage) || (map_timer.getElapsedTimeF32() > 0.5f)) )
+        // <FS:Trish> Keep the 0.5 s cadence, but only when something changed: the centre moved
+        // by an object map pixel or more, the map object set changed, or the agent changed
+        // height (vertical filter). Otherwise refresh every 2 s for moving or edited objects.
+        // Zoom and resize already set mUpdateObjectImage; rotation is applied when drawing.
+        //if ( (s_fShowObjects) && ((mUpdateObjectImage) || (map_timer.getElapsedTimeF32() > 0.5f)) )
+        const U32 map_objects_generation = gObjectList.getMapObjectsGeneration();
+        const S32 agent_z = ll_round((F32)gAgent.getPositionGlobal().mdV[VZ]);
+        const F64 pixel_meters = (mObjectMapTPM > 0.f) ? 1.0 / mObjectMapTPM : 0.0;
+        const F32 object_image_age = mObjectImageTimer.getElapsedTimeF32();
+        const bool object_image_dirty = mUpdateObjectImage
+            || object_image_age > 2.f
+            || (object_image_age > 0.5f
+                && (map_objects_generation != mObjectImageGeneration
+                    || agent_z != mObjectImageAgentZ
+                    || dist_vec_squared2D(mObjectImageCenterGlobal, posCenterGlobal) >= pixel_meters * pixel_meters));
+        if ( (s_fShowObjects) && object_image_dirty )
+        // </FS:Trish>
         {
             mUpdateObjectImage = false;
+            // <FS:Trish>
+            mObjectImageGeneration = map_objects_generation;
+            mObjectImageAgentZ = agent_z;
+            // </FS:Trish>
 // [/SL:KB]
 
 //          // Locate the centre of the object layer, accounting for panning
@@ -573,7 +595,10 @@ void LLNetMap::draw()
 
             mObjectImagep->setSubImage(mObjectRawImagep, 0, 0, mObjectImagep->getWidth(), mObjectImagep->getHeight());
 
-            map_timer.reset();
+            // <FS:Trish>
+            //map_timer.reset();
+            mObjectImageTimer.reset();
+            // </FS:Trish>
         }
 
 // [SL:KB] - Patch: World-MinimapOverlay | Checked: 2012-06-20 (Catznip-3.3)
@@ -703,9 +728,92 @@ void LLNetMap::draw()
 
         LLWorld::getInstance()->getAvatars(&avatar_ids, &positions, gAgentCamera.getCameraPositionGlobal());
 
-        std::vector<std::pair<U32, bool>> indexed_avatars;
-        indexed_avatars.reserve(avatar_ids.size());
-        for (U32 i = 0; i < avatar_ids.size(); i++)
+        // <FS:Trish> Draw friends above contact-set members above others
+        //std::vector<std::pair<U32, bool>> indexed_avatars;
+        //indexed_avatars.reserve(avatar_ids.size());
+        //for (U32 i = 0; i < avatar_ids.size(); i++)
+        //{
+            //indexed_avatars.emplace_back(i, LLAvatarActions::isFriend(avatar_ids[i]));
+        //}
+//
+        //// Sort avatars so non-friends are drawn first and friend dots will appear on top
+        //std::sort(indexed_avatars.begin(), indexed_avatars.end(),
+                    //[](const auto& a, const auto& b) { return a.second < b.second; });
+//
+        //uuid_vec_t sorted_avatar_ids;
+        //std::vector<LLVector3d> sorted_positions;
+        //sorted_avatar_ids.reserve(avatar_ids.size());
+        //sorted_positions.reserve(positions.size());
+//
+        //// Reorder avatar_ids and positions based on sorted indices
+        //for (const auto& indexed_avatar : indexed_avatars)
+        //{
+            //sorted_avatar_ids.push_back(avatar_ids[indexed_avatar.first]);
+            //sorted_positions.push_back(positions[indexed_avatar.first]);
+        //}
+//
+        //// Draw avatars
+        //for (U32 i = 0; i < sorted_avatar_ids.size(); i++)
+        //{
+            //// <FS:Ansariel> Performance improvement
+            ////LLUUID uuid = sorted_avatar_ids[i];
+            //const LLUUID& uuid = sorted_avatar_ids.at(i);
+//
+            //// Skip self, we'll draw it later
+            //if (uuid == gAgent.getID()) continue;
+//
+            //pos_map = globalPosToView(sorted_positions[i]);
+//
+            //// <FS:CR>
+            ////LLColor4 color = LLAvatarActions::isFriend(uuid) ? map_avatar_friend_color : map_avatar_color;
+            //LLColor4 color = getAvatarColor(uuid);
+            //// </FS:CR>
+//
+            //// <FS:Ansariel> Check for unknown Z-offset => AVATAR_UNKNOWN_Z_OFFSET
+            ////unknown_relative_z = sorted_positions[i].mdV[VZ] >= COARSEUPDATE_MAX_Z &&
+            ////      camera_position.mV[VZ] >= COARSEUPDATE_MAX_Z;
+            //unknown_relative_z = false;
+            //if (sorted_positions[i].mdV[VZ] == AVATAR_UNKNOWN_Z_OFFSET)
+            //{
+                //if (camera_position.mV[VZ] >= COARSEUPDATE_MAX_Z)
+                //{
+                    //// No exact data and cam >=1020 => we don't know if
+                    //// other avatar is above or below us => unknown
+                    //unknown_relative_z = true;
+                //}
+                //else
+                //{
+                    //// No exact data but cam is below 1020 => other avatar
+                    //// is definitely above us => bump Z-offset to F32_MAX
+                    //// so we get the up chevron
+                    //pos_map.mV[VZ] = F32_MAX;
+                //}
+            //}
+            //// </FS:Ansariel>
+//
+//// [RLVa:KB] - Checked: 2010-04-19 (RLVa-1.2.0f) | Modified: RLVa-1.2.0f | FS-Specific
+            //LLWorldMapView::drawAvatar(
+                //pos_map.mV[VX], pos_map.mV[VY],
+                //(RlvActions::canShowName(RlvActions::SNC_DEFAULT, uuid)) ? color : map_avatar_color.get(),
+                //pos_map.mV[VZ], mDotRadius,
+                //unknown_relative_z);
+//// [/RLVa:KB]
+////          LLWorldMapView::drawAvatar(
+////              pos_map.mV[VX], pos_map.mV[VY],
+////              color,
+////              pos_map.mV[VZ], mDotRadius,
+////              unknown_relative_z);
+//
+            //if(uuid.notNull())
+            //{
+                //bool selected = false;
+                //uuid_vec_t::iterator sel_iter = gmSelected.begin();
+                //for (; sel_iter != gmSelected.end(); sel_iter++)
+                //{
+                    //if(*sel_iter == uuid)
+                    //{
+                        //selected = true;
+                        //break;
                     //}
                 //}
                 //if(selected)
@@ -790,7 +898,13 @@ void LLNetMap::draw()
 
             // <FS:CR>
             //LLColor4 color = LLAvatarActions::isFriend(uuid) ? map_avatar_friend_color : map_avatar_color;
-            LLColor4 color = getAvatarColor(uuid);
+            //LLColor4 color = getAvatarColor(uuid);
+            auto [color_it, color_inserted] = mAvatarColorCache.try_emplace(uuid);
+            if (color_inserted)
+            {
+                color_it->second = getAvatarColor(uuid);
+            }
+            LLColor4 color = color_it->second;
             // </FS:CR>
 
             // <FS:Ansariel> Check for unknown Z-offset => AVATAR_UNKNOWN_Z_OFFSET
