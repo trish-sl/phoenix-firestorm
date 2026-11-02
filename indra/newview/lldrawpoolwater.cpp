@@ -221,8 +221,12 @@ void LLDrawPoolWater::renderPostDeferred(S32 pass)
         shader = &gWaterProgram;
     }
 
-    gPipeline.bindDeferredShader(*shader, nullptr, &gPipeline.mWaterDis);
+    // <FS:Trish> Water scratch targets are sized to the pack being rendered
+    //gPipeline.bindDeferredShader(*shader, nullptr, &gPipeline.mWaterDis);
+    LLRenderTarget& water_dis = gPipeline.getWaterDisTarget();
     fs_update_water_simulations(); // <FS:Trish/> Interactive ripples and shore swells: one step a frame, before the water shader is bound
+    gPipeline.bindDeferredShader(*shader, nullptr, &water_dis);
+    // </FS:Trish>
 
     LLViewerTexture* tex_a = mWaterNormp[0];
     LLViewerTexture* tex_b = mWaterNormp[1];
@@ -250,12 +254,14 @@ void LLDrawPoolWater::renderPostDeferred(S32 pass)
     }
 
     shader->bindTexture(LLShaderMgr::WATER_EXCLUSIONTEX, &gPipeline.mWaterExclusionMask);
+    // <FS:Trish> Water scratch targets are sized to the pack being rendered
 
     shader->uniform1f(LLShaderMgr::BLEND_FACTOR, blend_factor);
 
     F32      fog_density = pwater->getModifiedWaterFogDensity(underwater);
 
     shader->bindTexture(LLShaderMgr::WATER_SCREENTEX, &gPipeline.mWaterDis);
+    // <FS:Trish> Water scratch targets are sized to the pack being rendered
     // <FS:Beq> set but unused "fog_color"
     // if (mShaderLevel == 1)
     // {

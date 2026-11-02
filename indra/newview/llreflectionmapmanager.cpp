@@ -1272,13 +1272,19 @@ void LLReflectionMapManager::updateUniforms()
     // <FS:Trish> Reflections: Water SSR no longer reflects its own previous-frame output
     //F32 minDepth[256];
 //
+    // </FS:Trish>
     for (int i = 0; i < 256; ++i)
     {
         mProbeData.refBucket[i][0] = mReflectionProbeCount;
-        mProbeData.refBucket[i][1] = mReflectionProbeCount;
+        // <FS:Trish> Reflections: Water SSR no longer reflects its own previous-frame output
+        //mProbeData.refBucket[i][1] = mReflectionProbeCount;
+        mProbeData.refBucket[i][1] = 0;
+        // </FS:Trish>
         mProbeData.refBucket[i][2] = mReflectionProbeCount;
         mProbeData.refBucket[i][3] = mReflectionProbeCount;
-        minDepth[i] = FLT_MAX;
+        // <FS:Trish> Reflections: Water SSR no longer reflects its own previous-frame output
+        //minDepth[i] = FLT_MAX;
+        // </FS:Trish>
     }
 
     // load modelview matrix into matrix 4a
@@ -1317,18 +1323,31 @@ void LLReflectionMapManager::updateUniforms()
             //      1. Determine minimum and maximum depth of each influence volume and store in mDepth (done in getReflectionMaps)
             //      2. Sort by minimum depth
             //      3. Prepare a bucket for each 1m of depth out to 256m
-            //      4. For each bucket, store the index of the nearest probe that might influence pixels in that bucket
-            //      5. In the shader, lookup the bucket for the pixel depth to get the index of the first probe that could possibly influence
-            //          the current pixel.
+            // <FS:Trish> Reflections: Water SSR no longer reflects its own previous-frame output
+            ////      4. For each bucket, store the index of the nearest probe that might influence pixels in that bucket
+            ////      5. In the shader, lookup the bucket for the pixel depth to get the index of the first probe that could possibly influence
+            ////          the current pixel.
+            //      4. Store the first and one-past-last probe indices for each bucket.
+            //      5. Limit the shader's depth-sorted scan to that range. Neighbor lists may
+            //         still refer to any active probe, including the overflow fallback.
+            // </FS:Trish>
             unsigned int depth_min = llclamp(llfloor(refmap->mMinDepth), 0, 255);
             unsigned int depth_max = llclamp(llfloor(refmap->mMaxDepth), 0, 255);
             for (U32 i = depth_min; i <= depth_max; ++i)
             {
-                if (refmap->mMinDepth < minDepth[i])
+                // <FS:Trish> Reflections: Water SSR no longer reflects its own previous-frame output
+                //if (refmap->mMinDepth < minDepth[i])
+                if (mProbeData.refBucket[i][0] == mReflectionProbeCount)
+                // </FS:Trish>
                 {
-                    minDepth[i] = refmap->mMinDepth;
+                    // <FS:Trish> Reflections: Water SSR no longer reflects its own previous-frame output
+                    //minDepth[i] = refmap->mMinDepth;
+                    // </FS:Trish>
                     mProbeData.refBucket[i][0] = refmap->mProbeIndex;
                 }
+                // <FS:Trish> Reflections: Water SSR no longer reflects its own previous-frame output
+                mProbeData.refBucket[i][1] = refmap->mProbeIndex + 1;
+                // </FS:Trish>
             }
         }
 
@@ -1337,6 +1356,13 @@ void LLReflectionMapManager::updateUniforms()
 
         llassert(refmap->mCubeIndex >= 0); // should always be  true, if not, getReflectionMaps is bugged
 
+        // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+        //{
+            //if (refmap->mViewerObject && refmap->mViewerObject->getVolume())
+            //{ // have active manual probes live-track the object they're associated with
+                //LLVOVolume* vobj = (LLVOVolume*)refmap->mViewerObject.get();
+//
+                //refmap->mOrigin.load3(vobj->getPositionAgent().mV);
 //
                 //if (vobj->getReflectionProbeIsBox())
                 //{
@@ -1380,9 +1406,15 @@ void LLReflectionMapManager::updateUniforms()
             llmax(minimum_ambiance, refmap->getAmbiance())*ambscale, // ambiance scale
             radscale, // radiance scale
             refmap->mFadeIn, // fade in weight
-            oa.getF32ptr()[2] - refmap->mRadius); // z near
+            // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+            //oa.getF32ptr()[2] - refmap->mRadius); // z near
+            0.f); // unused
+            // </FS:Trish>
 
         S32 ni = nc; // neighbor ("index") - index into refNeighbor to write indices for current reflection probe's neighbors
+        // <FS:Trish> Reflections: Water SSR no longer reflects its own previous-frame output
+        bool neighbors_truncated = false;
+        // </FS:Trish>
         {
             //LL_PROFILE_ZONE_NAMED_CATEGORY_DISPLAY("rmmsu - refNeighbors");
             //pack neghbor list
@@ -1413,16 +1445,32 @@ void LLReflectionMapManager::updateUniforms()
                     continue;
                 }
 
+                // <FS:Trish> Reflections: Water SSR no longer reflects its own previous-frame output
+                if (ni >= 4096 || neighbor_count >= max_neighbors)
+                {
+                    neighbors_truncated = true;
+                    break;
+                }
+                // </FS:Trish>
+
                 // this neighbor may be sampled
                 mProbeData.refNeighbor[ni++] = idx;
 
                 neighbor_count++;
-                if (neighbor_count >= max_neighbors)
-                {
-                    break;
-                }
+                // <FS:Trish> Reflections: Water SSR no longer reflects its own previous-frame output
+                //if (neighbor_count >= max_neighbors)
+                //{
+                    //break;
+                //}
+                // </FS:Trish>
             }
         }
+
+        // <FS:Trish> Reflections: Water SSR no longer reflects its own previous-frame output
+        // A partial list cannot justify ending the shader's probe search. Use a negative
+        // count to request a full scan without enlarging the uniform block.
+        mProbeData.refIndex[count][2] = neighbors_truncated ? -1 : ni - nc;
+        // </FS:Trish>
 
         if (nc == ni)
         {
@@ -1431,8 +1479,10 @@ void LLReflectionMapManager::updateUniforms()
         }
         else
         {
-            mProbeData.refIndex[count][2] = ni - nc;
-
+            // <FS:Trish> Reflections: Water SSR no longer reflects its own previous-frame output
+            //mProbeData.refIndex[count][2] = ni - nc;
+//
+            // </FS:Trish>
             // move the cursor forward
             nc = ni;
             if (nc % 4 != 0)
@@ -1440,7 +1490,6 @@ void LLReflectionMapManager::updateUniforms()
                 nc += 4 - (nc % 4);
             }
         }
-
 
         count++;
     }
