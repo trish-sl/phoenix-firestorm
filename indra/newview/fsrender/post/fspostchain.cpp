@@ -213,6 +213,9 @@ void FSPostChain::glowAndDepthOfField()
     mTarget = &pipe.mPostPongMap;
 
     // Skipped with glow off: it would only add a cleared buffer
+    //combineGlow(sourceBuffer, targetBuffer);
+    //std::swap(sourceBuffer, targetBuffer);
+    if (LLPipeline::sRenderGlow && !mAvatarsOnly) // Avatars only snapshot: no glow
     {
     }
     glViewport(gGLViewport[0], gGLViewport[1], gGLViewport[2], gGLViewport[3]);

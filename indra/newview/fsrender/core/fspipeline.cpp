@@ -113,6 +113,14 @@ FSAfterScreenAllocation::~FSAfterScreenAllocation()
 bool LLPipeline::fsAllocateLightMap(U32 resX, U32 resY, S32 shadow_detail, bool ssao)
 {
     // Separate 8 bit light map, only written when the sun/SSAO pass runs
+    if (shadow_detail > 0 || ssao)
+    {
+        if (!mRT->lightMap.allocate(resX, resY, GL_RGBA)) return false;
+    }
+    else
+    {
+        mRT->lightMap.release();
+    }
     return true;
 }
 

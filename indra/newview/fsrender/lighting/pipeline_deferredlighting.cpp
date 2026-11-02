@@ -107,8 +107,11 @@ void LLPipeline::renderDeferredLighting()
 
     LLRenderTarget*& screen_target = f.screen_target;
     screen_target = &mRT->screen;
+    // <FS:Trish> Light map has its own 8 bit target
+    //LLRenderTarget* deferred_light_target = &mRT->deferredLight;
     LLRenderTarget*& deferred_light_target = f.deferred_light_target;
     deferred_light_target = &mRT->lightMap;
+    // </FS:Trish>
     bool& fs_tiles_classified = f.fs_tiles_classified;
     fs_tiles_classified = false;
     // </FS:Trish>

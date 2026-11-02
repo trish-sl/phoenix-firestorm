@@ -730,7 +730,12 @@ public:
         //screen texture
         LLRenderTarget          screen;
         LLRenderTarget          deferredScreen;
-        LLRenderTarget          deferredLight;
+        LLRenderTarget          lightMap;
+        // Water scratch targets sized to the pack, only allocated for mAuxillaryRT (reflection probes),
+        // probe faces were stretch blitted into the full screen mWaterDis three times per face
+        LLRenderTarget          waterDis;
+        LLRenderTarget          waterExclusion;
+        // </FS:Trish>
 
         //sun shadow map
         LLRenderTarget          shadow[4];
@@ -908,7 +913,10 @@ protected:
     //
     // Different queues of drawables being processed.
     //
-    LLDrawable::drawable_list_t     mBuildQ1; // priority
+    // <FS:Trish> Vector, every markRebuild allocated a list node
+    //LLDrawable::drawable_list_t     mBuildQ1; // priority
+    LLDrawable::drawable_vector_t   mBuildQ1; // priority
+    // </FS:Trish>
     LLSpatialGroup::sg_vector_t     mGroupQ1; //priority
 
     LLSpatialGroup::sg_vector_t     mGroupSaveQ1; // a place to save mGroupQ1 until it is safe to unref
