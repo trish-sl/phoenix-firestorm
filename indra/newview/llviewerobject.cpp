@@ -457,6 +457,10 @@ void LLViewerObject::markDead()
             ws_server->unpublishObject(mID, "deleted");
         }
 
+        // <FS:Trish>
+        gObjectList.cacheMotionState(this);
+        // </FS:Trish>
+
         // Root object of this hierarchy unlinks itself.
         if (getParent())
         {

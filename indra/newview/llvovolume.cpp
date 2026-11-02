@@ -683,6 +683,7 @@ U32 LLVOVolume::processUpdateMessage(LLMessageSystem *mesgsys,
                 mesgsys->getBinaryDataFast(_PREHASH_ObjectData, _PREHASH_TextureEntry, tdpbuffer, 0, block_num, 1024);
                 S32 result = unpackTEMessage(tdp);
                 S32 result = fsUnpackTerseTE(mesgsys, block_num, texture_length, update_type);
+
                 if (result & teDirtyBits)
                 {
                     if (mDrawable)
