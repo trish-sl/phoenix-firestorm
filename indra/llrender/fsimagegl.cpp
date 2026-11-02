@@ -35,6 +35,33 @@ using namespace LLImageGLMemory;
 
 LLImageGL::fs_new_texture_t LLImageGL::sFSNewTexture = nullptr; // FSRenderTextureCompress
 
+    mUploadAlphaInfo = nullptr;
+    if (mFormatType != GL_UNSIGNED_BYTE || (mFormatPrimary != GL_RGBA && mFormatPrimary != GL_SRGB_ALPHA))
+    {
+        out.mPick = FSPreparedUpload::PICK_FREE;
+        return;
+    }
+    const U32 pick_width = width / 2 + 1;
+    const U32 pick_height = height / 2 + 1;
+    const U32 size = (pick_width * pick_height + 7) / 8;
+    out.mPick = FSPreparedUpload::PICK_SET;
+    out.mPickMaskWidth = (U16)(pick_width - 1);
+    out.mPickMaskHeight = (U16)(pick_height - 1);
+
+    // built by the decoder with the same layout
+    if (const LLImageBase::AlphaInfo* info = getUploadAlphaInfo(data_in, width, height))
+    {
+        if (info->mComponents == 4 && info->mPickMask.size() == LLImageBase::pickMaskBytes(width, height))
+        {
+            out.mPickMask.assign(info->mPickMask.data(), info->mPickMask.data() + size);
+            return;
+        }
+    }
+
+    out.mPickMask.assign(size, 0);
+    U32 pick_bit = 0;
+    for (S32 y = 0; y < height; y += 2)
+    {
 
 const LLImageBase::AlphaInfo* LLImageGL::getUploadAlphaInfo(const void* data_in, S32 w, S32 h) const
 {

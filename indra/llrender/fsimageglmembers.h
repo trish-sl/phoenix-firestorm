@@ -37,5 +37,8 @@ public:
 
 private:
     // Alpha analysis/pick mask precomputed by the decoder for the image being uploaded,
+    // only set for the duration of createGLTexture(LLImageRaw*)
+    const LLImageBase::AlphaInfo* mUploadAlphaInfo = nullptr;
+    const LLImageBase::AlphaInfo* getUploadAlphaInfo(const void* data_in, S32 w, S32 h) const;
 
     // fsReadBackRawAsync: the request in flight or not taken yet, and the last one that failed

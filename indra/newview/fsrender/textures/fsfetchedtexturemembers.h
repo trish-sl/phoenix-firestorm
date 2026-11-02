@@ -34,6 +34,8 @@
 
 public:
     bool fsCreateNotNeeded(); // as LLViewerTextureList::updateImagesCreateTextures skips loads
+    void updateSceneTextureStats(F32 virtual_size);
+    // A visible nametag portrait needs the original texture, even
 
 private:
     F64 mFSNameTagFullResolutionUntil = 0.0; // short lease renewed by visible nametags

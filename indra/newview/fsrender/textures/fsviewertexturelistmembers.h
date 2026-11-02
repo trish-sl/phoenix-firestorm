@@ -41,11 +41,26 @@ public:
 
 public:
     // Textures waiting for the main thread: uploads and ready fetch results carried over
+    size_t getMainThreadBacklog() const { return mCreateTextureList.size() + mReadyRequestBacklog.size(); }
 
 private:
     // Hashed index of mUUIDMap for findImage: every geometry rebuild looks up the textures
     LLTextureKey mLastUrgentUpdateKey;
     // FSTextureVisibleFirstMax: textures last seen on screen, re-evaluated every frame ahead of
+    // and the urgent-lane set is reused instead of allocated every frame
+    //LLTextureKey mLastFetchRefreshKey; // round-robin position of the fetch priority refresh
+    std::set<LLViewerFetchedTexture*> mFetchingTextures;
+    LLViewerFetchedTexture* mLastFetchRefreshTex = nullptr; // round-robin position of the fetch priority refresh (compared, never dereferenced)
+    std::unordered_set<LLViewerFetchedTexture*> mUrgentUpdates;
+    static bool sTrackFetching; // false after shutdown(), when textures may outlive the list
+public:
+    void onTextureFetchingChanged(LLViewerFetchedTexture* imagep, bool fetching);
+private:
+    // Ready-request lane (updateImagesFetchTextures)
+    // Ready requests left over from the last frame: carried for time, or seen before the fetcher
+    // had published the result (the notification can land just ahead of it).
+    std::vector<LLUUID> mReadyRequestBacklog;
+    std::vector<LLUUID> mReadyRequestRecheck;
 
 private:
     // Parts of the Linden functions, in fsviewertexturelist.cpp

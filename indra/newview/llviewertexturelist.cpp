@@ -891,11 +891,17 @@ void LLViewerTextureList::updateImages(F32 max_time)
         iter != mCallbackList.end(); )
     {
         //trigger loaded callbacks on local textures immediately
-        LLViewerFetchedTexture* image = *iter++;
+        // <FS:Trish> Hold a reference, doLoadedCallbacks can remove the texture from the list it is iterating
+        //LLViewerFetchedTexture* image = *iter++;
+        LLPointer<LLViewerFetchedTexture> image = *iter++;
+        // </FS:Trish>
         if (!image->getUrl().empty())
         {
             // Do stuff to handle callbacks, update priorities, etc.
-            didone = image->doLoadedCallbacks();
+            // <FS:Trish> Don't let a URL texture reset the one-per-frame limit for the others
+            //didone = image->doLoadedCallbacks();
+            didone = image->doLoadedCallbacks() || didone;
+            // </FS:Trish>
         }
         else if (!didone)
         {
@@ -995,6 +1001,8 @@ void LLViewerTextureList::updateImageDecodePriority(LLViewerFetchedTexture* imag
                     const LLTextureEntry* te = (te_offset < 0 || te_offset >= objp->getNumTEs()) ? nullptr : objp->getTE(te_offset);
                     F32 min_scale = te ? llmin(fabsf(te->getScaleS()), fabsf(te->getScaleT())) : 1.f;
                     min_scale = llclamp(min_scale * min_scale, texture_scale_min(), texture_scale_max());
+                    F32 min_scale = face_bias.scale(objp, te, te_offset, i, texture_scale_min(), texture_scale_max());
+                    // </FS:Trish>
                     vsize /= min_scale;
 
                     // apply bias to offscreen faces all the time, but only to onscreen faces when bias is large
@@ -1046,10 +1054,16 @@ void LLViewerTextureList::updateImageDecodePriority(LLViewerFetchedTexture* imag
                 (!on_screen && LLViewerTexture::sDesiredDiscardBias > BIAS_TRS_ON_SCREEN))
             {
                 imagep->mMaxVirtualSize = 0.f;
+                // <FS:Trish> Scene demand is held separately (updateSceneTextureStats)
+                imagep->mSceneVirtualSize = 0.f;
+                // </FS:Trish>
             }
         }
 
-        imagep->addTextureStats(max_vsize);
+        // <FS:Trish> Scene demand with a 2 s peak hold, kept apart from explicit demand
+        //imagep->addTextureStats(max_vsize);
+        imagep->updateSceneTextureStats(max_vsize);
+        // </FS:Trish>
     }
 
 #if 0
@@ -1153,7 +1167,27 @@ F32 LLViewerTextureList::updateImagesCreateTextures(F32 max_time)
         // should
         bool redundant_load = imagep->hasGLTexture() && imagep->getDiscardLevel() <= imagep->getDesiredDiscardLevel();
 
-        if (!redundant_load)
+        // <FS:Trish> Skip uploading a texture nothing wants any more
+        // Nothing can see or use this texture any more (typically the departed region's, after a
+        // teleport): its desired level is "not wanted", and it has no faces, volumes, boost,
+        // callbacks or raw-image consumers. Uploading it would spend this frame's creation budget
+        // -- which is first come, first served -- on a texture queued for a downscale straight
+        // after, ahead of the ones the new view is waiting for. Take the same path as a redundant
+        // load: drop the decoded data and clear the pending state. It is fetched again if ever
+        // wanted.
+        const bool unwanted_load = !redundant_load &&
+            imagep->getDesiredDiscardLevel() > MAX_DISCARD_LEVEL &&
+            imagep->getBoostLevel() == LLGLTexture::BOOST_NONE &&
+            imagep->getTotalNumFaces() == 0 &&
+            imagep->getNumVolumes(LLRender::LIGHT_TEX) == 0 &&
+            imagep->getNumVolumes(LLRender::SCULPT_TEX) == 0 &&
+            !imagep->hasCallbacks() &&
+            !imagep->needsToSaveRawImage() &&
+            !imagep->forSculpt();
+
+        //if (!redundant_load)
+        if (!redundant_load && !unwanted_load)
+        // </FS:Trish>
         {
            imagep->createTexture();
         }
@@ -1163,6 +1197,9 @@ F32 LLViewerTextureList::updateImagesCreateTextures(F32 max_time)
 
         if (imagep->hasGLTexture() && imagep->getDiscardLevel() < imagep->getDesiredDiscardLevel() &&
            (imagep->getDesiredDiscardLevel() <= MAX_DISCARD_LEVEL))
+        //if (imagep->hasGLTexture() && imagep->getDiscardLevel() < imagep->getDesiredDiscardLevel() &&
+        //   (imagep->getDesiredDiscardLevel() <= MAX_DISCARD_LEVEL))
+        // </FS:Trish>
         {
             // NOTE: this may happen if the desired discard reduces while a decode is in progress and does not
             // necessarily indicate a problem, but if log occurrences excede that of dsiplay_stats: FPS,
@@ -1176,6 +1213,8 @@ F32 LLViewerTextureList::updateImagesCreateTextures(F32 max_time)
             break;
         }
     }
+
+    fsFinishCreateTextures(fs_track_uploads, fs_upload_bytes, create_timer); // <FS:Trish/> and the downscale queue's filter
 
     if (!mDownScaleQueue.empty() && gPipeline.mDownResMap.isComplete())
     {
@@ -1289,8 +1328,12 @@ F32 LLViewerTextureList::updateImagesFetchTextures(F32 max_time)
 
     // <FS:Trish> The lanes ahead of the sweep share its budget, so the timer starts here: ready requests, newly
     // visible, visible first, the urgent scan and the fetch priority refresh (fsviewertexturelist.cpp)
+    LLTimer timer;
     fsServiceReadyRequests(timer, max_time);
     const F32 last_cam_move_time = fsUpdateUrgentLanes(timer, max_time);
+    std::unordered_set<LLViewerFetchedTexture*>& urgent_updates = mUrgentUpdates;
+    // </FS:Trish>
+
     typedef std::vector<LLPointer<LLViewerFetchedTexture> > entries_list_t;
     entries_list_t entries;
 
@@ -1346,10 +1389,18 @@ F32 LLViewerTextureList::updateImagesFetchTextures(F32 max_time)
         mLastUpdateKey = LLTextureKey(imagep->getID(), (ETexListType)imagep->getTextureListType());
 
         if (imagep->getNumRefs() > 1) // make sure this image hasn't been deleted before attempting to update (may happen as a side effect of some other image updating)
+        //if (imagep->getNumRefs() > 1) // make sure this image hasn't been deleted before attempting to update (may happen as a side effect of some other image updating)
+        if (imagep->getNumRefs() > 1 && !urgent_updates.count(imagep.get()))
+        // </FS:Trish>
         {
-            updateImageDecodePriority(imagep);
-            imagep->updateFetch();
             fsUpdateSweptPriority(imagep, fs_pre);
+            //imagep->updateFetch();
+            // Pruning can remove the image during the priority update.
+            if (imagep->isInImageList())
+            {
+                imagep->updateFetch();
+            }
+            // </FS:Trish>
         }
 
         if (timer.getElapsedTimeF32() > max_time)

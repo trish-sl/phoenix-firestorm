@@ -52,6 +52,21 @@ LLTrace::BlockTimerStatHandle FTM_FS_TEX_CALLBACKS("FS Texture Callbacks");
 bool fs_texture_settled(LLViewerFetchedTexture* imagep)
 
 // Set of textures with an active fetch request, for the fetch priority refresh lane
+void LLViewerTextureList::onTextureFetchingChanged(LLViewerFetchedTexture* imagep, bool fetching)
+{
+    if (!sTrackFetching)
+    {
+        return;
+    }
+    if (fetching)
+    {
+        mFetchingTextures.insert(imagep);
+    }
+    else
+    {
+        mFetchingTextures.erase(imagep);
+    }
+}
 
 // From shutdown(): nothing left waiting with a reference held, and textures can outlive the
 // list from here on
@@ -59,6 +74,11 @@ void LLViewerTextureList::fsShutdownLists()
 {
     LLViewerFetchedTexture::fsRunDeferredCommits(true); // Nothing left waiting with a reference held
     LLViewerFetchedTexture::fsClearReadbacks(); // likewise
+    // Textures can outlive the list from here on
+    sTrackFetching = false;
+    mFetchingTextures.clear();
+    mUrgentUpdates.clear();
+    // FSTextureVisibleFirstMax: release the visible-first references
 }
 
 // From updateImages()
@@ -313,6 +333,13 @@ void fs_scale_down_queued(LLViewerFetchedTexture* image, LLImageGL* img)
 // its budget, so its timer starts before them.
 void LLViewerTextureList::fsServiceReadyRequests(LLTimer& timer, F32 max_time)
 {
+    // Collect results the fetcher has finished, every frame, instead of when the sweep below
+    // happens to reach each texture. updateFetch() alone is cheap -- it is the decode-priority
+    // pass (a pixel area per face) that makes the sweep slow -- and priorities do not need
+    // recomputing just to pick up data. Bounded by its own slice of the budget; leftovers carry
+    // over to the next frame rather than being dropped.
+    {
+        LL_PROFILE_ZONE_NAMED_CATEGORY_TEXTURE("vtluift - ready requests");
         std::vector<LLUUID> ready;
         LLAppViewer::getTextureFetch()->takeReadyRequests(ready);
         std::vector<LLUUID> recheck;
@@ -363,8 +390,54 @@ void LLViewerTextureList::fsServiceReadyRequests(LLTimer& timer, F32 max_time)
 F32 LLViewerTextureList::fsUpdateUrgentLanes(LLTimer& timer, F32 max_time)
 {
     // Both extra lanes below only matter while something can change: the camera moved
+    // recently or textures are being fetched. Idle, they walked up to 4096 map entries every frame
+    // and recomputed priorities the regular sweep keeps current anyway.
+    static LLVector3 last_cam_origin;
+    static LLVector3 last_cam_at;
+    static F32 last_cam_view = 0.f;
+    static F32 last_cam_move_time = 0.f;
+    {
+        LLViewerCamera* cam = LLViewerCamera::getInstance();
+        if (dist_vec_squared(cam->getOrigin(), last_cam_origin) > 0.01f ||
+            cam->getAtAxis() * last_cam_at < 0.9995f ||
+            fabsf(cam->getView() - last_cam_view) > 0.001f)
+        {
+            last_cam_origin = cam->getOrigin();
+            last_cam_at = cam->getAtAxis();
+            last_cam_view = cam->getView();
+            last_cam_move_time = gFrameTimeSeconds;
+        }
+    }
+    const bool fetching = LLAppViewer::getTextureFetch()->getNumRequests() > 0;
+    const bool run_urgent_lane = fetching || gFrameTimeSeconds - last_cam_move_time < 2.f || gFrameTimeSeconds < last_cam_move_time;
 
     // Urgent lane for visible textures
+    // Give visible textures a small extra pass while reserving most of the
+    // budget for the complete sweep (including offscreen cleanup). This scan
+    // is cheap and bounded; it does not recalculate pixel areas for candidates.
+    // Reuse the set instead of allocating it every frame
+    std::unordered_set<LLViewerFetchedTexture*>& urgent_updates = mUrgentUpdates;
+    urgent_updates.clear();
+    // FSTextureVisibleFirstMax: the textures last seen on screen (listed by
+   const U32 scan_count = llmin((U32)mUUIDMap.size(), 2048U);
+    auto urgent_iter = mUUIDMap.upper_bound(mLastUrgentUpdateKey);
+    { FS_RECORD_BLOCK_TIME(FTM_FS_TEX_FETCH_LANES); // FSPerfProfileLogInterval
+    for (U32 scanned = 0; !fs_visible_first && run_urgent_lane && scanned < scan_count && urgent_updates.size() < 32 && !mUUIDMap.empty(); ++scanned) // FSTextureVisibleFirstMax 0: the old scan
+    {
+        if (timer.getElapsedTimeF32() >= max_time * 0.25f)
+        {
+            break;
+        }
+        if (urgent_iter == mUUIDMap.end())
+        {
+            urgent_iter = mUUIDMap.begin();
+        }
+        mLastUrgentUpdateKey = urgent_iter->first;
+        LLPointer<LLViewerFetchedTexture> imagep = urgent_iter->second;
+
+        // Spend the urgent slots only on textures that can still improve. A visible texture
+        // already at full resolution (or a missing asset) gains nothing from an early visit, and
+        // would take slots from one that is still grey or blurry. Checked before the face walk
         // because it is cheaper.
         if (imagep->getGLTexture() == nullptr || imagep->isMissingAsset() || imagep->getDiscardLevel() == 0)
         {
@@ -398,7 +471,62 @@ F32 LLViewerTextureList::fsUpdateUrgentLanes(LLTimer& timer, F32 max_time)
     } // FSPerfProfileLogInterval
 
     // Fetch priority refresh lane
+    // Keep the fetcher's priorities current for the textures it is actually working on. A
+    // request's priority is only re-sent when that texture's decode priority is recomputed, and
+    // the full sweep below takes seconds to come round in a busy region. Moving fast across
+    // mainland, the textures just driven past kept the priority they had up close for that long,
+    // and the waiter queue -- which is sorted by it -- kept serving them ahead of the region being
+    // entered. The fetching set is a small fraction of the list, so a cheap scan for it with its
+    // own round-robin refreshes every live request within a fraction of a second.
+    {
+        LL_PROFILE_ZONE_NAMED_CATEGORY_TEXTURE("vtluift - fetch priorities");
+        //static constexpr U32 FETCH_REFRESH_SCAN_COUNT = 2048;
+        const F32 refresh_deadline = timer.getElapsedTimeF32() + max_time * 0.15f;
+        // Walk the set of fetching textures instead of scanning the map for them
+        //const U32 refresh_scan_count = llmin((U32)mUUIDMap.size(), FETCH_REFRESH_SCAN_COUNT);
+        //auto refresh_iter = mUUIDMap.upper_bound(mLastFetchRefreshKey);
+        ////for (U32 scanned = 0; scanned < refresh_scan_count && !mUUIDMap.empty(); ++scanned)
+        //for (U32 scanned = 0; fetching && scanned < refresh_scan_count && !mUUIDMap.empty(); ++scanned) // only fetching textures qualify
+        const U32 refresh_scan_count = (U32)mFetchingTextures.size();
+        auto refresh_iter = mFetchingTextures.upper_bound(mLastFetchRefreshTex);
+        for (U32 scanned = 0; fetching && scanned < refresh_scan_count && !mFetchingTextures.empty(); ++scanned)
+        {
+            if (timer.getElapsedTimeF32() >= refresh_deadline)
+            {
+                break;
+            }
+            // Walk the set of fetching textures instead of scanning the map for them
+            if (refresh_iter == mFetchingTextures.end())
+            {
+                refresh_iter = mFetchingTextures.begin();
+            }
+            mLastFetchRefreshTex = *refresh_iter;
+
+            LLViewerFetchedTexture* candidate = *refresh_iter;
+            if (!candidate->isFetching() || urgent_updates.count(candidate))
+            {
+                ++refresh_iter;
+                continue;
+            }
+
+            // Only textures in the map qualify, as with the map scan
+            auto map_iter = mUUIDMap.find(LLTextureKey(candidate->getID(), (ETexListType)candidate->getTextureListType()));
+            if (map_iter == mUUIDMap.end() || map_iter->second.get() != candidate)
+            {
+                ++refresh_iter;
+                continue;
+            }
+
+            LLPointer<LLViewerFetchedTexture> imagep = map_iter->second;
             updateImageDecodePriority(imagep);
+            if (imagep->isInImageList())
+            {
+                imagep->updateFetch();
+                urgent_updates.insert(imagep.get());
+            }
+            // Updating can erase map entries. Reacquire the iterator by key.
+            // Updating can also change the fetching set
+            refresh_iter = mFetchingTextures.upper_bound(mLastFetchRefreshTex);
         }
     }
     return last_cam_move_time;

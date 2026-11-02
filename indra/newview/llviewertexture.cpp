@@ -1045,6 +1045,9 @@ void LLViewerTexture::addFace(U32 ch, LLFace* facep)
     mFaceList[ch][mNumFaces[ch]] = facep;
     facep->setIndexInTex(ch, mNumFaces[ch]);
     mNumFaces[ch]++;
+    // <FS:Trish> See updateSceneTextureStats
+    mHadSceneFaces = true;
+    // </FS:Trish>
     mLastFaceListUpdateTimer.reset();
     fsNoteTextureRole(ch); // <FS:Trish/> FSRenderTextureCompress: what it is used as
 }
@@ -1288,6 +1291,9 @@ void LLViewerFetchedTexture::init(bool firstinit)
     mNeedsAux = false;
     mLastWorkerDiscardLevel = -1;
     mRequestedDiscardLevel = -1;
+    // <FS:Trish> The desired discard last sent with a request, so a lower demand reaches the worker
+    mLastRequestedDesiredDiscard = -1;
+    // </FS:Trish>
     mRequestedDownloadPriority = 0.f;
     mFullyLoaded = false;
     mCanUseHTTP = true;
@@ -1345,6 +1351,12 @@ void LLViewerFetchedTexture::init(bool firstinit)
 LLViewerFetchedTexture::~LLViewerFetchedTexture()
 {
     assert_main_thread();
+    // <FS:Trish> Leave the texture list's fetching set
+    if (mIsFetching)
+    {
+        gTextureList.onTextureFetchingChanged(this, false);
+    }
+    // </FS:Trish>
     //*NOTE getTextureFetch can return NULL when Viewer is shutting down.
     // This is due to LLWearableList is singleton and is destroyed after
     // LLAppViewer::cleanup() was called. (see ticket EXT-177)
@@ -2073,7 +2085,10 @@ bool LLViewerFetchedTexture::processFetchResults(S32& desired_discard, S32 curre
                 LL_WARNS() << "oversize, setting as missing" << LL_ENDL;
                 setIsMissingAsset();
                 mRawDiscardLevel = INVALID_DISCARD_LEVEL;
-                mIsFetching = false;
+                // <FS:Trish> Keep the texture list's fetching set current
+                //mIsFetching = false;
+                setIsFetching(false);
+                // </FS:Trish>
                 mLastPacketTimer.reset();
                 return false;
             }
@@ -2252,7 +2267,16 @@ bool LLViewerFetchedTexture::updateFetch()
 
     S32 current_discard = getCurrentDiscardLevelForFetching();
     S32 desired_discard = getDesiredDiscardLevel();
-    F32 decode_priority = mMaxVirtualSize;
+    // <FS:Trish> No fetch priority while the desired discard is beyond the max discard
+    //F32 decode_priority = mMaxVirtualSize;
+    F32 decode_priority = desired_discard <= getMaxDiscardLevel() ? mMaxVirtualSize : 0.f;
+    // </FS:Trish>
+    // <FS:Trish> Textures with nothing on screen yet go ahead of sharpening ones that already show something
+    if (decode_priority > 0.f && getDiscardLevel() < 0)
+    {
+        decode_priority += sMaxVirtualSize;
+    }
+    // </FS:Trish>
 
     if (mIsFetching)
     {
@@ -2273,7 +2297,10 @@ bool LLViewerFetchedTexture::updateFetch()
         }
         if (finished)
         {
-            mIsFetching = false;
+            // <FS:Trish> Keep the texture list's fetching set current
+            //mIsFetching = false;
+            setIsFetching(false);
+            // </FS:Trish>
             mLastFetchState = -1;
             mLastPacketTimer.reset();
         }
@@ -2290,7 +2317,10 @@ bool LLViewerFetchedTexture::updateFetch()
 
         if (mIsFetching)
         {
-            static const F32 MAX_HOLD_TIME = 5.0f; //seconds to wait before canceling fecthing if decode_priority is 0.f.
+            // <FS:Trish> Stop zero-priority fetches sooner
+            //static const F32 MAX_HOLD_TIME = 5.0f; //seconds to wait before canceling fecthing if decode_priority is 0.f.
+             static const F32 MAX_HOLD_TIME = 1.5f;
+            // </FS:Trish>
             if (decode_priority > 0.0f || mStopFetchingTimer.getElapsedTimeF32() > MAX_HOLD_TIME)
             {
                 mStopFetchingTimer.reset();
@@ -2339,8 +2369,14 @@ bool LLViewerFetchedTexture::updateFetch()
     {
         if (mIsFetching)
         {
-            // already requested a higher resolution mip
-            if (mRequestedDiscardLevel <= desired_discard)
+            // <FS:Trish> A lower desired resolution reaches the in-flight fetch too
+            // // already requested a higher resolution mip
+            //if (mRequestedDiscardLevel <= desired_discard)
+            // Propagate both increases and decreases in resolution demand.
+            // A lower-quality target can avoid another range fetch or decode.
+            if (mRequestedDiscardLevel == desired_discard ||
+                (mRequestedDiscardLevel < desired_discard && mLastRequestedDesiredDiscard == desired_discard))
+            // </FS:Trish>
             {
                 LL_PROFILE_ZONE_NAMED_CATEGORY_TEXTURE("vftuf - requested < desired");
                 make_request = false;
@@ -2388,13 +2424,19 @@ bool LLViewerFetchedTexture::updateFetch()
         {
             LL_PROFILE_ZONE_NAMED_CATEGORY_TEXTURE("vftuf - request created");
             mHasFetcher = true;
-            mIsFetching = true;
+            // <FS:Trish> Keep the texture list's fetching set current
+            //mIsFetching = true;
+            setIsFetching(true);
+            // </FS:Trish>
             mLastWorkerDiscardLevel = worker_discard;
             // in some cases createRequest can modify discard, as an example
             // bake textures are always at discard 0
             mRequestedDiscardLevel = llmin(desired_discard, fetch_request_response);
             mFetchState = LLAppViewer::getTextureFetch()->getFetchState(mID, mDownloadProgress, mRequestedDownloadPriority,
                 mFetchPriority, mFetchDeltaTime, mRequestDeltaTime, mCanUseHTTP);
+            // <FS:Trish> See the requested/desired comparison above
+            mLastRequestedDesiredDiscard = desired_discard;
+            // </FS:Trish>
         }
         else if (fetch_request_response == LLTextureFetch::CREATE_REQUEST_ERROR_TRANSITION)
         {
@@ -2422,6 +2464,14 @@ bool LLViewerFetchedTexture::updateFetch()
                 }
                 processFetchResults(desired_discard, current_discard, decoded_discard, decode_priority);
             }
+
+            // <FS:Trish> Delete a finished worker instead of letting it linger
+            if (LLAppViewer::getTextureFetch()->deleteRequestIfFinished(getID()))
+            {
+                mHasFetcher = false;
+                mLastFetchState = -1;
+            }
+            // </FS:Trish>
         }
 
         // If createRequest() failed, that means one of two things:
@@ -2471,7 +2521,10 @@ void LLViewerFetchedTexture::forceToDeleteRequest()
     if (mHasFetcher)
     {
         mHasFetcher = false;
-        mIsFetching = false;
+        // <FS:Trish> Keep the texture list's fetching set current
+        //mIsFetching = false;
+        setIsFetching(false);
+        // </FS:Trish>
     }
 
     resetTextureStats();
@@ -2505,7 +2558,10 @@ void LLViewerFetchedTexture::setIsMissingAsset(bool is_missing)
         {
             LLAppViewer::getTextureFetch()->deleteRequest(getID(), true);
             mHasFetcher = false;
-            mIsFetching = false;
+            // <FS:Trish> Keep the texture list's fetching set current
+            //mIsFetching = false;
+            setIsFetching(false);
+            // </FS:Trish>
             mLastPacketTimer.reset();
             mFetchState = 0;
             mFetchPriority = 0;
@@ -3336,7 +3392,13 @@ void LLViewerLODTexture::processTextureStats()
         S32 current_discard = getDiscardLevel();
         if (mBoostLevel < LLGLTexture::BOOST_AVATAR_BAKED)
         {
-            if (current_discard < mDesiredDiscardLevel && !mForceToSaveRawImage)
+            // <FS:Trish> Downscale only under memory pressure
+            // A downscale is a GPU pass plus a mipmap rebuild on the main thread, and travelling
+            // fast queues thousands of them for textures that are receding -- most of which are
+            // deleted shortly after anyway. With VRAM under target (bias 1) they buy nothing; the
+            // bias rises as soon as memory is actually needed, and downscaling resumes then.
+            //if (current_discard < mDesiredDiscardLevel && !mForceToSaveRawImage)
+            // </FS:Trish>
             { // should scale down
                 scaleDown();
             }

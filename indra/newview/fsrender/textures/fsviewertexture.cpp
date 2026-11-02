@@ -210,12 +210,23 @@ void LLViewerTexture::fsUpdateTextureInflow()
 void LLViewerTexture::fsInitSceneStats()
 {
     // Scene (face) demand and explicit demand tracked apart, see updateSceneTextureStats
+    mAdditionalVirtualSize = 0.f;
+    mAdditionalStatsTime = sCurrentTime;
+    mSceneVirtualSize = 0.f;
+    mSceneStatsTime = sCurrentTime;
+    mHadSceneFaces = false;
 }
 
 // LLViewerTexture::addTextureStats
 void LLViewerTexture::fsAddExplicitTextureStats(F32 virtual_size) const
 {
     // Explicit demand (UI, projectors, etc.), a 2 s peak kept apart from the faces' demand
+    if (sCurrentTime - mAdditionalStatsTime > 2.f)
+    {
+        mAdditionalVirtualSize = 0.f;
+        mAdditionalStatsTime = sCurrentTime;
+    }
+    mAdditionalVirtualSize = llmax(mAdditionalVirtualSize, virtual_size);
 }
 
 // LLViewerTexture::resetTextureStats
@@ -598,6 +609,10 @@ void LLViewerFetchedTexture::fsUpdateRequestPriority(F32 decode_priority)
 void LLViewerFetchedTexture::fsApplyDiscardLevelOverride(S32& desired_discard)
 {
     // The TextureDiscardLevel override, moved here from the request below so the comparisons use it
+    // Compare against the same target that will be sent to the worker.
+    static LLCachedControl<U32> sTextureDiscardLevel(gSavedSettings, "TextureDiscardLevel");
+    const U32 override_tex_discard_level = sTextureDiscardLevel();
+    if (!fsNameTagNeedsFullResolution() && override_tex_discard_level != 0 && override_tex_discard_level <= MAX_DISCARD_LEVEL) // nametag portraits need full resolution
     {
         desired_discard = override_tex_discard_level;
     }

@@ -36,6 +36,12 @@ public:
 
 protected:
     // Scene demand with a 2 s peak hold (LLViewerFetchedTexture::updateSceneTextureStats)
+    // Explicit demand (UI, projectors, etc.) is separate from measured faces.
+    mutable F32 mAdditionalVirtualSize = 0.f;
+    mutable F32 mAdditionalStatsTime = 0.f;
+    F32 mSceneVirtualSize = 0.f;
+    F32 mSceneStatsTime = 0.f;
+    bool mHadSceneFaces = false;
 
 public:
     // A texture a whole level or more finer than wanted is shrunk at once, as the Second
