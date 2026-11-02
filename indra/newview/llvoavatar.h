@@ -967,6 +967,12 @@ public:
         bool mUsesLocalOrigin;
         // </FS:Trish>
 
+        // <FS:Trish> LLJoint::mWorldMatrixSerial of each joint when the palette was built
+        std::vector<U64> mJointSerials;
+        // </FS:Trish>
+
+        // <FS:Trish> Changes whenever the palette is rebuilt (palettes already uploaded to a program are skipped)
+        U32 mFSBuildSerial = 0;
         MatrixPaletteCache() :
             // <FS:Trish>
             mFrame(gFrameCount - 1),

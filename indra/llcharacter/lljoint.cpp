@@ -110,6 +110,7 @@ void LLJoint::init()
     mUpdateXform = true;
     mSupport = SUPPORT_BASE;
     mEnd = LLVector3(0.0f, 0.0f, 0.0f);
+    mWorldMatrixSerial = 0; // <FS:Trish/>
 }
 
 LLJoint::LLJoint() :

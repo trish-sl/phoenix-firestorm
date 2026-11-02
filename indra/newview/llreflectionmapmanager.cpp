@@ -1009,9 +1009,12 @@ void LLReflectionMapManager::updateProbeFace(LLReflectionMap* probe, U32 face)
     {
         llassert(mRenderReflectionProbeLevel > 0); // should never update a probe that's not the default probe if reflection coverage is none
         // <FS:Trish> FSRenderProbeAvatars (fsreflectionmapmanager.cpp)
+        //probe->update(mRenderTarget.getWidth(), face);
         fsUpdateLocalProbeFace(probe, face);
+        // </FS:Trish>
     }
 
+    // <FS:Trish> FSPerfProbeRelight, and the radiance capture's displayed blend put back
     gPipeline.mRT = &gPipeline.mMainRT;
 
     S32 sourceIdx = mReflectionProbeCount;

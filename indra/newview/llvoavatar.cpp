@@ -981,6 +981,7 @@ void LLVOAvatar::markDead()
     LLLoadedCallbackEntry::cleanUpCallbackList(&mCallbackTextureList) ;
     fsDeleteGPUTimerQuery(); // <FS:Trish/> the leaked render time query
     LLViewerObject::markDead();
+
     fsReRankAfterMarkDead(); // <FS:Trish/> FSPerfAvatarRankHysteresis
 }
 
@@ -3354,7 +3355,11 @@ void LLVOAvatar::idleUpdate(LLAgent &agent, const F64 &time)
 
     idleUpdateNameTag(hud_name_pos);
     // <FS:Trish> Only needed by the voice dots and an existing name tag
+    //LLVector3 hud_name_pos = idleCalcNameTagPosition(mLastRootPos);
+    LLVector3 hud_name_pos;
     fsCalcNameTagPosition(voice_enabled, hud_name_pos);
+    // </FS:Trish>
+
     fsIdleUpdateTimedParts(detailed_update, voice_enabled, hud_name_pos);
 
     // Complexity has stale mechanics, but updates still can be very rapid
@@ -3561,8 +3566,17 @@ void LLVOAvatar::idleUpdateMisc(bool detailed_update)
                         if (attached_object->mDrawable->isState(LLDrawable::RIGGED | LLDrawable::RIGGED_CHILD))
                         {
                             rigged = true;
-                            override_bbox(attached_object->mDrawable, extents);
+                            // <FS:Trish> Skip the octree update when the box did not change
+                            //override_bbox(attached_object->mDrawable, extents);
+                            static LLCachedControl<bool> attachment_extents_cache(gSavedSettings, "FSPerfAttachmentExtentsCache", false);
+                            if (!attachment_extents_cache || !override_bbox_unchanged(attached_object->mDrawable, extents))
+                            {
+                                override_bbox(attached_object->mDrawable, extents);
+                            }
+                            // </FS:Trish>
+                        // <FS:Trish>
                         }
+                        // </FS:Trish>
                     }
 
                     // if selecting any attachments, update all of them as non-damped
@@ -4045,6 +4059,14 @@ void LLVOAvatar::idleUpdateNameTag(const LLVector3& root_pos_last)
         return;
     }
 
+    // <FS:Trish> idleUpdate() skipped the position as there was no tag yet, compute it now
+    LLVector3 name_tag_pos = root_pos_last;
+    if (mNameTagPosSkipped)
+    {
+        name_tag_pos = idleCalcNameTagPosition(mLastRootPos);
+    }
+    // </FS:Trish>
+
     if (!mNameText)
     {
         mNameText = static_cast<LLHUDNameTag*>( LLHUDObject::addHUDObject(
@@ -4059,7 +4081,10 @@ void LLVOAvatar::idleUpdateNameTag(const LLVector3& root_pos_last)
         new_name = true;
     }
 
-    mNameText->setPositionAgent(root_pos_last);
+    // <FS:Trish>
+    //mNameText->setPositionAgent(root_pos_last);
+    mNameText->setPositionAgent(name_tag_pos);
+    // </FS:Trish>
 
     idleUpdateNameTagText(new_name);
     // Wolfspirit: Following thing is already handled in LLHUDNameTag::lineSegmentIntersect
@@ -4071,12 +4096,16 @@ void LLVOAvatar::idleUpdateNameTagText(bool new_name)
 {
     // <FS:Trish> Plain name tags re-check their state a few times a second
     if (fsNameTagStateThrottled(new_name))
+    {
+        return;
+    }
     LLNameValue *title = getNVPair("Title");
     LLNameValue* firstname = getNVPair("FirstName");
     LLNameValue* lastname = getNVPair("LastName");
 
     // Avatars must have a first and last name
     if (!firstname || !lastname) return;
+    // </FS:Trish>
 
     // <FS:Ansariel> OpenSim chat distance compatibility
     static const F32 chat_range_whisper_squared = (F32)(LFSimFeatureHandler::getInstance()->whisperRange() * LFSimFeatureHandler::getInstance()->whisperRange());
@@ -4649,6 +4678,10 @@ void LLVOAvatar::invalidateNameTags()
 // Compute name tag position during idle update
 LLVector3 LLVOAvatar::idleCalcNameTagPosition(const LLVector3 &root_pos_last)
 {
+    // <FS:Trish> After skipped frames, start from the current head offset instead of easing in from a stale one
+    const bool was_skipped = mNameTagPosSkipped;
+    mNameTagPosSkipped = false;
+    // </FS:Trish>
     LLQuaternion root_rot = mRoot->getWorldRotation();
     LLQuaternion inv_root_rot = ~root_rot;
     LLVector3 pixel_right_vec;
@@ -4687,6 +4720,14 @@ LLVector3 LLVOAvatar::idleCalcNameTagPosition(const LLVector3 &root_pos_last)
     local_camera_at.scaleVec(avatar_ellipsoid);
 
     LLVector3 head_offset = (mHeadp->getLastWorldPosition() - mRoot->getLastWorldPosition()) * inv_root_rot;
+
+    // <FS:Trish>
+    if (was_skipped)
+    {
+        mTargetRootToHeadOffset = head_offset;
+        mCurRootToHeadOffset = head_offset;
+    }
+    // </FS:Trish>
 
     if (dist_vec(head_offset, mTargetRootToHeadOffset) > NAMETAG_UPDATE_THRESHOLD)
     {
@@ -5776,7 +5817,10 @@ bool LLVOAvatar::computeNeedsUpdate()
     const F32 MAX_IMPOSTOR_INTERVAL = 4.0f;
     computeUpdatePeriod();
 
-    bool needs_update_by_frame_count = ((LLDrawable::getCurrentFrame()+mID.mData[0])%mUpdatePeriod == 0);
+    // <FS:Trish> Hidden avatars use their own period, see computeUpdatePeriod()
+    //bool needs_update_by_frame_count = ((LLDrawable::getCurrentFrame()+mID.mData[0])%mUpdatePeriod == 0);
+    bool needs_update_by_frame_count = ((LLDrawable::getCurrentFrame()+mID.mData[0])%llmax(mUpdatePeriod, mHiddenUpdatePeriod) == 0);
+    // </FS:Trish>
 
     bool needs_update_by_max_time = ((gFrameTimeSeconds-mLastImpostorUpdateFrameTime)> MAX_IMPOSTOR_INTERVAL);
     fsSkipUnchangedImpostorRefresh(needs_update_by_max_time, MAX_IMPOSTOR_INTERVAL); // <FS:Trish/> an unchanged pose keeps its impostor
@@ -6865,8 +6909,16 @@ void LLVOAvatar::checkTextureLoading()
     }
     if(mLoadedCallbacksPaused == pause)
     {
-        if (!pause && mFirstFullyVisible && mLoadedCallbackTextures < mCallbackTextureList.size())
+        // <FS:Trish> Recount about four times a second instead of every frame
+        //if (!pause && mFirstFullyVisible && mLoadedCallbackTextures < mCallbackTextureList.size())
+        constexpr F32 LOADED_TEXTURE_COUNT_INTERVAL = 0.25f;
+        if (!pause && mFirstFullyVisible && mLoadedCallbackTextures < mCallbackTextureList.size()
+            && mLoadedTextureCountTimer.getElapsedTimeF32() >= LOADED_TEXTURE_COUNT_INTERVAL)
+        // </FS:Trish>
+        // <FS:Trish>
         {
+        // </FS:Trish>
+            mLoadedTextureCountTimer.reset(); // <FS:Trish/>
             // We still need to update 'loaded' textures count to decide on 'cloud' visibility
             // Alternatively this can be done on TextureLoaded callbacks, but is harder to properly track
             mLoadedCallbackTextures = 0;
@@ -11471,12 +11523,18 @@ const LLVOAvatar::MatrixPaletteCache& LLVOAvatar::updateSkinInfoMatrixPalette(co
     const bool use_local_origin = LLViewerShaderMgr::sRiggedLocalOrigin;
     // </FS:Trish>
 
-    if (entry.mFrame != gFrameCount)
     // <FS:Trish> FSPerfParallelSkinPalettes: take a palette the pose workers built this frame
     if (fsTakePrebuiltPalette(entry, skin, use_local_origin))
         return entry;
+    // <FS:Trish> Rebuild only when a joint in the palette was recomputed since the last build
+    static LLCachedControl<bool> rigged_palette_cache(gSavedSettings, "FSPerfRiggedPaletteCache", false);
     if (fsReuseUnchangedPalette(entry, skin, use_local_origin, reuse_palette))
+    {
         return entry;
+    }
+    // </FS:Trish>
+
+    // <FS:Trish>
     if (entry.mFrame != gFrameCount || entry.mUsesLocalOrigin != use_local_origin)
     // </FS:Trish>
     {
@@ -11486,6 +11544,8 @@ const LLVOAvatar::MatrixPaletteCache& LLVOAvatar::updateSkinInfoMatrixPalette(co
         // <FS:Trish>
         entry.mUsesLocalOrigin = use_local_origin;
         // </FS:Trish>
+        entry.mJointSerials.clear(); // <FS:Trish/>
+        // <FS:Trish> A new palette needs uploading again (see fs_palette_uploaded)
 
         //build matrix palette
         U32 count = LLSkinningUtil::getMeshJointCount(skin);
@@ -11608,20 +11668,26 @@ void LLVOAvatar::onBakedTextureMasksLoaded( bool success, LLViewerFetchedTexture
                 return;
             }
 
-            U32 gl_name;
-            LLImageGL::generateTextures(1, &gl_name );
-            stop_glerror();
-
-            gGL.getTexUnit(0)->bindManual(LLTexUnit::TT_TEXTURE, gl_name);
-            stop_glerror();
-
-            LLImageGL::setManualImage(
-                GL_TEXTURE_2D, 0, GL_ALPHA8,
-                aux_src->getWidth(), aux_src->getHeight(),
-                GL_ALPHA, GL_UNSIGNED_BYTE, aux_src->getData());
-            stop_glerror();
-
-            gGL.getTexUnit(0)->setTextureFilteringOption(LLTexUnit::TFO_BILINEAR);
+            // <FS:Trish>
+            // <FS:Luna Witch> The mask texture (mMaskTexName) is never bound for rendering; the morph
+            // mask is applied from aux_src's data below. Skip the upload: with NVIDIA drivers it cost
+            // about 1 GB of system memory in a crowded region, on top of the video memory.
+            //U32 gl_name;
+            //LLImageGL::generateTextures(1, &gl_name );
+            //stop_glerror();
+            //
+            //gGL.getTexUnit(0)->bindManual(LLTexUnit::TT_TEXTURE, gl_name);
+            //stop_glerror();
+            //
+            //LLImageGL::setManualImage(
+            //    GL_TEXTURE_2D, 0, GL_ALPHA8,
+            //    aux_src->getWidth(), aux_src->getHeight(),
+            //    GL_ALPHA, GL_UNSIGNED_BYTE, aux_src->getData());
+            //stop_glerror();
+            //
+            //gGL.getTexUnit(0)->setTextureFilteringOption(LLTexUnit::TFO_BILINEAR);
+            // </FS:Luna Witch>
+            // </FS:Trish>
 
             /* if( id == head_baked->getID() )
                  if (self->mBakedTextureDatas[BAKED_HEAD].mTexLayerSet)
@@ -11644,11 +11710,15 @@ void LLVOAvatar::onBakedTextureMasksLoaded( bool success, LLViewerFetchedTexture
                         const EBakedTextureIndex baked_index = texture_dict->mBakedTextureIndex;
                         self->applyMorphMask(aux_src->getData(), aux_src->getWidth(), aux_src->getHeight(), 1, baked_index);
                         maskData->mLastDiscardLevel = discard_level;
-                        if (self->mBakedTextureDatas[baked_index].mMaskTexName)
-                        {
-                            LLImageGL::deleteTextures(1, &(self->mBakedTextureDatas[baked_index].mMaskTexName));
-                        }
-                        self->mBakedTextureDatas[baked_index].mMaskTexName = gl_name;
+                        // <FS:Trish>
+                        // <FS:Luna Witch> No mask texture is created any more (see above)
+                        //if (self->mBakedTextureDatas[baked_index].mMaskTexName)
+                        //{
+                        //    LLImageGL::deleteTextures(1, &(self->mBakedTextureDatas[baked_index].mMaskTexName));
+                        //}
+                        //self->mBakedTextureDatas[baked_index].mMaskTexName = gl_name;
+                        // </FS:Luna Witch>
+                        // </FS:Trish>
                         found_texture_id = true;
                         break;
                     }
@@ -12465,20 +12535,21 @@ void LLVOAvatar::updateImpostors()
 {
     LLViewerCamera::sCurCameraID = LLViewerCamera::CAMERA_WORLD;
 
-    for (LLCharacter* character : LLCharacter::sInstances)
-    {
-        LLVOAvatar* avatar = (LLVOAvatar*)character;
-        if (!avatar->isDead()
-            && avatar->isVisible()
-            && avatar->isImpostor()
-            && avatar->needsImpostorUpdate())
-        {
-            avatar->calcMutedAVColor();
-            gPipeline.generateImpostor(avatar);
-        }
-    }
     // <FS:Trish> Impostor update budget (FSImpostorUpdateBudget, FSImpostorMinInterval), see fsvoavatar.cpp
     fsUpdateImpostors();
+    //for (LLCharacter* character : LLCharacter::sInstances)
+    //{
+    //    LLVOAvatar* avatar = (LLVOAvatar*)character;
+    //    if (!avatar->isDead()
+    //        && avatar->isVisible()
+    //        && avatar->isImpostor()
+    //        && avatar->needsImpostorUpdate())
+    //    {
+    //        avatar->calcMutedAVColor();
+    //        gPipeline.generateImpostor(avatar);
+    //    }
+    //}
+    // </FS:Trish>
 
     LLCharacter::sAllowInstancesChange = true;
 }

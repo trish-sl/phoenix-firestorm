@@ -178,6 +178,7 @@ public:
     // FSRenderAlphaGlassScattering (McGuire and Mara 2016): with it, mWBOITTarget's second attachment is
 
     // Coloured shadows (FSRenderColoredShadows). Sun cascades 0-1 each get an RGBA8
+    S32                     mFSSunShadowCascade = -1;       // sun cascade renderShadow is drawing, -1 for any other shadow (FSRenderShadowAlphaCascades)
     // Shadow performance
     static bool             isBeyondAvatarShadowDistance(const LLVOAvatar* avatar);
     static bool             fsShadowSkipsAvatar(const LLVOAvatar* avatar); // FSRenderAvatarShadowCascades

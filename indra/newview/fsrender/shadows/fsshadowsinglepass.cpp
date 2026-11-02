@@ -67,6 +67,10 @@ LLGLSLShader gFSShadowSPSkinnedGLTFAlphaMaskProgram;
             return false;
         }
     }
+            if (rigged && fsShadowSkipsAvatar(params->mAvatar)) // FSRenderAvatarShadowCascades
+            {
+                continue;
+            }
     // for the stats line: cascade batches (one per cascade bit, as the per cascade passes would draw them) of the
     // rigged kinds, and of the alpha tested kinds with grass and GLTF alpha masked apart
     U32 rigged_batches = 0;

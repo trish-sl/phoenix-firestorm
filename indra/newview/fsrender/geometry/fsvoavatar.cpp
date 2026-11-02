@@ -48,11 +48,22 @@
 // auto-tune) was never deleted: one leaked query object per avatar that ever left the scene
 void LLVOAvatar::fsDeleteGPUTimerQuery()
 {
+    if (mGPUTimerQuery && gGLManager.mInited)
+    {
+        glDeleteQueries(1, &mGPUTimerQuery);
+        mGPUTimerQuery = 0;
+        mGPUProfilePending = false;
+    }
 }
 
 // Object updates don't re-rank avatars (FSPerfAvatarRankHysteresis), so re-rank the remaining ones here
 void LLVOAvatar::fsReRankAfterMarkDead()
 {
+    static LLCachedControl<bool> perf_rank_hysteresis(gSavedSettings, "FSPerfAvatarRankHysteresis", false);
+    if (perf_rank_hysteresis)
+    {
+        setCullNeedsUpdate();
+    }
 }
 
 // getRenderPosition() of an avatar parented at the object level

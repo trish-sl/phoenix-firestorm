@@ -223,6 +223,7 @@ void LLPipeline::renderShadow(const glm::mat4& view, const glm::mat4& proj, LLCa
     // texels of a large map, and they are a large share of the shadow pass.
     // The coloured shadow cascades (0 and 1) follow the same limit, so alpha casters never stop at the seam
     // between a coloured and a plain cascade.
+    const bool fs_alpha_casters = gCubeSnapshot || mFSSunShadowCascade < 0 ||
     if (fs_alpha_casters)
     // </FS:Trish>
     {

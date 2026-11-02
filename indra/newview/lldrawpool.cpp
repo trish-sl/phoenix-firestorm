@@ -674,9 +674,13 @@ bool LLRenderPass::uploadMatrixPalette(LLVOAvatar* avatar, const LLMeshSkinInfo*
     LL_PROFILE_ZONE_SCOPED_CATEGORY_AVATAR;
 
     if (!avatar)
+    }
+    // <FS:Trish> FSRenderAvatarShadowCascades: no draw
+    if (LLPipeline::fsShadowSkipsAvatar(avatar)) // <FS:Trish/> FSRenderAvatarShadowCascades: no draw
     {
         return false;
     }
+    // </FS:Trish>
     const LLVOAvatar::MatrixPaletteCache& mpc = avatar->updateSkinInfoMatrixPalette(skinInfo);
     U32 count = static_cast<U32>(mpc.mMatrixPalette.size());
 
@@ -686,10 +690,10 @@ bool LLRenderPass::uploadMatrixPalette(LLVOAvatar* avatar, const LLMeshSkinInfo*
         return false;
     }
 
-    LLGLSLShader::sCurBoundShaderPtr->uniformMatrix3x4fv(LLViewerShaderMgr::AVATAR_MATRIX,
-        count,
-        false,
-        (GLfloat*)&(mpc.mGLMp[0]));
+    // <FS:Trish> Palette uploaded once per program, or into the palette buffer
+    // LLGLSLShader::sCurBoundShaderPtr->uniformMatrix3x4fv(LLViewerShaderMgr::AVATAR_MATRIX,
+    //     count,
+    //     false,
 
     return true;
 }
@@ -707,6 +711,12 @@ bool LLRenderPass::uploadMatrixPalette(LLVOAvatar* avatar, const LLMeshSkinInfo*
     {
         return false;
     }
+    // <FS:Trish> FSRenderAvatarShadowCascades: no draw
+    if (LLPipeline::fsShadowSkipsAvatar(avatar)) // <FS:Trish/> FSRenderAvatarShadowCascades: no draw
+    {
+        return false;
+    }
+    // </FS:Trish>
 
     if (avatar == lastAvatar && skinInfo->mHash == lastMeshId)
     {
@@ -726,6 +736,9 @@ bool LLRenderPass::uploadMatrixPalette(LLVOAvatar* avatar, const LLMeshSkinInfo*
             count,
             false,
             (GLfloat*)&(mpc.mGLMp[0]));
+        // <FS:Trish> Palette uploaded once per program, or into the palette buffer
+        // LLGLSLShader::sCurBoundShaderPtr->uniformMatrix3x4fv(LLViewerShaderMgr::AVATAR_MATRIX,
+        //     count,
     }
 
     return !skipLastSkin;
@@ -741,9 +754,13 @@ bool LLRenderPass::uploadMatrixPalette(LLVOAvatar* avatar, const LLMeshSkinInfo*
     llassert(LLGLSLShader::sCurBoundShaderPtr);
 
     if (!avatar)
+    }
+    // <FS:Trish> FSRenderAvatarShadowCascades: no draw
+    if (LLPipeline::fsShadowSkipsAvatar(avatar)) // <FS:Trish/> FSRenderAvatarShadowCascades: no draw
     {
         return false;
     }
+    // </FS:Trish>
 
     if (avatar == lastAvatar && skinInfo->mHash == lastMeshId && lastAvatarShader == LLGLSLShader::sCurBoundShaderPtr)
     {
@@ -760,10 +777,13 @@ bool LLRenderPass::uploadMatrixPalette(LLVOAvatar* avatar, const LLMeshSkinInfo*
 
     if (!skipLastSkin)
     {
-        LLGLSLShader::sCurBoundShaderPtr->uniformMatrix3x4fv(LLViewerShaderMgr::AVATAR_MATRIX,
-            count,
-            false,
-            (GLfloat*)&(mpc.mGLMp[0]));
+        // <FS:Trish> Palette uploaded once per program, or into the palette buffer
+        // LLGLSLShader::sCurBoundShaderPtr->uniformMatrix3x4fv(LLViewerShaderMgr::AVATAR_MATRIX,
+        //     count,
+        //     false,
+        //     (GLfloat*)&(mpc.mGLMp[0]));
+        fs_upload_palette(mpc, count, avatar, skinInfo); // <FS:Trish/> once per program, or into the palette buffer
+        // </FS:Trish>
     }
 
     return !skipLastSkin;

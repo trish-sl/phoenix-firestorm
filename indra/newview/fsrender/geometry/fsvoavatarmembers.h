@@ -66,6 +66,8 @@ public:
 
 public:
     // Frame of the last sweep for entries unused for a while: each holds its skin, which the mesh
+    // repository only frees once nothing else does, and the pose workers walk every entry
+    U32 mFSPaletteCacheSweepFrame = 0;
 
 private:
     // FSExperimentalRepairAnimations

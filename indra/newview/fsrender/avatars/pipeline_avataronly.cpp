@@ -36,10 +36,30 @@ bool LLPipeline::isBeyondAvatarShadowDistance(const LLVOAvatar* avatar)
 {
     static LLCachedControl<F32> avatar_shadow_distance(gSavedSettings, "FSRenderAvatarShadowDistance", 0.f);
     const F32 max_dist = avatar_shadow_distance;
+    if (fsShadowSkipsAvatar(avatar))
+    {
+        return true;
+    }
     if (max_dist <= 0.f || !avatar || avatar->isSelf())
     {
         return false;
     }
+}
+
+// FSRenderAvatarShadowCascades: other avatars and animesh, with their rigged attachments, cast only
+// into the nearest sun cascades. Each cascade draws every rigged mesh again, so in a crowd the far
+// cascades were most of the avatars' shadow cost, for shadows a few texels across. Checked where the
+// cascade is known: the avatar's own shadow draw, every rigged draw (LLRenderPass::uploadMatrixPalette)
+// and the single pass shadow recording. Your own avatar always casts.
+//static
+bool LLPipeline::fsShadowSkipsAvatar(const LLVOAvatar* avatar)
+{
+    if (!sShadowRender || gCubeSnapshot || !avatar || gPipeline.mFSSunShadowCascade < 0 || avatar->isSelf())
+    {
+        return false;
+    }
+    static LLCachedControl<U32> cascades(gSavedSettings, "FSRenderAvatarShadowCascades", 4);
+    return gPipeline.mFSSunShadowCascade >= (S32)cascades;
 }
 
 void fs_check_avatar_only_session()
