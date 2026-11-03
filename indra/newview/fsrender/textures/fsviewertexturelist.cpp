@@ -49,7 +49,47 @@ LLTrace::BlockTimerStatHandle FTM_FS_TEX_FETCH_LANES("FS Texture Fetch Lanes");
 LLTrace::BlockTimerStatHandle FTM_FS_TEX_SWEEP("FS Texture Priority Sweep");
 LLTrace::BlockTimerStatHandle FTM_FS_TEX_CREATE("FS Texture Create");
 LLTrace::BlockTimerStatHandle FTM_FS_TEX_CALLBACKS("FS Texture Callbacks");
+
+// FSPerfTextureUpdateSlice: a texture whose priority pass would only confirm what it already has.
+// It is loaded at exactly the level it wants (nothing to fetch, sharpen or shrink), isn't being
+// fetched, created or loaded from the fast cache, waits for no callback, isn't boosted (avatar
+// bakes, UI, sculpts, selections) and lights no projector. None of its first faces is on a moving
+// or animated object, whose screen size changes while the camera stands still.
 bool fs_texture_settled(LLViewerFetchedTexture* imagep)
+{
+    if (imagep->getType() != LLViewerTexture::LOD_TEXTURE ||
+        imagep->getBoostLevel() != LLGLTexture::BOOST_NONE ||
+        !imagep->hasGLTexture() ||
+        imagep->isFetching() ||
+        imagep->mCreatePending ||
+        imagep->mDownScalePending ||
+        imagep->isInFastCacheList() ||
+        imagep->hasCallbacks() ||
+        imagep->forSculpt() ||
+        imagep->isMissingAsset() ||
+        imagep->getDiscardLevel() < 0 ||
+        imagep->getDiscardLevel() != imagep->getDesiredDiscardLevel() ||
+        imagep->getNumVolumes(LLRender::LIGHT_TEX) > 0 ||
+        imagep->getTotalNumFaces() == 0)
+    {
+        return false;
+    }
+    U32 checked = 0;
+    for (U32 ch = 0; ch < LLRender::NUM_TEXTURE_CHANNELS && checked < 8; ++ch)
+    {
+        const S32 count = imagep->getNumFaces(ch);
+        for (S32 fi = 0; fi < count && checked < 8; ++fi, ++checked)
+        {
+            LLFace* face = (*imagep->getFaceList(ch))[fi];
+            LLDrawable* drawable = face ? face->getDrawable() : nullptr;
+            if (!drawable || drawable->isActive())
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
 
 // Set of textures with an active fetch request, for the fetch priority refresh lane
 void LLViewerTextureList::onTextureFetchingChanged(LLViewerFetchedTexture* imagep, bool fetching)
@@ -79,6 +119,18 @@ void LLViewerTextureList::fsShutdownLists()
     mFetchingTextures.clear();
     mUrgentUpdates.clear();
     // FSTextureVisibleFirstMax: release the visible-first references
+    for (auto& imagep : mFSVisibleFirstList)
+    {
+        imagep->mFSInVisibleFirstList = false;
+    }
+    mFSVisibleFirstList.clear();
+    mFSVisibleFirstIndex = 0;
+    // FSTextureNewlyVisibleFirst
+    for (auto& imagep : mFSFreshVisible)
+    {
+        imagep->mFSFreshQueued = false;
+    }
+    mFSFreshVisible.clear();
 }
 
 // From updateImages()
@@ -186,10 +238,39 @@ namespace
         {
             bool mBoost;
             F32 mSize;
+            size_t mOrder; // arrival order, so equal ones keep it
+        // Kept between frames so their storage is reused; items is emptied again before returning so it
+        // holds no texture
+        static std::vector<Entry> items;
+        static std::unordered_map<const LLViewerFetchedTexture*, U32> still_queued;
+        items.clear();
+        still_queued.clear();
+            items.push_back({ boost, size, items.size(), imagep });
         }
         s_queued_since.swap(still_queued);
+        const auto before = [](const Entry& a, const Entry& b)
+        {
+            if (a.mBoost != b.mBoost)
+            {
+                return a.mBoost;
+            }
+            if (a.mSize != b.mSize)
             {
                 return a.mSize > b.mSize;
+            }
+            return a.mOrder < b.mOrder;
+        };
+        // A long queue (thousands after a teleport, or while uploads are slow) only needs its front in order: a
+        // frame creates far fewer than this, and the rest is ranked again at a later sort
+        constexpr size_t FRONT = 2048;
+        if (items.size() > FRONT * 2)
+        {
+            std::partial_sort(items.begin(), items.begin() + FRONT, items.end(), before);
+        }
+        else
+        {
+            std::sort(items.begin(), items.end(), before);
+        }
         for (auto& item : items)
         {
             queue.push(item.mImage);
@@ -202,6 +283,20 @@ namespace
         max_queue_left = llmax(max_queue_left, queue_left);
 
         if (log_timer.getElapsedTimeF32() < 60.f) // was 5: a large share of the log
+        const S64 thread_bytes = LLViewerFetchedTexture::sFSThreadUploadBytes;
+        const U32 thread_uploads = LLViewerFetchedTexture::sFSThreadUploads;
+        const U32 thread_skipped = LLViewerFetchedTexture::sFSThreadSkipped;
+        LLViewerFetchedTexture::sFSThreadUploadBytes = 0;
+        LLViewerFetchedTexture::sFSThreadUploads = 0;
+        LLViewerFetchedTexture::sFSThreadSkipped = 0;
+        if (upload_frames > 0 || thread_uploads > 0 || thread_skipped > 0)
+                                << " avg_mb_per_upload_frame=" << (F64)total_bytes / MB / llmax(upload_frames, 1U)
+                                << " thread_uploads=" << thread_uploads
+                                << " thread_mb=" << (F64)thread_bytes / MB
+                                << " thread_skipped=" << thread_skipped
+                                << " thread_staged=" << pbo.mStaged
+                                << " thread_stage_full=" << pbo.mStageFull
+                                << " thread_stage_waited=" << pbo.mStageWaited
         max_queue_left = 0;
     }
 }
@@ -247,7 +342,16 @@ static size_t s_fs_create_left = 0;
 void LLViewerTextureList::fsPrepareCreateTextures(bool& fs_track_uploads)
 {
     // FSPerfTextureUploadPBO
+    static LLCachedControl<U32> fs_upload_ring_mb(gSavedSettings, "FSPerfTextureUploadRingMB", 192);
+    FSTextureUpload::setRingSizeMB(fs_upload_ring_mb);
+    // textures were added since the last frame (only this loop takes any out, so a list longer than it
+    // was left has new ones), and every few frames for on-screen size changes and the age promotion.
+    // A long list is sorted again for new arrivals at most every 4 frames: each sort walks all of it.
     static U32 s_fs_create_sorted = 0;
+    const U32 since_sorted = gFrameCount - s_fs_create_sorted;
+    const bool grew = mCreateTextureList.size() > s_fs_create_left && (mCreateTextureList.size() <= 1024 || since_sorted >= 4);
+    if (mCreateTextureList.size() > 1 && (grew || since_sorted >= 15))
+        s_fs_create_sorted = gFrameCount;
 }
 
 // From updateImagesCreateTextures(), after the creation loop
@@ -340,6 +444,7 @@ void LLViewerTextureList::fsServiceReadyRequests(LLTimer& timer, F32 max_time)
     // over to the next frame rather than being dropped.
     {
         LL_PROFILE_ZONE_NAMED_CATEGORY_TEXTURE("vtluift - ready requests");
+        FS_RECORD_BLOCK_TIME(FTM_FS_TEX_FETCH_LANES); // FSPerfProfileLogInterval
         std::vector<LLUUID> ready;
         LLAppViewer::getTextureFetch()->takeReadyRequests(ready);
         std::vector<LLUUID> recheck;
@@ -419,6 +524,77 @@ F32 LLViewerTextureList::fsUpdateUrgentLanes(LLTimer& timer, F32 max_time)
     std::unordered_set<LLViewerFetchedTexture*>& urgent_updates = mUrgentUpdates;
     urgent_updates.clear();
     // FSTextureVisibleFirstMax: the textures last seen on screen (listed by
+    // updateImageDecodePriority) are re-evaluated every frame ahead of the round-robin, up to this many,
+    // within a quarter of the budget. The scan of map entries below is the fallback with the setting at 0.
+    // Textures done here are skipped by the sweep and the refresh lane this frame (urgent_updates).
+    static LLCachedControl<U32> fs_visible_first_max(gSavedSettings, "FSTextureVisibleFirstMax", 256);
+    const bool fs_visible_first = fs_visible_first_max > 0;
+    // FSTextureNewlyVisibleFirst: textures of drawables that came into view last frame go first.
+    // updateImageDecodePriority puts the ones it finds on screen into the visible-first list. Left over
+    // when the quarter of the budget runs out: next frame.
+    if (!mFSFreshVisible.empty())
+    {
+        LL_PROFILE_ZONE_NAMED_CATEGORY_TEXTURE("vtluift - newly visible");
+        FS_RECORD_BLOCK_TIME(FTM_FS_TEX_FETCH_LANES);
+        size_t done = 0;
+        for (; done < mFSFreshVisible.size() && timer.getElapsedTimeF32() < max_time * 0.25f; ++done)
+        {
+            // The list holds a reference; the texture may be deleted from the map meanwhile
+            LLPointer<LLViewerFetchedTexture> imagep = mFSFreshVisible[done];
+            imagep->mFSFreshQueued = false;
+            if (imagep->getNumRefs() > 2 && !imagep->isDeleted() && imagep->isInImageList() &&
+                !urgent_updates.count(imagep.get()))
+            {
+                updateImageDecodePriority(imagep);
+                if (imagep->isInImageList())
+                {
+                    imagep->updateFetch();
+                    urgent_updates.insert(imagep.get());
+                }
+            }
+        }
+        mFSFreshVisible.erase(mFSFreshVisible.begin(), mFSFreshVisible.begin() + done);
+    }
+    if (fs_visible_first && run_urgent_lane && !mFSVisibleFirstList.empty())
+    {
+        LL_PROFILE_ZONE_NAMED_CATEGORY_TEXTURE("vtluift - visible first");
+        FS_RECORD_BLOCK_TIME(FTM_FS_TEX_FETCH_LANES); // FSPerfProfileLogInterval
+        U32 budget = llmin((U32)fs_visible_first_max, (U32)mFSVisibleFirstList.size());
+        while (budget-- > 0 && !mFSVisibleFirstList.empty())
+        {
+            if (timer.getElapsedTimeF32() >= max_time * 0.25f)
+            {
+                break;
+            }
+            if (mFSVisibleFirstIndex >= mFSVisibleFirstList.size())
+            {
+                mFSVisibleFirstIndex = 0;
+            }
+            // The list holds a reference; the texture may be deleted from the map meanwhile
+            LLPointer<LLViewerFetchedTexture> imagep = mFSVisibleFirstList[mFSVisibleFirstIndex];
+            if (imagep->getNumRefs() > 2 && !imagep->isDeleted() && imagep->isInImageList())
+            {
+                updateImageDecodePriority(imagep);
+                if (imagep->isInImageList())
+                {
+                    imagep->updateFetch();
+                    urgent_updates.insert(imagep.get());
+                }
+            }
+            if (!imagep->mFSOnScreen || imagep->isDeleted() || !imagep->isInImageList())
+            {
+                // Off screen now, or gone: back to the round-robin
+                imagep->mFSInVisibleFirstList = false;
+                mFSVisibleFirstList[mFSVisibleFirstIndex] = mFSVisibleFirstList.back();
+                mFSVisibleFirstList.pop_back();
+            }
+            else
+            {
+                ++mFSVisibleFirstIndex;
+            }
+        }
+    }
+    // Urgent lane: scan a bounded slice of the map for visible textures that can still improve
    const U32 scan_count = llmin((U32)mUUIDMap.size(), 2048U);
     auto urgent_iter = mUUIDMap.upper_bound(mLastUrgentUpdateKey);
     { FS_RECORD_BLOCK_TIME(FTM_FS_TEX_FETCH_LANES); // FSPerfProfileLogInterval
@@ -480,6 +656,7 @@ F32 LLViewerTextureList::fsUpdateUrgentLanes(LLTimer& timer, F32 max_time)
     // own round-robin refreshes every live request within a fraction of a second.
     {
         LL_PROFILE_ZONE_NAMED_CATEGORY_TEXTURE("vtluift - fetch priorities");
+        FS_RECORD_BLOCK_TIME(FTM_FS_TEX_FETCH_LANES); // FSPerfProfileLogInterval
         //static constexpr U32 FETCH_REFRESH_SCAN_COUNT = 2048;
         const F32 refresh_deadline = timer.getElapsedTimeF32() + max_time * 0.15f;
         // Walk the set of fetching textures instead of scanning the map for them

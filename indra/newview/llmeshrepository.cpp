@@ -1007,17 +1007,13 @@ LLMeshRepoThread::~LLMeshRepoThread()
         mSkinInfoQ.pop_front();
     }
 
-    while (!mDecompositionQ.empty())
-    {
-        delete mDecompositionQ.front();
-        mDecompositionQ.pop_front();
-    }
-
-    while (!mPhysicsQ.empty())
-    {
-        delete mPhysicsQ.front();
-        mPhysicsQ.pop_front();
-    }
+    // <FS:Trish> The queues own their decompositions (unique_ptr) now
+    //    delete mDecompositionQ.front();
+    //    mDecompositionQ.pop_front();
+    //
+    //    delete mPhysicsQ.front();
+    //    mPhysicsQ.pop_front();
+    // </FS:Trish>
 
     // <FS:Trish> Replies still in flight would otherwise call wake() on a deleted thread
     mHttpRequest->setReplyNotifier(nullptr);

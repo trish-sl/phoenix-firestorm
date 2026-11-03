@@ -28,6 +28,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "llviewertexture.h"
+#include "fsdecodedtexturecache.h" // <FS:Trish/>
 #include "fsrender/textures/fsviewertexture.h" // <FS:Trish/>
 
 // Library includes
@@ -54,6 +55,7 @@
 #include "llviewercontrol.h"
 #include "pipeline.h"
 #include "llappviewer.h"
+#include "llagent.h" // <FS:Trish/> teleport aware bias hold
 #include "fsrender/budget/fslighterwhilemoving.h" // <FS:Trish/> FSRenderMovingTextureBiasHold
 #include "fsrender/textures/fstexturerelease.h" // <FS:Trish/> FSTextureReleaseFaceless
 #include "llface.h"
@@ -507,6 +509,7 @@ void LLViewerTexture::updateClass()
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_TEXTURE;
     sCurrentTime = gFrameTimeSeconds;
+    const F32 fs_bias_in = s_bias_state; // the settle floor below compares the controller's move with this
 
     LLTexturePipelineTester* tester = (LLTexturePipelineTester*)LLMetricPerformanceTesterBasic::getTester(sTesterName);
     if (tester)
@@ -561,6 +564,7 @@ void LLViewerTexture::updateClass()
 
     bool is_sys_low = isSystemMemoryLow();
     bool is_low = is_sys_low || over_pct > 0.f;
+    bool vram_tight = is_low; // <FS:Trish/> textures may be shrunk (see fsUnderDownscalePressure)
     // <FS:Trish>
     sVRAMUsedMegabytes = used;
     sVRAMTargetMegabytes = target;
@@ -569,8 +573,21 @@ void LLViewerTexture::updateClass()
 
     static bool was_low = false;
 
+    // </FS:Trish>
+
+    static LLFrameTimer since_teleport;
+    {
+        since_teleport.reset();
+    }
+    constexpr F32 TELEPORT_WINDOW = 15.f;      // seconds after arriving that still count as the teleport
+    const bool recent_teleport = since_teleport.getElapsedTimeF32() < TELEPORT_WINDOW;
+    // </FS:Trish>
+
     if (is_low && !was_low)
     {
+        // <FS:Trish>
+        hold_step_timer.reset();
+        // </FS:Trish>
         if (is_sys_low)
         {
             // Not having system memory is more serious, so discard harder
@@ -614,11 +631,42 @@ void LLViewerTexture::updateClass()
         // <FS:Beq> Improve windows memory recovery detection
         // Lower discard bias when VRAM has room and system memory has recovered.
         // // lower discard bias over time when at least 10% of budget is free
-        constexpr F32 FREE_PERCENTAGE_TRESHOLD = -0.1f;
+        // <FS:Trish> Lowering threshold is now a variable, kept below the soft zone further down
+        //constexpr F32 FREE_PERCENTAGE_TRESHOLD = -0.1f;
+        F32 FREE_PERCENTAGE_TRESHOLD = -0.1f;
+        // </FS:Trish>
         // constexpr U32 FREE_SYS_MEM_TRESHOLD = 100;
         // static LLCachedControl<U32> min_free_main_memory(gSavedSettings, "RenderMinFreeMainMemoryThreshold", 512);
         // const S32Megabytes MIN_FREE_MAIN_MEMORY(min_free_main_memory() + FREE_SYS_MEM_TRESHOLD);
         // </FS:Beq>
+
+        // <FS:Trish> Soft zone. Waiting for usage to cross the target means the bias jumps to 1.5
+        // in one go and thousands of textures get downscaled at once, which hitches. Close to the
+        // target, start raising the bias slowly instead, faster the closer usage gets, so it levels
+        // off just under the target and the overflow path is rarely reached. The bias only comes
+        // back down once usage is a little below the zone, otherwise it would rise and fall at its
+        // edge and textures would keep switching resolution.
+        static LLCachedControl<F32> soft_zone_setting(gSavedSettings, "FSTextureBiasSoftZone", 0.1f);
+        const F32 soft_zone = llclamp(soft_zone_setting(), 0.f, 0.5f);
+        if (soft_zone > 0.f)
+        {
+        }
+        // Textures are only shrunk while memory is actually tight: in the soft zone (or
+        // close to the target without one). A bias held up after running out still keeps new
+        // loads smaller, but doesn't shrink textures while there is plenty of room.
+        vram_tight = over_pct > -llmax(soft_zone, 0.1f);
+        if (soft_zone > 0.f && over_pct > -soft_zone)
+        {
+            static LLCachedControl<F32> soft_discard_increment(gSavedSettings, "RenderLowMemMinDiscardIncrement", .1f);
+            const F32 depth = (over_pct + soft_zone) / soft_zone; // 0 at the edge of the zone, 1 at the target
+                // A rise here starts the hold before lowering too. Only going over the target used to, so
+                // after a rise in the zone the bias came straight back down once usage left it, the
+                // textures that let in pushed usage back into the zone, and it rose again.
+                since_over_target.reset();
+            hold_step_timer.reset();
+        }
+        else
+        // </FS:Trish>
         if (sDesiredDiscardBias > 1.f
             && over_pct < FREE_PERCENTAGE_TRESHOLD
             // <FS:Beq> Improve windows memory recovery detection
@@ -630,8 +678,21 @@ void LLViewerTexture::updateClass()
 
             F32 decrement = high_mem_discard_decrement - llmin(over_pct - FREE_PERCENTAGE_TRESHOLD, 0.f);
             sDesiredDiscardBias -= decrement * gFrameIntervalSeconds;
+            // <FS:Trish> At most twice the stock rate. With a lot of room it reached 0.45 a second, 2.0 down to
+            // 1.2 in two seconds, faster than the textures it lets in arrive and show what they take.
+            decrement = llmin(decrement, 2.f * high_mem_discard_decrement);
+            // </FS:Trish>
+            //sDesiredDiscardBias -= decrement * gFrameIntervalSeconds;
+            {
+            }
+            // </FS:Trish>
+        }
+            hold_step_timer.reset(); // <FS:Trish/>
         }
     }
+        hold_step_timer.reset(); // <FS:Trish/>
+    }
+
     fsSettleFloor(fs_bias_in, recent_teleport, is_low, over_pct); // <FS:Trish/> settle floor: lowering stops where the bias had to rise again
     fsUpdateTexturePressure(over_pct); // <FS:Trish/> FSObjectRetentionFollowsTextureBudget
 
@@ -672,10 +733,15 @@ void LLViewerTexture::updateClass()
         }
     }
 
-    sDesiredDiscardBias = llclamp(sDesiredDiscardBias, 1.f, 4.f);
-    if (last_texture_update_count_bias < sDesiredDiscardBias)
+    // <FS:Trish> FSTextureMaxDiscardBias: above 4 the per texture limit goes deeper (see
+    // fs_texture_bias_limit), so a crowd that still overfills video memory at 4 can shrink further
+    //sDesiredDiscardBias = llclamp(sDesiredDiscardBias, 1.f, 4.f);
     F32 max_bias;
     fsClampDiscardBias(max_bias);
+    // </FS:Trish>
+    // <FS:Trish> Backgrounded or minimized, memory is handed back whatever the headroom
+    // </FS:Trish>
+
     fsApplyBiasStep(s_bias_state, max_bias, fs_hold_bias, was_backgrounded, fs_bias_held); // <FS:Trish/> textures see the bias in steps
     {
         // bias increased, reset texture update counter to
@@ -694,6 +760,7 @@ void LLViewerTexture::updateClass()
 
     fsLogViewSwitches(); // <FS:Trish/> camera mode changes and teleports logged with the video memory state
     fsUpdateTextureInflow(); // <FS:Trish/> FSPerfTextureUploadFullRoomMB: decoded textures reach the GPU as the room allows
+
     LLViewerTexture::sFreezeImageUpdates = false;
 }
 
@@ -1414,10 +1481,32 @@ void LLViewerFetchedTexture::loadFromFastCache()
     add(LLTextureFetch::sCacheAttempt, 1.0);
 
     LLTimer fastCacheTimer;
-    mRawImage = LLAppViewer::getTextureCache()->readFromFastCache(getID(), mRawDiscardLevel);
+    // <FS:Trish> FSPerfDiskThread: the rest is fsApplyFastCacheRaw, shared with the disk thread's reads
+    //mRawImage = LLAppViewer::getTextureCache()->readFromFastCache(getID(), mRawDiscardLevel);
+    S32 discard = 0;
+    LLPointer<LLImageRaw> raw = LLAppViewer::getTextureCache()->readFromFastCache(getID(), discard);
+    fsApplyFastCacheRaw(raw, discard, fastCacheTimer.getElapsedTimeF32());
+}
+
+// FSPerfDiskThread: what loadFromFastCache did with a fast cache read. Main thread.
+void LLViewerFetchedTexture::fsApplyFastCacheRaw(LLPointer<LLImageRaw> raw, S32 discard, F32 read_seconds)
+{
+    if (raw.notNull())
+    {
+        mRawImage = raw;
+        mRawDiscardLevel = discard;
+    }
+    else
+    {
+        mRawImage = nullptr;
+    }
+    // </FS:Trish>
     if(mRawImage.notNull())
     {
-        F32 cachReadTime = fastCacheTimer.getElapsedTimeF32();
+        // <FS:Trish> FSPerfDiskThread
+        //F32 cachReadTime = fastCacheTimer.getElapsedTimeF32();
+        F32 cachReadTime = read_seconds;
+        // </FS:Trish>
 
         add(LLTextureFetch::sCacheHit, 1.0);
         record(LLTextureFetch::sCacheHitRate, LLUnits::Ratio::fromValue(1));
@@ -1814,15 +1903,33 @@ void LLViewerFetchedTexture::scheduleCreateTexture()
 #endif
             mNeedsCreateTexture = true;
             auto mainq = LLImageGLThread::sEnabledTextures ? mMainQueue.lock() : nullptr;
+            // <FS:Trish> The texture thread uploads whatever it gets: skip the loads the main thread's
+            // create list would skip (already as sharp on the GPU, or nothing uses it any more)
+            if (mainq && fsCreateNotNeeded())
+            {
+#if LL_IMAGEGL_THREAD_CHECK
+                delete[] data_copy;
+#endif
+                ++sFSThreadSkipped;
+                postCreateTexture();
+                return;
+            }
             fsNoteThreadUpload(mainq);
+            // </FS:Trish>
             if (mainq)
             {
                 ref();
+                // <FS:Trish> FSRenderThread: this job's staged upload, shared only by its two halves below
+                auto prepared = std::make_shared<LLImageGL::FSPreparedUpload>();
+                // </FS:Trish>
                 mainq->postTo(
                     mImageQueue,
                     // work to be done on LLImageGL worker thread
 #if LL_IMAGEGL_THREAD_CHECK
-                    [this, data, data_copy, size]()
+                    // <FS:Trish> FSRenderThread: the staged upload is shared with the main thread half
+                    //[this, data, data_copy, size]()
+                    [this, data, data_copy, size, prepared]()
+                    // </FS:Trish>
                     {
                         mGLTexturep->mActiveThread = LLThread::currentID();
                         //verify data is unmodified
@@ -1830,11 +1937,29 @@ void LLViewerFetchedTexture::scheduleCreateTexture()
                         llassert(mRawImage->getDataSize() == size);
                         llassert(memcmp(data, data_copy, size) == 0);
 #else
-                    [this]()
+                    // <FS:Trish> FSRenderThread: the staged upload is shared with the main thread half
+                    //[this]()
+                    [this, prepared]()
+                    // </FS:Trish>
                     {
 #endif
+                        if (mRawImage.notNull())
+                        {
+                            fs_pace_thread_upload((S64)mRawImage->getDataSize() * 4 / 3);
+                        }
+                        // </FS:Trish>
                         //actually create the texture on a background thread
-                        createTexture();
+                        // <FS:Trish> FSRenderThread: without this thread's GL context when it can. A second
+                        // context shares the driver's lock with the render thread, and each upload here held
+                        // it while the render thread waited. The pixels go into the upload ring instead and the
+                        // main thread records the upload (see below).
+                        //createTexture();
+                        if (!mNeedsCreateTexture || mGLTexturep.isNull() ||
+                            !mGLTexturep->fsPrepareUpload(mRawDiscardLevel, mRawImage, mBoostLevel, *prepared))
+                        {
+                            createTexture();
+                        }
+                        // </FS:Trish>
 
 #if LL_IMAGEGL_THREAD_CHECK
                         //verify data is unmodified
@@ -1845,7 +1970,10 @@ void LLViewerFetchedTexture::scheduleCreateTexture()
                     },
                     // callback to be run on main thread
 #if LL_IMAGEGL_THREAD_CHECK
-                        [this, data, data_copy, size]()
+                        // <FS:Trish> FSRenderThread: the upload the texture thread half staged
+                        //[this, data, data_copy, size]()
+                        [this, data, data_copy, size, prepared]()
+                        // </FS:Trish>
                     {
                         mGLTexturep->mActiveThread = LLThread::currentID();
                         llassert(data == mRawImage->getData());
@@ -1853,9 +1981,25 @@ void LLViewerFetchedTexture::scheduleCreateTexture()
                         llassert(memcmp(data, data_copy, size) == 0);
                         delete[] data_copy;
 #else
-                        [this]()
+                        // <FS:Trish> FSRenderThread: the upload the texture thread half staged
+                        //[this]()
+                        [this, prepared]()
+                        // </FS:Trish>
                         {
 #endif
+                        // <FS:Trish> FSRenderThread: record the upload this job's texture thread half staged
+                        if (prepared->mStaged.mSeq)
+                        {
+                            if (!mNeedsCreateTexture || mGLTexturep.isNull())
+                            {
+                                LLImageGL::fsDropPreparedUpload(*prepared);
+                            }
+                            else if (!mGLTexturep->fsCommitPreparedUpload(*prepared))
+                            {
+                                createTexture();
+                            }
+                        }
+                        // </FS:Trish>
                         //finalize on main thread
                         postCreateTexture();
                         unref();
@@ -2404,15 +2548,23 @@ bool LLViewerFetchedTexture::updateFetch()
             c = mComponents;
         }
 
-        // <FS:Ansariel> Replace frequently called gSavedSettings
-        //const U32 override_tex_discard_level = gSavedSettings.getU32("TextureDiscardLevel");
-        static LLCachedControl<U32> sTextureDiscardLevel(gSavedSettings, "TextureDiscardLevel");
-        const U32 override_tex_discard_level = sTextureDiscardLevel();
-        // </FS:Ansariel>
-        if (override_tex_discard_level != 0 && override_tex_discard_level <= MAX_DISCARD_LEVEL)
+        // <FS:Trish> The TextureDiscardLevel override moved up, ahead of the comparisons (see above)
+        // // <FS:Ansariel> Replace frequently called gSavedSettings
+        // //const U32 override_tex_discard_level = gSavedSettings.getU32("TextureDiscardLevel");
+        // static LLCachedControl<U32> sTextureDiscardLevel(gSavedSettings, "TextureDiscardLevel");
+        // const U32 override_tex_discard_level = sTextureDiscardLevel();
+        // // </FS:Ansariel>
+        // if (override_tex_discard_level != 0 && override_tex_discard_level <= MAX_DISCARD_LEVEL)
+        // {
+        //     desired_discard = override_tex_discard_level;
+        // }
+        // </FS:Trish>
+        // <FS:Trish> FSDecodedTextureCacheSkipAvatars: avatar textures stay out of the decoded texture cache
         {
-            desired_discard = override_tex_discard_level;
+            static LLCachedControl<bool> skip_avatars(gSavedSettings, "FSDecodedTextureCacheSkipAvatars", true);
+            FSDecodedTextureCache::instance().setAvatarOnly(getID(), skip_avatars && fs_is_avatar_only_texture(this));
         }
+        // </FS:Trish>
 
         // bypass texturefetch directly by pulling from LLTextureCache
         S32 fetch_request_response = -1;

@@ -45,6 +45,12 @@ protected:
 
 public:
     // A texture a whole level or more finer than wanted is shrunk at once, as the Second
+    // screen and reloading them when they return.
+    static bool fsUnderDownscalePressure();
+    static bool fsMayDownscale(const LLImageGL* gl);
+    // Memory is short now (soft zone, over target, low system memory or backgrounded), as
+    // opposed to the bias only being held up after it was
+    static bool sFSVRAMTight;
     // The other inputs of that calculation, kept for the pipeline diagnostics log
     static F32 sVRAMUsedMegabytes;
     static F32 sVRAMTargetMegabytes;

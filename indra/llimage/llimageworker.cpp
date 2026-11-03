@@ -29,6 +29,11 @@
 #include "llimageworker.h"
 #include "llimagedxt.h"
 #include "threadpool.h"
+#include "llthread.h" // <FS:Trish/>
+
+#include <algorithm> // <FS:Trish/>
+#include <chrono> // <FS:Trish/> setMaxRunning
+#include <thread> // <FS:Trish/> setMaxRunning
 
 /*--------------------------------------------------------------------------*/
 class ImageRequest
@@ -60,9 +65,24 @@ private:
     LLPointer<LLImageDecodeThread::Responder> mResponder;
     std::string mErrorString;};
 
+std::atomic<bool> LLImageDecodeThread::sPrioritize{ true }; // <FS:Trish/>
+
 
 //----------------------------------------------------------------------------
 
+
+std::atomic<U32> LLImageDecodeThread::sMaxRunning{ 0 };
+
+//static
+void LLImageDecodeThread::setMaxRunning(U32 max_running)
+{
+    sMaxRunning.store(max_running, std::memory_order_relaxed);
+}
+
+size_t LLImageDecodeThread::getWidth() const
+{
+    return mThreadPool ? mThreadPool->getWidth() : 0;
+}
 // MAIN THREAD
 LLImageDecodeThread::LLImageDecodeThread(bool /*threaded*/)
     : mDecodeCount(0)
@@ -92,7 +112,11 @@ LLImageDecodeThread::handle_t LLImageDecodeThread::decodeImage(
     const LLPointer<LLImageFormatted>& image,
     S32 discard,
     bool needs_aux,
-    const LLPointer<LLImageDecodeThread::Responder>& responder)
+    // <FS:Trish>
+    //const LLPointer<LLImageDecodeThread::Responder>& responder)
+    const LLPointer<LLImageDecodeThread::Responder>& responder,
+    F32 priority)
+    // </FS:Trish>
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_TEXTURE;
 
@@ -101,13 +125,16 @@ LLImageDecodeThread::handle_t LLImageDecodeThread::decodeImage(
         decode_id = ++mDecodeCount;
 
     // Instantiate the ImageRequest right in the lambda, why not?
-    bool posted = mThreadPool->getQueue().post(
+    // <FS:Trish> Through the priority queue
+    //bool posted = mThreadPool->getQueue().post(
+    bool posted = enqueue(
+    // </FS:Trish>
         [req = ImageRequest(image, discard, needs_aux, responder, decode_id)]
         () mutable
         {
             auto done = req.processRequest();
             req.finishRequest(done);
-        });
+        }, priority); // <FS:Trish/>
     if (! posted)
     {
         LL_DEBUGS() << "Tried to start decoding on shutdown" << LL_ENDL;
@@ -116,6 +143,100 @@ LLImageDecodeThread::handle_t LLImageDecodeThread::decodeImage(
 
     return decode_id;
 }
+
+// <FS:Trish>
+bool LLImageDecodeThread::postTask(std::function<void()> task, F32 priority)
+{
+    return enqueue(std::move(task), priority);
+}
+
+// Decodes ran strictly in submission order, so after a teleport or a fast move the textures in
+// front of the camera waited behind everything requested on the way there. Pending work now sits
+// in a heap and every item posted to the pool takes the most important one at the time it runs.
+bool LLImageDecodeThread::enqueue(std::function<void()> task, F32 priority)
+{
+    if (!sPrioritize)
+    {
+    }
+
+    auto less_important = [](const PendingTask& a, const PendingTask& b)
+    {
+        return a.mPriority != b.mPriority ? a.mPriority < b.mPriority : a.mSeq > b.mSeq;
+    };
+    {
+        std::lock_guard<std::mutex> lock(mPendingMutex);
+        mPending.push_back({ priority, mPendingSeq++, std::move(task) });
+        std::push_heap(mPending.begin(), mPending.end(), less_important);
+    }
+    resumeParked(); // the limit may have been raised since they were parked
+    return mThreadPool->getQueue().post([this]() { runNext(); });
+}
+
+// Posts parked runNext()s again while there is room under the limit (all of them with no limit)
+void LLImageDecodeThread::resumeParked()
+{
+    while (true)
+    {
+        U32 parked = mParked.load(std::memory_order_seq_cst);
+        if (parked == 0)
+        {
+            return;
+        }
+        const U32 max_running = sMaxRunning.load(std::memory_order_relaxed);
+        if (max_running > 0 && mRunning.load(std::memory_order_seq_cst) >= max_running)
+        {
+            return;
+        }
+        if (mParked.compare_exchange_weak(parked, parked - 1, std::memory_order_acq_rel))
+        {
+            if (!mThreadPool->getQueue().post([this]() { runNext(); }))
+            {
+                return; // closed: shutting down
+            }
+        }
+    }
+}
+
+void LLImageDecodeThread::runNext()
+{
+    // setMaxRunning: over the limit, this post is parked and the thread goes back to the pool; a decode
+    // finishing posts it again. (It slept 5 ms on the pool thread and posted itself again, so every
+    // thread over the limit woke 200 times a second while decodes ran.) The pending heap keeps its order.
+    const U32 max_running = sMaxRunning.load(std::memory_order_relaxed);
+    if (max_running > 0 && mRunning.fetch_add(1, std::memory_order_acq_rel) >= max_running)
+    {
+        mRunning.fetch_sub(1, std::memory_order_acq_rel);
+        mParked.fetch_add(1, std::memory_order_seq_cst); // seq_cst: a store then a load on the other atomic, as the finisher does (see resumeParked)
+        // A decode that finished between the check above and the park found nothing to resume
+        resumeParked();
+        return;
+    }
+
+    auto less_important = [](const PendingTask& a, const PendingTask& b)
+    {
+        return a.mPriority != b.mPriority ? a.mPriority < b.mPriority : a.mSeq > b.mSeq;
+    };
+    std::function<void()> task;
+    {
+        std::lock_guard<std::mutex> lock(mPendingMutex);
+        if (!mPending.empty())
+        {
+            std::pop_heap(mPending.begin(), mPending.end(), less_important);
+            task = std::move(mPending.back().mTask);
+            mPending.pop_back();
+        }
+    }
+    if (task)
+    {
+        task();
+    }
+    if (max_running > 0)
+    {
+        mRunning.fetch_sub(1, std::memory_order_seq_cst);
+    }
+    resumeParked();
+}
+// </FS:Trish>
 
 void LLImageDecodeThread::shutdown()
 {
@@ -161,6 +282,15 @@ bool ImageRequest::processRequest()
     if (mFormattedImage.isNull())
         return true;
 
+    // <FS:Trish> The texture moved on (new request, aborted, gone): don't spend a decode on it.
+    // finishRequest() still reports, as a failure, which the requester ignores for a stale id.
+    if (mResponder.notNull() && mResponder->isObsolete(mRequestId))
+    {
+        mErrorString = "obsolete";
+        return true;
+    }
+    // </FS:Trish>
+
     const F32 decode_time_slice = 0.f; //disable time slicing
     bool done = true;
 
@@ -186,9 +316,23 @@ bool ImageRequest::processRequest()
             {
                 mFormattedImage->setDiscardLevel(mDiscardLevel);
             }
-            mDecodedImageRaw = new LLImageRaw(mFormattedImage->getWidth(),
-                                              mFormattedImage->getHeight(),
-                                              mFormattedImage->getComponents());
+            // <FS:Trish> Allocate at the size being decoded. The J2C decoders resize the buffer to the
+            // reduced size anyway, so the full size allocation was freed right away (64MB for a 4096
+            // RGBA texture decoded at discard 3, to hold 1MB).
+            //mDecodedImageRaw = new LLImageRaw(mFormattedImage->getWidth(),
+            //                                  mFormattedImage->getHeight(),
+            //                                  mFormattedImage->getComponents());
+            S32 width = mFormattedImage->getWidth();
+            S32 height = mFormattedImage->getHeight();
+            const S32 discard = mFormattedImage->getDiscardLevel();
+            if (mFormattedImage->getCodec() == IMG_CODEC_J2C && discard > 0)
+            {
+                const S32 shift = llmin(discard, 15);
+                width = llmax(1, (width + (1 << shift) - 1) >> shift);
+                height = llmax(1, (height + (1 << shift) - 1) >> shift);
+            }
+            mDecodedImageRaw = new LLImageRaw(width, height, mFormattedImage->getComponents());
+            // </FS:Trish>
         }
 
         // <FS:ND> Probably out of memory crash

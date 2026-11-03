@@ -576,6 +576,8 @@ void LLHUDText::updateVisibility()
     sVisibleTextObjects.push_back(LLPointer<LLHUDText> (this));
 }
 
+    {
+        const U32 frame = (U32)LLFrameTimer::getFrameCount();
 LLVector2 LLHUDText::updateScreenPos(LLVector2 &offset)
 {
     LLCoordGL screen_pos;

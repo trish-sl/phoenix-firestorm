@@ -2741,6 +2741,14 @@ bool LLAppViewer::initThreads()
     static const bool enable_threads = true;
 
     LLImage::initClass(gSavedSettings.getBOOL("TextureNewByteRange"),gSavedSettings.getS32("TextureReverseByteRange"));
+    LLImageJ2C::sFSOpenJPEGBufferCacheMB = gSavedSettings.getU32("FSPerfOpenJPEGBufferCacheMB"); // <FS:Trish/> before the first decode
+    // <FS:Trish> FSPerfImageBufferPoolMB: pixel buffers kept for reuse
+    LLImageBase::sFSBufferPoolMB = gSavedSettings.getU32("FSPerfImageBufferPoolMB");
+    gSavedSettings.getControl("FSPerfImageBufferPoolMB")->getSignal()->connect([](LLControlVariable*, const LLSD& value, const LLSD&)
+    {
+        LLImageBase::sFSBufferPoolMB = (U32)llmax(0, value.asInteger());
+    });
+    // </FS:Trish>
 
     LLLFSThread::initClass(enable_threads && true); // TODO: fix crashes associated with this shutdo
 
@@ -2766,7 +2774,10 @@ bool LLAppViewer::initThreads()
     // so try to leave at least one core free
     // <FS:Ansariel> Override image decode thread config
     //S32 image_decode_count = llclamp(cores - 6, 2, 16);
-    S32 image_decode_count = llclamp(cores - 4, 2, 8);
+    // <FS:Trish> Up to 16, as LL's: a 16 thread CPU and up keeps 4 for the rest and decodes on the others
+    //S32 image_decode_count = llclamp(cores - 4, 2, 8);
+    S32 image_decode_count = llclamp(cores - 4, 2, 16);
+    // </FS:Trish>
     if (auto max_decodes = gSavedSettings.getU32("FSImageDecodeThreads"); max_decodes > 0)
     {
         image_decode_count = llclamp((S32)max_decodes, 1, 32);
@@ -6401,6 +6412,7 @@ void LLAppViewer::idle()
     LLMortician::updateClass();
     LLFilePickerThread::clearDead();  //calls LLFilePickerThread::notify()
     LLDirPickerThread::clearDead();
+    LLImageBase::fsTrimBufferPool(); // <FS:Trish/> pixel buffers unused for a while go back to the OS
 
     if (LLWebsocketMgr::instanceExists())
     {

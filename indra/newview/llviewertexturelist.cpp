@@ -370,6 +370,7 @@ void LLViewerTextureList::shutdown()
     mFastCacheList.clear();
 
     mUUIDMap.clear();
+    mFSUUIDIndex.clear(); // <FS:Trish/>
 
     mImageList.clear();
 
@@ -714,10 +715,14 @@ void LLViewerTextureList::findTexturesByID(const LLUUID &image_id, std::vector<L
 LLViewerFetchedTexture *LLViewerTextureList::findImage(const LLTextureKey &search_key)
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_TEXTURE;
-    uuid_map_t::iterator iter = mUUIDMap.find(search_key);
-    if (iter == mUUIDMap.end())
-        return NULL;
-    return iter->second;
+    // <FS:Trish> The hashed index
+    //uuid_map_t::iterator iter = mUUIDMap.find(search_key);
+    //if (iter == mUUIDMap.end())
+    //    return NULL;
+    //return iter->second;
+    auto iter = mFSUUIDIndex.find(search_key);
+    return iter == mFSUUIDIndex.end() ? NULL : iter->second;
+    // </FS:Trish>
 }
 
 LLViewerFetchedTexture *LLViewerTextureList::findImage(const LLUUID &image_id, ETexListType tex_type)
@@ -814,6 +819,7 @@ void LLViewerTextureList::addImage(LLViewerFetchedTexture *new_image, ETexListTy
 
     addImageToList(new_image);
     mUUIDMap[key] = new_image;
+    mFSUUIDIndex[key] = new_image; // <FS:Trish/>
     new_image->setTextureListType(tex_type);
 }
 
@@ -829,6 +835,7 @@ void LLViewerTextureList::deleteImage(LLViewerFetchedTexture *image)
         }
         LLTextureKey key(image->getID(), (ETexListType)image->getTextureListType());
         llverify(mUUIDMap.erase(key) == 1);
+        mFSUUIDIndex.erase(key); // <FS:Trish/>
         sNumImages--;
         removeImageFromList(image);
     }
@@ -884,7 +891,14 @@ void LLViewerTextureList::updateImages(F32 max_time)
     remaining_time = llmax(remaining_time, min_time);
 
     //handle results from decode threads
-    updateImagesCreateTextures(remaining_time);
+    // <FS:Trish> FSPerfProfileLogInterval
+    //updateImagesCreateTextures(remaining_time);
+    {
+        FS_RECORD_BLOCK_TIME(FTM_FS_TEX_CREATE);
+        updateImagesCreateTextures(remaining_time);
+    }
+    FS_RECORD_BLOCK_TIME(FTM_FS_TEX_CALLBACKS); // the loaded callbacks below, and the stats
+    // </FS:Trish>
 
     bool didone = false;
     for (image_list_t::iterator iter = mCallbackList.begin();
@@ -960,6 +974,11 @@ void LLViewerTextureList::updateImageDecodePriority(LLViewerFetchedTexture* imag
 
         // convert bias into a vsize scaler
         bias = (F32) llroundf(powf(4, bias - 1.f));
+        //F32 bias = llclamp(max_discard - 2.f, 1.f, LLViewerTexture::sDesiredDiscardBias);
+        //
+        //// convert bias into a vsize scaler
+        // </FS:Trish>
+
 
         LL_PROFILE_ZONE_SCOPED_CATEGORY_TEXTURE;
         for (U32 i = 0; i < LLRender::NUM_TEXTURE_CHANNELS; ++i)
@@ -1347,6 +1366,22 @@ F32 LLViewerTextureList::updateImagesFetchTextures(F32 max_time)
     //update MIN_UPDATE_COUNT or 5% of other textures, whichever is greater
     update_count = llmax((U32) MIN_UPDATE_COUNT, (U32) mUUIDMap.size()/20);
     fsLimitSweepCount(update_count, MIN_UPDATE_COUNT); // <FS:Trish/> FSPerfTextureSweepSeconds
+    // <FS:Trish> FSPerfTextureUpdateSlice: with the camera still for a second, a settled texture
+    // (see fs_texture_settled) is looked at on one sweep out of every FSPerfTextureUpdateSlicePasses
+    // instead of on every sweep (a sweep goes round in 10 to 20 frames). Everything else keeps the
+    // full rate, and so does every texture while the camera moves or turns, during a teleport, and
+    // in the faster pass after the texture memory bias rises, which has to reach every texture.
+    static LLCachedControl<bool> fs_slice(gSavedSettings, "FSPerfTextureUpdateSlice", false);
+    static LLCachedControl<U32> fs_slice_passes(gSavedSettings, "FSPerfTextureUpdateSlicePasses", 4);
+    static U32 s_fs_sweep_pass = 0;
+    const U32 fs_passes = llclamp((U32)fs_slice_passes, 1U, 16U);
+    const bool fs_bias_pass = LLViewerTexture::sDesiredDiscardBias > 1.f &&
+                              LLViewerTexture::sBiasTexturesUpdated < (U32)mUUIDMap.size();
+    const bool fs_thin = fs_slice && fs_passes > 1 && !fs_bias_pass && !gTeleportDisplay &&
+                         gFrameTimeSeconds - last_cam_move_time > 1.f && gFrameTimeSeconds >= last_cam_move_time;
+    bool fs_scanned = false;
+    LLTextureKey fs_scan_end;
+    // </FS:Trish>
     if (LLViewerTexture::sDesiredDiscardBias > 1.f
         && LLViewerTexture::sBiasTexturesUpdated < (U32)mUUIDMap.size())
     {
@@ -1372,18 +1407,45 @@ F32 LLViewerTextureList::updateImagesFetchTextures(F32 max_time)
             if (iter == mUUIDMap.end())
             {
                 iter = mUUIDMap.begin();
+                ++s_fs_sweep_pass; // <FS:Trish/> FSPerfTextureUpdateSlice
             }
 
             if (iter->second->getGLTexture())
             {
-                entries.push_back(iter->second);
+                // <FS:Trish> FSPerfTextureUpdateSlice: a settled texture only on its own sweep of every fs_passes
+                //entries.push_back(iter->second);
+                if (!fs_thin || (iter->first.textureId.mData[0] + s_fs_sweep_pass) % fs_passes == 0 ||
+                    !fs_texture_settled(iter->second.get()))
+                {
+                    entries.push_back(iter->second);
+                }
+                // </FS:Trish>
             }
+            // <FS:Trish> FSPerfTextureUpdateSlice
+            fs_scan_end = iter->first;
+            fs_scanned = true;
+            // </FS:Trish>
             ++iter;
         }
     }
 
-    LLTimer timer;
-
+    FS_RECORD_BLOCK_TIME(FTM_FS_TEX_SWEEP); // FSPerfProfileLogInterval
+    // The loop below stops at max_time and the next sweep resumes at mLastUpdateKey, so entries it
+    // won't reach are only wasted work for the face pass, which does all of them up front (under
+    // memory pressure update_count grows with the bias, to thousands). When the last sweep ran out
+    // of time, take about what it managed.
+    static size_t s_fs_last_done = 0;
+    static bool s_fs_last_limited = false;
+    if (s_fs_last_limited)
+    {
+        const size_t cap = llmax((size_t)64, s_fs_last_done * 3 / 2);
+        if (entries.size() > cap)
+        {
+            entries.resize(cap);
+            fs_scanned = false; // FSPerfTextureUpdateSlice: resume after the last one done, as before
+        }
+    }
+    s_fs_last_limited = false;
     for (auto& imagep : entries)
     {
         mLastUpdateKey = LLTextureKey(imagep->getID(), (ETexListType)imagep->getTextureListType());
@@ -1405,9 +1467,20 @@ F32 LLViewerTextureList::updateImagesFetchTextures(F32 max_time)
 
         if (timer.getElapsedTimeF32() > max_time)
         {
+            s_fs_last_limited = true; // <FS:Trish/>
+            fs_scanned = false; // <FS:Trish/> FSPerfTextureUpdateSlice: resume after the last one done
             break;
         }
     }
+    s_fs_last_done = fs_index; // <FS:Trish/>
+    // <FS:Trish> FSPerfTextureUpdateSlice: the sweep got through all it scanned, the textures it let
+    // pass included, so it resumes after the last of those. Resuming after the last one done would
+    // scan a stretch of passed textures again every frame and stall the sweep there.
+    if (fs_thin && fs_scanned)
+    {
+        mLastUpdateKey = fs_scan_end;
+    }
+    // </FS:Trish>
 
     return timer.getElapsedTimeF32();
 }

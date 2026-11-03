@@ -34,11 +34,25 @@
 
 public:
     bool fsCreateNotNeeded(); // as LLViewerTextureList::updateImagesCreateTextures skips loads
+    // Uploads handed to the texture thread and loads skipped there, main thread, for the
+    // "Texture uploads" log line (taken and reset by LLViewerTextureList)
+    static S64 sFSThreadUploadBytes;
+    static U32 sFSThreadUploads;
+    static U32 sFSThreadSkipped;
+    // Texture thread uploads whose main thread half waits for a texture object the stream can hand out
     void updateSceneTextureStats(F32 virtual_size);
     // A visible nametag portrait needs the original texture, even
+    // FSTextureVisibleFirstMax: on screen at the last priority update, and listed for the visible-first pass
+    bool mFSOnScreen = false;
+    bool mFSInVisibleFirstList = false;
+    bool mFSFreshQueued = false; // FSTextureNewlyVisibleFirst: queued for the next frame's update
 
 private:
     F64 mFSNameTagFullResolutionUntil = 0.0; // short lease renewed by visible nametags
+    // FSPerfDiskThread: the fast cache read runs on the disk thread; mInFastCacheList stays
+    // set until its result is applied, so nothing fetches meanwhile
+    bool  mFSFastCachePending = false;
+    void  fsApplyFastCacheRaw(LLPointer<LLImageRaw> raw, S32 discard, F32 read_seconds);
 
 protected:
     // The desired discard last sent with a request, so a lower demand reaches the worker

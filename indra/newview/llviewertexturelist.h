@@ -50,6 +50,7 @@ const bool IMMEDIATE_NO = false;
 
 class LLImageJ2C;
 class LLMessageSystem;
+class LLDrawable; // <FS:Trish/> FSTextureNewlyVisibleFirst
 class LLTextureView;
 
 typedef void (*LLImageCallback)(bool success,

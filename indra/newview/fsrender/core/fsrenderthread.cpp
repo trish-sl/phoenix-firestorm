@@ -14,3 +14,11 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  *
 #include "fsrender/core/fsrenderthread.h"
+        // the new name runs after the upload. Each thread has its own gGL.
+        // With the PBO upload ring (FSPerfTextureUploadPBO) the texture worker
+        // doesn't use its context for most textures: it stages the pixels in
+        // the ring and the main thread records the upload from there
+        // (LLImageGL::fsPrepareUpload), so the driver lock the contexts share
+        // is no longer held by uploads while the render thread waits for it.
+        // Without the workers, every upload is copied into the stream (or the
+        // ring) inside the frame.

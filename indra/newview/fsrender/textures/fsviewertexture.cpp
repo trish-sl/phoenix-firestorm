@@ -62,12 +62,42 @@
 #include <vector>
 
 // See the declaration
+namespace
+{
+    constexpr F32 FS_DOWNSCALE_MIN_BIAS = 1.15f;     // below: VRAM is at most in the soft zone
+    constexpr F32 FS_DOWNSCALE_RECENT_BIAS = 2.f;    // from here, recently drawn textures go too
+}
+
+//static
+bool LLViewerTexture::fsUnderDownscalePressure()
+{
+    // The bias can be held up for a while after memory ran out; shrinking textures then only
+    // makes them load again, so it also takes memory being tight now
+    return sFSVRAMTight && sDesiredDiscardBias > FS_DOWNSCALE_MIN_BIAS;
+}
+
+//static
+bool LLViewerTexture::fsMayDownscale(const LLImageGL* gl)
+{
+    if (!fsUnderDownscalePressure())
+    {
+        return false;
+    }
+    return sDesiredDiscardBias >= FS_DOWNSCALE_RECENT_BIAS || !gl || !gl->getBoundRecently();
+}
 F32 LLViewerTexture::sVRAMUsedMegabytes = 0.f;
 F32 LLViewerTexture::sVRAMTargetMegabytes = 0.f;
 bool LLViewerTexture::sSystemMemoryLow = false;
+bool LLViewerTexture::sFSVRAMTight = false;
 S32 LLViewerTexture::sVRAMLiveFreeMegabytes = -1;
 
 // FSPerfTextureUploadFullRoomMB: how fast decoded textures may reach the GPU, set by
+// LLViewerTexture::updateClass from the room left above the reserve and read by the texture thread
+// (fs_pace_thread_upload) and the decode pool (LLImageDecodeThread::setMaxRunning)
+namespace FSTextureInflow
+{
+    std::atomic<F32> sScale{ 1.f }; // 1 with plenty of room, down to 1/8 close to the reserve, 0 while paging
+}
 
 // FSTextureVRAMPagingFloorMB, with FSTextureUseLiveVRAM
 bool fs_paging = false;             // free video memory is down at the driver's floor
@@ -84,8 +114,30 @@ void fsInitNeutralORMImage()
 void LLViewerTexture::fsUpdateLiveVRAM(F32& used, F32& target, bool max_vram_budget_enabled)
 {
     // When the driver reports free video memory, use that instead of the estimate
+    static F32 live_target_smoothed = -1.f; // what the bias controller sees (see below)
         {
             // FSTextureUseDXGIVRAM: DXGI first (this process against its budget), the driver's
+            // The live target moves on its own while nothing happens in the scene: the budget the OS grants
+            // follows other programs and the desktop, and what we hold outside our textures reads high each
+            // time the driver is late handing back what the bias just freed. Followed as it is, sitting
+            // still swung the target by 2 GB within a minute (11.2 to 13.3 GB on a 20 GB card), the bias
+            // hunted between 1.2 and 2.0, and textures were shrunk and loaded back without end. The bias
+            // now sees it smoothed over about 8 s. Paging is the emergency and is followed at once.
+            constexpr F32 TARGET_SMOOTH_SECONDS = 8.f;
+            if (live_target_smoothed < 0.f || fs_paging)
+            {
+                live_target_smoothed = target;
+            }
+            else
+            {
+                const F32 k = 1.f - expf(-llmax(gFrameIntervalSeconds.value(), 0.f) / TARGET_SMOOTH_SECONDS);
+                live_target_smoothed += (target - live_target_smoothed) * k;
+            }
+            target = live_target_smoothed;
+        }
+        else
+        {
+            live_target_smoothed = -1.f;
 }
 
 //static
@@ -185,7 +237,19 @@ void LLViewerTexture::fsUpdateTexturePressure(F32 over_pct)
 //static
 void LLViewerTexture::fsClampDiscardBias(F32& max_bias)
 {
+    static LLCachedControl<F32> max_bias_setting(gSavedSettings, "FSTextureMaxDiscardBias", 4.f);
     max_bias = llclamp((F32)max_bias_setting, 4.f, 6.f);
+    sDesiredDiscardBias = llclamp(sDesiredDiscardBias, 1.f, max_bias); // backgrounded (5) included
+    // Every 30 s while the bias is up: where it is and how full video memory is
+    {
+        static LLFrameTimer s_bias_log_timer;
+        if (sDesiredDiscardBias > 1.f && s_bias_log_timer.getElapsedTimeF32() > 30.f)
+        {
+            s_bias_log_timer.reset();
+            LL_INFOS("FSTextureBias") << llformat("Texture discard bias %.2f (cap %.1f), video memory %.0f of %.0f MB used",
+                                                  sDesiredDiscardBias, max_bias, sVRAMUsedMegabytes, sVRAMTargetMegabytes) << LL_ENDL;
+        }
+    }
 }
 
 //static
@@ -204,6 +268,33 @@ void LLViewerTexture::fsLogViewSwitches()
 void LLViewerTexture::fsUpdateTextureInflow()
 {
     // FSPerfTextureUploadFullRoomMB: decoded textures reach the GPU as fast as the texture thread
+    // uploads them and the decode pool decodes them, and 16 decoders filled 12 GB in the first minute after
+    // login, faster than the free figure (read every 0.25-1 s) and the bias could follow. The inflow follows
+    // the room left above the reserve: the full rate with FSPerfTextureUploadFullRoomMB or more free above
+    // it, an eighth of it with 512 MB or less, and none while the GPU is paging. The decode pool runs
+    // fewer decodes at once in step, so the decoded images don't pile up in memory waiting to upload.
+    {
+        static LLCachedControl<U32> full_room(gSavedSettings, "FSPerfTextureUploadFullRoomMB", 4096);
+        constexpr F32 MIN_SCALE = 0.125f;
+        constexpr F32 NO_ROOM_MB = 512.f;
+        const F32 room = live ? (F32)live_vram_free - fs_live_reserve : sFreeVRAMMegabytes;
+        F32 scale = 1.f;
+        if (fs_paging)
+        {
+            scale = 0.f;
+        }
+        else if ((F32)full_room() > NO_ROOM_MB)
+        {
+            scale = llclamp((room - NO_ROOM_MB) / ((F32)full_room() - NO_ROOM_MB), MIN_SCALE, 1.f);
+        }
+        FSTextureInflow::sScale.store(scale, std::memory_order_relaxed);
+        if (LLImageDecodeThread* decoder = LLAppViewer::getImageDecodeThread())
+        {
+            const U32 width = (U32)decoder->getWidth();
+            const U32 running = fs_paging ? 1U : llmax(2U, (U32)ll_round(width * scale));
+            LLImageDecodeThread::setMaxRunning(llmin(running, llmax(width, 1U)));
+        }
+    }
 }
 
 // LLViewerTexture::init
@@ -285,6 +376,9 @@ bool LLViewerFetchedTexture::fsLoadFromFastCacheOnDiskThread()
     return false;
 }
 
+S64 LLViewerFetchedTexture::sFSThreadUploadBytes = 0;
+U32 LLViewerFetchedTexture::sFSThreadUploads = 0;
+U32 LLViewerFetchedTexture::sFSThreadSkipped = 0;
 
 // FSRenderThread: texture thread uploads whose main thread half waits for a texture object (main thread)
 namespace
