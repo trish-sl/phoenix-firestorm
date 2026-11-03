@@ -45,17 +45,42 @@ protected:
 
 public:
     // A texture a whole level or more finer than wanted is shrunk at once, as the Second
+    // Life viewer does (so memory tracks the scene and the bias has less to do), keeping one drawn in
+    // the last few seconds only while the bias is under 2. One finer than wanted is shrunk only under
+    // real memory pressure, so a bias just above 1 doesn't keep downscaling textures that leave the
     // screen and reloading them when they return.
     static bool fsUnderDownscalePressure();
     static bool fsMayDownscale(const LLImageGL* gl);
+    static bool fsShouldDownscale(S32 current_discard, S32 desired_discard, const LLImageGL* gl);
     // Memory is short now (soft zone, over target, low system memory or backgrounded), as
     // opposed to the bias only being held up after it was
     static bool sFSVRAMTight;
+    // While the GPU pages: a texture shrunk for memory doesn't sharpen again for a while
     // The other inputs of that calculation, kept for the pipeline diagnostics log
     static F32 sVRAMUsedMegabytes;
     static F32 sVRAMTargetMegabytes;
     static bool sSystemMemoryLow;
     static S32 sVRAMLiveFreeMegabytes; // free on the GPU as the driver reports it, -1 when unused
+    // FSTextureUseDXGIVRAM: where the live figure comes from, and the process figures DXGI gives
+    enum EVRAMSource
+    {
+        VRAM_SOURCE_ESTIMATE = 0,   // the stock estimate (texture bytes counted twice)
+        VRAM_SOURCE_DRIVER,         // free memory on the card as the driver reports it (NVX, ATI)
+        VRAM_SOURCE_DXGI            // this process's use against the budget the OS grants it (DXGI)
+    };
+    static S32 sVRAMSource;
+    static S32 sVRAMLiveUsedMegabytes;   // DXGI: what this process holds on the GPU, -1 otherwise
+    static S32 sVRAMLiveBudgetMegabytes; // DXGI: what the OS grants it, -1 otherwise
+    static const char* vramSourceName();
+    // FSObjectRetentionFollowsTextureBudget: how hard textures press on video memory, 0 to 1: the share
+    // over the target, or the bias above 1 as a share of the way to its cap, whichever is larger
+    // (backgrounding not counted). LLVOCacheEntry::updateDebugSettings keeps fewer out-of-view objects by it.
+    static F32 sFSTexturePressure;
+    // For the texture console: the inflow scale (FSPerfTextureUploadFullRoomMB, 1 full speed, 0 paging)
+    // and the seconds left of the bias hold after an overshoot (FSTextureBiasHoldSeconds), 0 when none
+    static F32 sFSInflowScale;
+    static F32 sFSBiasHoldSecondsLeft;
+    static LLPointer<LLViewerTexture> sNeutralORMImagep; // LL #5701: PBR packed occlusion 1, roughness 1, metallic 0, for a metallic-roughness map still loading
 
 private:
     // render-architecture: steps of updateClass, init, addTextureStats, resetTextureStats and addFace,

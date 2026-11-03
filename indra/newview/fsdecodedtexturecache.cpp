@@ -1040,6 +1040,9 @@ public:
     }
 
 private:
+        // DXGI reads it on any Windows card (FSTextureUseDXGIVRAM); elsewhere only the NVIDIA and AMD extensions do
+#if !LL_WINDOWS
+#endif
     struct VectorComponent
     {
         LLUICtrl* mCtrl;

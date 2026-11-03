@@ -97,11 +97,47 @@ bool LLViewerTexture::fsMayDownscale(const LLImageGL* gl)
     }
     return sDesiredDiscardBias >= FS_DOWNSCALE_RECENT_BIAS || !gl || !gl->getBoundRecently();
 }
+
+//static
+bool LLViewerTexture::fsShouldDownscale(S32 current_discard, S32 desired_discard, const LLImageGL* gl)
+{
+    if (current_discard < 0 || current_discard >= desired_discard)
+    {
+        return false;
+    }
+    // A whole level or more too fine: at once, whatever the pressure (one level of hysteresis, as the
+    // Alchemy viewer has, on top of the drop deadband in processTextureStats). At the cap and over
+    // target 9.2 GB of unboosted textures sat at full size because nothing shrank below bias 1.15.
+    if (current_discard < desired_discard - 1)
+    {
+        return sDesiredDiscardBias >= FS_DOWNSCALE_RECENT_BIAS || !gl || !gl->getBoundRecently();
+    }
+    // One level too fine: only while memory is tight
+    return fsMayDownscale(gl);
+}
+S32 LLViewerTexture::sSnapshotDiscardBoost = 0;
 F32 LLViewerTexture::sVRAMUsedMegabytes = 0.f;
 F32 LLViewerTexture::sVRAMTargetMegabytes = 0.f;
 bool LLViewerTexture::sSystemMemoryLow = false;
 bool LLViewerTexture::sFSVRAMTight = false;
 S32 LLViewerTexture::sVRAMLiveFreeMegabytes = -1;
+S32 LLViewerTexture::sVRAMSource = LLViewerTexture::VRAM_SOURCE_ESTIMATE; // FSTextureUseDXGIVRAM
+S32 LLViewerTexture::sVRAMLiveUsedMegabytes = -1;
+S32 LLViewerTexture::sVRAMLiveBudgetMegabytes = -1;
+F32 LLViewerTexture::sFSTexturePressure = 0.f; // FSObjectRetentionFollowsTextureBudget
+F32 LLViewerTexture::sFSInflowScale = 1.f;          // texture console
+F32 LLViewerTexture::sFSBiasHoldSecondsLeft = 0.f;
+
+//static
+const char* LLViewerTexture::vramSourceName()
+{
+    switch (sVRAMSource)
+    {
+    case VRAM_SOURCE_DXGI:   return "DXGI";
+    case VRAM_SOURCE_DRIVER: return "driver";
+    default:                 return "estimate";
+    }
+}
 
 // FSPerfTextureUploadFullRoomMB: how fast decoded textures may reach the GPU, set by
 // LLViewerTexture::updateClass from the room left above the reserve and read by the texture thread
@@ -113,6 +149,7 @@ namespace FSTextureInflow
 
 // FSTextureVRAMPagingFloorMB, with FSTextureUseLiveVRAM
 bool fs_paging = false;             // free video memory is down at the driver's floor
+    F64 fs_view_switch_time = -1.0e9;   // last camera mode change or teleport, for the log
     S32 live_vram_free = -1;
 
 // LLViewerTextureManager::init
@@ -126,9 +163,164 @@ void fsInitNeutralORMImage()
 void LLViewerTexture::fsUpdateLiveVRAM(F32& used, F32& target, bool max_vram_budget_enabled)
 {
     // When the driver reports free video memory, use that instead of the estimate
+    // above. The tracked bytes miss render targets, shadow and reflection maps, driver overhead
+    // and other programs on the GPU, and how much they miss changes with the scene, window size
+    // and settings, so no fixed bias or divisor fits. Here the target is what we hold plus what
+    // is actually free, minus a reserve, so going over means the GPU itself is running out.
+    // A manually set budget (FSLimitTextureVRAMUsage) still wins.
+    //
+    // The free figure can only be trusted while the GPU isn't under pressure: once it fills up,
+    // the driver moves allocations out to system memory to keep some free, so the figure stays
+    // above the reserve while the viewer keeps loading and everything starts paging. So while
+    // there is clearly room, also measure how much of the GPU is taken by things we don't track,
+    // and under pressure take the last measurement as what is still taken. That part mostly
+    // doesn't grow with our textures, so it is kept as an amount rather than a ratio, which
+    // would shrink the target by the same factor and leave too little room after a teleport.
+    static LLCachedControl<bool> use_live_vram(gSavedSettings, "FSTextureUseLiveVRAM", true);
+    // FSAutoSizeResources: 0 (the default) sizes the reserve from the card, see below
+    //
+    // The driver hands freed memory back late. Right after the bias drops textures, what we
+    // track has already shrunk but the free figure hasn't grown yet, so for a moment it looks as
+    // if something else took that memory: the target fell with our own usage, the bias kept
+    // rising, far too much was dropped, then the memory showed up as free all at once and it all
+    // loaded back in, over and over. So the target is worked out only when the free figure is
+    // read, from what we held at that moment, a drop only counts once it has lasted a few
+    // seconds, and what is taken outside of us is the largest seen over a longer window, not
+    // sampled right after our own freeing (FSTextureVRAMTargetFraction).
+    static LLFrameTimer live_vram_timer;
+    // FSTextureUseDXGIVRAM: with DXGI the live figures are this process's use and the budget the OS
+    // grants it (which already leaves out other programs), and "free" is what is left of the budget;
+    // what is held outside our textures is then the process use minus what we track, instead of the
+    // card minus free minus tracked. -1 while the figure comes from the driver's free memory instead.
+    static S32 live_vram_used = -1;
+    static S32 live_vram_budget = -1;
+    static LLCachedControl<bool> use_dxgi(gSavedSettings, "FSTextureUseDXGIVRAM", true);
+    static F32 live_vram_untracked = -1.f; // GPU MB in use outside of what we track, measured without pressure
+    static F32 live_vram_target = -1.f;    // held between reads
     static F32 live_target_smoothed = -1.f; // what the bias controller sees (see below)
+    static std::deque<std::pair<F64, F32>> live_untracked_samples; // (time, untracked MB)
+    static std::deque<std::pair<F64, F32>> live_target_samples;    // (time, target MB)
+    constexpr F64 UNTRACKED_WINDOW = 20.0;  // seconds
+    constexpr F64 TARGET_DROP_DELAY = 4.0;  // seconds
+    if (use_live_vram && !max_vram_budget_enabled)
+    {
+        const F32 tracked = (F32)ll_round((LLImageGL::getTextureBytesAllocated() + LLVertexBuffer::getBytesAllocated()) / 1024.0 / 1024.0);
+        // The query is cheap, but the answer only needs to keep up with the bias ramp
+        // FSTextureVRAMPagingFloorMB: near the reserve, read it four times as often, so a burst
         {
             // FSTextureUseDXGIVRAM: DXGI first (this process against its budget), the driver's
+            // free memory (NVX, ATI) when DXGI can't report. Logged once, and again if the source changes.
+            U64 dx_used_bytes = 0;
+            U64 dx_budget_bytes = 0;
+            S32 source = VRAM_SOURCE_ESTIMATE;
+            if (use_dxgi && gViewerWindow && gViewerWindow->getWindow() &&
+                gViewerWindow->getWindow()->getVideoMemoryInfo(dx_used_bytes, dx_budget_bytes))
+            {
+                live_vram_used = (S32)(dx_used_bytes >> 20);
+                live_vram_budget = (S32)(dx_budget_bytes >> 20);
+                live_vram_free = llmax(live_vram_budget - live_vram_used, 0);
+                source = VRAM_SOURCE_DXGI;
+            }
+            else
+            {
+                live_vram_used = -1;
+                live_vram_budget = -1;
+                live_vram_free = gGLManager.getAvailableVRAMMegabytes();
+                source = live_vram_free >= 0 ? VRAM_SOURCE_DRIVER : VRAM_SOURCE_ESTIMATE;
+            }
+            if (source != sVRAMSource)
+            {
+                sVRAMSource = source;
+                LL_INFOS("FSTextureBias") << "Live video memory source: "
+                                          << (source == VRAM_SOURCE_DXGI ? "DXGI, this process's use against the budget the OS grants it"
+                                              : source == VRAM_SOURCE_DRIVER ? "the driver's free memory on the card (NVX or ATI)"
+                                              : "none, the stock estimate")
+                                          << (source == VRAM_SOURCE_DXGI ? llformat(" (%d MB used of %d MB budget)", live_vram_used, live_vram_budget) : "")
+                                          << LL_ENDL;
+            }
+            live_vram_timer.reset();
+            if (live_vram_free >= 0)
+            {
+                const F64 now = LLTimer::getTotalSeconds();
+                // FSAutoSizeResources. A fixed 2 GB reserve was a quarter of an 8 GB card and a
+                const F32 total = (F32)(gGLManager.mVRAMDetected > 0 ? gGLManager.mVRAMDetected : (S32)gGLManager.mVRAM);
+                fs_live_reserve = reserve; // FSTextureVRAMPagingFloorMB, FSPerfTextureUploadFullRoomMB
+                // FSTextureVRAMPagingFloorMB: clearly above the driver's floor is enough to measure what
+                // is taken outside our textures.
+                // The hold further down is only for drops that follow our own freeing (what we track
+                // went down since the last read): those are the driver handing memory back late. While
+                // we are loading, a drop in free memory is real and counts at once, or usage ran on
+                // to 100% before the target followed and a big batch had to go all at once.
+                static F32 live_last_tracked = -1.f;
+                static F64 live_last_shrink = -1.0e9;
+                constexpr F32 SHRINK_MB = 32.f;
+                if (live_last_tracked >= 0.f && tracked < live_last_tracked - SHRINK_MB)
+                {
+                    live_last_shrink = now;
+                }
+                live_last_tracked = tracked;
+                // FSTextureVRAMTargetFraction: what is taken outside of our textures is the largest seen
+                // over the window, so render targets, the desktop and other programs that grew are in the
+                // target at once, not only once the smallest sample has aged out. Not measured right after
+                // our own freeing (the driver hands that memory back late, so for a few seconds it looks
+                // taken by something else).
+                // FSTextureUseDXGIVRAM: with DXGI, what is held outside our textures is the process use
+                // minus what we track; with the driver's free memory, the card minus free minus tracked
+                const bool from_dxgi = live_vram_used >= 0 && live_vram_budget > 0;
+                const F32 untracked_now = from_dxgi ? llmax((F32)live_vram_used - tracked, 0.f)
+                                                    : llmax(total - (F32)live_vram_free - tracked, 0.f);
+                if ((F32)live_vram_free > reserve + 1024.f && (from_dxgi || total > (F32)live_vram_free) && now - live_last_shrink > TARGET_DROP_DELAY)
+                {
+                    live_untracked_samples.emplace_back(now, untracked_now);
+                    while (live_untracked_samples.size() > 1 && now - live_untracked_samples.front().first > UNTRACKED_WINDOW)
+                    {
+                        live_untracked_samples.pop_front();
+                    }
+                    live_vram_untracked = live_untracked_samples.front().second;
+                    for (const auto& sample : live_untracked_samples)
+                    {
+                        live_vram_untracked = llmax(live_vram_untracked, sample.second);
+                    }
+                }
+
+                F32 sample_target = tracked + (F32)live_vram_free - reserve;
+                if (live_vram_untracked >= 0.f)
+                {
+                    // FSTextureUseDXGIVRAM: the process budget stands in for the card with DXGI
+                    sample_target = llmin(sample_target, (from_dxgi ? (F32)live_vram_budget : total) - reserve - live_vram_untracked);
+                }
+                // FSTextureVRAMTargetFraction: at most this share of the card. The stock budget counts
+                // every texture byte twice, so on a 16 GB card it stops textures and buffers at about
+                // 6.5 GB; the live target let them reach 12.2 GB, which 16 decode threads filled 25 s
+                // after login, faster than the free figure (read every 0.25-1 s) and the bias could
+                // follow, and the driver paged for 39 s with 300-900 ms frames.
+                static LLCachedControl<F32> target_fraction(gSavedSettings, "FSTextureVRAMTargetFraction", 0.7f);
+                if (target_fraction() > 0.f)
+                {
+                    sample_target = llmin(sample_target, total * llclamp((F32)target_fraction, 0.1f, 1.f));
+                }
+                if (now - live_last_shrink > TARGET_DROP_DELAY)
+                {
+                    live_target_samples.clear();
+                }
+                live_target_samples.emplace_back(now, sample_target);
+                while (live_target_samples.size() > 1 && now - live_target_samples.front().first > TARGET_DROP_DELAY)
+                {
+                    live_target_samples.pop_front();
+                }
+                live_vram_target = sample_target;
+                for (const auto& sample : live_target_samples)
+                {
+                    live_vram_target = llmax(live_vram_target, sample.second);
+                }
+                {
+                    live_target_samples.clear();
+            }
+        }
+        if (live_vram_free >= 0 && live_vram_target >= 0.f)
+        {
+            used = tracked;
+            target = llmax(live_vram_target, MIN_VRAM_BUDGET);
             // The live target moves on its own while nothing happens in the scene: the budget the OS grants
             // follows other programs and the desktop, and what we hold outside our textures reads high each
             // time the driver is late handing back what the bias just freed. Followed as it is, sitting
@@ -150,6 +342,29 @@ void LLViewerTexture::fsUpdateLiveVRAM(F32& used, F32& target, bool max_vram_bud
         else
         {
             live_target_smoothed = -1.f;
+        }
+    }
+    else
+    {
+        live_vram_free = -1;
+        live_vram_used = -1;   // FSTextureUseDXGIVRAM
+        live_vram_budget = -1;
+        live_vram_untracked = -1.f;
+        live_vram_target = -1.f;
+        live_untracked_samples.clear();
+        live_target_samples.clear();
+        fs_end_paging(); // FSTextureVRAMPagingFloorMB
+        fs_live_reserve = -1.f;
+        live_target_smoothed = -1.f;
+        if (sVRAMSource != VRAM_SOURCE_ESTIMATE)
+        {
+            sVRAMSource = VRAM_SOURCE_ESTIMATE;
+            LL_INFOS("FSTextureBias") << "Live video memory source: none, the stock estimate" << LL_ENDL;
+        }
+    }
+    sVRAMLiveFreeMegabytes = live_vram_free;
+    sVRAMLiveUsedMegabytes = live_vram_used;     // FSTextureUseDXGIVRAM
+    sVRAMLiveBudgetMegabytes = live_vram_budget;
 }
 
 //static
@@ -244,6 +459,13 @@ void LLViewerTexture::fsSettleFloor(F32 fs_bias_in, bool recent_teleport, bool i
 void LLViewerTexture::fsUpdateTexturePressure(F32 over_pct)
 {
     // FSObjectRetentionFollowsTextureBudget: the pressure before the backgrounded bias (5) is
+    // applied, so a minimized viewer doesn't drop its out-of-view objects too
+    {
+        static LLCachedControl<F32> pressure_max_bias(gSavedSettings, "FSTextureMaxDiscardBias", 4.f);
+        const F32 cap = llclamp((F32)pressure_max_bias, 4.f, 6.f);
+        const F32 by_bias = (llclamp(sDesiredDiscardBias, 1.f, cap) - 1.f) / (cap - 1.f);
+        sFSTexturePressure = llclamp(llmax(over_pct, by_bias), 0.f, 1.f);
+    }
 }
 
 //static
@@ -252,6 +474,7 @@ void LLViewerTexture::fsClampDiscardBias(F32& max_bias)
     static LLCachedControl<F32> max_bias_setting(gSavedSettings, "FSTextureMaxDiscardBias", 4.f);
     max_bias = llclamp((F32)max_bias_setting, 4.f, 6.f);
     sDesiredDiscardBias = llclamp(sDesiredDiscardBias, 1.f, max_bias); // backgrounded (5) included
+    sFSHoldSharpening = fs_paging;
     // Every 30 s while the bias is up: where it is and how full video memory is
     {
         static LLFrameTimer s_bias_log_timer;
@@ -268,12 +491,38 @@ void LLViewerTexture::fsClampDiscardBias(F32& max_bias)
 void LLViewerTexture::fsApplyBiasStep(F32& s_bias_state, F32 max_bias, bool fs_hold_bias, bool was_backgrounded, bool fs_bias_held)
 {
     // Textures see the bias in steps. Their thresholds (on and off screen resets, the
+    // vsize divisor, the downscale test) are hard cut-offs, so a bias drifting slowly across one
+    // flipped thousands of textures at once, and drifting back flipped them back. Back at 1 it
+    // follows at once, as that is where everything is allowed full resolution.
+    {
+        constexpr F32 BIAS_STEP = 0.15f;
+        static F32 s_applied_bias = 1.f;
+        // Once the state has settled for a while the applied bias catches up with it, otherwise
+        // it could sit up to a step away from it indefinitely
+        constexpr F32 SETTLE_TIME = 2.f;
+        constexpr F32 SETTLE_EPSILON = 0.01f;
+        static F32 s_settle_ref = 1.f;
+        static LLFrameTimer s_settle_timer;
+        s_bias_state = sDesiredDiscardBias;
+        if (fabsf(s_bias_state - s_settle_ref) > SETTLE_EPSILON)
+        {
+            s_settle_ref = s_bias_state;
+            s_settle_timer.reset();
+        }
+        if (s_bias_state <= 1.f || s_bias_state >= max_bias || fabsf(s_bias_state - s_applied_bias) >= BIAS_STEP
+            || s_settle_timer.getElapsedTimeF32() > SETTLE_TIME)
+        {
+        }
+        sDesiredDiscardBias = s_applied_bias;
+    }
 }
 
 //static
 void LLViewerTexture::fsLogViewSwitches()
 {
     // Camera mode changes and teleports are logged with the video memory state
+            LL_INFOS("FSTextureBias") << what << llformat(": %d MB free (reserve %.0f), textures and buffers %.0f MB, target %.0f MB, bias %.2f, %s, inflow %.2f; app focus %d, frame limit %d; %.1f ms a frame over %u frames",
+                                                          fs_paging ? "paging" : "not paging", FSTextureInflow::sScale.load(std::memory_order_relaxed),
 }
 
 //static
@@ -300,6 +549,7 @@ void LLViewerTexture::fsUpdateTextureInflow()
             scale = llclamp((room - NO_ROOM_MB) / ((F32)full_room() - NO_ROOM_MB), MIN_SCALE, 1.f);
         }
         FSTextureInflow::sScale.store(scale, std::memory_order_relaxed);
+        sFSInflowScale = scale; // texture console
         if (LLImageDecodeThread* decoder = LLAppViewer::getImageDecodeThread())
         {
             const U32 width = (U32)decoder->getWidth();

@@ -551,9 +551,11 @@ void LLGLTexMemBar::draw()
    F64 raw_image_bytes_MB = raw_image_bytes / (1024.0 * 1024.0);
    F64 saved_raw_image_bytes_MB = saved_raw_image_bytes / (1024.0 * 1024.0);
    F64 aux_raw_image_bytes_MB = aux_raw_image_bytes / (1024.0 * 1024.0);
-   F64 texture_bytes_alloc = LLImageGL::getTextureBytesAllocated() / 1024.0 / 512.0;
-   F64 vertex_bytes_alloc = LLVertexBuffer::getBytesAllocated() / 1024.0 / 512.0;
-   F64 render_bytes_alloc = LLRenderTarget::sBytesAllocated / 1024.0 / 512.0;
+   // <FS:Trish>
+   // F64 texture_bytes_alloc = LLImageGL::getTextureBytesAllocated() / 1024.0 / 512.0;
+   // F64 vertex_bytes_alloc = LLVertexBuffer::getBytesAllocated() / 1024.0 / 512.0;
+   // F64 render_bytes_alloc = LLRenderTarget::sBytesAllocated / 1024.0 / 512.0;
+   static LLCachedControl<F32> tex_mem_usage_bias(gSavedSettings, "RenderTextureMemoryUsageBias", 1.8f);
    const F32 usage_bias = llclamp(tex_mem_usage_bias(), 0.25f, 4.0f);
    F64 texture_bytes_alloc = (LLImageGL::getTextureBytesAllocated() / 1024.0 / 1024.0) * usage_bias;
    F64 vertex_bytes_alloc = (LLVertexBuffer::getBytesAllocated() / 1024.0 / 1024.0) * usage_bias;
@@ -590,17 +592,57 @@ void LLGLTexMemBar::draw()
     gGL.color4f(0.f, 0.f, 0.f, 0.25f);
     gl_rect_2d(-10, getRect().getHeight() + line_height*2 + 1, getRect().getWidth()+2, getRect().getHeight()+2);
 
-    text = llformat("Est. Free: %d MB Sys Free: %d MB GL Tex: %d MB FBO: %d MB Probe#: %d Probe Mem: %d MB Bias: %.2f Cache: %.1f/%.1f MB",
+    // <FS:Trish> The video memory source, what is used of the target and what the target leaves for
+    // textures after the vertex buffers, the bias with its hold, and the inflow scale (FSTextureUseDXGIVRAM,
+    // FSTextureBiasHoldSeconds, FSPerfTextureUploadFullRoomMB)
+    //text = llformat("Est. Free: %d MB Sys Free: %d MB GL Tex: %d MB FBO: %d MB Probe#: %d Probe Mem: %d MB Bias: %.2f Cache: %.1f/%.1f MB",
+    //                (S32)LLViewerTexture::sFreeVRAMMegabytes,
+    //                LLMemory::getAvailableMemKB()/1024,
+    //                LLImageGL::getTextureBytesAllocated() / 1024 / 1024,
+    //                LLRenderTarget::sBytesAllocated/(1024*1024),
+    //                gPipeline.mReflectionMapManager.probeCount(),
+    //                gPipeline.mReflectionMapManager.probeMemory(),
+    //                discard_bias,
+    //                cache_usage,
+    //                cache_max_usage);
+    // The target is a share of the card (FSTextureVRAMTargetFraction), so the card's own size is shown
+    // next to it: "11417" alone read as the size of a 12 GB card on a 16 GB one
+    const S32 card_mb = gGLManager.mVRAMDetected > 0 ? (S32)gGLManager.mVRAMDetected : (S32)gGLManager.mVRAM;
+    std::string vram_text = llformat("VRAM %s: %d/%d MB target of %d MB card", LLViewerTexture::vramSourceName(),
+                                     (S32)LLViewerTexture::sVRAMUsedMegabytes, (S32)LLViewerTexture::sVRAMTargetMegabytes, card_mb);
+    if (LLViewerTexture::sVRAMSource == LLViewerTexture::VRAM_SOURCE_DXGI)
+    {
+        vram_text += llformat(" (proc %d/%d)", LLViewerTexture::sVRAMLiveUsedMegabytes, LLViewerTexture::sVRAMLiveBudgetMegabytes);
+    }
+    else if (LLViewerTexture::sVRAMSource == LLViewerTexture::VRAM_SOURCE_DRIVER)
+    {
+        vram_text += llformat(" (free %d)", LLViewerTexture::sVRAMLiveFreeMegabytes);
+    }
+    const S32 tex_budget_mb = (S32)(LLViewerTexture::sVRAMTargetMegabytes - (F32)(LLVertexBuffer::getBytesAllocated() / 1024 / 1024));
+    std::string bias_text = llformat("Bias: %.2f", discard_bias);
+    if (LLViewerTexture::sFSBiasHoldSecondsLeft > 0.f)
+    {
+        bias_text += llformat(" (hold %.0fs)", LLViewerTexture::sFSBiasHoldSecondsLeft);
+    }
+    else if (LLViewerTexture::sFSVRAMTight)
+    {
+        bias_text += " (tight)";
+    }
+    text = llformat("Free: %d MB %s Tex: %d MB Heap Free: %d MB RSS: %d MB GL Tex: %d MB FBO: %d MB Probe#: %d Probe Mem: %d MB %s Inflow: %.2f Cache: %.1f/%.1f MB",
                     (S32)LLViewerTexture::sFreeVRAMMegabytes,
+                    vram_text.c_str(),
+                    tex_budget_mb,
                     LLMemory::getAvailableMemKB()/1024,
                     LLMemory::getAllocatedMemKB()/1024,
                     LLImageGL::getTextureBytesAllocated() / 1024 / 1024,
                     LLRenderTarget::sBytesAllocated/(1024*1024),
                     gPipeline.mReflectionMapManager.probeCount(),
                     gPipeline.mReflectionMapManager.probeMemory(),
-                    discard_bias,
+                    bias_text.c_str(),
+                    LLViewerTexture::sFSInflowScale,
                     cache_usage,
                     cache_max_usage);
+    // </FS:Trish>
     // <FS:Ansariel> Texture memory bars
     //LLFontGL::getFontMonospace()->renderUTF8(text, 0, 0, v_offset + line_height*7,
     LLFontGL::getFontMonospace()->renderUTF8(text, 0, 0, v_offset + line_height*9,
@@ -629,17 +671,28 @@ void LLGLTexMemBar::draw()
     gGL.color4f(0.5f, 0.5f, 0.5f, 0.75f);
     gl_rect_2d(left, top, right, bottom);
 
-    U32 gpu_used = (U32)LLViewerTexture::sTargetVRAMMegabytes - (U32)LLViewerTexture::sFreeVRAMMegabytes;
-    color = (gpu_used < (U32)llfloor(LLViewerTexture::sTargetVRAMMegabytes * 0.85f)) ? LLColor4::green :
-        (gpu_used < (U32)LLViewerTexture::sTargetVRAMMegabytes) ? LLColor4::yellow : LLColor4::red;
+    // <FS:Trish> FSTextureUseDXGIVRAM: the process's measured use when DXGI reports it, else the card
+    // minus the driver's free figure, else the estimate as before; against the whole card (the texture
+    // target and its use are in the lines above)
+    //U32 gpu_used = (U32)LLViewerTexture::sTargetVRAMMegabytes - (U32)LLViewerTexture::sFreeVRAMMegabytes;
+    //color = (gpu_used < (U32)llfloor(LLViewerTexture::sTargetVRAMMegabytes * 0.85f)) ? LLColor4::green :
+    //    (gpu_used < (U32)LLViewerTexture::sTargetVRAMMegabytes) ? LLColor4::yellow : LLColor4::red;
+    U32 gpu_used = LLViewerTexture::sVRAMSource == LLViewerTexture::VRAM_SOURCE_DXGI ? (U32)llmax(LLViewerTexture::sVRAMLiveUsedMegabytes, 0)
+                 : LLViewerTexture::sVRAMSource == LLViewerTexture::VRAM_SOURCE_DRIVER ? (U32)llmax(gGLManager.mVRAM - LLViewerTexture::sVRAMLiveFreeMegabytes, 0)
+                 : (U32)llmax(gGLManager.mVRAM - (S32)LLViewerTexture::sFreeVRAMMegabytes, 0);
+    color = (gpu_used < (U32)llfloor(gGLManager.mVRAM * 0.85f)) ? LLColor4::green :
+        (gpu_used < gGLManager.mVRAM) ? LLColor4::yellow : LLColor4::red;
+    // </FS:Trish>
     color[VALPHA] = .75f;
 
-    bar_scale = (F32)bar_width / LLViewerTexture::sTargetVRAMMegabytes;
+    //bar_scale = (F32)bar_width / LLViewerTexture::sTargetVRAMMegabytes; // <FS:Trish/>
+    bar_scale = (F32)bar_width / (F32)llmax(gGLManager.mVRAM, 1U); // <FS:Trish/>
     right = left + llfloor(gpu_used * bar_scale);
 
     gl_rect_2d(left, top, right, bottom, color);
 
-    text = llformat("%d MB / %d MB", gpu_used, (S32)LLViewerTexture::sTargetVRAMMegabytes);
+    //text = llformat("%d MB / %d MB", gpu_used, (S32)LLViewerTexture::sTargetVRAMMegabytes); // <FS:Trish/>
+    text = llformat("%d MB / %d MB", (S32)gpu_used, (S32)gGLManager.mVRAM); // <FS:Trish/>
     LLFontGL::getFontMonospace()->renderUTF8(text, 0, left + bar_width + 5, v_offset + line_height * 8, text_color, LLFontGL::LEFT,
                                              LLFontGL::TOP);
     // </FS:Ansariel>

@@ -56,6 +56,7 @@
 #include "pipeline.h"
 #include "llappviewer.h"
 #include "llagent.h" // <FS:Trish/> teleport aware bias hold
+#include "llstartup.h" // <FS:Trish/> the login counts as a teleport for the bias hold
 #include "fsrender/budget/fslighterwhilemoving.h" // <FS:Trish/> FSRenderMovingTextureBiasHold
 #include "fsrender/textures/fstexturerelease.h" // <FS:Trish/> FSTextureReleaseFaceless
 #include "llface.h"
@@ -509,7 +510,12 @@ void LLViewerTexture::updateClass()
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_TEXTURE;
     sCurrentTime = gFrameTimeSeconds;
+    // <FS:Trish> The controller below works on its own state; sDesiredDiscardBias is what the
+    // textures see, and it only follows that state in steps (see the end of this function)
+    static F32 s_bias_state = 1.f;
+    sDesiredDiscardBias = s_bias_state;
     const F32 fs_bias_in = s_bias_state; // the settle floor below compares the controller's move with this
+    // </FS:Trish>
 
     LLTexturePipelineTester* tester = (LLTexturePipelineTester*)LLMetricPerformanceTesterBasic::getTester(sTesterName);
     if (tester)
@@ -527,6 +533,11 @@ void LLViewerTexture::updateClass()
     static LLCachedControl<U32> max_vram_budget(gSavedSettings, "RenderMaxVRAMBudget", 0);
     static LLCachedControl<bool> max_vram_budget_enabled(gSavedSettings, "FSLimitTextureVRAMUsage"); // <FS:Ansariel> Expose max texture VRAM setting
 
+    // <FS:Trish> RenderTextureMemoryUsageBias: the tracked bytes counted once, in MB, times a tunable bias
+    // (the stock estimate counted them twice)
+    //F64 texture_bytes_alloc = LLImageGL::getTextureBytesAllocated() / 1024.0 / 512.0;
+    //F64 vertex_bytes_alloc = LLVertexBuffer::getBytesAllocated() / 1024.0 / 512.0;
+    static LLCachedControl<F32> tex_mem_usage_bias(gSavedSettings, "RenderTextureMemoryUsageBias", 1.8f);
 
     // Scale the tracked MB estimate used for low-memory heuristics.
     // 1.0 = tracked MB as-is, values >1 are more conservative.
@@ -557,6 +568,7 @@ void LLViewerTexture::updateClass()
     // 'bias' calculation to kick in.
     F32 target = llmax(llmin(budget - 512.f, budget * 0.8f), MIN_VRAM_BUDGET);
     fsUpdateLiveVRAM(used, target, max_vram_budget_enabled); // <FS:Trish/> FSTextureUseLiveVRAM: the target from the GPU's own figures
+
     sFreeVRAMMegabytes = llmax(target - used, 0.f);
     sTargetVRAMMegabytes = target; // <FS:Ansariel> Better texture memory diagnostics
 
@@ -573,9 +585,27 @@ void LLViewerTexture::updateClass()
 
     static bool was_low = false;
 
+    // <FS:Trish> FSTextureBiasHoldSeconds. After usage ran over the target the bias is held where the
+    // rise left it for a short while, longer the further it ran over, so the textures a lower bias
+    // lets back in don't arrive while the overshoot is still being cleared. Then it comes down at the
+    // stock rate (RenderHighMemMinDiscardDecrement, 0.1 a second, as the Second Life viewer does). It
+    // used to hold at the bias it ran out at and relax by 0.005 a second: after one overshoot at login
+    // the bias sat at 4.0 for four minutes and took twelve more to reach 2.3 with a fifth of the target
+    // free, and the scene stayed blurry all that time.
+    static LLFrameTimer recovery_timer;     // how long usage has been low enough to lower the bias
+    static LLFrameTimer since_over_target;  // reset while usage is over the target or system memory is low
+    static F32 over_peak = 0.f;             // furthest over the target in the last such episode
+    static bool hold_from_teleport = false; // that episode began during a teleport or the login
+    static LLFrameTimer hold_step_timer;    // time since the last step down after a teleport
     // </FS:Trish>
 
+    // <FS:Trish> A teleport (and the login) briefly holds the old and the new region's textures
+    // together, so running out of memory then, or while the new scene streams in right after, says
+    // little about what the new scene needs. Such a hold is released in steps of the applied bias,
+    // one every few seconds once the teleport is over, so the textures each step lets in arrive
+    // before the next.
     static LLFrameTimer since_teleport;
+    if (gAgent.getTeleportState() != LLAgent::TELEPORT_NONE || LLStartUp::getStartupState() < STATE_STARTED)
     {
         since_teleport.reset();
     }
@@ -586,6 +616,8 @@ void LLViewerTexture::updateClass()
     if (is_low && !was_low)
     {
         // <FS:Trish>
+        over_peak = 0.f;
+        hold_from_teleport = recent_teleport;
         hold_step_timer.reset();
         // </FS:Trish>
         if (is_sys_low)
@@ -596,7 +628,11 @@ void LLViewerTexture::updateClass()
         else
         {
             // Slam to 1.5 bias the moment we hit low memory (discards off screen textures immediately)
-            sDesiredDiscardBias = llmax(sDesiredDiscardBias, 1.5f);
+            // <FS:Trish> A capped step: coming from the soft zone the bias is already raised, and a
+            // jump to 1.5 crosses every texture threshold at once
+            //sDesiredDiscardBias = llmax(sDesiredDiscardBias, 1.5f);
+            sDesiredDiscardBias = llmax(sDesiredDiscardBias, llmin(sDesiredDiscardBias + 0.25f, 1.5f));
+            // </FS:Trish>
         }
 
         if (is_sys_low || over_pct > 2.f)
@@ -614,6 +650,11 @@ void LLViewerTexture::updateClass()
     fsReleaseOffscreenOnPagingStart(); // <FS:Trish/> FSTextureVRAMPagingFloorMB: paging just began, textures off screen go at once
     if (is_low)
     {
+        // <FS:Trish> FSTextureBiasHoldSeconds: how far over it went decides the length of the hold
+        over_peak = llmax(over_peak, over_pct);
+        since_over_target.reset();
+        sFSBiasHoldSecondsLeft = 0.f; // texture console: the hold starts once usage is back under
+        // </FS:Trish>
         // ramp up discard bias over time to free memory
         if (sEvaluationTimer.getElapsedTimeF32() > MEMORY_CHECK_WAIT_TIME)
         {
@@ -648,13 +689,26 @@ void LLViewerTexture::updateClass()
         // edge and textures would keep switching resolution.
         static LLCachedControl<F32> soft_zone_setting(gSavedSettings, "FSTextureBiasSoftZone", 0.1f);
         const F32 soft_zone = llclamp(soft_zone_setting(), 0.f, 0.5f);
+        // The band between raising and lowering is wide, as textures take seconds to load or drop
+        // after the bias moves; a narrow band let the bias swing back and forth across it.
         if (soft_zone > 0.f)
         {
+            FREE_PERCENTAGE_TRESHOLD = llmin(FREE_PERCENTAGE_TRESHOLD, -soft_zone - 0.15f);
         }
         // Textures are only shrunk while memory is actually tight: in the soft zone (or
         // close to the target without one). A bias held up after running out still keeps new
         // loads smaller, but doesn't shrink textures while there is plenty of room.
         vram_tight = over_pct > -llmax(soft_zone, 0.1f);
+        // FSTextureBiasHoldSeconds: the hold after the last overshoot, up to twice as long the further
+        // usage went over the target (1 % over: the setting; 20 % or more: twice it)
+        static LLCachedControl<F32> hold_seconds_setting(gSavedSettings, "FSTextureBiasHoldSeconds", 20.f);
+        const F32 hold_seconds = llclamp((F32)hold_seconds_setting, 0.f, 300.f) * llclamp(1.f + over_peak * 5.f, 1.f, 2.f);
+        const bool holding = since_over_target.getElapsedTimeF32() < hold_seconds;
+        sFSBiasHoldSecondsLeft = holding && sDesiredDiscardBias > 1.f ? hold_seconds - since_over_target.getElapsedTimeF32() : 0.f; // texture console
+        constexpr F32 RECOVERY_DELAY = 3.f;         // seconds of room before lowering
+        constexpr F32 TELEPORT_HOLD_STEP = 0.15f;   // one step of the applied bias
+        constexpr F32 TELEPORT_HOLD_STEP_WAIT = 5.f; // seconds between steps
+        constexpr F32 BAND_DECREMENT = 0.05f;       // per second, between the soft zone and the lowering threshold
         if (soft_zone > 0.f && over_pct > -soft_zone)
         {
             static LLCachedControl<F32> soft_discard_increment(gSavedSettings, "RenderLowMemMinDiscardIncrement", .1f);
@@ -664,6 +718,7 @@ void LLViewerTexture::updateClass()
                 // textures that let in pushed usage back into the zone, and it rose again.
                 since_over_target.reset();
             hold_step_timer.reset();
+            recovery_timer.reset(); // the band below no longer resets it, so the delay starts here
         }
         else
         // </FS:Trish>
@@ -677,21 +732,61 @@ void LLViewerTexture::updateClass()
             static LLCachedControl<F32> high_mem_discard_decrement(gSavedSettings, "RenderHighMemMinDiscardDecrement", .1f);
 
             F32 decrement = high_mem_discard_decrement - llmin(over_pct - FREE_PERCENTAGE_TRESHOLD, 0.f);
-            sDesiredDiscardBias -= decrement * gFrameIntervalSeconds;
             // <FS:Trish> At most twice the stock rate. With a lot of room it reached 0.45 a second, 2.0 down to
             // 1.2 in two seconds, faster than the textures it lets in arrive and show what they take.
             decrement = llmin(decrement, 2.f * high_mem_discard_decrement);
             // </FS:Trish>
+            // <FS:Trish> Lowering waits until there has been room for a few seconds. Within the hold after
+            // an overshoot the bias stays where it is, except that a hold from a teleport or the login
+            // comes down one step of the applied bias every few seconds once the teleport is over. After
+            // the hold it lowers at the stock rate.
             //sDesiredDiscardBias -= decrement * gFrameIntervalSeconds;
+            if (recovery_timer.getElapsedTimeF32() > RECOVERY_DELAY)
             {
+                if (!holding)
+                {
+                    sDesiredDiscardBias -= decrement * gFrameIntervalSeconds;
+                }
+                else if (hold_from_teleport && !recent_teleport && hold_step_timer.getElapsedTimeF32() > TELEPORT_HOLD_STEP_WAIT)
+                {
+                    sDesiredDiscardBias -= TELEPORT_HOLD_STEP;
+                    hold_step_timer.reset();
+                }
             }
             // </FS:Trish>
         }
+        // <FS:Trish>
+        // Between the soft zone and the lowering threshold the bias used to freeze wherever it
+        // was; after the hold it creeps down there, slowly, as the room is modest.
+        else if (soft_zone > 0.f && sDesiredDiscardBias > 1.f && over_pct < FREE_PERCENTAGE_TRESHOLD + 0.15f
+                 && isSystemMemoryRecovered())
+        {
+            if (!holding && recovery_timer.getElapsedTimeF32() > RECOVERY_DELAY)
+            {
+                sDesiredDiscardBias = llmax(sDesiredDiscardBias - BAND_DECREMENT * gFrameIntervalSeconds.value(), 1.f);
+            }
+        }
+        else
+        {
+            recovery_timer.reset();
             hold_step_timer.reset(); // <FS:Trish/>
         }
+
+        // Back at 1 there is nothing left to hold
+        if (sDesiredDiscardBias <= 1.f)
+        {
+            over_peak = 0.f;
+            hold_from_teleport = false;
+        }
+        // </FS:Trish>
     }
+    // <FS:Trish>
+    if (is_low)
+    {
+        recovery_timer.reset();
         hold_step_timer.reset(); // <FS:Trish/>
     }
+    // </FS:Trish>
 
     fsSettleFloor(fs_bias_in, recent_teleport, is_low, over_pct); // <FS:Trish/> settle floor: lowering stops where the bias had to rise again
     fsUpdateTexturePressure(over_pct); // <FS:Trish/> FSObjectRetentionFollowsTextureBudget
@@ -739,10 +834,17 @@ void LLViewerTexture::updateClass()
     F32 max_bias;
     fsClampDiscardBias(max_bias);
     // </FS:Trish>
+
     // <FS:Trish> Backgrounded or minimized, memory is handed back whatever the headroom
     // </FS:Trish>
 
     fsApplyBiasStep(s_bias_state, max_bias, fs_hold_bias, was_backgrounded, fs_bias_held); // <FS:Trish/> textures see the bias in steps
+
+    // <FS:Trish> Only a real rise restarts the faster update pass; the soft zone raises the
+    // bias a little every frame, which kept it running permanently
+    //if (last_texture_update_count_bias < sDesiredDiscardBias)
+    if (last_texture_update_count_bias + 0.1f <= sDesiredDiscardBias)
+    // </FS:Trish>
     {
         // bias increased, reset texture update counter to
         // let updates happen at an increased rate.
@@ -2534,6 +2636,11 @@ bool LLViewerFetchedTexture::updateFetch()
                 LL_PROFILE_ZONE_NAMED_CATEGORY_TEXTURE("vftuf - current <= desired");
                 make_request = false;
             }
+            // <FS:Trish> While the GPU pages: a texture shrunk for memory in the last 30 s keeps what it
+            // shows. Sharpening it took the memory something else was then shrunk for, and the two went
+            // back and forth (3 GB a minute loaded to the GPU in a busy crowd). Not for boosted textures,
+            // and a texture showing nothing still loads.
+                LL_PROFILE_ZONE_NAMED_CATEGORY_TEXTURE("vftuf - held while paging");
         }
     }
 
@@ -3522,7 +3629,10 @@ void LLViewerLODTexture::processTextureStats()
 
         discard_level = floorf(discard_level);
         // <FS:Trish> A deadband on the drop side only, and FSTextureDiscardRoundNearest (fsRoundDiscardLevel)
+        //discard_level = floorf(discard_level);
         fsRoundDiscardLevel(discard_level);
+        // </FS:Trish>
+
 
         F32 min_discard = 0.f;
         if (mFullWidth > max_tex_res || mFullHeight > max_tex_res)
@@ -3550,6 +3660,8 @@ void LLViewerLODTexture::processTextureStats()
             // deleted shortly after anyway. With VRAM under target (bias 1) they buy nothing; the
             // bias rises as soon as memory is actually needed, and downscaling resumes then.
             //if (current_discard < mDesiredDiscardLevel && !mForceToSaveRawImage)
+            // A whole level or more too fine goes at once; one level only under pressure (fsShouldDownscale)
+            if (!mForceToSaveRawImage && fsShouldDownscale(current_discard, mDesiredDiscardLevel, mGLTexturep))
             // </FS:Trish>
             { // should scale down
                 scaleDown();

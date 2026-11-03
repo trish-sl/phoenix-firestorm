@@ -1030,6 +1030,8 @@ void LLViewerTextureList::updateImageDecodePriority(LLViewerFetchedTexture* imag
                     {
                         vsize /= bias;
                     }
+                    // FSTextureBiasDistanceScale: far faces give memory back first (the Alchemy viewer's rule)
+                                                   LLViewerTexture::sDesiredDiscardBias, face->getFSCameraDistance(), max_discard);
 
                     // boost resolution of textures that are important to the camera
                     if (face->mInFrustum)
@@ -1214,10 +1216,12 @@ F32 LLViewerTextureList::updateImagesCreateTextures(F32 max_time)
         imagep->postCreateTexture();
         imagep->mCreatePending = false;
 
-        if (imagep->hasGLTexture() && imagep->getDiscardLevel() < imagep->getDesiredDiscardLevel() &&
-           (imagep->getDesiredDiscardLevel() <= MAX_DISCARD_LEVEL))
+        // <FS:Trish> A whole level or more too fine goes at once, one level only under memory pressure
+        // (see LLViewerTexture::fsShouldDownscale)
         //if (imagep->hasGLTexture() && imagep->getDiscardLevel() < imagep->getDesiredDiscardLevel() &&
         //   (imagep->getDesiredDiscardLevel() <= MAX_DISCARD_LEVEL))
+        if (imagep->hasGLTexture() && (imagep->getDesiredDiscardLevel() <= MAX_DISCARD_LEVEL) &&
+            LLViewerTexture::fsShouldDownscale(imagep->getDiscardLevel(), imagep->getDesiredDiscardLevel(), imagep->getGLTexture()))
         // </FS:Trish>
         {
             // NOTE: this may happen if the desired discard reduces while a decode is in progress and does not
@@ -1251,13 +1255,18 @@ F32 LLViewerTextureList::updateImagesCreateTextures(F32 max_time)
         // do at least 5 and make sure we don't get too far behind even if it violates
         // the time limit.  If we don't downscale quickly the viewer will hit swap and may
         // freeze.
-        S32 min_count = (S32)mCreateTextureList.size() / 20 + 5;
+        // <FS:Trish> FSTextureDownscalesPerFrame
+        //S32 min_count = (S32)mCreateTextureList.size() / 20 + 5;
         S32 min_count = 0;
         S32 fs_left = 0;
         fsDownscaleCounts(min_count, fs_left);
+        // </FS:Trish>
 
         create_timer.reset();
-        while (!mDownScaleQueue.empty())
+        // <FS:Trish> FSTextureDownscalesPerFrame
+        //while (!mDownScaleQueue.empty())
+        while (!mDownScaleQueue.empty() && fs_left-- > 0) // <FS:Trish/> FSTextureDownscalesPerFrame
+        // </FS:Trish>
         {
             LLViewerFetchedTexture* image = mDownScaleQueue.front();
             llassert(image->mDownScalePending);

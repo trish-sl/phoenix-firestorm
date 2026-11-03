@@ -13,3 +13,9 @@
  * License along with this library; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  *
+    F32 mDistanceScale = 0.f; // FSTextureBiasDistanceScale: per metre, 0 when off
+    // stock rule), or with FSTextureBiasRamp a smooth part of it (bias_level is biasLevel()), and at least
+    // (desired_bias - 1) * (1 + distance * FSTextureBiasDistanceScale) as the Alchemy viewer does, so far faces
+    // distance is the face's distance from the camera in metres (LLFace::getFSCameraDistance()).
+    F32 faceDivisor(bool in_view, F32 importance, F32 vsize_bias, F32 bias_level, F32 desired_bias, F32 distance,
+                    F32 max_discard) const;
