@@ -90,6 +90,7 @@
 #include <iterator>
 #include <tuple> // <FS:Beq/> FIRE-30694 DeadObject Spamming cleanup
 #include "fsassetblacklist.h"
+#include "fsparcelderender.h" // <FS:Trish/> Parcel derender
 #include "fsrender/avatars/fsparallelavatar.h" // <FS:Trish/> FSPerfParallelAvatarUpdate
 #include "fsrender/avatars/fsanimationlod.h" // <FS:Trish/> FSPerfAnimationLOD
 #include "fsfloaterimport.h"
@@ -477,6 +478,13 @@ LLViewerObject* LLViewerObjectList::processObjectUpdateFromCache(LLVOCacheEntry*
     cached_dpp->unpackU32(local_id, "LocalID");
     cached_dpp->unpackU8(pcode, "PCode");
 
+    // <FS:Trish> Parcel derender
+    if (FSParcelDerender::isObjectSuppressed(fullid))
+    {
+        return NULL;
+    }
+    // </FS:Trish>
+
     // <FS:Ansariel> Don't process derendered objects
     if (mDerendered.end() != mDerendered.find(fullid))
     {
@@ -565,6 +573,12 @@ LLViewerObject* LLViewerObjectList::processObjectUpdateFromCache(LLVOCacheEntry*
     }
     // </FS:Trish>
 
+    // <FS:Trish> Parcel derender
+    if (justCreated)
+    {
+        FSParcelDerender::objectCreated(objectp);
+    }
+    // </FS:Trish>
 
     return objectp;
 }
@@ -860,8 +874,14 @@ void LLViewerObjectList::processObjectUpdate(LLMessageSystem *mesgsys,
                 suppressUnknownObjectUpdates(regionp, local_id); // <FS:Trish/>
                 continue;
             }
+
+            // <FS:Trish> Parcel derender
+            if (FSParcelDerender::isObjectSuppressed(fullid))
+            {
+                suppressUnknownObjectUpdates(regionp, local_id);
                 continue;
             }
+            // </FS:Trish>
 
             // <FS:Ansariel> FIRE-20288: Option to render friends only
             if (isNonFriendDerendered(fullid, pcode))
@@ -936,6 +956,7 @@ void LLViewerObjectList::processObjectUpdate(LLMessageSystem *mesgsys,
         }
         recorder.objectUpdateEvent(update_type);
         objectp->setLastUpdateType(update_type);
+
         // <FS:Trish> Avatar created or sat/stood
         if (is_avatar && (justCreated || old_avatar_parent != (LLViewerObject*)objectp->getParent()))
         {
@@ -943,6 +964,13 @@ void LLViewerObjectList::processObjectUpdate(LLMessageSystem *mesgsys,
         }
         // </FS:Trish>
 
+        // <FS:Trish> Parcel derender
+        if (justCreated)
+        {
+            FSParcelDerender::objectCreated(objectp);
+        }
+        // </FS:Trish>
+    // <FS:Trish>
     }
     // </FS:Trish>
 
@@ -2585,6 +2613,13 @@ std::vector<LLUUID> LLViewerObjectList::findMeshObjectsBySculptID(LLUUID target_
 void LLViewerObjectList::orphanize(LLViewerObject *childp, U32 parent_id, U32 ip, U32 port)
 {
     LL_DEBUGS("ORPHANS") << "Orphaning object " << childp->getID() << " with parent " << parent_id << LL_ENDL;
+
+    // <FS:Trish> Parcel derender, avatars keep what they sit on
+    if (childp->isAvatar())
+    {
+        FSParcelDerender::avatarOrphaned(childp->getRegion(), parent_id);
+    }
+    // </FS:Trish>
 
     // We're an orphan, flag things appropriately.
     childp->mOrphaned = true;
