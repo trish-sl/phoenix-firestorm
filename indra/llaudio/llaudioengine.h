@@ -198,6 +198,7 @@ public:
 
     // Asset callback when we're retrieved a sound from the asset server.
     void startNextTransfer();
+    void setTransferScanPending() { mTransferScanPending = true; } // <FS:Trish/> Something may need fetching
     static void assetCallback(const LLUUID &uuid, LLAssetType::EType type, void *user_data, S32 result_code, LLExtStat ext_status);
 
     // <FS:Ansariel> Output device selection
@@ -254,6 +255,7 @@ protected:
 
     LLUUID mCurrentTransfer; // Audio file currently being transferred by the system
     LLFrameTimer mCurrentTransferTimer;
+    bool mTransferScanPending = true; // <FS:Trish/> startNextTransfer() from idle only scans when set
 
     // A list of all audio sources that are known to the viewer at this time.
     // This is most likely a superset of the ones that we actually have audio
@@ -447,10 +449,18 @@ class LLAudioData
     void setHasCompletedDecode(const bool hcd) { mHasCompletedDecode = hcd; }
     void setHasDecodeFailed(const bool hdf) { mHasDecodeFailed = hdf; }
     void setHasWAVLoadFailed(const bool hwlf) { mHasWAVLoadFailed = hwlf; }
+    void setPinned(const bool pinned); // <FS:Trish/> Pinned UI sounds (from Roger Luedecke)
 
     friend class LLAudioEngine;  // Severe laziness, bad.
 
   protected:
+    // <FS:Trish> Asynchronous WAV loading
+    bool checkLoadingBuffer();
+    void onWAVLoadFailed(const std::string& wav_path);
+    LLAudioBuffer *mLoadingBufferp{ nullptr }; // loadWAV() started, not ready to play yet. Pinned so it isn't recycled meanwhile.
+    std::string    mLoadingPath;
+    // </FS:Trish>
+
     LLUUID         mID;
     LLAudioBuffer *mBufferp;             // If this data is being used by the audio system, a pointer to the buffer will be set here.
     bool           mHasLocalData;        // Set true if the encoded sound asset file is available locally
@@ -459,6 +469,7 @@ class LLAudioData
     bool           mHasDecodeFailed;     // Set true if decoding failed, meaning the sound asset is bad
     bool mHasWAVLoadFailed;  // Set true if loading the decoded WAV file failed, meaning the sound asset should be decoded instead if
                              // possible
+    bool           mPinned{ false }; // <FS:Trish/> Pinned UI sounds (from Roger Luedecke)
 };
 
 
@@ -518,13 +529,28 @@ public:
     virtual bool loadWAV(const std::string& filename) = 0;
     virtual U32 getLength() = 0;
 
+    // <FS:Trish> loadWAV() may only start loading. LLAudioData hands the buffer out once
+    // this reports it ready, so nothing plays a half loaded sound.
+    enum ELoadState
+    {
+        LOAD_READY,
+        LOAD_PENDING,
+        LOAD_FAILED
+    };
+    virtual ELoadState getLoadState() { return LOAD_READY; }
+    // </FS:Trish>
+
+    // <FS:Trish> Pinned UI sounds (from Roger Luedecke)
+    void setPinned(bool pinned) { mPinned = pinned; }
     bool isPinned() const { return mPinned; }
     // </FS:Trish>
+
     friend class LLAudioEngine;
     friend class LLAudioChannel;
     friend class LLAudioData;
 protected:
     bool mInUse;
+    bool mPinned{ false }; // <FS:Trish/> Pinned UI sounds (from Roger Luedecke)
     LLAudioData *mAudioDatap;
     LLFrameTimer mLastUseTimer;
 };
