@@ -70,6 +70,41 @@ std::atomic<bool> LLImageDecodeThread::sPrioritize{ true }; // <FS:Trish/>
 
 //----------------------------------------------------------------------------
 
+// <FS:Trish> Decode thread scheduling priority
+namespace
+{
+    std::atomic<bool> sDecodeInBackground{ false };
+    // What the current pool thread last applied, so the priority call only happens on a change
+    thread_local bool tAppliedBackground = false;
+
+    void applyDecodeThreadPriority(bool background)
+    {
+        if (background != tAppliedBackground)
+        {
+            LLThread::setCurrentThreadBackground(background);
+            tAppliedBackground = background;
+        }
+    }
+
+    // Below normal priority for the decode alone. The thread is back at normal before it takes the next
+    // task or hands over its result: those need locks the main and fetch threads also take, and a thread
+    // that gets no CPU time while it holds one stops them too. (On Linux a thread can't raise its
+    // priority again, so there it stays low after its first decode.)
+    class DecodePriorityScope
+    {
+    public:
+        DecodePriorityScope() { applyDecodeThreadPriority(sDecodeInBackground); }
+        ~DecodePriorityScope() { applyDecodeThreadPriority(false); }
+        DecodePriorityScope(const DecodePriorityScope&) = delete;
+        DecodePriorityScope& operator=(const DecodePriorityScope&) = delete;
+    };
+}
+
+//static
+void LLImageDecodeThread::setBackgroundPriority(bool background)
+{
+    sDecodeInBackground = background;
+}
 
 std::atomic<U32> LLImageDecodeThread::sMaxRunning{ 0 };
 
@@ -83,6 +118,8 @@ size_t LLImageDecodeThread::getWidth() const
 {
     return mThreadPool ? mThreadPool->getWidth() : 0;
 }
+// </FS:Trish>
+
 // MAIN THREAD
 LLImageDecodeThread::LLImageDecodeThread(bool /*threaded*/)
     : mDecodeCount(0)
@@ -157,6 +194,7 @@ bool LLImageDecodeThread::enqueue(std::function<void()> task, F32 priority)
 {
     if (!sPrioritize)
     {
+        return mThreadPool->getQueue().post(std::move(task));
     }
 
     auto less_important = [](const PendingTask& a, const PendingTask& b)
@@ -297,6 +335,7 @@ bool ImageRequest::processRequest()
     LLImageDataLock lockFormatted(mFormattedImage);
     LLImageDataLock lockDecodedRaw(mDecodedImageRaw);
     LLImageDataLock lockDecodedAux(mDecodedImageAux);
+    DecodePriorityScope decode_priority; // <FS:Trish/>
 
     if (!mDecodedRaw)
     {

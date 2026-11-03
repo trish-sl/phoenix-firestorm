@@ -27,6 +27,7 @@
 #ifndef LL_LLQUEUEDTHREAD_H
 #define LL_LLQUEUEDTHREAD_H
 
+#include <atomic> // <FS:Trish/>
 #include <queue>
 #include <string>
 #include <map>

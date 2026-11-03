@@ -2793,6 +2793,16 @@ bool LLAppViewer::initThreads()
                                                     enable_threads && true,
                                                     app_metrics_qa_mode);
 
+    // <FS:Trish> Optionally keep texture decodes from competing with the main and render threads for
+    // CPU, applied live when the setting changes. Not the texture cache thread: it mostly waits for the
+    // disk, and shares its queue's lock with the main thread, which froze for as long as the cache thread
+    // held it and got no CPU time.
+    // normal priority instead of above it, and texture decodes go below normal as well
+    {
+        LLImageDecodeThread::setBackgroundPriority(background);
+    };
+    // </FS:Trish>
+
     // general task background thread (LLPerfStats, etc)
     LLAppViewer::instance()->initGeneralThread();
 
