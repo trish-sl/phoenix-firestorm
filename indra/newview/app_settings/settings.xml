@@ -11864,6 +11864,17 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>1</integer>
   </map>
+  <key>RenderTextureMemoryUsageBias</key>
+  <map>
+    <key>Comment</key>
+    <string>Multiplier applied to tracked texture+vertex MB when deciding low-memory discard behavior (0.25-4.0), where the video memory can't be read live (FSTextureUseLiveVRAM off or unavailable). Texture memory is tracked at what the driver allocates, mipmaps included, so 1.0 is the real figure; the default 1.8 leaves room for the render targets, shadow and reflection maps and other GPU memory that isn't tracked.</string>
+    <key>Persist</key>
+    <integer>1</integer>
+    <key>Type</key>
+    <string>F32</string>
+    <key>Value</key>
+    <real>1.8</real>
+  </map>
   <key>RenderMinFreeMainMemoryThreshold</key>
   <map>
     <key>Comment</key>
