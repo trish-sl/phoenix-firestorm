@@ -877,6 +877,15 @@ void LLPipeline::renderDoF(LLRenderTarget* src, LLRenderTarget* dst)
             F32 magnification = focal_length / (subject_distance - focal_length);
             // <FS:Beq> FIRE-13989 DOF should be equivalent in all resolutions of the same rendered image
             F32 screen_to_target_scale_factor = (F32)gViewerWindow->getWindowHeightRaw()/dst->getHeight();
+            // </FS:Beq>
+            // <FS:Trish> Chromatic aberration can follow the depth of field's blur
+            mLensDoF.mActive = true;
+            mLensDoF.mFocalDistance = -subject_distance / 1000.f;
+            mLensDoF.mBlurConstant = blur_constant;
+            mLensDoF.mTanPixelAngle = tanf(1.f / LLDrawable::sCurPixelAngle) * screen_to_target_scale_factor;
+            mLensDoF.mMagnification = magnification;
+            mLensDoF.mMaxCoF = adj_COF;
+            // </FS:Trish>
             { // build diffuse+bloom+CoF
 
                 gDeferredCoFProgram.bind();

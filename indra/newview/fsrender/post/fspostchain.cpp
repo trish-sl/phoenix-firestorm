@@ -265,6 +265,7 @@ void FSPostChain::finishingEffects()
     // <FS:Beq> Restore shader post proc for Vignette
     LLRenderTarget* auxActiveBuffer = mSource;
     // Use whichever ping/pong buffer isn't the source, it depends on glow and DoF
+    //LLRenderTarget* auxTargetBuffer = RenderFSAAType ? &mRT->screen : &mPostPingMap;
     LLRenderTarget* auxTargetBuffer = LLPipeline::RenderFSAAType ? &pipe.mRT->screen : (mSource == &pipe.mPostPingMap ? &pipe.mPostPongMap : &pipe.mPostPingMap);
     // A frame point replaced the chain's image with one of its own (FSR's window sized upscale):
     sFSFoldVignette = !mAvatarsOnly && fs_merge_post_passes() && LLPipeline::RenderVignette.mV[0] > 0.f &&
