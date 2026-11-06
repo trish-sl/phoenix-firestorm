@@ -1145,17 +1145,46 @@ void LLPipeline::renderBloom()
 
     // Each level is half the previous, down to 8 pixels or the level count
     const U32 max_levels = (U32)llclamp((S32)levels, 1, (S32)FS_BLOOM_MAX_LEVELS);
+    // The spread is a number of pixels, set by the levels' sizes: a scene larger than the screen (a large snapshot,
+    // supersampling) had its bloom, streaks and flare lights that much smaller than on screen. So it first goes down
+    // to the size the screen's chain has, in up to FS_BLOOM_MAX_EXTRA steps of about half that add nothing of their
+    // own, and the bloom is made there. Not in tiles (FSViewerWindow::tileToFrame): a wider spread only makes their
+    // seams wider.
+    const F32 scale = FSViewerWindow::tileToFrame().isExactlyZero() ? FSViewerWindow::pixelScale(mRT->screen.getHeight()) : 1.f;
+    const U32 extra = scale > 1.1f ? (U32)llclamp(llceil(log2f(scale) - 0.1f), 1, (S32)FS_BLOOM_MAX_EXTRA) : 0;
+    U32 made = 0;
+    for (; made < extra; ++made)
     {
+        const F32 shrink = 2.f * powf(scale, (F32)made / (F32)extra);
+        if (!fs_ensure_target(mBloomLevels[made], (U32)((F32)mRT->screen.getWidth() / shrink),
+                              (U32)((F32)mRT->screen.getHeight() / shrink), GL_RGBA16F))
         {
             break;
         }
+    }
+    U32 width = (extra > 0 ? (U32)ll_round((F32)mRT->screen.getWidth() / scale) : mRT->screen.getWidth()) / 2;
+    U32 height = (extra > 0 ? (U32)ll_round((F32)mRT->screen.getHeight() / scale) : mRT->screen.getHeight()) / 2;
+    while (made >= extra && made < extra + max_levels && width >= 8 && height >= 8)
+    {
+        if (!fs_ensure_target(mBloomLevels[made], width, height, GL_RGBA16F))
+        {
+            break;
+        }
+        ++made;
         width /= 2;
         height /= 2;
     }
     // Levels past this count (FSRenderBloomLevels lowered, a smaller screen) are not drawn or read: freed
+    for (U32 i = made; i < LL_ARRAY_SIZE(mBloomLevels); ++i)
+    {
+        mBloomLevels[i].release(); // a no-op on a released target
+    }
+    if (made <= extra)
     {
         return;
     }
+    LLRenderTarget* const bloom = mBloomLevels + extra; // the screen's chain
+    const U32 count = made - extra;
 
     LLGLDepthTest depth(GL_FALSE, GL_FALSE);
     LLGLDisable cull(GL_CULL_FACE);
@@ -1200,6 +1229,7 @@ void LLPipeline::renderBloom()
         // FSRenderDualFilterBlur: either program
         fs_down_program.bind();
         // FSRenderBloomHQFilter: the 13 tap down and round 13 tap up kernels
+        for (U32 i = 1; i < made; ++i)
         {
             LLRenderTarget& src = mBloomLevels[i - 1];
             mBloomLevels[i].bindTarget();
@@ -1212,6 +1242,7 @@ void LLPipeline::renderBloom()
     }
 
     // FSRenderLensFlareHQ: the brightest small lights, from the levels before the up pass adds into them
+    FSLensFlare::pickLights(bloom, count, mRT->deferredScreen, mScreenTriangleVB);
 
     // Anamorphic streaks: blur the second level sideways before the up pass adds the smaller levels
     // into it, so only its own bright parts streak
@@ -1222,6 +1253,7 @@ void LLPipeline::renderBloom()
     bool streaked = false;
     if (streak_strength > 0.f && count >= 2 && gFSBloomStreakProgram.isComplete())
     {
+        LLRenderTarget& src = bloom[1];
                 fsDrawScreenTriangle(mScreenTriangleVB);
                 pass_dst[i]->flush();
             }
@@ -1242,12 +1274,17 @@ void LLPipeline::renderBloom()
         // FSRenderDualFilterBlur: either program
         fs_up_program.bind();
         // FSRenderBloomHQFilter
+        auto up_pass = [&](U32 i)
         {
             LLRenderTarget& src = mBloomLevels[i];
             mBloomLevels[i - 1].bindTarget();
             // FSRenderDualFilterBlur
             fsDrawScreenTriangle(mScreenTriangleVB);
             mBloomLevels[i - 1].flush();
+        };
+        for (U32 i = made - 1; i > extra; --i)
+        {
+            up_pass(i);
         }
         // FSRenderDualFilterBlur
         fs_up_program.unbind();
@@ -1257,11 +1294,22 @@ void LLPipeline::renderBloom()
         if (streaked)
         {
             gFSBloomStreakProgram.bind();
+            bloom[0].bindTarget();
             fsDrawScreenTriangle(mScreenTriangleVB);
+            bloom[0].flush();
             gFSBloomStreakProgram.unbind();
         }
+        // A scene larger than the screen: the finished bloom up to the first level, over what those levels held
+        if (extra > 0)
         {
             LLGLDisable no_blend(GL_BLEND);
+            fs_up_program.bind(); // its uniforms still set
+            for (U32 i = extra; i > 0; --i)
+            {
+                up_pass(i);
+            }
+            fs_up_program.unbind();
+        }
         gGL.setSceneBlendType(LLRender::BT_ALPHA);
     }
 

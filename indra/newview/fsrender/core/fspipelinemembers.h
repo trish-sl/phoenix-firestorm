@@ -168,6 +168,9 @@ public:
     LLRenderTarget          mSunRayMap;
     LLRenderTarget          mUnderwaterRayMap;  // Underwater light rays, as mSunRayMap
     static constexpr U32    FS_BLOOM_MAX_LEVELS = 8;
+    static constexpr U32    FS_BLOOM_MAX_EXTRA = 3;     // levels above the screen's, for a scene larger than the screen
+    LLRenderTarget          mBloomLevels[FS_BLOOM_MAX_LEVELS + FS_BLOOM_MAX_EXTRA];
+    U32                     mBloomLevelCount = 0;       // levels summed this frame, 0 when bloom is off
     LLPointer<LLImageGL>    mColorGradeLUT;
     std::string             mColorGradeLUTName;
     S32                     mColorGradeLUTSize = 0;
