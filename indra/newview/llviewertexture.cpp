@@ -3627,12 +3627,15 @@ void LLViewerLODTexture::processTextureStats()
             discard_level = (F32)(log(mTexelsPerImage / mMaxVirtualSize) / log_4);
         }
 
-        discard_level = floorf(discard_level);
         // <FS:Trish> A deadband on the drop side only, and FSTextureDiscardRoundNearest (fsRoundDiscardLevel)
         //discard_level = floorf(discard_level);
         fsRoundDiscardLevel(discard_level);
         // </FS:Trish>
 
+        // <FS:Trish> A snapshot larger than the window shows each texture over more pixels than
+        // the screen does: one discard level per doubling, set while the snapshot waits for them
+        discard_level -= (F32)sSnapshotDiscardBoost;
+        // </FS:Trish>
 
         F32 min_discard = 0.f;
         if (mFullWidth > max_tex_res || mFullHeight > max_tex_res)
