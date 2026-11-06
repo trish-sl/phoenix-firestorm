@@ -64,5 +64,7 @@ bool LLPipeline::fsShadowSkipsAvatar(const LLVOAvatar* avatar)
 
 void fs_check_avatar_only_session()
 void fs_end_avatar_only_session(bool restore)
+    static LLStaticHashedString s_exposure("exposure");
+    static LLCachedControl<F32> exposure(gSavedSettings, "RenderExposure", 1.f);
         fsDrawScreenTriangle(mScreenTriangleVB);
         fsDrawScreenTriangle(mScreenTriangleVB);

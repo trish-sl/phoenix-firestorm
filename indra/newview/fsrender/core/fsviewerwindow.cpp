@@ -142,6 +142,7 @@ void FSViewerWindow::avatarsOnlyRequest(bool& avatars_only, LLSnapshotModel::ESn
     // not in the matte, so they stay out.
 }
 
+    LLViewerCamera* camera = LLViewerCamera::getInstance();
 void FSViewerWindow::warnTiledSnapshot(F32 scale_factor, S32 image_width, S32 image_height)
 {
     // Above 1 the capture is tiled, and display() -- with the whole post chain behind

@@ -742,6 +742,7 @@ void fs_unbind_sun_shadow_extras(LLGLSLShader& shader)
 // is on (see LLShaderMgr::loadShaderFile); a skin-tone weight on the albedo keeps it off most
 
 void fs_render_skin_sss(LLRenderTarget* screen, bool tiled)
+    static LLCachedControl<F32> exposure(gSavedSettings, "RenderExposure", 1.f);
     static LLCachedControl<F32> tone_range(gSavedSettings, "FSRenderSkinToneRange", 0.5f);
     static LLCachedControl<bool> debug_view(gSavedSettings, "FSRenderSkinDebug", false);
 
@@ -781,6 +782,7 @@ void fs_render_skin_sss(LLRenderTarget* screen, bool tiled)
     static LLStaticHashedString s_tint("sss_tint");
     static LLStaticHashedString s_tone_match("sss_tone_match");
     static LLStaticHashedString s_max_px("sss_max_px");
+    static LLStaticHashedString s_exposure("exposure");
     static LLStaticHashedString s_translucency("sss_translucency");
     static LLStaticHashedString s_debug("sss_debug");
     static LLStaticHashedString s_tone_range("fs_skin_tone_range");

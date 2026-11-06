@@ -168,12 +168,35 @@ public:
     LLRenderTarget          mSunRayMap;
     LLRenderTarget          mUnderwaterRayMap;  // Underwater light rays, as mSunRayMap
     static constexpr U32    FS_BLOOM_MAX_LEVELS = 8;
+    LLPointer<LLImageGL>    mColorGradeLUT;
+    std::string             mColorGradeLUTName;
+    S32                     mColorGradeLUTSize = 0;
+    struct LensDoF          // this frame's depth of field, for chromatic aberration that follows it
+    {
+        bool mActive = false;
+        F32 mFocalDistance = 0.f;
+        F32 mBlurConstant = 0.f;
+        F32 mTanPixelAngle = 0.f;
+        F32 mMagnification = 0.f;
+        F32 mMaxCoF = 0.f;
+    } mLensDoF;
+
+    void renderSunRays();
+    void renderUnderwaterRays(); // Underwater light rays
     void renderSpotVolumetrics();
     // Dust motes in the sunbeams and projector cones (FSRenderDustMotes). The two
+    void renderBloom();
+    bool renderLensEffects(LLRenderTarget* src, LLRenderTarget* dst);
+    void bindColorGrading(LLGLSLShader* shader);
+    void loadColorGradeLUT(const std::string& name);
+    void releaseFSPostTargets();
 
     // What an avatars only snapshot includes besides avatars and attachments, read from
 
     // Weighted blended order-independent transparency (the hybrid OIT's fringe, FSRenderAlphaVBOIT). One target,
+    // The frame endWBOIT last composited the main view's alpha in: mWBOITTarget's revealage (attachment 0 alpha) then
+    // holds the last pool's see-through layers, which the sun rays' composites dim the rays behind them by
+    U32                     mFSWBOITFrame = U32_MAX;
 
     // FSRenderAlphaGlassScattering (McGuire and Mara 2016): with it, mWBOITTarget's second attachment is
 

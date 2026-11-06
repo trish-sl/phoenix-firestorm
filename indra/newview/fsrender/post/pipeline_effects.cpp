@@ -63,6 +63,34 @@ bool fs_merge_post_passes()
     return merge;
 }
 
+// The rays behind see-through layers. The rays are marched to the depth buffer, which only solid surfaces write, and
+// added over the scene after the alpha pass: hair, glass and leaves drawn blended got the whole sky's rays over them,
+// while their parts drawn solid (hair's core) got almost none, and the glow broke off along that line. With the alpha
+// composited through WBOIT this frame (FSRenderAlphaVBOIT, the hybrid OIT's fringe), its revealage dims the rays: the
+// light scattered behind a layer shows through it as much as the scene behind it does. Their binding: shader's
+// emissiveRect and fs_ray_reveal; true when bound, for unbind_ray_revealage.
+static bool bind_ray_revealage(LLGLSLShader& shader)
+{
+    static LLStaticHashedString s_reveal("fs_ray_reveal");
+    LLRenderTarget& wboit = gPipeline.mWBOITTarget;
+    const bool on = gPipeline.mFSWBOITFrame == LLFrameTimer::getFrameCount() && wboit.isComplete() &&
+                    wboit.getWidth() == gPipeline.mRT->screen.getWidth() && wboit.getHeight() == gPipeline.mRT->screen.getHeight();
+    if (on)
+    {
+        shader.bindTexture(LLShaderMgr::DEFERRED_EMISSIVE, &wboit, false, LLTexUnit::TFO_POINT, 0);
+    }
+    shader.uniform1f(s_reveal, on ? 1.f : 0.f);
+    return on;
+}
+
+static void unbind_ray_revealage(LLGLSLShader& shader, bool bound)
+{
+    if (bound)
+    {
+        shader.unbindTexture(LLShaderMgr::DEFERRED_EMISSIVE);
+    }
+}
+
 // The rays' composite as renderSunRays draws it
 void fs_composite_rays(LLRenderTarget& screen, LLRenderTarget& depth, LLVertexBuffer* tri, LLRenderTarget* map,
                        const LLColor3& color)
@@ -78,7 +106,9 @@ void fs_composite_rays(LLRenderTarget& screen, LLRenderTarget& depth, LLVertexBu
     gFSSunRaysCompositeProgram.bindTexture(LLShaderMgr::DEFERRED_DEPTH, &depth, true);
     gFSSunRaysCompositeProgram.uniform2f(LLShaderMgr::DEFERRED_SCREEN_RES, (GLfloat)screen.getWidth(), (GLfloat)screen.getHeight());
     gFSSunRaysCompositeProgram.uniform3fv(s_ray_color, 1, color.mV);
+    const bool reveal = bind_ray_revealage(gFSSunRaysCompositeProgram);
     fsDrawScreenTriangle(tri);
+    unbind_ray_revealage(gFSSunRaysCompositeProgram, reveal);
     gFSSunRaysCompositeProgram.unbind();
 
     gGL.setSceneBlendType(LLRender::BT_ALPHA);
@@ -214,6 +244,11 @@ void LLPipeline::renderSunRays()
         bindDeferredShader(gFSSunRaysProgram); // depth, shadow maps, their matrices and the light directions
         gFSSunRaysProgram.uniform1i(LLShaderMgr::SUN_UP_FACTOR, sun_up ? 1 : 0);
         gFSSunRaysProgram.uniform1i(s_ray_steps, llclamp(FSFrameBudget::apply(FSBudgetKnob::SunRaySteps, (S32)steps, 8), 4, 128)); // FSRenderFrameBudget
+        gFSSunRaysProgram.uniform1f(s_ray_max_dist, llclamp((F32)max_distance, 8.f, 1024.f));
+        gFSSunRaysProgram.uniform1f(s_ray_density, ray_density);
+        gFSSunRaysProgram.uniform1f(s_ray_anisotropy, llclamp((F32)anisotropy, 0.f, 0.95f));
+        gFSSunRaysProgram.uniform1f(s_ray_height_falloff, llclamp((F32)height_falloff, 0.f, 0.1f));
+        gFSSunRaysProgram.uniform3fv(s_ray_up, 1, up_view.mV);
         fsDrawScreenTriangle(mScreenTriangleVB);
         unbindDeferredShader(gFSSunRaysProgram);
         mSunRayMap.flush();
@@ -239,7 +274,9 @@ void LLPipeline::renderSunRays()
         gFSSunRaysCompositeProgram.bindTexture(LLShaderMgr::DEFERRED_DEPTH, &mRT->deferredScreen, true);
         gFSSunRaysCompositeProgram.uniform2f(LLShaderMgr::DEFERRED_SCREEN_RES, (GLfloat)mRT->screen.getWidth(), (GLfloat)mRT->screen.getHeight());
         gFSSunRaysCompositeProgram.uniform3fv(s_ray_color, 1, light.mV);
+        const bool reveal = bind_ray_revealage(gFSSunRaysCompositeProgram);
         fsDrawScreenTriangle(mScreenTriangleVB);
+        unbind_ray_revealage(gFSSunRaysCompositeProgram, reveal);
         gFSSunRaysCompositeProgram.unbind();
 
         gGL.setSceneBlendType(LLRender::BT_ALPHA);
@@ -367,7 +404,9 @@ void LLPipeline::renderUnderwaterRays()
         gFSSunRaysCompositeProgram.bindTexture(LLShaderMgr::DEFERRED_DEPTH, &mRT->deferredScreen, true);
         gFSSunRaysCompositeProgram.uniform2f(LLShaderMgr::DEFERRED_SCREEN_RES, (GLfloat)mRT->screen.getWidth(), (GLfloat)mRT->screen.getHeight());
         gFSSunRaysCompositeProgram.uniform3fv(s_ray_color, 1, light.mV);
+        const bool reveal = bind_ray_revealage(gFSSunRaysCompositeProgram);
         fsDrawScreenTriangle(mScreenTriangleVB);
+        unbind_ray_revealage(gFSSunRaysCompositeProgram, reveal);
         gFSSunRaysCompositeProgram.unbind();
 
         gGL.setSceneBlendType(LLRender::BT_ALPHA);
@@ -752,7 +791,9 @@ void LLPipeline::renderSpotVolumetrics()
         gGL.setSceneBlendType(LLRender::BT_ADD);
 
         // FSRenderMergePostPasses: the rays renderSunRays or renderUnderwaterRays held back, in the same pass
+            const bool reveal = bind_ray_revealage(merged);
             fsDrawScreenTriangle(mScreenTriangleVB);
+            unbind_ray_revealage(merged, reveal);
             merged.unbind();
             sFSPendingRayMap = nullptr;
         }
@@ -1077,6 +1118,9 @@ void LLPipeline::renderBloom()
     static LLCachedControl<F32> threshold(gSavedSettings, "FSRenderBloomThreshold", 1.f);
     static LLCachedControl<F32> knee(gSavedSettings, "FSRenderBloomKnee", 0.5f);
     static LLCachedControl<S32> levels(gSavedSettings, "FSRenderBloomLevels", 6);
+    static LLCachedControl<F32> exposure(gSavedSettings, "RenderExposure", 1.f);
+    // FSRenderBloomHQFilter, for the prefilter, down and up passes
+    static LLCachedControl<bool> bloom_hq(gSavedSettings, "FSRenderBloomHQFilter", true);
 
     mBloomLevelCount = 0;
     if (!enabled)
@@ -1156,6 +1200,10 @@ void LLPipeline::renderBloom()
         // FSRenderDualFilterBlur: either program
         fs_down_program.bind();
         // FSRenderBloomHQFilter: the 13 tap down and round 13 tap up kernels
+        {
+            LLRenderTarget& src = mBloomLevels[i - 1];
+            mBloomLevels[i].bindTarget();
+            // FSRenderDualFilterBlur
             fsDrawScreenTriangle(mScreenTriangleVB);
             mBloomLevels[i].flush();
         }
@@ -1194,6 +1242,10 @@ void LLPipeline::renderBloom()
         // FSRenderDualFilterBlur: either program
         fs_up_program.bind();
         // FSRenderBloomHQFilter
+        {
+            LLRenderTarget& src = mBloomLevels[i];
+            mBloomLevels[i - 1].bindTarget();
+            // FSRenderDualFilterBlur
             fsDrawScreenTriangle(mScreenTriangleVB);
             mBloomLevels[i - 1].flush();
         }
@@ -1552,6 +1604,8 @@ bool LLPipeline::renderLensEffects(LLRenderTarget* src, LLRenderTarget* dst)
     // the world view to the image size, so it takes the screen height from before the snapshot.
     ca *= target_scale;
 
+    const F32 grain = llclamp((F32)grain_strength, 0.f, 1.f);
+    const bool flare_hq = flare > 0.f && FSLensFlare::enabled(); // FSRenderLensFlareHQ
 
     // Where the sun or moon lands on screen
     LLVector3 sun_screen(0.f, 0.f, 0.f);

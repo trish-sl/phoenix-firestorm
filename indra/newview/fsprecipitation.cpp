@@ -10,3 +10,5 @@
  * $/LicenseInfo$
  */
 
+    LLGLDepthTest depth(GL_FALSE, GL_FALSE);
+    LLGLDisable cull(GL_CULL_FACE);

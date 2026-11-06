@@ -23,4 +23,6 @@
 #include "fsrender/shadows/fspointlightshadows.h"
 #include "fsrender/core/fsdrawutil.h" // render-architecture: fsDrawScreenTriangle
 #include "fsrender/lighting/fsclusteredlights.h"
+    LLGLDepthTest depth(GL_FALSE, GL_FALSE);
+    LLGLDisable blend(GL_BLEND);
     fsDrawScreenTriangle(screen_tri);

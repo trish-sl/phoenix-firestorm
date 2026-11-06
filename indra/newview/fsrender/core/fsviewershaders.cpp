@@ -80,13 +80,19 @@ LLGLSLShader            gFSBatchedSpotLightProgram; // instanced unshadowed spot
 LLGLSLShader            gFSDeferredSkinnedAlphaNoDiscardProgram; // FSRenderAlphaRiggedNoDiscard
 
 // Sun rays, bloom and lens effects
+LLGLSLShader            gFSSunRaysProgram;
+LLGLSLShader            gFSSunRaysCompositeProgram;
 LLGLSLShader            gFSUnderwaterRaysProgram; // Underwater light rays
 LLGLSLShader            gFSVolumetricCompositeProgram; // FSRenderMergePostPasses
 LLGLSLShader            gFSSpotVolumetricTemporalProgram; // FSRenderSpotVolumetricTemporal
 LLGLSLShader            gFSDustMotesProgram; // Dust motes
+LLGLSLShader            gFSBloomPrefilterProgram;
+LLGLSLShader            gFSBloomDownProgram;
+LLGLSLShader            gFSBloomUpProgram;
 LLGLSLShader            gFSBloomStreakProgram; // Anamorphic streaks
 LLGLSLShader            gFSDualFilterDownProgram; // FSRenderDualFilterBlur
 LLGLSLShader            gFSDualFilterUpProgram; // FSRenderDualFilterBlur
+LLGLSLShader            gFSLensEffectsProgram;
 LLGLSLShader            gFSPointShadowAtlasProgram; // FSRenderLocalLightShadowDebug
 LLGLSLShader            gFSDynResUpscaleProgram; // Dynamic resolution
 LLGLSLShader            gFSNISUpscaleProgram; // NVIDIA Image Scaling
@@ -904,10 +910,21 @@ void fsLoadPostPrograms(LLViewerShaderMgr& mgr, bool success, bool use_wboit)
             { &gFSBloomUpProgram,          "FS Bloom Upsample",     "deferred/fsBloomUpF.glsl",          false },
             { &gFSBloomStreakProgram,      "FS Bloom Streak",       "deferred/fsBloomStreakF.glsl",      false }, // Anamorphic streaks
             // FSRenderDualFilterBlur: the bloom chain and the SSR mip chain
+            { &gFSLensEffectsProgram,      "FS Lens Effects",       "deferred/fsLensEffectsF.glsl",      false },
             // FSRenderLensFlareHQ
             { &gFSPointShadowAtlasProgram, "FS Point Shadow Atlas", "deferred/fsPointShadowAtlasF.glsl", false }, // FSRenderLocalLightShadowDebug
             { &gFSDynResUpscaleProgram,    "FS Dynamic Resolution Upscale", "deferred/fsDynResUpscaleF.glsl", false },
             // FSRenderPhotoShadows: the blend of the sun shadow over frames, and its write back
+            { &gFSJitterDepthCopyProgram,  "FS Jitter Depth Copy",  "deferred/fsJitterDepthCopyF.glsl",  false },
+        };
+        for (const FSPostShader& post : fs_post_shaders)
+        {
+            post.mShader->mName = post.mName;
+            post.mShader->mFeatures.isDeferred = post.mDeferred;
+            post.mShader->mShaderFiles.clear();
+            post.mShader->clearPermutations();
+            post.mShader->mShaderFiles.push_back(make_pair(post.mFile, GL_FRAGMENT_SHADER));
+            // The lens effects dither the light they add to an 8 bit image
             if (post.mShader == &gFSDynResUpscaleProgram || post.mShader == &gFSLensEffectsProgram)
             {
                 post.mShader->mShaderFiles.push_back(make_pair("deferred/fsDebandF.glsl", GL_FRAGMENT_SHADER)); // Debanding dither

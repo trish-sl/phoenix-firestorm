@@ -43,6 +43,7 @@
 // FSPerfShadowStaticCache: report static geometry changes (agent space extents) to the
 void fs_note_static_shadow_change(LLSpatialGroup* group, const LLVector4a* extents, bool no_depth_change,
                                   bool lod_only, const LLDrawable* who, FSShadowCacheOffenders::EKind kind)
+    LLSpatialPartition* part = group->getSpatialPartition();
 const LLDrawable* fs_group_culprit(LLSpatialGroup* group, FSShadowCacheOffenders::EKind& kind)
 bool fs_group_lod_only(LLSpatialGroup* group)
         return false;

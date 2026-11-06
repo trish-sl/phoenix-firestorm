@@ -10,3 +10,5 @@
  * $/LicenseInfo$
  */
 
+    LLGLDepthTest depth(GL_FALSE, GL_FALSE);
+    LLGLDisable blend(GL_BLEND);

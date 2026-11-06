@@ -25,13 +25,19 @@
 extern LLGLSLShader         gFSBatchedPointLightProgram; // instanced point lights
 extern LLGLSLShader         gFSBatchedSpotLightProgram; // instanced unshadowed spotlights
 // Sun rays, bloom and lens effects
+extern LLGLSLShader         gFSSunRaysProgram;
+extern LLGLSLShader         gFSSunRaysCompositeProgram;
 extern LLGLSLShader         gFSUnderwaterRaysProgram; // Underwater light rays
 extern LLGLSLShader         gFSVolumetricCompositeProgram; // FSRenderMergePostPasses: rays and projector light in one pass
 extern LLGLSLShader         gFSSpotVolumetricTemporalProgram; // FSRenderSpotVolumetricTemporal
 extern LLGLSLShader         gFSDustMotesProgram; // Dust motes
+extern LLGLSLShader         gFSBloomPrefilterProgram;
+extern LLGLSLShader         gFSBloomDownProgram;
+extern LLGLSLShader         gFSBloomUpProgram;
 extern LLGLSLShader         gFSBloomStreakProgram; // Anamorphic streaks
 extern LLGLSLShader         gFSDualFilterDownProgram; // FSRenderDualFilterBlur
 extern LLGLSLShader         gFSDualFilterUpProgram; // FSRenderDualFilterBlur
+extern LLGLSLShader         gFSLensEffectsProgram;
 extern LLGLSLShader         gFSPointShadowAtlasProgram; // FSRenderLocalLightShadowDebug
 extern LLGLSLShader         gFSDynResUpscaleProgram; // Dynamic resolution
 extern LLGLSLShader         gFSNISUpscaleProgram; // NVIDIA Image Scaling
