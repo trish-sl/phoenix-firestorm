@@ -200,9 +200,13 @@ void LLThread::threadRun()
     mRecorder = NULL;
 
     // We're done with the run function, this thread is done executing now.
-    //NB: we are using this flag to sync across threads...we really need memory barriers here
-    // Todo: add LLMutex per thread instead of flag?
-    // We are using "while (mStatus != STOPPED) {ms_sleep();}" everywhere.
+    // <FS:Trish> Leviathan port: LLThread wake-up and status races
+    ////NB: we are using this flag to sync across threads...we really need memory barriers here
+    //// Todo: add LLMutex per thread instead of flag?
+    //// We are using "while (mStatus != STOPPED) {ms_sleep();}" everywhere.
+    // Other threads poll for STOPPED and then use what this thread wrote;
+    // mStatus is atomic, so this store makes those writes visible to them.
+    // </FS:Trish>
     mStatus = STOPPED;
 }
 
@@ -283,7 +287,10 @@ LLThread::LLThread(const std::string& name, apr_pool_t *poolp) :
     mStatus(STOPPED),
     mRecorder(NULL)
 {
-    mRunCondition = new LLCondition();
+    // <FS:Trish> Leviathan port: LLThread wake-up and status races
+    //mRunCondition = new LLCondition();
+    mRunCondition = new std::condition_variable_any();
+    // </FS:Trish>
     mDataLock = new LLMutex();
     mLocalAPRFilePoolp = NULL ;
 }
@@ -443,10 +450,17 @@ void LLThread::checkPause()
     // This is in a while loop because the pthread API allows for spurious wakeups.
     while(shouldSleep())
     {
-        mDataLock->unlock();
-        mRunCondition->wait(); // unlocks mRunCondition
-        mDataLock->lock();
-        // mRunCondition is locked when the thread wakes up
+        // <FS:Trish> Leviathan port: LLThread wake-up and status races
+        //mDataLock->unlock();
+        //mRunCondition->wait(); // unlocks mRunCondition
+        //mDataLock->lock();
+        //// mRunCondition is locked when the thread wakes up
+        // Releases mDataLock only once this thread is waiting, and takes it
+        // again before returning. Unlocking first and then waiting would lose
+        // a wake-up sent in between, leaving the thread asleep (and shutdown()
+        // waiting 6 s and then cancelling it).
+        mRunCondition->wait(*mDataLock);
+        // </FS:Trish>
     }
 
     mDataLock->unlock();
@@ -459,12 +473,21 @@ void LLThread::checkPause()
 void LLThread::setQuitting()
 {
     mDataLock->lock();
-    if (mStatus == RUNNING)
-    {
-        mStatus = QUITTING;
-    }
+    // <FS:Trish> Leviathan port: LLThread wake-up and status races
+    //if (mStatus == RUNNING)
+    //{
+    //    mStatus = QUITTING;
+    //}
+    // The thread sets STOPPED without taking mDataLock, so test and set in
+    // one step: a separate test could let QUITTING overwrite that STOPPED.
+    EThreadStatus expected = RUNNING;
+    mStatus.compare_exchange_strong(expected, QUITTING);
+    // </FS:Trish>
     // It's only safe to remove mRunCondition if all locked threads were notified
-    mRunCondition->broadcast();
+    // <FS:Trish> Leviathan port: LLThread wake-up and status races
+    //mRunCondition->broadcast();
+    mRunCondition->notify_all();
+    // </FS:Trish>
     mDataLock->unlock();
 }
 
@@ -512,7 +535,10 @@ void LLThread::wake()
     mDataLock->lock();
     if(!shouldSleep())
     {
-        mRunCondition->signal();
+        // <FS:Trish> Leviathan port: LLThread wake-up and status races
+        //mRunCondition->signal();
+        mRunCondition->notify_one();
+        // </FS:Trish>
     }
     mDataLock->unlock();
 
@@ -524,7 +550,10 @@ void LLThread::wakeLocked()
     LL_PROFILE_ZONE_SCOPED_CATEGORY_THREAD;
     if(!shouldSleep())
     {
-        mRunCondition->signal();
+        // <FS:Trish> Leviathan port: LLThread wake-up and status races
+        //mRunCondition->signal();
+        mRunCondition->notify_one();
+        // </FS:Trish>
     }
 }
 
