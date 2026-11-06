@@ -38,6 +38,8 @@ public:
     friend class FSParallelAvatar; // FSPerfParallelAvatarUpdate
 
 private:
+    U32             mCloudRetryCount{ 0 };
+    F64             mLastEmptyAppearanceRetry{ -1000.0 };
 
 public:
     bool                mNameTagPosSkipped = false; // idleUpdate() skipped idleCalcNameTagPosition()

@@ -9881,13 +9881,20 @@ void LLVOAvatar::updateRuthTimer(bool loading)
     if (mPreviousFullyLoaded)
     {
         mRuthTimer.reset();
+        mCloudRetryCount = 0; // <FS:Trish/>
         debugAvatarRezTime("AvatarRezCloudNotification","became cloud");
     }
 
     const F32 LOADING_TIMEOUT__SECONDS = 120.f;
-    if (mRuthTimer.getElapsedTimeF32() > LOADING_TIMEOUT__SECONDS)
-    {
+    //if (mRuthTimer.getElapsedTimeF32() > LOADING_TIMEOUT__SECONDS)
+    F32 timeout = LOADING_TIMEOUT__SECONDS;
     fsCloudFastRetryTimeout(timeout);
+    if (mRuthTimer.getElapsedTimeF32() > timeout)
+    // </FS:Trish>
+    // <FS:Trish>
+    {
+    // </FS:Trish>
+        mCloudRetryCount++; // <FS:Trish/>
         LL_DEBUGS("Avatar") << avString()
                 << "Ruth Timer timeout: Missing texture data for '" << getFullname() << "' "
                 << "( Params loaded : " << !visualParamWeightsAreDefault() << " ) "
@@ -11171,6 +11178,7 @@ void LLVOAvatar::processAvatarAppearance( LLMessageSystem* mesgsys )
         return;
     }
 
+    const F32 seconds_since_last_appearance = mLastAppearanceMessageTimer.getElapsedTimeF32(); // <FS:Trish/>
     mLastAppearanceMessageTimer.reset();
 
     LLPointer<LLAppearanceMessageContents> contents(new LLAppearanceMessageContents);
@@ -11234,7 +11242,10 @@ void LLVOAvatar::processAvatarAppearance( LLMessageSystem* mesgsys )
     }
     // <FS:Trish> Drop an out of order appearance message (FSAvatarDropStaleAppearance)
     else if (fsDropStaleAppearance(appearance_version, thisAppearanceVersion, seconds_since_last_appearance))
+    {
         return;
+    }
+    // </FS:Trish>
 
     // SUNSHINE CLEANUP - is this case OK now?
     auto num_params = contents->mParamWeights.size();
@@ -11251,6 +11262,15 @@ void LLVOAvatar::processAvatarAppearance( LLMessageSystem* mesgsys )
             LLNotificationsUtil::add("AvatarRezSelfBakeForceUpdateNotification");
             LLAppearanceMgr::instance().syncCofVersionAndRefresh();
         }
+        // <FS:Trish> Without a shape the avatar stays a cloud, so ask again instead of waiting
+        // for the cloud timeout. Throttled, a region with no shape to give would answer the same.
+                 && LLFrameTimer::getTotalSeconds() - mLastEmptyAppearanceRetry > 10.0)
+        {
+            LL_INFOS("Avatar") << "Empty appearance for " << getID() << ", re-requesting" << LL_ENDL;
+            LLAvatarPropertiesProcessor::getInstance()->sendAvatarTexturesRequest(getID());
+            mLastEmptyAppearanceRetry = LLFrameTimer::getTotalSeconds();
+        }
+        // </FS:Trish>
         else
         // </FS:Beq>
         LL_DEBUGS("Avatar") << "ignoring appearance message due to lack of params" << LL_ENDL;
