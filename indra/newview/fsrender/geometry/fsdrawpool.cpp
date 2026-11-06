@@ -4,6 +4,7 @@
  * into the palette buffer), kept out of lldrawpool.cpp, and LLDrawPoolAvatar's (shadow pass detail, impostor
  * depth), kept out of lldrawpoolavatar.cpp.
  * Copyright (C) 2010, Linden Research, Inc.
+ * Copyright (C) 2026, The Phoenix Firestorm Project, Inc.
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -19,6 +20,11 @@
  * License along with this library; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  *
+ * The Phoenix Firestorm Project, Inc., 1831 Oakwood Drive, Fairmont, Minnesota 56031-3225 USA
+ * http://www.firestormviewer.org
+ * $/LicenseInfo$
+ */
+
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/geometry/fsdrawpool.h"

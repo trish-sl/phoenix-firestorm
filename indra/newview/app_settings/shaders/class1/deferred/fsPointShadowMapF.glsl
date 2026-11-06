@@ -1,3 +1,13 @@
+ *
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * Phoenix Firestorm Viewer Source Code
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation;
+ * version 2.1 of the License only.
+ *
+ * This library is distributed in the hope that it will be useful,
 // The surface's position along the agent axes, once per pixel. The draw's view is a rotation R
 // and a translation t (eye = R agent + t), so R^T (pos - t) is the surface in agent space, and
 // light to surface is then its difference from the light's agent space centre (fs_lls_light): a

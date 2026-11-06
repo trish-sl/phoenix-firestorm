@@ -4,6 +4,10 @@
  * the extremes over the whole view, so a texel counted twice changes nothing). With GLSL 4.00 the
  * depth buffer is read four texels at a time (textureGather): a quarter of the reads.
  *
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * Phoenix Firestorm Viewer Source Code
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
 
 #define FS_FIT_BLOCK 16
 // sky depth reads as "nothing here": out of range for the min and the max
