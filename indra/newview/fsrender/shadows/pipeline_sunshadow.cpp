@@ -883,6 +883,14 @@ void LLPipeline::fsShadowSunCascades(FSSunShadowFrame& f)
     if (mSunDiffuse == LLColor4::black)
     { //sun diffuse is totally black shadows don't matter
         skipRenderingShadows();
+    }
+    else
+    {
+        // RenderShadowCullMode 1: do the expensive octree cull ONCE against a frustum
+        // spanning every sun cascade, then have each cascade cheaply re-bucket the union's
+        // visible groups by its own frustum (bucketShadowCull) and build its own render
+        // map. Saves 3 of 4 octree walks per frame while each cascade still renders only
+        // its own slice, GPU-neutral vs. per-cascade culling, so it helps CPU-bound
         // targets without regressing GPU-bound ones. Disabled in cube snapshots. Default 0.
         // <FS:Trish> Probe faces share cascades rendered once per probe update
         const bool probe_shadow_done = gCubeSnapshot && generateProbeSunShadow(camera, lightDir, shadow_near_clip, inv_view, view, proj);
@@ -978,6 +986,7 @@ void LLPipeline::fsShadowSunCascades(FSSunShadowFrame& f)
                 // shadows still show) and flickers as the queries resolve frame to frame.
                 sUseOcclusion = 0;
                 // One octree walk for the whole sun shadow. No stateSort here: each
+                // cascade re-buckets these visible groups and sorts its own render map.
                     updateCull(ucam, sUnionShadowResult);
                     sShadowMinCasterSize = 0.f;
                 }
@@ -1003,6 +1012,9 @@ void LLPipeline::fsShadowSunCascades(FSSunShadowFrame& f)
 
         f.have_union_cull = have_union_cull;    // render-architecture 1c: for fsShadowCascade
         f.union_result = &sUnionShadowResult;
+        //for (S32 j = 0; j < (gCubeSnapshot ? 2 : 4); j++)
+        for (S32 j = 0; !probe_shadow_done && j < (gCubeSnapshot ? 2 : 4); j++) // <FS:Trish/>
+        {
             fsShadowCascade(f, j);  // render-architecture 1c: the loop body, one cascade
         }
         fsShadowSharedSortEnd(); // <FS:Trish/> FSPerfShadowSharedStateSort: its draw info list is for this loop only
