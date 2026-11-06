@@ -958,6 +958,7 @@ bool LLToolPie::handleHover(S32 x, S32 y, MASK mask)
         }
     }
     // <FS:minerjr> [FIRE-35019]
+    // <FS:Trish> Hover pick throttle: the hover pick (a ray cast through the scene, about 2% of the
     // main thread in a busy scene) runs every frame. While the mouse, its buttons, the camera (position,
     // direction, roll and zoom) and the world view size stay put, the last pick is reused for up to a
     // tenth of a second, so something moving under a still mouse is picked up within that.
@@ -976,6 +977,7 @@ bool LLToolPie::handleHover(S32 x, S32 y, MASK mask)
         const LLViewerCamera* camera = LLViewerCamera::getInstance();
         const LLRect world_rect = gViewerWindow->getWorldViewRectRaw();
         const F64 now = LLFrameTimer::getElapsedSeconds();
+        const bool reuse = mHoverPick.isValid() && x == last_x && y == last_y && mask == last_mask &&
                            mMouseButtonDown == last_down && camera->getOrigin() == last_origin &&
                            camera->getAtAxis() == last_at && camera->getUpAxis() == last_up &&
                            camera->getView() == last_view && world_rect == last_rect &&

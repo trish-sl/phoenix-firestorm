@@ -1037,11 +1037,24 @@ void FSDecodedTextureCache::evictIfNeeded()
 
 #include "llfloaterpreference.h"
 #include "lltextbox.h"
+#include "llgl.h"
+#include "lluictrl.h"
+#include "fsexperimentaldebugview.h"
+#include "fsexperimentalindicators.h"
+
+#include <boost/algorithm/string.hpp>
 
 class FSPanelPreferenceExperimental : public LLPanelPreference
 {
     LOG_CLASS(FSPanelPreferenceExperimental);   // GCC: the base class's log typedef is private
 public:
+    FSPanelPreferenceExperimental()
+    {
+        // Each section heading's "Reset to default" button lists the settings of that section
+        mCommitCallbackRegistrar.add("FSExperimental.ResetSection",
+            [this](LLUICtrl*, const LLSD& param) { onResetSection(param.asString()); });
+    }
+
     bool postBuild() override
     {
         mCacheStats = findChild<LLTextBox>("decoded_texture_cache_stats");
@@ -1054,11 +1067,22 @@ public:
 
         bindSunRaysQuality();
 
+        findUnsupportedControls(this);
+        applyUnsupported();
+
+        // Normal view hides the debug settings and closes the gaps; read the layout before the
+        // marks are added
+        mDebugView.build(this);
+
+        // Cost and visual impact marks beside the settings
+        mIndicators.build(this);
+
         return LLPanelPreference::postBuild();
     }
 
         for (const VectorComponent& component : mVectorComponents)
         {
+        refreshVectorComponents();
         refreshSunRaysQuality();
     }
 
@@ -1082,16 +1106,128 @@ public:
             mCacheStats->setText(formatStats());
         }
         refreshSunRaysQuality();
+        applyUnsupported();
+        mDebugView.update();
+        mIndicators.update();
         LLPanelPreference::draw();
     }
 
 private:
+    // Options the graphics driver can't run (most need NVIDIA-only OpenGL extensions) are greyed
+    // out, with the reason in front of their tooltip. The code paths already switch themselves
+    // off without the extension; this only makes that visible. Re-applied every draw, as rows
+    // enabled by another setting (enabled_control) turn themselves back on when it changes.
+    static const char* unsupportedReason(const std::string& setting)
+    {
         // GPU-driven drawing (FSPerfGPUDriven) runs the parts that need bindless textures only where they work;
         // without them it still draws the rest, so only the lack of multi-draw greys it out
+        const bool gdd = gGLManager.mFSHasGPUDrivenDraws;
         static const std::string gdd_settings[] = { "FSPerfGPUDriven", "FSPerfGPUDrivenDrawsVerify" };
+        for (const std::string& name : gdd_settings)
+        {
+            if (setting == name && !gdd)
+            {
+                return "Not available on this graphics card or driver: needs OpenGL 4.3 multi-draw "
+                       "indirect and shader storage buffers.";
+            }
+        }
+        if (setting == "FSPerfRepresentativeFragmentTest" && !gGLManager.mHasNVRepresentativeFragmentTest)
+        {
+            return "Not available on this graphics card or driver: needs GL_NV_representative_fragment_test "
+                   "(NVIDIA GPUs).";
+        }
+        if (setting == "FSPerfShadowSinglePass" && gGLManager.mFSVertexViewportIndex <= 0)
+        {
+            return "Not available on this graphics card or driver: needs the viewport index in the vertex "
+                   "shader (GL_ARB_shader_viewport_layer_array, GL_NV_viewport_array2 or "
+                   "GL_AMD_vertex_shader_viewport_index).";
+        }
+        if (setting == "FSPerfParallelShaderCompile" && !gGLManager.mHasParallelShaderCompile)
+        {
+            return "Not available on this graphics card or driver: needs GL_KHR_parallel_shader_compile.";
+        }
         // DXGI reads it on any Windows card (FSTextureUseDXGIVRAM); elsewhere only the NVIDIA and AMD extensions do
 #if !LL_WINDOWS
+        if (setting == "FSTextureUseLiveVRAM" && !gGLManager.mHasNVXGpuMemoryInfo && !gGLManager.mHasATIMemInfo)
+        {
+            return "Not available on this graphics card or driver: it doesn't report its free video memory.";
+        }
 #endif
+#if !LL_WINDOWS
+        if (setting == "FSRenderThread" || setting == "FSRenderThreadCheck" || setting == "FSRenderThreadFilter" ||
+            setting == "FSRenderThreadTextureThread")
+        {
+            return "Not available on this operating system: the render thread is Windows only.";
+        }
+        if (setting == "FSTextureUseDXGIVRAM")
+        {
+            return "Not available on this operating system: DXGI is Windows only.";
+        }
+#endif
+        return nullptr;
+    }
+
+    void findUnsupportedControls(LLView* view)
+    {
+        for (LLView* child : *view->getChildList())
+        {
+            if (LLUICtrl* ctrl = dynamic_cast<LLUICtrl*>(child))
+            {
+                LLControlVariable* control = ctrl->getControlVariable();
+                const char* reason = control ? unsupportedReason(control->getName()) : nullptr;
+                if (reason)
+                {
+                    const std::string tip = ctrl->getToolTip();
+                    ctrl->setToolTip(tip.empty() ? std::string(reason) : std::string(reason) + "\n\n" + tip);
+                    mUnsupported.push_back(ctrl->getHandle());
+                }
+            }
+            findUnsupportedControls(child);
+        }
+    }
+
+    void applyUnsupported()
+    {
+        for (const LLHandle<LLUICtrl>& handle : mUnsupported)
+        {
+            if (LLUICtrl* ctrl = handle.get(); ctrl && ctrl->getEnabled())
+            {
+                ctrl->setEnabled(false);
+            }
+        }
+    }
+
+    std::vector<LLHandle<LLUICtrl>> mUnsupported;
+
+    FSExperimentalIndicators mIndicators;
+    FSExperimentalDebugView mDebugView;
+
+    // Sets the listed settings (comma separated) back to their defaults. Settings that rebuild
+    // shaders when changed do so through their own listeners, and Cancel still restores the values
+    // the floater was opened with.
+    void onResetSection(const std::string& names)
+    {
+        std::vector<std::string> list;
+        boost::split(list, names, boost::is_any_of(","));
+        for (std::string name : list)
+        {
+            LLStringUtil::trim(name);
+            if (name.empty())
+            {
+                continue;
+            }
+            LLControlVariable* control = gSavedSettings.getControl(name);
+            if (!control)
+            {
+                LL_WARNS("Preferences") << "Reset to default: no setting " << name << LL_ENDL;
+                continue;
+            }
+            if (!control->isDefault())
+            {
+                control->resetToDefault(true);
+            }
+        }
+        refreshVectorComponents();
         refreshSunRaysQuality();
     }
 
@@ -1187,12 +1323,43 @@ private:
 
     LLUICtrl* mSunRaysQuality = nullptr;
 
+    // every setting a control on the tabs in PRESET_TABS is bound to (every tab but General and
+    // Logging, sub tabs included), found by walking those tabs whenever a preset is saved or loaded,
+    // so settings added to the tabs later are covered without listing them anywhere. Loading sets the
+    // settings in the file and resets every other covered setting to its default, so a preset fully
+    // defines the state. "Stock Firestorm" is the empty preset, all defaults. Built-in presets ship in
+            "experimental_performance_tab",
+            // Sections moved here from the tabs above when the Experimental tabs were sorted
+            // by subject (texture uploads; avatar performance, login, skin, hair). Their other settings,
+            // which presets never covered, are in preset_excluded_settings.
+            "experimental_textures_tab",
+            "experimental_avatar_tab"
         for (const VectorComponent& component : mVectorComponents)
         {
+        refreshVectorComponents();
         refreshSunRaysQuality();
     }
 
     // The panel's preset_optional_settings
+    std::vector<std::string> optionalPresetSettings() const
+    {
+        std::vector<std::string> list;
+        if (hasString("preset_optional_settings"))
+        {
+    {
+        LLSD kept = gSavedSettings.getLLSD("FSExperimentalPresetKept");
+        if (!kept.isMap())
+        {
+            kept = LLSD::emptyMap();
+        }
+        for (const std::string& name : optionalPresetSettings())
+        {
+            LLControlVariable* control = gSavedSettings.getControl(name);
+            if (!control)
+            {
+                continue;
+            }
+            LLStringUtil::trim(name);
     std::string formatStats() const
     {
         const FSDecodedTextureCache::Stats stats = FSDecodedTextureCache::instance().getStats();

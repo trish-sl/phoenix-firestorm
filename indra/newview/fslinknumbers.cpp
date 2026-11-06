@@ -129,6 +129,7 @@ void FSLinkNumbers::collectPrims(LLViewerObject* root, std::vector<LLViewerObjec
 // static
 bool FSLinkNumbers::canAsk(LLViewerObject* root)
 {
+    if (!root || root->isDead())
     {
         return false;
     }

@@ -43,6 +43,7 @@ class LLViewerObject;
 // region. So for the linkset being edited, the build floater asks the LSL
 // bridge for the true numbers, a batch of prims per HTTP request, and keeps
 // them per linkset until the linkset changes. Until the answer is there (or
+// with no bridge, or on OpenSim) the old
 // arrival-order guess is used.
 class FSLinkNumbers : public LLSingleton<FSLinkNumbers>
 {

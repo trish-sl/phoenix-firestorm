@@ -773,12 +773,16 @@ bool FSWeather::lyingSnow() const
     return v;
 }
 
+// Weather: snow trails, from medium quality (FSWeatherQuality)
 bool FSWeather::snowTrails() const
 {
+    return quality() >= 1;
 }
 
+// Weather: deep snow, from medium quality (FSWeatherQuality)
 bool FSWeather::deepSnow() const
 {
+    return quality() >= 1;
 }
 
 // Weather: on avatars
@@ -788,8 +792,10 @@ bool FSWeather::onAvatars() const
     return active() && v;
 }
 
+// Weather: deep snow range, by quality (FSWeatherQuality): 15 m at medium, 35 m at high
 F32 FSWeather::deepSnowRange() const
 {
+    return quality() >= 2 ? 35.f : 15.f;
 }
 
 // Weather: snowflake size, times the default, 0.5 to 3
@@ -818,8 +824,10 @@ bool FSWeather::puddleIce() const
     return v;
 }
 
+// Ripples where avatars step in puddles, from medium quality (FSWeatherQuality)
 bool FSWeather::puddleTrails() const
 {
+    return quality() >= 1;
 }
 
 bool FSWeather::splashes() const
@@ -828,8 +836,10 @@ bool FSWeather::splashes() const
     return v;
 }
 
+// Rings where rain hits water, from medium quality (FSWeatherQuality)
 bool FSWeather::rainRings() const
 {
+    return quality() >= 1;
 }
 
 // Weather: the snapshot diagnostic (fsweather.h). Main thread only.

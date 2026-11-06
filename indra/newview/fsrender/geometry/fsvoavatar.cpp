@@ -166,11 +166,13 @@ static LLTrace::BlockTimerStatHandle FTM_FS_AV_NAME_TAG("FS Avatar Name Tag");
 LLTrace::BlockTimerStatHandle FTM_FS_AV_COMPLEXITY("FS Avatar Complexity");
 LLTrace::BlockTimerStatHandle FTM_FS_AV_PREAMBLE("FS Avatar Pixel Area and Textures");
 
+// Keep own avatar loaded: your own avatar gets the detailed update (attachment moves, lip sync,
 // wind) out of view too, so nothing has to catch up the frame it comes back into view. updateCharacter
 // already poses it in full when out of view.
 void LLVOAvatar::fsKeepSelfDetailedUpdate(bool& detailed_update)
 {
     {
+        if (isSelf() && mIsBuilt)
         {
             detailed_update = true;
         }
@@ -277,10 +279,12 @@ void LLVOAvatar::fsMoveDeferredAttachments()
     mFSAttachMovesOnly = false;
 }
 
+// Keep own avatar loaded: your own small attachments follow the joints out of view too, so their
 // place in the octree is current and they aren't culled at a stale place when you come back into view
 void LLVOAvatar::fsKeepSelfAttachmentsVisible(bool& visible)
 {
     {
+        if (isSelf())
         {
             visible = true;
         }
@@ -402,6 +406,7 @@ void LLVOAvatar::fsAnimLODSkippedFrame()
     }
 }
 
+// Object motion vectors: renderImpostor()'s card, for the motion pass (fsmotionobjects.cpp)
 void LLVOAvatar::fsImpostorCard(LLVector3& centre, LLVector3& left, LLVector3& up) const
 {
     centre = getRenderPosition() + mImpostorOffset;
@@ -572,6 +577,7 @@ void LLVOAvatar::fsStopSitFollowCams()
 void LLVOAvatar::fsCloudFastRetryTimeout(F32& timeout)
 {
     static const F32 FAST_RETRY_SECONDS[] = { 15.f, 30.f, 60.f };
+    if (mCloudRetryCount < LL_ARRAY_SIZE(FAST_RETRY_SECONDS) && getHasMissingParts())
     {
         timeout = FAST_RETRY_SECONDS[mCloudRetryCount];
     }
@@ -1017,6 +1023,7 @@ void LLVOAvatar::fsUpdateImpostors()
     }
 }
 
+// Keep own avatar loaded
 //static
 bool LLVOAvatar::fsIsSelfPart(const LLViewerObject* objp)
 {

@@ -3393,6 +3393,7 @@ void LLVOAvatar::idleUpdate(LLAgent &agent, const F64 &time)
         detailed_update = updateCharacter(agent);
     }
     // </FS:Trish>
+    fsKeepSelfDetailedUpdate(detailed_update); // <FS:Trish/> Keep own avatar loaded
 
     static LLUICachedControl<bool> visualizers_in_calls("ShowVoiceVisualizersInCalls", false);
     bool voice_enabled = (visualizers_in_calls || LLVoiceClient::getInstance()->inProximalChannel()) &&
@@ -3585,6 +3586,7 @@ void LLVOAvatar::idleUpdateMisc(bool detailed_update)
     LLJoint::sNumTouches = 0;
 
     bool visible = isVisible() || mNeedsAnimUpdate;
+    fsKeepSelfAttachmentsVisible(visible); // <FS:Trish/> Keep own avatar loaded
 
     // update attachments positions
     // <FS:Trish> FSPerfParallelAvatarUpdate: a queued pose is not evaluated yet, the moves below
@@ -6432,8 +6434,9 @@ void LLVOAvatar::updateVisibility()
     }
     else
     {
-        if (mMeshValid &&
+        // <FS:Trish> Your own avatar keeps its mesh data (and its attachments stay shown) while out of view
         //if (mMeshValid &&
+        if (mMeshValid && !isSelf() &&
         // </FS:Trish>
             (isControlAvatar() || mMeshInvisibleTime.getElapsedTimeF32() > TIME_BEFORE_MESH_CLEANUP))
         {
@@ -10137,6 +10140,7 @@ void LLVOAvatar::updateRuthTimer(bool loading)
     }
 
     const F32 LOADING_TIMEOUT__SECONDS = 120.f;
+    // <FS:Trish> Re-request sooner while the shape or a body bake is still missing (cloud avatar retries)
     //if (mRuthTimer.getElapsedTimeF32() > LOADING_TIMEOUT__SECONDS)
     F32 timeout = LOADING_TIMEOUT__SECONDS;
     fsCloudFastRetryTimeout(timeout);
@@ -11515,6 +11519,7 @@ void LLVOAvatar::processAvatarAppearance( LLMessageSystem* mesgsys )
         }
         // <FS:Trish> Without a shape the avatar stays a cloud, so ask again instead of waiting
         // for the cloud timeout. Throttled, a region with no shape to give would answer the same.
+        else if (!isSelf() && visualParamWeightsAreDefault()
                  && LLFrameTimer::getTotalSeconds() - mLastEmptyAppearanceRetry > 10.0)
         {
             LL_INFOS("Avatar") << "Empty appearance for " << getID() << ", re-requesting" << LL_ENDL;

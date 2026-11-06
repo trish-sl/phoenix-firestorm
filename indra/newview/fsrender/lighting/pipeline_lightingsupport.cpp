@@ -534,6 +534,7 @@ void LLPipeline::bindReflectionProbes(LLGLSLShader& shader)
             mHeroProbeManager.mTexture->bind(channel);
             bound = true;
         }
+        FSMirrorPlanar::bind(shader, !mFSPassUniformsSet); // <FS:Trish/> Planar mirrors
     }
 
 

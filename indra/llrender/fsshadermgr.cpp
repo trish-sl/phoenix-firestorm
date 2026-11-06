@@ -74,6 +74,7 @@ void fsAddGlobalShaderDefines(GLchar** extra_code_text, GLuint& extra_code_count
     // FSRenderReverseZ: the depth convention reaches every object too (fsreversez.h)
     // Weather: FS_WEATHER too, so a program's own files (the soften, light, sky, cloud and alpha programs) see it; it is
     // a global define only, which the program files would not get otherwise
+    for (const char* name : { "RIGGED_PRECISE_MATH", "SKIN_PRECISE", "REVERSE_Z", "FS_WEATHER" })
     {
         // FS_NO_WEATHER: a copy built without the weather's code, for while there is none to show (fstiledsoften.cpp)
         if (defines && strcmp(name, "FS_WEATHER") == 0 && defines->count("FS_NO_WEATHER"))

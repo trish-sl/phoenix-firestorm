@@ -603,6 +603,7 @@ public:
     LLRenderTarget& fsLightScratch() { return mWaterDis; }
     // Optional pre-alpha depth snapshot for RLVa sphere post effect.
     LLRenderTarget              mRlvSphereDepth;
+    // Name tags through alpha: the main view's depth before alpha, given to the window for the UI
     // (name tags, floating text) so in-world alpha doesn't cut into them
     LLRenderTarget              mFSTagDepth;
     U32                         mFSTagDepthFrame = 0;

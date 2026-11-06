@@ -96,6 +96,7 @@ bool LLPipeline::getVisibleExtents(LLCamera& camera, LLVector3& min, LLVector3& 
 
 static LLTrace::BlockTimerStatHandle FTM_CULL("Object Culling");
 
+// <FS:Trish> Keep own avatar loaded: your own avatar and its world attachments are never occlusion culled by the
 // main camera, and keep their detail current while out of view. Out of the view they are not drawn; in it they
 // are drawn the frame they come into it, whatever a query from a frame or two before found.
 // The groups of the region partitions holding your avatar's bridge and its attachments' bridges, with all their
@@ -143,6 +144,7 @@ static void fs_keep_self_loaded(LLCamera& camera)
         return;
     }
     sFSKeepSelfGroups.clear();
+    if (!isAgentAvatarValid() || gAgentAvatarp->mDrawable.isNull() || gShiftFrame)
     {
         return;
     }
@@ -230,6 +232,7 @@ void LLPipeline::updateCull(LLCamera& camera, LLCullResult& result, bool hud_att
 
         camera.setUserClipPlane(plane);
     }
+    // <FS:Trish> Planar mirrors: the mirror's world view culls what is behind the mirror (its shadow
     // cameras don't, casters behind it still shadow what is in front)
     else if (LLPlane fs_mirror_plane; FSMirrorPlanar::cullPlane(fs_mirror_plane))
     {
@@ -245,6 +248,7 @@ void LLPipeline::updateCull(LLCamera& camera, LLCullResult& result, bool hud_att
 
     sCull->clear();
 
+    // <FS:Trish> Keep own avatar loaded
     if (!hud_attachments)
     {
         fs_keep_self_loaded(camera);
@@ -485,6 +489,7 @@ void LLPipeline::doOcclusion(LLCamera& camera)
             LLSpatialGroup* group = *iter;
             if (!group->isDead())
             {
+                // <FS:Trish> Keep own avatar loaded: no query for the groups holding your own avatar
                 //group->doOcclusion(&camera);
                 if (sFSKeepSelfGroups.empty() || LLViewerCamera::sCurCameraID != LLViewerCamera::CAMERA_WORLD ||
                     !std::binary_search(sFSKeepSelfGroups.begin(), sFSKeepSelfGroups.end(), (const LLSpatialGroup*)group))

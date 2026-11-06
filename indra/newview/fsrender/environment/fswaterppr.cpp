@@ -1,5 +1,6 @@
 /**
  * @file fswaterppr.cpp
+ * @brief Water PPR: pixel-projected reflections of the scene in the water plane
  *
  * $LicenseInfo:firstyear=2026&license=viewerlgpl$
  * Phoenix Firestorm Viewer Source Code
@@ -79,11 +80,13 @@ namespace
 
     bool enabled()
     {
+        return gGLManager.mGLVersion >= 4.3f && glDispatchCompute && glMemoryBarrier && glBindImageTexture &&
             glTexStorage2D;
     }
 
     std::string read_shader(const std::string& file)
     {
+        return FSShaderUtil::readShaderFile("deferred", file, "Water PPR");
     }
 
     // Once per GL context (releaseGL starts over)
@@ -107,6 +110,7 @@ namespace
             source += "#define REVERSE_Z 1\n";
         }
         source += body;
+        GLuint program = FSShaderUtil::buildComputeProgram(source, "Water PPR", "the projection");
         if (!program)
         {
             return false;
@@ -214,6 +218,7 @@ namespace FSWaterPPR
         }
         if (!ensure_images(width, height))
         {
+            LL_WARNS_ONCE("Rendering") << "Water PPR: could not allocate its images; the water marches its reflections"
                                        << LL_ENDL;
             return false;
         }

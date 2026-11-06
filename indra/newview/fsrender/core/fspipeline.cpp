@@ -39,6 +39,7 @@
 #include "fsrender/environment/fspuddleripples.h" // Weather: puddle ripples
 #include "fsrender/lighting/fssnowpass.h" // Weather: lying snow
 #include "fsrender/budget/fsvrampaging.h" // FSVRAMSupersampleGuard
+#include "fsrender/gbuffer/fstagdepth.h" // Name tags through alpha
 #include "fsrender/post/fsuicap.h" // FSRenderUICap: fs_release_ui_buffer
 #include "fsrender/geometry/fsspatialpartition.h" // fs_terrain_catch_up
 
@@ -431,6 +432,10 @@ void fs_release_gl_resources()
 void fs_release_gl_modules()
 {
     FSVBOIT::releaseGL(); // FSRenderAlphaVBOIT
+    FSWaterPPR::releaseGL(); // Water PPR
+    FSVolumetricFog::releaseGL(); // FSRenderVolumetricFog
+    FSAerialPerspective::releaseGL(); // FSRenderAerialPerspectiveLUT
+    FSSPD::releaseGL(); // FSPerfSinglePassDownsample
     FSTiledSoften::releaseGL(); // FSPerfTiledSoftenLight
     FSFogInterior::releaseGL(); // FSRenderProbeInteriorMask
 }
@@ -460,6 +465,8 @@ void LLPipeline::fsReleaseScreenBuffers()
     mFSIndirectHistoryFrame = 0;
     mRlvSphereDepth.release();
     mFSTagDepth.release();
+    FSTagDepth::release(); // Name tags through alpha: the opaque cores of alpha
+    FSLowResParticles::releaseTargets(); // FSRenderLowResParticles
 }
 
 // ---- LLPipeline::releaseSpotShadowTargets ----

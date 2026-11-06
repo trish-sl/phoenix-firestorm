@@ -372,6 +372,7 @@ vec3 pbrBaseLight(vec3 diffuseColor,
 
 GBufferInfo getGBuffer(vec2 screenpos);
 float horizonOcclusion(vec3 r, vec3 geometricNormal);
+float fsHorizonOcclusion(vec3 r, vec3 n_m, vec3 n_v, float perceptual_roughness); // <FS:Trish/> Horizon cone (deferredUtil.glsl)
 float fsMicroShadow(float nl, float ao);
 float fsGeoHorizon(vec3 geo, vec3 l); // <FS:Trish/> deferredUtil.glsl
 vec3 clampHDRRange(vec3 color);
@@ -726,6 +727,7 @@ void main()
         // returns radiance arriving through the geometry. The forward path tests against
         // vary_normal; here the geometric normal comes out of the GBuffer channel that used to
         // hold environment intensity.
+        // <FS:Trish> Horizon cone: the reflection's whole lobe, not only its axis
         //radiance *= horizonOcclusion(reflect(normalize(pos.xyz), gb.normal), gb.geoNormal);
         radiance *= fsHorizonOcclusion(reflect(normalize(pos.xyz), gb.normal), gb.normal, gb.geoNormal, perceptualRoughness);
         // </FS:Trish>

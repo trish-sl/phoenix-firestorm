@@ -1,5 +1,6 @@
 /**
  * @file fsMotionObjectsF.glsl
+ * @brief Object motion vectors: the motion of the visible surface of a moving draw.
  *
  * $LicenseInfo:firstyear=2026&license=viewerlgpl$
  * Phoenix Firestorm Viewer Source Code
@@ -52,6 +53,7 @@ in float vary_alpha;
 
 #ifdef FS_MVO_IMPOSTOR
 // An impostor card: where the picture is, at the depth the G-buffer gave it (impostorF.glsl): the card's, or with
+// Impostor depth (fs_imp_depth.w > 0) the picture's own depth put back in front of or behind the card
 uniform sampler2D diffuseMap;
 uniform sampler2D fs_impostor_depth;
 uniform vec4 fs_imp_depth;

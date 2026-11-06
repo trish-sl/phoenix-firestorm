@@ -40,6 +40,7 @@ class LLVOAvatar;
 //   RG16F, previous UV - current UV, 0..1 texture units, GL texture space (+y up), unjittered
 // (FSR 3.1's convention, see fsr3gl). Zero where there is no previous camera or after an origin shift or a
 // camera cut (FSFrameData). The camera's motion for every pixel first (fsMotionVectorsC.glsl), then moving
+// objects and avatars draw their own over it (Object motion vectors, fsmotionobjects.cpp).
 // FSRenderMotionVectorsDebug shows them as colours over the final image (fsMotionVectorsDebugC.glsl).
 // Made only while something needs them: FSR (FSRenderFSR) or the debug view (FSRenderMotionVectorsDebug); otherwise
 // nothing runs and nothing is allocated. The other temporal passes use them when present and the camera's motion when
@@ -85,6 +86,7 @@ namespace FSMotionVectors
                         const glm::mat4* modelview);
     // An avatar's impostor card, drawn into the main view's G-buffer (LLDrawPoolAvatar::renderAvatars) just now:
     // drawn again by fsmotionobjects.cpp with last frame's card, so the picture moves with the avatar and turns with
+    // the camera instead of standing still on screen. with_depth: drawn with its own depth (Impostor depth).
     void noteImpostorDraw(LLVOAvatar* avatar, bool with_depth);
 }
 

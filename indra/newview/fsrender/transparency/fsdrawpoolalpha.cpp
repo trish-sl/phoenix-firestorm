@@ -51,6 +51,7 @@
 
 #include "llenvironment.h"
 #include "fsrender/gpudriven/fsgpudrivenalpha.h" // The GPU-driven alpha pass
+#include "fsrender/gbuffer/fstagdepth.h" // Name tags through alpha: opaque alpha cores hide name tags
 #include "fsrender/transparency/fsalphacopies.h" // the rigged alpha programs' depth only and clear weather copies
 #include "fsrender/transparency/fsvboit.h" // FSRenderAlphaVBOIT
 #include "fsrender/transparency/fslowresparticles.h" // FSRenderLowResParticles
@@ -566,6 +567,9 @@ void LLDrawPoolAlpha::renderCorePrepass(bool vboit_only)
     }
     if (at_cut)
     {
+        setHairOpaqueAtCut(false); // the name tag depth below keeps the fully opaque cores only
+    }
+    // Name tags through alpha: the rigged cores once more, into the UI's copy of the depth before alpha, so a name tag
     // behind fully opaque rigged alpha (a head's BOM skin worn with an alpha layer, a solid hair cap) is hidden as
     // behind the opaque body; see-through hair still doesn't cut into it (fstagdepth.h). Before the non-rigged ones
     // below, so the scene's depth can be copied instead when it holds nothing but these cores more

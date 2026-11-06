@@ -55,9 +55,11 @@ class LLGLSLShader;
 //   render(): the grid, at the end of LLPipeline::renderGeomDeferred, one glDrawArrays of N x N x 6 vertices with
 //     no vertex buffer (fsDeepSnowV.glsl, fsDeepSnowF.glsl). Main view only: never in shadows, the roof map, cube
 //     snapshots, reflections or impostors. N + 2 x the extension cells per side (at most about 320 at high quality).
+//     With carving (high weather quality only) the grid is drawn by gFSDeepSnowCarveProgram:
 //     out to the trails' range (FSSnowTrails::range, both trail levels) its fragments carve the prints per pixel against
 //     the trail map and write their depth, and the node pass leaves the prints out there (fs_deep_carve). Ideas from
 //     i-doll's weather work (https://github.com/i-doll/phoenix-firestorm, feat/weather), done our own way.
+// Runs while weather, lying snow and deep snow (medium weather quality and up) are on, snow lies, the roof map and snow memory are valid,
 // the avatar is in the world and the G-buffer's normals are HDR (the deep snow mark needs their precision).
 // Otherwise nothing is drawn, and with a setting off nothing is allocated.
 //

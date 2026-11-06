@@ -249,6 +249,7 @@ void LLPipeline::renderSSRTrace()
 
 void LLPipeline::renderSSRWater()
 {
+    FSWaterPPR::releaseIfOff(); // <FS:Trish/> Water PPR: before the early returns, which would keep its images
     if (!RenderScreenSpaceReflections || gCubeSnapshot) return;
     if (!sReflectionProbesEnabled) return;
     if (!gSSRWaterProgram.isComplete()) return;
@@ -304,6 +305,7 @@ void LLPipeline::renderSSRWater()
     LLGLDisable blend(GL_BLEND);
 
     static_cast<LLDrawPoolWater*>(pool)->renderSSR();
+    FSWaterPPR::unbind(); // <FS:Trish/> Water PPR
 
     // Changed from GCP: no mip chain when filterSSRBuffer will write it (see fs_flush_ssr_buffer)
     //mSSRBuffer.flush();

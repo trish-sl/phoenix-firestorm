@@ -1,5 +1,6 @@
 /**
  * @file fsmirrorplanar.h
+ * @brief Planar reflections for flat mirrors (Planar mirrors)
  *
  * $LicenseInfo:firstyear=2026&license=viewerlgpl$
  * Phoenix Firestorm Viewer Source Code

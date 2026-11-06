@@ -1,5 +1,6 @@
 /**
  * @file fsMotionObjectsV.glsl
+ * @brief Object motion vectors: moving objects and avatars, where they are and where they were.
  *
  * $LicenseInfo:firstyear=2026&license=viewerlgpl$
  * Phoenix Firestorm Viewer Source Code

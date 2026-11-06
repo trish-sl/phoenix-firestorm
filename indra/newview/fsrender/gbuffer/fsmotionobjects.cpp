@@ -1,5 +1,6 @@
 /**
  * @file fsmotionobjects.cpp
+ * @brief Object motion vectors: the motion of moving objects and avatars over the camera motion.
  *
  * $LicenseInfo:firstyear=2026&license=viewerlgpl$
  * Phoenix Firestorm Viewer Source Code
@@ -325,6 +326,7 @@ namespace
 
     bool enabled()
     {
+        return FSMotionVectors::enabled();
     }
 
     // The main view's G-buffer of this frame is being drawn, before its motion pass
@@ -936,6 +938,7 @@ namespace
     // Impostor cards: the card again, each corner also where last frame's card had it (fsMotionObjectsV.glsl takes the
     // corner from the texcoord), so the picture moves with its avatar and turns with the camera. Its pixels are found
     // as the G-buffer drew them: the picture's alpha, then its depth (the card's, or the picture's own depth with
+    // Impostor depth) against the depth buffer.
     void draw_impostors(const FSMotionVectors::Matrices& mx, LLRenderTarget& gbuffer, U32 frame)
     {
         LLGLSLShader& shader = sImpostor.mShader;

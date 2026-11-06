@@ -1363,6 +1363,7 @@ void sampleProbesAmbientAndGloss(vec3 pos, vec3 norm, vec3 refDir, float lod, ve
 uniform vec4 clipPlane;
 uniform samplerCubeArray   heroProbes;
 
+// <FS:Trish> Planar mirrors (fsmirrorplanar.cpp): a flat mirror rendered as one view from the
 // reflected eye. fs_hero_planar_mat takes a world space direction to that view's x, y and w;
 // fs_hero_planar_params: x the mode (1 to 2 the planar view, with x - 1 its weight, which is below 1
 // for a mirror tiny on screen; 0 the cube; -1 neither), y the cube's mip
@@ -1421,6 +1422,7 @@ void tapHeroProbe(inout vec3 glossenv, vec3 pos, vec3 norm, float glossiness)
         return;
     }
     // </FS>
+    // <FS:Trish> Planar mirrors: the same world space direction the cube is read along, in the
     // planar view. Directions outside it (normal maps, the very edge) fade to the ordinary reflection.
 #if defined(FS_HERO_PLANAR)
     if (fs_hero_planar_params.x > 0.5)

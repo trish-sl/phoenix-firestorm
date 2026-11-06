@@ -49,6 +49,7 @@ F32 fs_avatar_ground(LLVOAvatar* avatar, const LLVector3& at_agent);
 // Collects the prints that avatars and moving objects press into the lying snow, per region, in
 // region-local metres (fsweather::PrintStore). Updated once a frame right after FSSnowMemory::update,
 // in FSViewerDisplay::renderWeatherMaps: the avatars' poses are final there (the idle update, the parallel pose workers
+// included, has finished). Runs while weather, lying snow and snow trails (medium weather quality and up) are on and snow
 // lies or falls; prints are recorded only while it lies. A teleport clears them.
 //
 // Sources: the feet of standing and walking avatars (a press when a foot sets down, a drag fill while it slides), root

@@ -58,6 +58,7 @@ extern LLGLSLShader         gFSSnowTrailProgram; // Weather: snow trails
 extern LLGLSLShader         gFSDeepSnowNodeProgram; // Weather: deep snow, the node pass
 extern LLGLSLShader         gFSDeepSnowVertProgram; // Weather: deep snow, the grid's per-node work
 extern LLGLSLShader         gFSDeepSnowProgram; // Weather: deep snow, the grid
+extern LLGLSLShader         gFSDeepSnowCarveProgram; // Weather: deep snow, the grid carving the prints per pixel (high weather quality)
 extern LLGLSLShader         gFSSnowPassProgram; // Weather: lying snow, the cover before the lighting
 extern LLGLSLShader         gFSSnowPassRainProgram; // the same with the rain's code alone, for wet ground with no snow
 extern LLGLSLShader         gFSSnowPassSnowProgram; // and with the snow's alone, for snow on dry ground

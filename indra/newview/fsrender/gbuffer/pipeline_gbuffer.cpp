@@ -431,6 +431,10 @@ void LLPipeline::renderGeomDeferred(LLCamera& camera, bool do_occlusion)
     }
 }
 
+// <FS:Trish> Name tags through alpha: the window's depth, which the UI drawn over the world tests against,
+// was the scene's after alpha. Rigged alpha writes depth for every fragment it blends (hair, layered
+// clothing, even nearly invisible parts), as does alpha below the water and the depth of field pass,
+// so name tags and floating text behind them were cut away. The depth before alpha is kept here and
 // presented instead (renderFinalize). Main view only. Taken just before the first alpha pool, after the
 // fullbright ones (fullbright prims hide tags behind them, as everything opaque does), which is also
 // where the water haze needs the depth: it reads this copy instead of making its own (doWaterHaze).
@@ -441,6 +445,7 @@ static U32 sFSSceneDepthFrame = 0;   // the gFrameCount whose scene depth nothin
 void fs_take_tag_depth(LLPipeline& pipe)
 {
     const bool soft_particles = FSSoftParticles::enabled();
+    if (pipe.mRT == &pipe.mMainRT && !gCubeSnapshot && !LLPipeline::sReflectionRender &&
         !LLPipeline::sRenderingHUDs && !LLPipeline::sImpostorRender && !pipe.isAvatarOnlyRender())
     {
         LLRenderTarget& src = pipe.mRT->deferredScreen;     // shares its depth with mRT->screen
@@ -462,6 +467,8 @@ void fs_take_tag_depth(LLPipeline& pipe)
             pipe.mRT->screen.bindTarget();
             // the water haze and the shoreline foam read this copy instead of taking their own of the same depth
             // a moment later
+            sFSTagDepthHazeFrame = LLFrameTimer::getFrameCount();
+            pipe.mFSTagDepthFrame = LLFrameTimer::getFrameCount();
             sFSSceneDepthFrame = gFrameCount;
             if (soft_particles)
             {
@@ -471,6 +478,7 @@ void fs_take_tag_depth(LLPipeline& pipe)
     }
 }
 
+// Name tags through alpha (fstagdepth.h): the alpha pools' core prepass (LLDrawPoolAlpha::renderCorePrepass) draws its
 // rigged cores once more into a copy of the tag depth. The snapshot kept every alpha out, so a name tag showed through
 // an avatar's head worn with a BOM alpha layer (its skin is then blended alpha), and through solid hair.
 namespace

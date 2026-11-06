@@ -1,5 +1,6 @@
 /**
  * @file fstagdepth.h
+ * @brief Name tags through alpha: the depth the UI over the world (name tags, floating text) tests against
  *
  * $LicenseInfo:firstyear=2026&license=viewerlgpl$
  * Phoenix Firestorm Viewer Source Code
@@ -38,6 +39,7 @@ class LLRenderTarget;
 namespace FSTagDepth
 {
     // Binds the copy (taken from mFSTagDepth at the first call of a frame) for the core prepass to draw its rigged cores
+    // into again. False when the tag depth isn't in use this frame (Name tags through alpha off, name tags off, not the
     // main view): nothing to draw then. scene_has_cores: the scene's own depth just got those same cores; when nothing
     // else has written it since mFSTagDepth was taken, it is what drawing them again would give, and is copied instead
     // (also false).

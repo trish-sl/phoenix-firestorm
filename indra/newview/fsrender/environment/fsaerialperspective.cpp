@@ -31,6 +31,9 @@
 // (bound only while it runs) and read by the haze and alpha programs on texture unit 45. Both lie outside what
 // LLRender and the shader manager hand out; the shaders name them with layout bindings, so binding them here is all
 // it takes. The raw units in use (outside LLRender's LL_NUM_TEXTURE_LAYERS), kept here as the one list:
+//   texture units: 40, 41 FSRenderAlphaVBOIT; 42, 44 the Hi-Z pyramid (fsspd.cpp); 43 FSRenderVolumetricFog's grid;
+//     45 this table; 46 Water PPR's source (and the motion vectors' compute input, during their dispatch);
+//     47 compute depth inputs during a dispatch only (water PPR, volumetric fog, screen-space shadows); 48 the probe
 //     interior roof map (fsfoginterior.cpp); 51, 52 the volumetric fog's columns and surface light; 54 the tiled
 //     soften (fstiledsoften.cpp); 57 FSPerfAlphaAmbientGrid's grid (which also takes 47 and 48 while it is filled);
 //     60 and up the probe relight (fsproberelight.cpp)

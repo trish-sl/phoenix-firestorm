@@ -1687,6 +1687,7 @@ void settings_setup_listeners()
     // <FS:Trish> Weather: the weather shaders are loaded while FSWeather::loaded() (the weather on, kept ready with
     // FSWeatherKeepReady, or held by RLV @setweather=n); FSWeatherEnabled and FSWeatherKeepReady reload them only when that changes,
     // so with them kept ready turning the weather on is instant. Rain rings add the ripples to the water shaders with
+    // ripples off (FSWaterRipples::wanted), and the rain to the ripple simulation either way, so rain rings (medium weather quality and up)
     // reloads while the weather is loaded. The lying snow links the avatar
     // capsules into the snow pass program (FSAvatarOcclusion::linked), so FSWeatherLyingSnow reloads it while the weather
     // is loaded. Puddle trails (medium weather quality and up) adds or drops the
@@ -1698,6 +1699,8 @@ void settings_setup_listeners()
         { if (FSWeather::instance().refreshLoaded()) handleSetShaderChanged(v); });
     setting_setup_signal_listener(gSavedSettings, "FSWeatherLyingSnow", [](const LLSD& v)
         { if (FSWeather::instance().loaded()) handleSetShaderChanged(v); });
+    setting_setup_signal_listener(gSavedSettings, "FSWeatherQuality", [](const LLSD& v)
+        { if (FSWeather::instance().loaded()) handleSetShaderChanged(v); }); // rain rings and puddle trails
     // </FS:Trish>
     setting_setup_signal_listener(gSavedSettings, "FSRenderColoredShadows", handleSetShaderChanged); // <FS:Trish/>
     setting_setup_signal_listener(gSavedSettings, "FSRenderCloudShadows", handleSetShaderChanged); // <FS:Trish/>

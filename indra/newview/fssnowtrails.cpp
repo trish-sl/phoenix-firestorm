@@ -260,6 +260,9 @@ F32 fs_avatar_ground(LLVOAvatar* avatar, const LLVector3& at_agent)
 
 F32 FSSnowTrails::range()
 {
+    // by quality (FSWeatherQuality): 15 m at medium, 25 m at high
+    const F32 r = FSWeather::instance().quality() >= 2 ? 25.f : 15.f;
+    return llclamp(r, RANGE_MIN_M, RANGE_MAX_M);
 }
 
 F32 FSSnowTrails::fallen(U64 region) const

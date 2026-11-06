@@ -47,6 +47,7 @@ bool sShutdown = false;
 // Under sMutex. Null once writing here is over (shutdown).
 LL::ThreadPool* pool()
 {
+    if (sShutdown)
     {
         return nullptr;
     }

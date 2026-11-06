@@ -1,5 +1,6 @@
 /**
  * @file fswaterppr.h
+ * @brief Water PPR: pixel-projected reflections of the scene in the water plane
  *
  * $LicenseInfo:firstyear=2026&license=viewerlgpl$
  * Phoenix Firestorm Viewer Source Code

@@ -2643,6 +2643,7 @@ void LLIMProcessing::requestOfflineMessages()
         return;
     }
 
+    const bool allow_periodic = fetch_interval_seconds > 0.f; // 0 turns the periodic fetch off
     const bool should_request = !sOfflineIMRequestEverSent
         || (allow_periodic && sOfflineIMRequestTimer.getElapsedTimeF32() >= fetch_interval_seconds);
 

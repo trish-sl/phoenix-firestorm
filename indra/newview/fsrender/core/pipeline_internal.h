@@ -31,6 +31,7 @@
 
 #include "pipeline.h"
 #include "fsrender/transparency/fsvboit.h" // <FS:Trish/> FSRenderAlphaVBOIT
+#include "fsrender/environment/fswaterppr.h" // <FS:Trish/> Water PPR
 #include "fsrender/environment/fsvolumetricfog.h" // <FS:Trish/> FSRenderVolumetricFog
 #include "fsrender/environment/fsaerialperspective.h" // <FS:Trish/> FSRenderAerialPerspectiveLUT
 #include "fsrender/shadows/fsscreenspaceshadows.h" // <FS:Trish/> FSRenderScreenSpaceShadows
@@ -58,6 +59,7 @@
 #include "llrender.h"
 #include "fsgputimers.h" // <FS:Trish/> FSRenderGPUTimings
 #include "fsrender/debug/fsgpuworkdiag.h" // <FS:Trish/> FSDiagnosticsGPUWork
+#include "fsrender/lighting/fsmirrorplanar.h" // <FS:Trish/> Planar mirrors
 #include "fsrender/shadows/fsshadowcacheoffenders.h" // <FS:Trish/> FSPerfShadowStaticCacheFilter, FSPerfShadowStaticCacheDemote
 #include "llstartup.h"
 #include "llwindow.h"   // swapBuffers()

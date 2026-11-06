@@ -644,6 +644,7 @@ namespace
 
 bool FSPuddleRipples::wanted()
 {
+    return FSWeather::instance().loaded() && FSWeather::instance().puddleTrails();
 }
 
 void FSPuddleRipples::loadShaders(S32 shader_level)

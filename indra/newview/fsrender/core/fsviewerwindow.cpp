@@ -49,6 +49,7 @@
 #include "llviewertexture.h"
 #include "pipeline.h"
 #include "fsrender/budget/fsdynamicresolution.h" // suspended(): a snapshot renders
+#include "fsrender/lighting/fsmirrorplanar.h" // Planar mirrors
 #include "fsrender/shadows/fsphotoshadows.h" // FSRenderPhotoShadows
 
 extern bool gCubeSnapshot; // llviewerdisplay.cpp
@@ -334,6 +335,7 @@ void FSViewerWindow::avatarsOnlyEnd(LLImageRaw* raw, LLPointer<LLImageRaw>& avat
 
 void FSViewerWindow::cubeLookDir(LLViewerCamera* camera, const FSMirrorPlanar::View* fs_planar_view, const LLVector3& look_dir, const LLVector3& look_upvec)
 {
+    // Planar mirrors
     if (fs_planar_view)
     {
         camera->lookDir(fs_planar_view->mAt, fs_planar_view->mUp);

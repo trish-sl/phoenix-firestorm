@@ -177,6 +177,7 @@ void LLPipeline::renderDeferredLighting()
 
     fs_render_skin_sss(screen_target, fs_tiles_classified); // <FS:Trish/>
 
+    // <FS:Trish> Name tags through alpha: the depth snapshot is taken in renderGeomPostDeferred now, after the
     // fullbright pools (fs_take_tag_depth)
     // </FS:Trish>
 

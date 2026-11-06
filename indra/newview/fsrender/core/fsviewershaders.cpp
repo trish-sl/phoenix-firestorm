@@ -682,6 +682,9 @@ void fsAddSkinningDefines(std::map<std::string, std::string>& attribs)
     // the programs are built again: the next setBuffer() sets every attribute up again
     LLVertexBuffer::invalidateAttributeSetup();
 
+    // Keep this choice in the global defines so shader binaries and all
+    // separately compiled skinning dependencies use the same permutation.
+    // Rigged meshes are always skinned relative to the avatar's root, with normals transformed directly.
     const bool precise_skinning = gSavedSettings.getBOOL("RenderRiggedPreciseMath") &&
         gGLManager.mGLSLVersionMajor >= 4;
     attribs["SKIN_PRECISE"] = precise_skinning ? "precise" : "";
@@ -689,6 +692,7 @@ void fsAddSkinningDefines(std::map<std::string, std::string>& attribs)
     {
         attribs["RIGGED_PRECISE_MATH"] = "1";
     }
+    LL_INFOS("ShaderLoading") << "Rigged skinning: precise math=" << precise_skinning << LL_ENDL;
 }
 
 void fsAddGlobalDefines(std::map<std::string, std::string>& attribs)
@@ -721,6 +725,7 @@ void fsAddGlobalDefines(std::map<std::string, std::string>& attribs)
     if (gSavedSettings.getBOOL("RenderMirrors"))
     {
         // Flat mirrors read a planar view (fsmirrorplanar.cpp)
+        attribs["FS_HERO_PLANAR"] = "1";
     }
 
     // Terrain anti-tiling (fsTerrainAntiTilingF.glsl): a global define because the shared
@@ -823,6 +828,7 @@ void fsAddGlobalDefines(std::map<std::string, std::string>& attribs)
     }
     FSTAAJitter::setLodBiasCompiled(fs_jitter_lod);
 
+    LLViewerShaderMgr::sRiggedLocalOrigin = true; // the skinning shaders always use the avatar's root as origin
     LLGLSLShader::sFSHeightFog = attribs.count("FS_HEIGHT_FOG") != 0;
 }
 
@@ -2014,6 +2020,8 @@ void fsLoadPostPrograms(LLViewerShaderMgr& mgr, bool success, bool use_wboit)
         }
     }
 
+    // Weather: deep snow carving (high weather quality), the grid again with the prints carved per pixel
+    // (FS_DEEP_CARVE: it writes its depth). Built with the grid whatever the weather quality;
     // optional: without it the nodes press the prints as before. Ideas from i-doll's weather work
     // (https://github.com/i-doll/phoenix-firestorm, feat/weather), done our own way.
     gFSDeepSnowCarveProgram.unload();

@@ -47,6 +47,7 @@
 #include "llvoavatar.h"
 #include "pipeline.h"
 #include "fsrender/geometry/fsskinpalettebuffer.h"
+#include "fsrender/gbuffer/fsmotionvectors.h" // Object motion vectors: impostor cards
 #include "fsavatarweather.h" // Weather
 
 // Skin SSS (FSRenderSkinSSS): which rigged batches don't mark their pixels as avatar skin. An
@@ -221,6 +222,7 @@ S32 fsAvatarShadowPass(S32 pass)
         ? LLDrawPoolAvatar::SHADOW_PASS_AVATAR_ALPHA_MASK : pass;
 }
 
+// Impostor depth: the impostor's depth buffer, on a unit past the program's own
 // (LLDrawPoolAvatar::renderAvatars)
 // static
 void LLDrawPoolAvatar::fsRenderImpostor(LLVOAvatar* avatarp)
@@ -231,6 +233,7 @@ void LLDrawPoolAvatar::fsRenderImpostor(LLVOAvatar* avatarp)
     if (sVertexProgram && sVertexProgram->getUniformLocation(s_imp_depth) >= 0)
     {
         const S32 unit = sVertexProgram->mActiveTextureChannels;
+        if (LLPipeline::sRenderDeferred && !LLPipeline::sReflectionRender && !LLPipeline::sShadowRender &&
             avatarp->mImpostor.isComplete() && avatarp->mImpostor.getDepth() && avatarp->mFSImpostorDistance > 0.f &&
             unit < llmin(gGLManager.mNumTextureImageUnits, (S32)LL_NUM_TEXTURE_LAYERS))
         {
@@ -251,6 +254,7 @@ void LLDrawPoolAvatar::fsRenderImpostor(LLVOAvatar* avatarp)
         sVertexProgram->uniform4f(s_imp_depth, 0.f, 0.f, 0.f, 0.f);
         gGL.getTexUnit(fs_depth_unit)->unbind(LLTexUnit::TT_TEXTURE);
     }
+    // Object motion vectors: the card's own motion (a no-op outside the main view's G-buffer)
     if (LLPipeline::sRenderDeferred)
     {
         FSMotionVectors::noteImpostorDraw(avatarp, fs_depth_unit >= 0);

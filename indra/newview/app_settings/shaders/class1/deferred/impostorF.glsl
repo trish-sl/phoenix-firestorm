@@ -36,6 +36,9 @@ uniform sampler2D specularMap;
 
 in vec2 vary_texcoord0;
 
+// <FS:Trish> Impostor depth: the impostor's own depth buffer puts each pixel back where the avatar's surface
+// was, in front of or behind the card (which stands at the avatar's centre), so impostors cut through railings,
+// furniture and each other where the avatars would, and SSAO, shadows and motion follow the body, not a flat card
 uniform sampler2D fs_impostor_depth;
 uniform vec4 fs_imp_depth;              // A and B of the capture's depth row (z = -B / (ndc + A)), its centre's distance, on
                                         // (w above 1: how far, in metres, a pixel may sit from the card; 4 for avatars)
@@ -81,6 +84,12 @@ void main()
         discard;
     }
 
+    // <FS:Trish> Impostor depth
+    if (fs_imp_depth.w > 0.0)
+    {
+        float d = texture(fs_impostor_depth, vary_texcoord0.xy).r;
+#ifdef REVERSE_Z
+        float ndc = d;
 #else
         float ndc = 2.0 * d - 1.0;
 #endif
