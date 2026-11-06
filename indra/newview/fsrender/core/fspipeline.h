@@ -38,6 +38,8 @@ void fs_pipeline_cleanup();
 void fs_destroy_gl();
 
 // RenderResolutionMultiplier above 1 supersamples: the scene renders larger and the
+// final present's bilinear fetch filters it down (an exact 2x2 box at 2.0). Capped at 2 and at
+// the largest texture the GPU can allocate. Returns 1 when no scaling applies.
 F32 fs_resolution_multiplier(U32 resX, U32 resY);
 
 // LLPipeline::doAllocateScreenBuffer: FSVRAMSupersampleGuard, the targets' cost per pixel once the

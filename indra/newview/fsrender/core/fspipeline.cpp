@@ -104,7 +104,22 @@ void fs_destroy_gl()
 }
 
 // RenderResolutionMultiplier above 1 supersamples: the scene renders larger and the
+// final present's bilinear fetch filters it down (an exact 2x2 box at 2.0). Capped at 2 and at
+// the largest texture the GPU can allocate. Returns 1 when no scaling applies.
 F32 fs_resolution_multiplier(U32 resX, U32 resY)
+{
+    F32 mult = LLPipeline::RenderResolutionMultiplier;
+    if (mult <= 0.f || mult == 1.f)
+    {
+        return 1.f;
+    }
+    if (mult > 1.f)
+    {
+        const U32 largest = llmax(llmax(resX, resY), 1u);
+        mult = llmax(1.f, llmin(mult, (F32)gGLManager.mGLMaxTextureSize / (F32)largest));
+    }
+    return mult;
+}
 
 // ---- LLPipeline::doAllocateScreenBuffer ----
 // FSVRAMSupersampleGuard: the supersampling cap for this allocation, and the targets' cost per pixel
