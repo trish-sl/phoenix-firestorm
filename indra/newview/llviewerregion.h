@@ -288,6 +288,9 @@ public:
 
     // Get/set named capability URLs for this region.
     void setSeedCapability(const std::string& url);
+    // <FS:Trish>
+    void refreshSeedCapabilities(const std::string& url);
+    // </FS:Trish>
     S32 getNumSeedCapRetries();
     void setCapability(const std::string& name, const std::string& url);
     void setCapabilityDebug(const std::string& name, const std::string& url);
@@ -417,6 +420,7 @@ public:
     U64 getRegionCacheHitCount() { return mRegionCacheHitCount; }
     U64 getRegionCacheMissCount() { return mRegionCacheMissCount; }
     void requestCacheMisses();
+    size_t getCacheMissCount() const { return mCacheMissList.size(); } // <FS:Trish/> lets LLWorld batch requests
     void addCacheMissFull(const U32 local_id);
     //update object cache if the object receives a full-update or terse update
     LLViewerObject* updateCacheEntry(U32 local_id, LLViewerObject* objectp);
