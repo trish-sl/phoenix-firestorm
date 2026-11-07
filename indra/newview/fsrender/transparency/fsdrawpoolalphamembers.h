@@ -33,6 +33,18 @@ private:
     // Switch the non-rigged alpha shaders between stock and WBOIT output (FSVBOIT::EOutput)
 
     // The hair split's passes (the hybrid OIT, the core prepasses). The values are the shaders' fs_hair_pass.
+    enum EHairPass
+    {
+        HAIR_OFF = 0,   // stock: one sorted, blended, depth writing pass
+        HAIR_CORE,      // coverage at or above the threshold only, blended, writes depth
+        HAIR_FRINGE,    // coverage below the threshold only, blended over the core, no depth writes
+        HAIR_DEPTH,     // depth only, every fragment the stock pass would have written
+    };
+    void setHairUniforms(F32 threshold, bool reset);
+    // FSPerfAlphaCorePrepassAtCut: the hair programs' prepass cut, the threshold (true) or fully opaque only (false)
+    void setHairOpaqueAtCut(bool at_cut);
+    void fsHairPrograms(std::vector<LLGLSLShader*>& out);   // every program setHairUniforms sets
+    EHairPass mHairPass = HAIR_OFF;
 
     // Whether the current forwardRender pass writes depth (FSPerfAlphaGlowSkip)
     bool mFSWriteDepth = false;

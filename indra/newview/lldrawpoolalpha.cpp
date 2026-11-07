@@ -302,7 +302,9 @@ void LLDrawPoolAlpha::forwardRender(bool rigged, EWBOITPhase wboit_phase)
     // </FS:Trish>
     gGL.blendFunc(mColorSFactor, mColorDFactor, mAlphaSFactor, mAlphaDFactor);
 
-    if (rigged && mType == LLDrawPool::POOL_ALPHA_POST_WATER)
+    // <FS:Trish> Two-pass rigged alpha: once, before the first pass
+    //if (rigged && mType == LLDrawPool::POOL_ALPHA_POST_WATER)
+    // </FS:Trish>
     { // draw GLTF scene to depth buffer before rigged alpha
         LL::GLTFSceneManager::instance().render(false, false);
         LL::GLTFSceneManager::instance().render(false, true);
@@ -655,6 +657,8 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
     // <FS:Trish> Program switches: a program is fully bound once per pass, the switch back after a group's glow pass
     // waits for the next draw (fsBindProgram, fsdrawpoolalpha.cpp)
     auto fs_bind_program = [&](LLGLSLShader& shader) { fsBindProgram(shader, fs_pass_programs, fs_glow_return, fs_glow_rebind); };
+                {
+                    static LLStaticHashedString fs_hair_pass("fs_hair_pass");
     LLCullResult::sg_iterator begin;
     LLCullResult::sg_iterator end;
 
@@ -891,6 +895,7 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
 
                 bool hair_split = false; // <FS:Trish/> the hair split (hybrid OIT): whether this draw is drawn as core, fringe and depth (fsHairSplit)
                 if (fsHairSplit(params, hair_split)) { continue; } // <FS:Trish/> core, fringe and depth of the split draws only (fsdrawpoolalpha.cpp)
+
                 if (params.mAvatar && !uploadMatrixPalette(params.mAvatar, params.mSkinInfo, lastAvatar, lastMeshId, lastAvatarShader, skipLastSkin))
                 {
                     continue;
@@ -929,6 +934,9 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                 // <FS:Trish> WBOIT: no glow while accumulating, the residual phase adds it
                 //if (getType() != LLDrawPool::POOL_ALPHA_PRE_WATER &&
                 // </FS:Trish>
+                    // <FS:Trish> Two-pass rigged alpha: a split draw's glow goes with its fringe pass
+                    (mHairPass == HAIR_OFF || hair_split == (mHairPass == HAIR_FRINGE)) &&
+                    // </FS:Trish>
                 {
                     if (params.mAvatar != nullptr)
                     {

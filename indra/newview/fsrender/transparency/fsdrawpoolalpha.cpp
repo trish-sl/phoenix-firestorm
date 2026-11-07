@@ -156,6 +156,14 @@ static bool sFSGlassSplit = false;
             }
         }
     }
+    {
+        return false;
+    }
+
+    LL_PROFILE_ZONE_SCOPED_CATEGORY_DRAWPOOL;
+
+    bool above_water = getType() == LLDrawPool::POOL_ALPHA_POST_WATER;
+    if (LLPipeline::sUnderWaterRender)
 
     gGL.blendFunc(LLRender::BF_SOURCE_ALPHA, LLRender::BF_ONE_MINUS_SOURCE_ALPHA, LLRender::BF_ZERO, LLRender::BF_ONE_MINUS_SOURCE_ALPHA);
     if (at_cut)
@@ -171,6 +179,8 @@ static bool sFSGlassSplit = false;
     mHairPass = pass;
 }
 
+{
+    static LLStaticHashedString fs_hair_pass("fs_hair_pass");
     for (U32 i = 0; i < LLMaterial::SHADER_COUNT; ++i)
     {
         if ((i & 0x3) == LLMaterial::DIFFUSE_ALPHA_MODE_BLEND)
@@ -183,11 +193,19 @@ static bool sFSGlassSplit = false;
     all.clear();
     for (LLGLSLShader* shader : shaders)
     {
+        LLGLSLShader* rigged = shader ? shader->mRiggedVariant : nullptr;
+        {
+            all.push_back(variant);
         }
     }
     fsGDDAlphaPrograms(all);
 
     out.clear();
+void LLDrawPoolAlpha::setHairUniforms(F32 threshold, bool reset)
+{
+    static LLStaticHashedString fs_hair_pass("fs_hair_pass");
+    static LLStaticHashedString fs_hair_cut("fs_hair_cut");
+    static LLStaticHashedString fs_hair_opaque_at_cut("fs_hair_opaque_at_cut");
 
     static std::vector<LLGLSLShader*> programs;
     fsHairPrograms(programs);
@@ -205,7 +223,16 @@ void LLDrawPoolAlpha::setHairOpaqueAtCut(bool at_cut)
     for (LLGLSLShader* variant : programs)
 
 // Hybrid order-independent transparency (FSRenderAlphaHybridOIT). Sorting by object can't
+    static LLCachedControl<F32> threshold_setting(gSavedSettings, "FSRenderHairAlphaThreshold", 0.9f);
+
     {
+        return false;
+    }
+
+    LL_PROFILE_ZONE_SCOPED_CATEGORY_DRAWPOOL;
+    {
+    setHairUniforms(threshold, false);
+
     if (vboit_only)
     {
 
@@ -220,6 +247,7 @@ void LLDrawPoolAlpha::setHairOpaqueAtCut(bool at_cut)
             forwardRender(true);
             forwardRender(false);
         }
+    setHairUniforms(threshold, true);
         forwardRender(false, WBOIT_RESIDUAL);
         if (LLDrawPoolWater::sSkipScreenCopy || getType() == LLDrawPool::POOL_ALPHA_PRE_WATER)
         {
@@ -330,6 +358,15 @@ void LLDrawPoolAlpha::fsPassDepthWrites(bool& write_depth, EWBOITPhase wboit_pha
     }
 
     // The hair split (hybrid OIT, core prepasses): the fringe tests against the cores' depth without writing its own;
+    // the depth only pass then lays down what the stock pass writes
+    if (mHairPass == HAIR_FRINGE)
+    {
+        write_depth = false;
+    }
+    else if (mHairPass == HAIR_DEPTH)
+    {
+        gGL.setColorMask(false, false);
+    }
     }
 }
 

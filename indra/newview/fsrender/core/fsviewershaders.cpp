@@ -267,7 +267,12 @@ bool make_rigged_variant_fs_hair(LLGLSLShader& shader, LLGLSLShader& riggedShade
 {
     const bool hair = fs_use_fs_hair();
     const bool hybrid = gFSAlphaHybridOITShaders;
+    if (hair)
+    {
+        shader.addPermutation("FS_HAIR", "1");
+    }
         add_fs_vboit(shader); // FSRenderAlphaVBOIT
+    bool success = make_rigged_variant(shader, riggedShader);
     FSVBOIT::noteSplatSource(riggedShader); // FSRenderAlphaVBOIT: its splat copy, with the hybrid OIT
     if (hybrid)
     {
@@ -1249,6 +1254,7 @@ void fs_add_rigged_material_permutations(LLGLSLShader& shader, U32 alpha_mode)
                 if (alpha_mode == LLMaterial::DIFFUSE_ALPHA_MODE_BLEND && fs_use_fs_hair())
                 {
                     shader.addPermutation("FS_HAIR", "1");
+                }
                     shader.addPermutation("FS_WBOIT", "1");
                     add_fs_vboit(shader); // FSRenderAlphaVBOIT
                 }

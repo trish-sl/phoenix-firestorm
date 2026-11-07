@@ -35,7 +35,16 @@ uniform int fs_wboit; // 1 while accumulating, 0 for the stock sorted output
 out vec4 frag_color;
 #endif
 
+#ifdef FS_HAIR
+// The hair split: core and fringe (LLDrawPoolAlpha::renderHybridOIT) and the core prepasses.
 // Same block in class2 alphaF, class1 fullbrightF, class3 materialF and class2 pbralphaF.
+// fs_hair_pass: 0 stock, 1 solid core only (coverage >= fs_hair_cut, writes depth),
+// 2 soft fringe only (coverage < fs_hair_cut, depth tested only), 3 depth only.
+uniform int fs_hair_pass;
+uniform float fs_hair_cut;
+// FSPerfAlphaCorePrepassAtCut: 1 while the hybrid's prepass (4) takes every core fragment, not only the fully opaque
+uniform int fs_hair_opaque_at_cut;
+#endif
 
 #if !defined(HAS_DIFFUSE_LOOKUP)
 uniform sampler2D diffuseMap;
@@ -79,9 +88,20 @@ void main()
 
 #ifdef HAS_ALPHA_MASK
     if (color.a < minimum_alpha)
+
+// <FS:Trish> FSRenderAlphaHybridOIT and FSRenderAlphaCorePrepass: the core and fringe split (fs_hair_pass 1, 2),
+// its depth pass (3) and the core prepass (4)
+#ifdef FS_HAIR
     {
         discard;
     }
+    { // depth only: the colour mask is off, skip the lighting
+        frag_color = vec4(0.0);
+        return;
+    }
+#endif
+// </FS:Trish>
+
 #endif
 
     color.rgb *= vertex_color.rgb;

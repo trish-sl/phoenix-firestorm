@@ -49,7 +49,17 @@ float blinnPhongLobe(float nh, float glossiness);
 vec3 srgb_to_linear(vec3 cs);
 vec3 linear_to_srgb(vec3 cs);
 
+#ifdef FS_HAIR
+// The hair split: core and fringe (LLDrawPoolAlpha::renderHybridOIT) and the core prepasses.
 // Same block in class2 alphaF, class1 fullbrightF, class3 materialF and class2 pbralphaF.
+// fs_hair_pass: 0 stock, 1 solid core only (coverage >= fs_hair_cut, writes depth),
+// 2 soft fringe only (coverage < fs_hair_cut, depth tested only), 3 depth only.
+uniform int fs_hair_pass;
+uniform float fs_hair_cut;
+// FSPerfAlphaCorePrepassAtCut: 1 while the hybrid's prepass (4) takes every core fragment, not only the fully opaque
+uniform int fs_hair_opaque_at_cut;
+#endif
+
 uniform mat4 modelview_matrix;
 uniform mat3 normal_matrix;
 
@@ -318,6 +328,19 @@ void main()
     float emissive = getEmissive(diffcol);
 
 #if (DIFFUSE_ALPHA_MODE == DIFFUSE_ALPHA_MODE_BLEND)
+// its depth pass (3) and the core prepass (4)
+#ifdef FS_HAIR
+    // FSRenderAlphaGlassScattering: a glass-like fragment is fringe, whatever its alpha
+    {
+        discard;
+    }
+    { // depth only: the colour mask is off, skip the lighting
+        frag_color = vec4(0.0);
+        return;
+    }
+#endif
+// </FS:Trish>
+
     //forward rendering, output lit linear color
     diffcol.rgb = srgb_to_linear(diffcol.rgb);
     spec.rgb = srgb_to_linear(spec.rgb);

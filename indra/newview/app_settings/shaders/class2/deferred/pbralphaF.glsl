@@ -66,13 +66,24 @@ out vec4 frag_color;
 
 // <FS:Trish> NaN and Inf tests that AMD keeps (it may compile isnan and isinf out)
 bool fsIsNaN(float v); bvec2 fsIsNaN(vec2 v); bvec3 fsIsNaN(vec3 v); bvec4 fsIsNaN(vec4 v); // globalF.glsl: isnan that AMD keeps
+#ifdef FS_HAIR
+// The hair split: core and fringe (LLDrawPoolAlpha::renderHybridOIT) and the core prepasses.
 // Same block in class2 alphaF, class1 fullbrightF, class3 materialF and class2 pbralphaF.
+// fs_hair_pass: 0 stock, 1 solid core only (coverage >= fs_hair_cut, writes depth),
+// 2 soft fringe only (coverage < fs_hair_cut, depth tested only), 3 depth only.
+uniform int fs_hair_pass;
+uniform float fs_hair_cut;
+// FSPerfAlphaCorePrepassAtCut: 1 while the hybrid's prepass (4) takes every core fragment, not only the fully opaque
+uniform int fs_hair_opaque_at_cut;
+#endif
 
 in vec3 vary_fragcoord;
 
-#ifdef HAS_SUN_SHADOW
+// <FS:Trish> Also for the screen position below, with or without sun shadows
+//#ifdef HAS_SUN_SHADOW
   uniform vec2 screen_res;
-#endif
+//#endif
+// </FS:Trish>
 
 in vec3 vary_position;
 
@@ -208,6 +219,19 @@ void main()
 #else
 
     vec3 col = vertex_color.rgb * basecolor.rgb;
+        frag_color = vec4(0.0);
+        return;
+    }
+    // </FS:Trish>
+    // <FS:Trish> The core prepass (4) and the VBOIT splat use the coverage only. Unless glass-like fragments
+    // count as fringe (fs_glass bit 1, which needs the roughness and metallic below), they return here, before
+    // the normal, ORM and emissive fetches. Same tests as the full path below. Uniform branch.
+#ifdef FS_GLASS_SCATTER
+    bool fs_alpha_decides = (fs_glass & 1) == 0 || fs_hair_cut > 1.0;
+#else
+        frag_color = vec4(0.0);
+        return;
+    }
 
     vec3 vNt = texture(bumpMap, normal_texcoord.xy).xyz*2.0-1.0;
     float sign = vary_sign;
@@ -267,6 +291,19 @@ void main()
 #endif
 
 // <FS:Trish> FSRenderAlphaHybridOIT and FSRenderAlphaCorePrepass: the core and fringe split (fs_hair_pass 1, 2),
+// its depth pass (3) and the core prepass (4)
+#ifdef FS_HAIR
+    // FSRenderAlphaGlassScattering: a glass-like fragment is fringe, whatever its alpha
+    {
+        discard;
+    }
+    { // depth only: the colour mask is off, skip the lighting
+        frag_color = vec4(0.0);
+        return;
+    }
+#endif
+// </FS:Trish>
+
 
     float scol = 1.0;
     vec3 sunlit;

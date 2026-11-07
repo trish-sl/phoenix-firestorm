@@ -1612,6 +1612,9 @@ bool LLViewerShaderMgr::loadShadersDeferred()
 
         shader->mShaderLevel = mShaderLevel[SHADER_DEFERRED];
         add_specular_aa(shader); // <FS:Trish/>
+        //success = make_rigged_variant(*shader, gDeferredSkinnedPBRAlphaProgram);
+        success = make_rigged_variant_fs_hair(*shader, gDeferredSkinnedPBRAlphaProgram);
+        // </FS:Trish>
         // <FS:Trish> WBOIT, after the rigged variant copied the defines: rigged alpha stays sorted
         if (use_wboit)
         {
@@ -2188,6 +2191,10 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         add_common_permutations(&gDeferredFullbrightAlphaMaskAlphaProgram);
 
         gDeferredFullbrightAlphaMaskAlphaProgram.mShaderLevel = mShaderLevel[SHADER_DEFERRED];
+        // <FS:Trish> The hair split (hybrid OIT, core prepass)
+        //success = make_rigged_variant(gDeferredFullbrightAlphaMaskAlphaProgram, gDeferredSkinnedFullbrightAlphaMaskAlphaProgram);
+        success = make_rigged_variant_fs_hair(gDeferredFullbrightAlphaMaskAlphaProgram, gDeferredSkinnedFullbrightAlphaMaskAlphaProgram);
+        // </FS:Trish>
         // <FS:Trish> WBOIT, after the rigged variant copied the defines: rigged alpha stays sorted
         if (use_wboit)
         {

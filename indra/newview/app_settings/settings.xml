@@ -26940,6 +26940,17 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>192</integer>
     </map>
+    <key>FSRenderHairAlphaThreshold</key>
+    <map>
+      <key>Comment</key>
+      <string>With FSRenderAlphaHybridOIT, FSRenderAlphaVBOIT or FSRenderAlphaPlainCorePrepass: alpha at or above which a rigged alpha fragment counts as solid core (depth sorted). Lower values sort more of each layer, but their soft edges get harder. Clamped to 0.05-1.0.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>0.9</real>
+    </map>
     <key>FSPerfProbeUpdatePriority</key>
     <map>
       <key>Comment</key>
