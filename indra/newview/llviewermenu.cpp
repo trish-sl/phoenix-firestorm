@@ -8615,6 +8615,11 @@ class LLAvatarToggleSearch : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata)
     {
+        // <FS:Trish>
+        if (gRlvHandler.hasBehaviour(RLV_BHVR_SHOWSEARCH))
+            return true;
+        // </FS:Trish>
+
         // <FS:Ansariel> Legacy search toggle
         const std::string instance_name = gSavedSettings.getBOOL("FSUseFSLegacySearch") ? "search" : "legacy_search";
 

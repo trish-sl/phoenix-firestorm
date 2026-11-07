@@ -58,6 +58,9 @@
 #include "lggcontactsets.h"
 #include "llfloaterreg.h"
 #include "llnotificationmanager.h"
+// <FS:Trish> RLVa: @showcontacts
+#include "rlvhandler.h"
+// </FS:Trish>
 
 ///----------------------------------------------------------------------------
 /// Local function declarations, constants, enums, and typedefs
@@ -849,6 +852,11 @@ static void on_avatar_name_cache_notify(const LLUUID& agent_id,
                                         bool online,
                                         LLSD payload)
 {
+    // <FS:Trish> RLVa: @showcontacts
+    if (gRlvHandler.hasBehaviour(RLV_BHVR_SHOWCONTACTS))
+        return;
+    // </FS:Trish>
+
     // Popup a notify box with online status of this agent
     // Use display name only because this user is your friend
     LLSD args;
@@ -949,6 +957,7 @@ void LLAvatarTracker::processTerminateFriendship(LLMessageSystem* msg, void**)
         LLRelationship* buddy = get_ptr_in_map(at.mBuddyInfo, id);
         if(!buddy) return;
         at.mBuddyInfo.erase(id);
+        at.mRecentOfflineTime.erase(id); // <FS:Trish/> drop any presence-guard marker
         at.addChangedMask(LLFriendObserver::REMOVE, id);
         delete buddy;
         at.notifyObservers();

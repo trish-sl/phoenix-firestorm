@@ -383,6 +383,14 @@ void LLPanelGroupNotices::onClickSendMessage(void* data)
 {
     LLPanelGroupNotices* self = (LLPanelGroupNotices*)data;
 
+    // <FS:Trish> RLVa: @sendgroupnotice blocks sending group notices
+    if (!RlvActions::canSendGroupNotice())
+    {
+        RlvUtil::notifyBlocked(RlvStringKeys::Blocked::SendGroupNotice);
+        return;
+    }
+    // </FS:Trish>
+
     if (self->mCreateSubject->getText().empty())
     {
         // Must supply a subject

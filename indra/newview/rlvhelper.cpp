@@ -158,6 +158,15 @@ RlvBehaviourDictionary::RlvBehaviourDictionary()
     addEntry(new RlvBehaviourProcessor<RLV_BHVR_SHOWNAMETAGS>("shownametags", RlvBehaviourInfo::BHVR_STRICT));
     addModifier(RLV_BHVR_SHOWNAMETAGS, RLV_MODIFIER_SHOWNAMETAGSDIST, new RlvBehaviourModifierHandler<RLV_MODIFIER_SHOWNAMETAGSDIST>("Name Tags - Visible Distance", 0.0f, true, new RlvBehaviourModifierCompMin));
     addEntry(new RlvBehaviourGenericToggleProcessor<RLV_BHVR_SHOWNEARBY, RLV_OPTION_NONE>("shownearby", RlvBehaviourInfo::BHVR_EXPERIMENTAL));
+    // <FS:Trish> RLVa: Register Firestorm-specific visibility and floater restrictions.
+    // @sendlookat=n forces the real LookAt target to be transmitted.
+    // Accept the singular spelling as an alias since it is commonly used in RLV scripts.
+    addEntry(new RlvBehaviourGenericProcessor<RLV_OPTION_NONE_OR_EXCEPTION_OR_MODIFIER>("worldsound", RLV_BHVR_WORLDSOUNDS, RlvBehaviourInfo::BHVR_SYNONYM | RlvBehaviourInfo::BHVR_STRICT));
+    addModifier(RLV_BHVR_WORLDSOUNDS, RLV_MODIFIER_WORLDSOUNDSDIST, new RlvBehaviourModifierHandler<RLV_MODIFIER_WORLDSOUNDSDIST>("World Sounds Distance", 0.0f, false, new RlvBehaviourModifierCompMin));
+    addModifier(RLV_BHVR_SOUNDOTHERS, RLV_MODIFIER_SOUNDOTHERSDIST, new RlvBehaviourModifierHandler<RLV_MODIFIER_SOUNDOTHERSDIST>("Other Avatar Sounds Distance", 0.0f, false, new RlvBehaviourModifierCompMin));
+    // @sendgroupnotice=n blocks sending group notices to any group.
+    addEntry(new RlvBehaviourGenericProcessor<RLV_OPTION_NONE>("sendgroupnotice", RLV_BHVR_SENDGROUPNOTICE, RlvBehaviourInfo::BHVR_EXTENDED));
+    // </FS:Trish>
     addEntry(new RlvBehaviourGenericToggleProcessor<RLV_BHVR_SHOWSELF, RLV_OPTION_NONE, RlvBehaviourShowSelfToggleHandler>("showself", RlvBehaviourInfo::BHVR_EXPERIMENTAL));
     addEntry(new RlvBehaviourGenericToggleProcessor<RLV_BHVR_SHOWSELFHEAD, RLV_OPTION_NONE, RlvBehaviourShowSelfToggleHandler>("showselfhead", RlvBehaviourInfo::BHVR_EXPERIMENTAL));
     addEntry(new RlvBehaviourGenericProcessor<RLV_OPTION_NONE>("showworldmap", RLV_BHVR_SHOWWORLDMAP));

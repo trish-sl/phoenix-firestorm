@@ -185,6 +185,11 @@ bool RlvActions::canPlayGestures()
     return (!gRlvHandler.hasBehaviour(RLV_BHVR_SENDGESTURE));
 }
 
+bool RlvActions::canSendGroupNotice()
+{
+    return (!gRlvHandler.hasBehaviour(RLV_BHVR_SENDGROUPNOTICE));
+}
+
 bool RlvActions::canSendChannel(int nChannel)
 {
     return
@@ -263,6 +268,100 @@ bool RlvActions::canShowNameTag(const LLVOAvatar* pAvatar)
 bool RlvActions::canShowNearbyAgents()
 {
     return !gRlvHandler.hasBehaviour(RLV_BHVR_SHOWNEARBY);
+}
+
+namespace
+{
+bool hasUnboundedSoundRestriction(ERlvBehaviour behaviour, ERlvBehaviourModifier modifier)
+{
+    const RlvBehaviourModifier* pModifier = RlvBehaviourDictionary::instance().getModifier(modifier);
+    if (!pModifier)
+        return true;
+
+    for (const auto& object_entry : gRlvHandler.getObjectMap())
+    {
+        if (object_entry.second.hasBehaviour(behaviour, false) && !pModifier->hasValue(object_entry.first))
+            return true;
+    }
+
+    return false;
+}
+
+ERlvBehaviour getAvatarSoundBehaviour(const LLUUID& idAvatar)
+{
+    return (idAvatar == gAgentID) ? RLV_BHVR_SOUNDSELF : RLV_BHVR_SOUNDOTHERS;
+}
+
+bool hasSoundSourceException(ERlvBehaviour behaviour, const LLViewerObject* pSource)
+{
+    if (!pSource)
+        return false;
+
+    if (gRlvHandler.isException(behaviour, pSource->getID()))
+        return true;
+
+    const LLViewerObject* pRoot = pSource->getRootEdit();
+    return pRoot && pRoot != pSource && gRlvHandler.isException(behaviour, pRoot->getID());
+}
+
+{
+    if (!gRlvHandler.hasBehaviour(behaviour))
+
+    // A plain @worldsounds=n/@soundothers=n remains an unrestricted block. A
+    // distance modifier only relaxes the restriction that supplied that modifier.
+    if (hasUnboundedSoundRestriction(behaviour, modifier))
+
+    const RlvBehaviourModifier* pModifier = RlvBehaviourDictionary::instance().getModifier(modifier);
+    if (!pModifier || !pModifier->hasValue() || position_global.isExactlyZero())
+
+}
+}
+
+{
+    if (!isRlvEnabled())
+
+    const ERlvBehaviour behaviour = getAvatarSoundBehaviour(idAvatar);
+}
+
+{
+    if (!isRlvEnabled() || idAvatar == gAgentID)
+
+}
+
+{
+}
+
+{
+    if (!isRlvEnabled() || !pSource)
+
+    // HUD audio is local UI/avatar audio from the user's HUD and is never covered by soundself.
+    if (pSource->isHUDAttachment())
+
+    if (pSource->isAvatar())
+
+    if (pSource->isAttachment())
+    {
+        const LLUUID idAvatar = pSource->getAvatar() ? pSource->getAvatar()->getID() : idOwner;
+
+        if (const LLVOAvatar* pAvatar = pSource->getAvatar())
+
+        // If the attachment owner is all we know, apply the avatar restriction to it.
+    }
+
+    if (gRlvHandler.hasBehaviour(RLV_BHVR_WORLDSOUNDS))
+    {
+        // Sounds from the object the user is sitting on remain audible. Compare linkset
+        // roots so child prims of the sitting object are included.
+        const LLViewerObject* pSittingObject = nullptr;
+        if (isAgentAvatarValid() && gAgentAvatarp->isSitting() && gAgentAvatarp->getParent())
+            pSittingObject = static_cast<const LLViewerObject*>(gAgentAvatarp->getParent());
+
+        if (pSittingObject && pSource->getRootEdit() == pSittingObject->getRootEdit())
+
+        if (hasSoundSourceException(RLV_BHVR_WORLDSOUNDS, pSource))
+
+    }
+
 }
 
 // Handles: @chatwhisper, @chatnormal and @chatshout

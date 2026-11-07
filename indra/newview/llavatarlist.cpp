@@ -436,7 +436,7 @@ std::string LLAvatarList::getAvatarName(LLAvatarName av_name)
 // <FS:Ansariel> Update voice volume slider on RLVa shownames restriction update
 void LLAvatarList::updateRlvRestrictions(ERlvBehaviour behavior)
 {
-    if (behavior == RLV_BHVR_SHOWNAMES)
+    if (behavior == RLV_BHVR_SHOWNAMES || behavior == RLV_BHVR_SHOWCONTACTS)
     {
         std::vector<LLPanel*> items;
         getItems(items);
@@ -449,7 +449,10 @@ void LLAvatarList::updateRlvRestrictions(ERlvBehaviour behavior)
                 continue;
             }
             // </FS:TP>
-            item->updateRlvRestrictions();
+            if (behavior == RLV_BHVR_SHOWNAMES)
+                item->updateRlvRestrictions();
+            else
+                item->setOnline(mIgnoreOnlineStatus || LLAvatarTracker::instance().isBuddyOnline(item->getAvatarId()));
         }
     }
 }

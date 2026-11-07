@@ -3239,7 +3239,10 @@ bool LLAgentCamera::setLookAt(ELookAtType target_type, LLViewerObject *object, L
     static LLCachedControl<bool> isLocalPrivate(gSavedSettings, "PrivateLocalLookAtTarget", false);
 
     // AO, set to absolutely nothing if local lookats are disabled.
-    if(isLocalPrivate)
+    // <FS:Trish> RLVa: @sendlookat forces real LookAt
+    // if(isLocalPrivate)
+    if(isLocalPrivate && !gRlvHandler.hasBehaviour(RLV_BHVR_SENDLOOKAT))
+    // </FS:Trish>
     {
             position.clearVec();
             target_type = LOOKAT_TARGET_NONE;

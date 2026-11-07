@@ -6937,6 +6937,7 @@ void LLViewerObject::setAttachedSound(const LLUUID &audio_uuid, const LLUUID& ow
         return;
     }
 
+
     // <FS:Ansariel> Asset blacklist
     FSAssetBlacklist& blacklist = FSAssetBlacklist::instance();
     if (blacklist.isBlacklisted(audio_uuid, LLAssetType::AT_SOUND))
@@ -7030,6 +7031,12 @@ void LLViewerObject::adjustAudioGain(const F32 gain)
         mAudioSourcep->setGain(mAudioGain);
     }
 }
+
+// <FS:Trish>
+void LLViewerObject::updateAudioSourceRlvRestriction()
+{
+}
+// </FS:Trish>
 
 //----------------------------------------------------------------------------
 
