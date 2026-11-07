@@ -251,12 +251,30 @@ namespace
             bool mBoost;
             F32 mSize;
             size_t mOrder; // arrival order, so equal ones keep it
+            LLPointer<LLViewerFetchedTexture> mImage;
+        };
         // Kept between frames so their storage is reused; items is emptied again before returning so it
         // holds no texture
         static std::vector<Entry> items;
         static std::unordered_map<const LLViewerFetchedTexture*, U32> still_queued;
         items.clear();
+        items.reserve(queue.size());
         still_queued.clear();
+        still_queued.reserve(queue.size());
+        while (!queue.empty())
+        {
+            LLPointer<LLViewerFetchedTexture> imagep = queue.front();
+            queue.pop();
+            U32 since = gFrameCount;
+            if (imagep.notNull())
+            {
+                auto it = s_queued_since.find(imagep.get());
+                since = it != s_queued_since.end() ? it->second : gFrameCount;
+                still_queued.emplace(imagep.get(), since);
+            }
+            const bool boost = imagep.notNull() &&
+                (imagep->getBoostLevel() > LLGLTexture::BOOST_NONE || gFrameCount - since >= AGE_PROMOTE_FRAMES);
+            const F32 size = imagep.notNull() ? imagep->getMaxVirtualSize() : -1.f;
             items.push_back({ boost, size, items.size(), imagep });
         }
         s_queued_since.swap(still_queued);
@@ -292,9 +310,30 @@ namespace
 
     // Per-frame upload bytes and time, logged every 60 seconds while any upload happened.
     void fs_record_upload_frame(S64 bytes, F32 seconds, size_t queue_left)
+    {
+        static LLFrameTimer log_timer;
+        static S64 total_bytes = 0;
+        static S64 max_frame_bytes = 0;
+        static F32 max_frame_seconds = 0.f;
+        static U32 frames = 0;
+        static U32 upload_frames = 0;
+        static size_t max_queue_left = 0;
+
+        ++frames;
+        if (bytes > 0)
+        {
+            ++upload_frames;
+            total_bytes += bytes;
+            max_frame_bytes = llmax(max_frame_bytes, bytes);
+            max_frame_seconds = llmax(max_frame_seconds, seconds);
+        }
         max_queue_left = llmax(max_queue_left, queue_left);
 
         if (log_timer.getElapsedTimeF32() < 60.f) // was 5: a large share of the log
+        {
+            return;
+        }
+        const FSTextureUpload::Stats pbo = FSTextureUpload::takeStats();
         const S64 thread_bytes = LLViewerFetchedTexture::sFSThreadUploadBytes;
         const U32 thread_uploads = LLViewerFetchedTexture::sFSThreadUploads;
         const U32 thread_skipped = LLViewerFetchedTexture::sFSThreadSkipped;
@@ -302,13 +341,33 @@ namespace
         LLViewerFetchedTexture::sFSThreadUploads = 0;
         LLViewerFetchedTexture::sFSThreadSkipped = 0;
         if (upload_frames > 0 || thread_uploads > 0 || thread_skipped > 0)
+        {
+            constexpr F64 MB = 1024.0 * 1024.0;
+            LL_INFOS("Texture") << "Texture uploads (60s): frames=" << frames
+                                << " upload_frames=" << upload_frames
+                                << " total_mb=" << (F64)total_bytes / MB
                                 << " avg_mb_per_upload_frame=" << (F64)total_bytes / MB / llmax(upload_frames, 1U)
+                                << " max_frame_mb=" << (F64)max_frame_bytes / MB
+                                << " max_frame_ms=" << max_frame_seconds * 1000.f
+                                << " max_queue_left=" << max_queue_left
+                                << " pbo=" << (FSTextureUpload::isPBOEnabled() ? 1 : 0)
+                                << " pbo_mb=" << (F64)pbo.mPBOBytes / MB
+                                << " pbo_levels=" << pbo.mPBOUploads
+                                << " pbo_ring_full=" << pbo.mRingFull
                                 << " thread_uploads=" << thread_uploads
                                 << " thread_mb=" << (F64)thread_bytes / MB
                                 << " thread_skipped=" << thread_skipped
                                 << " thread_staged=" << pbo.mStaged
                                 << " thread_stage_full=" << pbo.mStageFull
                                 << " thread_stage_waited=" << pbo.mStageWaited
+                                << LL_ENDL;
+        }
+        log_timer.reset();
+        total_bytes = 0;
+        max_frame_bytes = 0;
+        max_frame_seconds = 0.f;
+        frames = 0;
+        upload_frames = 0;
         max_queue_left = 0;
     }
 }
@@ -354,8 +413,14 @@ static size_t s_fs_create_left = 0;
 void LLViewerTextureList::fsPrepareCreateTextures(bool& fs_track_uploads)
 {
     // FSPerfTextureUploadPBO
+    static LLCachedControl<bool> fs_upload_pbo(gSavedSettings, "FSPerfTextureUploadPBO", false);
+    static LLCachedControl<bool> fs_upload_diagnostics(gSavedSettings, "TextureFetchPipelineDiagnostics", false);
     static LLCachedControl<U32> fs_upload_ring_mb(gSavedSettings, "FSPerfTextureUploadRingMB", 192);
     FSTextureUpload::setRingSizeMB(fs_upload_ring_mb);
+    FSTextureUpload::setPBOEnabled(fs_upload_pbo);
+    fs_track_uploads = fs_upload_pbo || fs_upload_diagnostics;
+    // The list is served boosted and largest on screen first, so after a teleport the destination's
+    // textures come first (cheap: the list rarely holds more than a few hundred). Sorted again only when
     // textures were added since the last frame (only this loop takes any out, so a list longer than it
     // was left has new ones), and every few frames for on-screen size changes and the age promotion.
     // A long list is sorted again for new arrivals at most every 4 frames: each sort walks all of it.
@@ -363,7 +428,10 @@ void LLViewerTextureList::fsPrepareCreateTextures(bool& fs_track_uploads)
     const U32 since_sorted = gFrameCount - s_fs_create_sorted;
     const bool grew = mCreateTextureList.size() > s_fs_create_left && (mCreateTextureList.size() <= 1024 || since_sorted >= 4);
     if (mCreateTextureList.size() > 1 && (grew || since_sorted >= 15))
+    {
+        fs_sort_create_queue(mCreateTextureList);
         s_fs_create_sorted = gFrameCount;
+    }
 }
 
 // From updateImagesCreateTextures(), after the creation loop

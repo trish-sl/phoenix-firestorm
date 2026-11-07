@@ -26896,6 +26896,17 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>0.0</real>
     </map>
+    <key>FSPerfTextureUploadPBO</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. Stream texture uploads through a persistently mapped pixel buffer ring of FSPerfTextureUploadRingMB (OpenGL 4.4) so the driver copies them asynchronously instead of inside the frame. Main thread uploads fall back to normal uploads when the ring is busy. With the render thread (FSRenderThread) the texture thread stages its uploads in the ring too, waiting up to a tenth of a second for room, and the main thread records them, so only the render thread's GL context touches the driver.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
     <key>FSPerfTextureThreadUploadRate</key>
     <map>
       <key>Comment</key>

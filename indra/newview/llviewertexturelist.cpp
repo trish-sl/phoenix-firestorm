@@ -1168,6 +1168,8 @@ F32 LLViewerTextureList::updateImagesCreateTextures(F32 max_time)
     // <FS:Trish> FSPerfTextureUploadPBO
     bool fs_track_uploads = false;
     fsPrepareCreateTextures(fs_track_uploads);
+    S64 fs_upload_bytes = 0;
+    // </FS:Trish>
     while (!mCreateTextureList.empty())
     {
         // Hold a smart pointer to keep the texture alive throughout processing,
@@ -1210,6 +1212,12 @@ F32 LLViewerTextureList::updateImagesCreateTextures(F32 max_time)
         if (!redundant_load && !unwanted_load)
         // </FS:Trish>
         {
+           // <FS:Trish> The upload log's bytes (FSPerfTextureUploadPBO, TextureFetchPipelineDiagnostics)
+           if (fs_track_uploads)
+           {
+               fs_upload_bytes += fs_estimate_upload_bytes(imagep);
+           }
+           // </FS:Trish>
            imagep->createTexture();
         }
 

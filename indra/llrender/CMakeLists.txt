@@ -17,6 +17,7 @@ set(llrender_SOURCE_FILES
     fsrendertarget.cpp # <FS:Trish/> the fork's llrendertarget.cpp code
     fsshadermgr.cpp # <FS:Trish/> the fork's llshadermgr.cpp code
     fstaajitter.cpp # <FS:Trish/> FSR camera jitter
+    fstextureupload.cpp # <FS:Trish/> FSPerfTextureUploadPBO
     fsvertexbuffer.cpp # <FS:Trish/> the fork's llvertexbuffer.cpp code
     llcubemap.cpp
     llcubemaparray.cpp
@@ -51,6 +52,7 @@ set(llrender_HEADER_FILES
     fsrendertarget.h # <FS:Trish/> the fork's llrendertarget.cpp code
     fsshadermgr.h # <FS:Trish/> the fork's llshadermgr.cpp code
     fstaajitter.h # <FS:Trish/> FSR camera jitter
+    fstextureupload.h # <FS:Trish/> FSPerfTextureUploadPBO
     fsvertexbuffer.h # <FS:Trish/> the fork's llvertexbuffer.cpp code
     fsglslshadermembers.h # <FS:Trish/> the fork's LLGLSLShader members, included inside the class
     fsimageglmembers.h # <FS:Trish/> the fork's LLImageGL members, included inside the class
