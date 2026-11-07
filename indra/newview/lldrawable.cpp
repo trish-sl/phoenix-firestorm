@@ -1524,6 +1524,14 @@ void LLSpatialBridge::setVisible(LLCamera& camera_in, std::vector<LLDrawable*>* 
         return;
     }
 
+    // <FS:Trish> Avatars only snapshot: bridges also carry ordinary moving linksets, keep only
+    // attachments and what the include options add (animesh, seats, the selection)
+    if (LLPipeline::isAvatarOnlyRender() && !LLPipeline::isAvatarOnlyObject(mDrawable->getVObj()))
+    {
+        return;
+    }
+    // </FS:Trish>
+
     // <FS:Trish> Avatars far from the camera cast no shadow, nor do their attachments (rigged
     {
         LLViewerObject* root = mDrawable->getVObj();

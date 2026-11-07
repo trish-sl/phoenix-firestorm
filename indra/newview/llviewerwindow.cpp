@@ -6387,7 +6387,12 @@ bool LLViewerWindow::rawSnapshot(LLImageRaw *raw, S32 image_width, S32 image_hei
         return false;
     }
 
+    // <FS:Trish> Avatars only snapshot. The UI and HUDs would land in the colour of every pass but
+    // not in the matte, so they stay out.
+    bool avatars_only = false;
     FSViewerWindow::avatarsOnlyRequest(avatars_only, type, show_ui, show_hud);
+    // </FS:Trish>
+
     //check if there is enough memory for the snapshot image
     if(image_width * image_height > (1 << 22)) //if snapshot image is larger than 2K by 2K
     {
@@ -6571,7 +6576,12 @@ bool LLViewerWindow::rawSnapshot(LLImageRaw *raw, S32 image_width, S32 image_hei
         return false;
     }
 
+    // <FS:Trish> Avatars only snapshot: the coverage, read back like the colour
+    LLPointer<LLImageRaw> avatar_alpha;
+    const S32 avatars_only_old_occlusion = LLPipeline::sUseOcclusion;
     FSViewerWindow::avatarsOnlyBegin(raw, avatar_alpha, avatars_only);
+    // </FS:Trish>
+
     bool high_res = scale_factor >= 2.f; // Font scaling is slow, only do so if rez is much higher
     if (high_res && show_ui)
     {
@@ -6712,6 +6722,21 @@ bool LLViewerWindow::rawSnapshot(LLImageRaw *raw, S32 image_width, S32 image_hei
                         }
                     }
                 }
+
+                // <FS:Trish> Avatars only snapshot: present the coverage the same way and read it
+                // into avatar_alpha at the same place
+                if (avatars_only)
+                {
+                    LLPipeline::setAvatarOnlyPass(LLPipeline::AVATAR_ONLY_ALPHA);
+                    gDisplaySwapBuffers = false; // or the coverage would be put on screen
+                    display(do_rebuild, scale_factor, subfield, true);
+                    LLPipeline::setAvatarOnlyPass(LLPipeline::AVATAR_ONLY_OFF);
+                    LLPipeline::sUseOcclusion = avatars_only_old_occlusion;
+
+                    {
+                    }
+                }
+                // </FS:Trish>
             }
             output_buffer_offset_x += subimage_x_offset;
             stop_glerror();
@@ -6724,6 +6749,7 @@ bool LLViewerWindow::rawSnapshot(LLImageRaw *raw, S32 image_width, S32 image_hei
     gDepthDirty = true;
 
     FSViewerWindow::avatarsOnlyEnd(raw, avatar_alpha, avatars_only, avatars_only_old_occlusion); // <FS:Trish/> Avatars only snapshot: the matte
+
     // POST SNAPSHOT
     if (!gPipeline.hasRenderDebugFeatureMask(LLPipeline::RENDER_DEBUG_FEATURE_UI))
     {
@@ -6743,7 +6769,13 @@ bool LLViewerWindow::rawSnapshot(LLImageRaw *raw, S32 image_width, S32 image_hei
 
     // Pre-pad image to number of pixels such that the line length is a multiple of 4 bytes (for BMP encoding)
     // Note: this formula depends on the number of components being 3.  Not obvious, but it's correct.
-    image_width += (image_width * 3) % 4;
+    // <FS:Trish> An avatars only snapshot is RGBA, whose rows are always a multiple of 4 bytes
+    //image_width += (image_width * 3) % 4;
+    if (raw->getComponents() == 3)
+    {
+        image_width += (image_width * 3) % 4;
+    }
+    // </FS:Trish>
 
     bool ret = true ;
     // Resize image

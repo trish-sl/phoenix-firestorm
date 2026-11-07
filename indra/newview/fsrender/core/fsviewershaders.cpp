@@ -93,6 +93,7 @@ LLGLSLShader            gFSBloomStreakProgram; // Anamorphic streaks
 LLGLSLShader            gFSDualFilterDownProgram; // FSRenderDualFilterBlur
 LLGLSLShader            gFSDualFilterUpProgram; // FSRenderDualFilterBlur
 LLGLSLShader            gFSLensEffectsProgram;
+LLGLSLShader            gFSAvatarMatteProgram;
 LLGLSLShader            gFSPointShadowAtlasProgram; // FSRenderLocalLightShadowDebug
 LLGLSLShader            gFSDynResUpscaleProgram; // Dynamic resolution
 LLGLSLShader            gFSNISUpscaleProgram; // NVIDIA Image Scaling
@@ -912,6 +913,7 @@ void fsLoadPostPrograms(LLViewerShaderMgr& mgr, bool success, bool use_wboit)
             // FSRenderDualFilterBlur: the bloom chain and the SSR mip chain
             { &gFSLensEffectsProgram,      "FS Lens Effects",       "deferred/fsLensEffectsF.glsl",      false },
             // FSRenderLensFlareHQ
+            { &gFSAvatarMatteProgram,      "FS Avatar Matte",       "deferred/fsAvatarMatteF.glsl",      false },
             { &gFSPointShadowAtlasProgram, "FS Point Shadow Atlas", "deferred/fsPointShadowAtlasF.glsl", false }, // FSRenderLocalLightShadowDebug
             { &gFSDynResUpscaleProgram,    "FS Dynamic Resolution Upscale", "deferred/fsDynResUpscaleF.glsl", false },
             // FSRenderPhotoShadows: the blend of the sun shadow over frames, and its write back

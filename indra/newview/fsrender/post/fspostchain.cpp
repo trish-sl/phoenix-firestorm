@@ -69,6 +69,10 @@ void FSPostChain::run()
     mPipe.mFSNoPost = fs_tonemap_no_post(); // bloom is skipped when tonemap won't read it
 
     // Avatars only snapshot. These passes reuse the exposure and the SSR history of the
+    // full scene render taken just before them, so the avatars are exposed and reflect as they do
+    // in the world. Effects that spread light across the frame (glow, bloom, sun rays, depth of
+    // field, anti-aliasing, lens effects, vignette) are skipped: they would smear the avatars into
+    // a background that is about to be removed.
     mAvatarPass = (mHDR && LLPipeline::isAvatarOnlyRender()) ? LLPipeline::sAvatarOnlyPass : (S32)LLPipeline::AVATAR_ONLY_OFF;
     mAvatarsOnly = mAvatarPass != LLPipeline::AVATAR_ONLY_OFF;
     if (mAvatarPass == LLPipeline::AVATAR_ONLY_ALPHA)
@@ -218,7 +222,13 @@ void FSPostChain::glowAndDepthOfField()
     if (LLPipeline::sRenderGlow && !mAvatarsOnly) // Avatars only snapshot: no glow
     {
     }
+
+    gGLViewport[0] = gViewerWindow->getWorldViewRectRaw().mLeft;
+    gGLViewport[1] = gViewerWindow->getWorldViewRectRaw().mBottom;
+    gGLViewport[2] = gViewerWindow->getWorldViewRectRaw().getWidth();
+    gGLViewport[3] = gViewerWindow->getWorldViewRectRaw().getHeight();
     glViewport(gGLViewport[0], gGLViewport[1], gGLViewport[2], gGLViewport[3]);
+
     if((LLPipeline::RenderDepthOfFieldInEditMode || !LLToolMgr::getInstance()->inBuildMode()) &&
         LLPipeline::RenderDepthOfField &&
         !gCubeSnapshot &&
@@ -303,6 +313,7 @@ void FSPostChain::finishingEffects()
 // [/RLVa:KB]
 
     // Avatars only snapshot: a vignette would darken the avatars toward the corners
+    //if (renderVignette(auxActiveBuffer, auxTargetBuffer))
     if (!mAvatarsOnly && !fs_vignette_done && pipe.renderVignette(auxActiveBuffer, auxTargetBuffer)) // FSRenderMergePostPasses: unless the lens effects did it
     {
         std::swap(auxActiveBuffer, auxTargetBuffer);
@@ -310,6 +321,7 @@ void FSPostChain::finishingEffects()
     // </FS:Beq>
     // <FS:Beq> new shader for snapshot frame helper
     // Avatars only snapshot
+    //if (renderSnapshotFrame(auxActiveBuffer, auxTargetBuffer))
     if (!mAvatarsOnly && pipe.renderSnapshotFrame(auxActiveBuffer, auxTargetBuffer))
     {
         std::swap(auxActiveBuffer, auxTargetBuffer);
@@ -366,8 +378,11 @@ void FSPostChain::present()
     // Present the screen target.
 
     // Avatars only snapshot: no dither noise, the colour has to line up with the matte
+    //gDeferredPostNoDoFNoiseProgram.bind(); // Add noise as part of final render to screen pass to avoid damaging other post effects
     LLGLSLShader& present_noise = (fs_deband_enabled() && fs_post_chain_8bit() && !FSFSR::frameActive()) ? gDeferredPostNoDoFProgram : gDeferredPostNoDoFNoiseProgram;
     LLGLSLShader& present_shader = mAvatarsOnly ? gDeferredPostNoDoFProgram : FSDynamicResolution::presentShader(present_noise, mSource);
+    present_shader.bind(); // Add noise as part of final render to screen pass to avoid damaging other post effects
+    FSDynamicResolution::setupPresent(present_shader); // Dynamic resolution
     fs_set_deband(present_shader, true);
 
     // Whatever is last in the above post processing chain should _always_ be rendered directly here.  If not, expect problems.

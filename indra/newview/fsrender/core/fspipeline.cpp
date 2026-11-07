@@ -36,6 +36,12 @@
 
 // ---- pipeline.cpp: the fork's cached settings and static members ----
 LLVector3 LLPipeline::sShadowDistanceOrigin;
+// Avatars only snapshot: include options
+bool    LLPipeline::sAvatarOnlyAnimesh = true;
+bool    LLPipeline::sAvatarOnlySitObjects = false;
+bool    LLPipeline::sAvatarOnlyParticles = false;
+bool    LLPipeline::sAvatarOnlySelectedObjects = false;
+std::set<const LLViewerObject*> LLPipeline::sAvatarOnlySelectedRoots;
 
 // FSPerfProfileLogInterval: the render passes as block timers, for the profile log's
 LLTrace::BlockTimerStatHandle FTM_FS_GBUFFER_SETUP("FS GBuffer Setup");

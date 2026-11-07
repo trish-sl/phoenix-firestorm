@@ -182,6 +182,10 @@ void LLPipeline::renderSSRTrace()
     mSSRBuffer.bindTarget();
     // Changed from GCP: The full screen trace below writes every pixel (screenSpaceReflTraceF: no discard, a colour on
 
+    LLGLDepthTest depth(GL_FALSE, GL_FALSE);
+    LLGLDisable blend(GL_BLEND);
+
+
     mScreenTriangleVB->setBuffer();
     mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
 

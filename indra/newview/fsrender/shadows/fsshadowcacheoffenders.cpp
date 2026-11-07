@@ -27,3 +27,4 @@
 #include "fsrender/shadows/fsshadowcacheoffenders.h"
 #include "llviewerobject.h"
 #include "llviewerobjectlist.h"
+        if (!root || root->isDead() || root->isAttachment() || root->isFlexible() || root->isAnimatedObject() ||

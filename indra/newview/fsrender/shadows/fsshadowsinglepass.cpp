@@ -92,6 +92,11 @@ LLGLSLShader gFSShadowSPSkinnedGLTFAlphaMaskProgram;
                 // GLTF alpha masked: the material, whose bind sets the texture, transform and cutoff
                 item.mKeys[2] = opaque ? 0 : kind == FS_SHADOW_SP_GLTF_MASK ? (uintptr_t)params->mGLTFMaterial.get() :
                                 (uintptr_t)params->mTexture.get();
+
+    gGL.matrixMode(LLRender::MM_PROJECTION);
+    gGL.pushMatrix();
+    gGL.matrixMode(LLRender::MM_MODELVIEW);
+    gGL.pushMatrix();
                 {   // grass with the minimum alpha the grass pass sets, the rest with each batch's (GLTF: its material's)
                                               kind == FS_SHADOW_SP_FULLBRIGHT_MASK ? FS_GDD_SA_FULLBRIGHT_MASK :
                                               kind == FS_SHADOW_SP_GLTF_MASK ? FS_GDD_SA_GLTF_MASK : FS_GDD_SA_TREE,

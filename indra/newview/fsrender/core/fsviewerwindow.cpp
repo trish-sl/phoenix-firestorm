@@ -140,6 +140,17 @@ void FSViewerWindow::avatarsOnlyRequest(bool& avatars_only, LLSnapshotModel::ESn
 {
     // Avatars only snapshot. The UI and HUDs would land in the colour of every pass but
     // not in the matte, so they stay out.
+    if (type == LLSnapshotModel::SNAPSHOT_TYPE_AVATARS_ALPHA)
+    {
+        avatars_only = LLPipeline::canRenderAvatarOnly();
+        if (!avatars_only)
+        {
+            LL_WARNS("Snapshot") << "Avatars only snapshot needs advanced lighting with HDR and no vision sphere, taking a plain one" << LL_ENDL;
+        }
+        type = LLSnapshotModel::SNAPSHOT_TYPE_COLOR;
+        show_ui = false;
+        show_hud = false;
+    }
 }
 
     LLViewerCamera* camera = LLViewerCamera::getInstance();
@@ -164,6 +175,20 @@ void FSViewerWindow::warnTiledSnapshot(F32 scale_factor, S32 image_width, S32 im
 void FSViewerWindow::avatarsOnlyBegin(LLImageRaw* raw, LLPointer<LLImageRaw>& avatar_alpha, bool& avatars_only)
 {
     // Avatars only snapshot: the coverage, read back like the colour
+    if (avatars_only)
+    {
+        avatar_alpha = new LLImageRaw(raw->getWidth(), raw->getHeight(), 3);
+        if (avatar_alpha->isBufferInvalid())
+        {
+            LL_WARNS("Snapshot") << "Not enough memory for an avatars only snapshot, taking a plain one" << LL_ENDL;
+            avatar_alpha = nullptr;
+            avatars_only = false;
+        }
+    }
+    if (avatars_only)
+    {
+        gPipeline.beginAvatarOnlySnapshot(); // the include options, read once for every tile
+    }
 }
 
 void FSViewerWindow::avatarsOnlyTilePasses(bool avatars_only, S32 avatars_only_old_occlusion, bool do_rebuild, F32 scale_factor, U32 subfield)

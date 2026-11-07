@@ -1714,6 +1714,10 @@ bool LLPipeline::renderLensEffects(LLRenderTarget* src, LLRenderTarget* dst)
     static LLStaticHashedString s_grain_strength("grain_strength");
     static LLStaticHashedString s_grain_size("grain_size");
     static LLStaticHashedString s_grain_seed("grain_seed");
+
+    LLGLDepthTest depth(GL_FALSE, GL_FALSE);
+    LLGLDisable blend(GL_BLEND);
+
     // FSRenderLensFlareHQ: the lights' places and strengths once for the frame, not in every pixel
     FSLensFlare::prepareLights(flare_hq && flare > 0.f, dst->getWidth(), dst->getHeight(), mExposureMap, mScreenTriangleVB);
 

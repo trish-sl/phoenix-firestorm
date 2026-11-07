@@ -38,6 +38,7 @@ extern LLGLSLShader         gFSBloomStreakProgram; // Anamorphic streaks
 extern LLGLSLShader         gFSDualFilterDownProgram; // FSRenderDualFilterBlur
 extern LLGLSLShader         gFSDualFilterUpProgram; // FSRenderDualFilterBlur
 extern LLGLSLShader         gFSLensEffectsProgram;
+extern LLGLSLShader         gFSAvatarMatteProgram;
 extern LLGLSLShader         gFSPointShadowAtlasProgram; // FSRenderLocalLightShadowDebug
 extern LLGLSLShader         gFSDynResUpscaleProgram; // Dynamic resolution
 extern LLGLSLShader         gFSNISUpscaleProgram; // NVIDIA Image Scaling

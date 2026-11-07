@@ -345,6 +345,10 @@ void LLPipeline::renderGeomShadow(LLCamera& camera)
         stop_glerror();
     }
 
+    gGLLastMatrix = NULL;
+    gGL.loadMatrix(gGLModelView);
+}
+
 
 static U32 sIndicesDrawnCount = 0;
 

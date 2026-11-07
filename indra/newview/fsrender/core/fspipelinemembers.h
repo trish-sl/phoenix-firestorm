@@ -194,7 +194,41 @@ public:
     void loadColorGradeLUT(const std::string& name);
     void releaseFSPostTargets();
 
+    // Avatars only snapshot. A snapshot renders each tile four times: the full scene (exposure,
+    // reflections, shadows and probes), the avatars over a black background, the avatars over a
+    // white one, then the coverage mask through the same final pass as the colour.
+    enum EAvatarOnlyPass : S32
+    {
+        AVATAR_ONLY_OFF = 0,
+        AVATAR_ONLY_BLACK,  // keep the linear HDR frame for the white pass to compare with
+        AVATAR_ONLY_WHITE,  // build the matte, then tone map the un-premultiplied colour
+        AVATAR_ONLY_ALPHA,  // present the coverage mask instead of the scene
+    };
+    static S32              sAvatarOnlyPass;
+    static bool             isAvatarOnlyRender();       // the main camera of an avatars only pass
+    static bool             canRenderAvatarOnly();
+    LLRenderTarget          mAvatarOnlyBlack;           // linear HDR, avatars over black
+    LLRenderTarget          mAvatarOnlyColor;           // linear HDR, un-premultiplied avatar colour
+    LLRenderTarget          mAvatarOnlyAlpha;           // coverage in rgb
+    void renderAvatarOnlyBackground();
+    bool renderAvatarOnlyMatte();
+    void presentAvatarOnlyAlpha();
+    void releaseAvatarOnlyTargets();
+
     // What an avatars only snapshot includes besides avatars and attachments, read from
+    // the settings by beginAvatarOnlySnapshot(). Options inspired by secondlife/viewer#6074 (shadoskill).
+    static bool             sAvatarOnlyAnimesh;         // FSSnapshotAvatarsOnlyAnimesh: animesh that is not worn
+    static bool             sAvatarOnlySitObjects;      // FSSnapshotAvatarsOnlySitObjects: the linksets avatars sit on
+    static bool             sAvatarOnlyParticles;       // FSSnapshotAvatarsOnlyParticles: particles scripts in attachments emit
+    static bool             sAvatarOnlySelectedObjects; // FSSnapshotAvatarsOnlySelectedObjects: the linksets in the selection
+    static std::set<const LLViewerObject*> sAvatarOnlySelectedRoots;
+    static void             setAvatarOnlyPass(S32 pass);
+    static bool             isAvatarOnlyPartition(U32 partition);           // culled by the avatars only passes
+    static bool             isAvatarOnlyObject(const LLViewerObject* root); // kept by the avatars only passes
+    void beginAvatarOnlySnapshot();
+    void endAvatarOnlySnapshot();
+    void dirtyAvatarOnlyParticles();
+    std::vector<LLPointer<LLDrawable> > mAvatarOnlyActivated; // static selected roots given a bridge for the snapshot
 
     // Weighted blended order-independent transparency (the hybrid OIT's fringe, FSRenderAlphaVBOIT). One target,
     // The frame endWBOIT last composited the main view's alpha in: mWBOITTarget's revealage (attachment 0 alpha) then

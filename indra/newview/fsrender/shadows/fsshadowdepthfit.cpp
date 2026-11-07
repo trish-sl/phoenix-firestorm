@@ -45,6 +45,9 @@
             glDeleteBuffers(1, &sMapBuffer);
         fsDrawScreenTriangle(screen_triangle);
         if (!sLevels.empty() || sPBO.isAllocated() || sHave)
+
+    LLGLDepthTest depth(GL_FALSE, GL_FALSE);
+    LLGLDisable blend(GL_BLEND);
     // target is still bound, so glReadPixels reads it. In the texture's own format (RG, float): read
     // as RGBA it needs a format conversion, which a driver may do outside the plain asynchronous copy
     // path, by waiting for the GPU to finish all the work before it (a GPU left idle shows up in the

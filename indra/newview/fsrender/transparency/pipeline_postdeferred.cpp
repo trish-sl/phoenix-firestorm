@@ -307,8 +307,12 @@ void fs_render_held_overlays(LLPipeline& pipe, bool debug_alpha)
 
     LLVertexBuffer::unbind();
     pipe.mRT->screen.bindTarget();
+
+    gGL.matrixMode(LLRender::MM_PROJECTION);
+    gGL.pushMatrix();
     gGL.loadMatrix(gGLProjection);
     gGL.matrixMode(LLRender::MM_MODELVIEW);
+    gGL.pushMatrix();
     gGLLastMatrix = NULL;
     gGL.loadMatrix(gGLModelView);
     {
@@ -401,6 +405,8 @@ bool LLPipeline::beginWBOIT(bool glass_draws)
 {
     LL_PROFILE_GPU_ZONE("wboit begin");
 
+    const U32 width = mRT->screen.getWidth();
+    const U32 height = mRT->screen.getHeight();
     if (!mRT->deferredScreen.getDepth())
     {
         return false;
@@ -479,6 +485,8 @@ bool LLPipeline::fsCopyGlassScene()
 {
     LL_PROFILE_GPU_ZONE("glass scene copy");
 
+    const U32 width = mRT->screen.getWidth();
+    const U32 height = mRT->screen.getHeight();
     {
     }
 
