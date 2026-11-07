@@ -79,6 +79,10 @@ vec3 srgb_to_linear(vec3 c);
 
 uniform vec4 waterPlane;
 
+#ifdef FS_WATER_CAUSTICS
+float fsWaterCaustics(vec3 pos, vec3 norm, vec3 light_dir, vec4 water_plane);
+#endif
+
 uniform int cube_snapshot;
 
 uniform float sky_hdr_scale;
@@ -206,6 +210,29 @@ void main()
         toward_sun *= toward_sun;
         toward_sun *= toward_sun;
         // </FS:Trish>
+        {
+            vec3 fs_albedo = is_pbr ? baseColor.rgb * (1.0 - spec.b) : srgb_to_linear(baseColor.rgb) * (1.0 - baseColor.a);
+#ifdef FS_WATER_CAUSTICS
+    // Sunlight focused by the waves onto surfaces under the water, on the diffuse albedo and
+    // under the same sun shadow (fsCausticsF.glsl). Taken before the branches below modify scol.
+    vec3 fs_caustics = vec3(0);
+    // <FS:Trish> Not under a full sun shadow, where the pattern would be multiplied by 0
+    //if (needs_atmos)
+    if (needs_atmos && scol > 0.0)
+    // </FS:Trish>
+    {
+        // <FS:Trish> The albedo only where the pattern is not 0, which is everywhere above the
+        // water: the legacy albedo's sRGB decode was taken on every lit pixel to be multiplied by 0
+        float fs_caustic = fsWaterCaustics(pos.xyz, gb.normal, light_dir, waterPlane);
+        if (fs_caustic != 0.0)
+        {
+            vec3 fs_albedo = is_pbr ? baseColor.rgb * (1.0 - spec.b) : srgb_to_linear(baseColor.rgb) * (1.0 - baseColor.a);
+            fs_caustics = fs_caustic * scol * sunlit_linear * fs_albedo;
+        }
+        // </FS:Trish>
+    }
+#endif
+
     vec3  radiance  = vec3(0);
 
     if (GET_GBUFFER_FLAG(gb.gbufferFlag, GBUFFER_FLAG_HAS_PBR))
@@ -335,6 +362,10 @@ void main()
             applyLegacyEnv(color, legacyenv, spec, pos.xyz, gb.normal, envIntensity);
         }
    }
+
+#ifdef FS_WATER_CAUSTICS
+    color.rgb += fs_caustics;
+#endif
 
     //color.r = classic_mode > 0 ? 1.0 : 0.0;
     float final_scale = 1;

@@ -457,6 +457,13 @@ glm::vec2 fs_agent_origin_wrapped()
 }
 
 void fs_bind_water_caustics(LLGLSLShader& shader)
+{
+    static LLCachedControl<bool> enabled(gSavedSettings, "FSRenderWaterCaustics", false);
+    static LLCachedControl<F32> strength(gSavedSettings, "FSRenderWaterCausticsStrength", 1.f);
+    static LLCachedControl<F32> scale(gSavedSettings, "FSRenderWaterCausticsScale", 1.5f);
+    static LLCachedControl<F32> speed(gSavedSettings, "FSRenderWaterCausticsSpeed", 1.f);
+    static LLStaticHashedString s_params("fs_caustic_params");
+    static LLStaticHashedString s_inv_view_name("fs_caustic_inv_view");
 
     if (!enabled || shader.getUniformLocation(s_params) < 0)
     {
