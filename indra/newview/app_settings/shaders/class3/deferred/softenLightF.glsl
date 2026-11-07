@@ -121,6 +121,8 @@ vec3 pbrBaseLight(vec3 diffuseColor,
 
 GBufferInfo getGBuffer(vec2 screenpos);
 float horizonOcclusion(vec3 r, vec3 geometricNormal);
+float fsMicroShadow(float nl, float ao);
+float fsGeoHorizon(vec3 geo, vec3 l); // <FS:Trish/> deferredUtil.glsl
 vec3 clampHDRRange(vec3 color);
 
 void adjustIrradiance(inout vec3 irradiance, float ambocc)
