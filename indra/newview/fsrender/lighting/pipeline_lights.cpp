@@ -191,6 +191,10 @@ void LLPipeline::calcNearbyLights(LLCamera& camera)
         // Rescan the nearby lights after a move of a hundredth of the draw distance (2 m at least), not
         // every half metre
         const F32 fs_move_limit = llmax(2.f, max_dist * 0.01f);
+        const bool full_scan = !throttle_rescan
+            || now - last_scan_time >= 0.1f
+            || now < last_scan_time
+            || dist_vec_squared(cam_pos, last_scan_pos) > fs_move_limit * fs_move_limit
             || max_dist != last_scan_max_dist
             || sLightSetSerial != last_scan_light_serial
             || sRenderAttachedLights != last_scan_attached;
