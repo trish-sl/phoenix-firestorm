@@ -156,6 +156,59 @@ static bool sFSGlassSplit = false;
             }
         }
     }
+// Only draws this pool will draw on screen count, since the answer costs a full screen copy with mips: inside the
+// hybrid OIT the near groups only (the far ones were drawn sorted already, without the copy), and for a region cell
+// a face that could be glass in the view (fs_glass_face_in_view).
+
+// Whether a face of this region cell that could be one of its glass-like draws is in the view. The cell was culled as
+// a whole and can span much of a region while its only glass is one small window out of sight. The draws don't name
+// their faces (alpha batches are distance sorted, which clears LLFace::mDrawInfo), so every face with a material of
+// its own counts, by its extents: every glass-like draw has one (GLTF or legacy), so a glass face in the view is
+// always found. A cell's drawables are static, their face extents in agent space like the camera. A face without
+// usable extents counts as in the view.
+static bool fs_glass_face_in_view(LLSpatialGroup* group, LLCamera& camera)
+{
+    for (LLSpatialGroup::element_iter it = group->getDataBegin(); it != group->getDataEnd(); ++it)
+    {
+        LLDrawable* drawable = (LLDrawable*)(*it)->getDrawable();
+        if (!drawable || drawable->isDead() || drawable->isState(LLDrawable::FORCE_INVISIBLE))
+        {
+            continue;
+        }
+        const S32 faces = drawable->getNumFaces();
+        for (S32 f = 0; f < faces; ++f)
+        {
+            const LLFace* face = drawable->getFace(f);
+            const LLTextureEntry* te = face ? face->getTextureEntry() : nullptr;
+            if (!te || (!te->getGLTFRenderMaterial() && !te->getMaterialParamsPtr()))
+            {
+                continue;
+            }
+            const LLVector4a* ext = face->mExtents;
+            for (S32 k = 0; k < 3; ++k)
+            {
+                const F32 lo = ext[0][k];
+                const F32 hi = ext[1][k];
+                if (!llfinite(lo) || !llfinite(hi) || lo > hi)
+                {
+                    return true;
+                }
+            }
+            LLVector4a center;
+            center.setAdd(ext[0], ext[1]);
+            center.mul(0.5f);
+            LLVector4a radius;
+            radius.setSub(ext[1], ext[0]);
+            radius.mul(0.5f);
+            if (camera.AABBInFrustumNoFarClip(center, radius) > 0)
+            {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
     {
         return false;
     }
@@ -164,6 +217,55 @@ static bool sFSGlassSplit = false;
 
     bool above_water = getType() == LLDrawPool::POOL_ALPHA_POST_WATER;
     if (LLPipeline::sUnderWaterRender)
+    // FSRenderAlphaHybridOITDistance: the same distance test renderAlpha applies to the near groups
+    LLViewerCamera* camera = LLViewerCamera::getInstance();
+    const bool near_only = mFSHybridOIT && mFSDistanceSplit == FS_SPLIT_NEAR;
+    LLVector4a cam;
+    cam.load3(camera->getOrigin().mV);
+
+    auto glass_like = [](const LLDrawInfo& params)
+    {
+        if (params.mAvatar.notNull() ||
+            params.mBlendFuncSrc != LLRender::BF_SOURCE_ALPHA || params.mBlendFuncDst != LLRender::BF_ONE_MINUS_SOURCE_ALPHA)
+        {
+            return false;
+        }
+        const LLFetchedGLTFMaterial* gltf = params.mGLTFMaterial.get();
+        if (gltf && gltf->mAlphaMode == LLGLTFMaterial::ALPHA_MODE_BLEND)
+        {
+            const S32 orm = LLGLTFMaterial::GLTF_TEXTURE_INFO_METALLIC_ROUGHNESS;
+            const bool orm_tex = gltf->mMetallicRoughnessTexture.notNull() || gltf->mLocalBakeTextures[orm].notNull() ||
+                gltf->mTextureId[orm].notNull();
+            return (orm_tex || gltf->mRoughnessFactor < 0.85f) && (orm_tex || gltf->mMetallicFactor < 0.5f);
+        }
+        if (params.mMaterial.notNull() && (params.mShaderMask & 0x3) == LLMaterial::DIFFUSE_ALPHA_MODE_BLEND)
+        {
+            return params.mEnvIntensity > 0.02f || params.mSpecColor.mV[VALPHA] > 0.35f;
+        }
+        return false;
+    };
+
+        if (near_only)
+        {
+            LLVector4a closest;
+            closest.setMax(ext[0], cam);
+            closest.setMin(closest, ext[1]);
+            LLVector4a delta;
+            delta.setSub(closest, cam);
+            if (delta.getLength3().getF32() > mFSSplitDistance)
+            {
+                continue;
+            }
+        }
+        bool group_glass = false;
+            if (info.notNull() && glass_like(*info))
+                group_glass = true;
+                break;
+        // a bridge (an attachment, a moving linkset) is one object, culled by its own box already
+        if (group_glass && (bridge || fs_glass_face_in_view(group, *camera)))
+        {
+            return true;
+        }
 
     gGL.blendFunc(LLRender::BF_SOURCE_ALPHA, LLRender::BF_ONE_MINUS_SOURCE_ALPHA, LLRender::BF_ZERO, LLRender::BF_ONE_MINUS_SOURCE_ALPHA);
     if (at_cut)

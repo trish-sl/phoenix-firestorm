@@ -10,6 +10,7 @@
  * $/LicenseInfo$
  */
 
+#include <cmath>
         gPipeline.mScreenTriangleVB->setBuffer();
         gPipeline.mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
     LLGLDepthTest depth(GL_FALSE, GL_FALSE);

@@ -33,6 +33,13 @@
 #include "lldrawpoolwater.h"
 
 #include "llagent.h"
+#include "llenvironment.h"
+#include "llframetimer.h"
+#include "llgl.h"
+#include "llglslshader.h"
+#include "llrender.h"
+#include "llrendertarget.h"
+#include "llsettingssky.h"
 #include "fsrender/environment/fswaterripples.h" // FSRenderWaterRipples
 #include "fsrender/environment/fsshoreswells.h" // FSRenderShoreSwells
 

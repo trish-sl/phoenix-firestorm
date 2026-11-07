@@ -96,6 +96,8 @@ void LLPipeline::renderDeferredLighting()
     // </FS:Trish>
 
     // <FS:Trish> Weather: the ground layer, drawn from the finished G-buffer before any lighting pass binds its
+    // </FS:Trish>
+
     FSLightingFrame f; // <FS:Trish/> render-architecture 1c: what the stages below share
     F32& light_scale = f.light_scale;
     light_scale = 1.f;

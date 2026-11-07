@@ -1396,6 +1396,53 @@ static void fs_upload_shading_occlusion(LLGLSLShader& shader)
 }
 
 // Exponential height fog (FSRenderHeightFog, fsHeightFogF.glsl). Every value is a
+// uniform, so dragging a spinner does not rebuild the shaders; only the switch itself does. Reaches
+// the haze program through LLPipeline::bindDeferredShader and the forward alpha programs through
+// updateShaderUniforms. Conventions follow the sun rays: density per meter (optionally following
+// the sky's haze, sqrt, half to twice), anisotropy 0-0.95, falloff per meter of height.
+static void fs_upload_height_fog_uniforms(LLGLSLShader& shader)
+{
+    if (!LLGLSLShader::sGlobalDefines.count("FS_HEIGHT_FOG"))
+    {
+        return;
+    }
+
+    static LLCachedControl<F32> falloff(gSavedSettings, "FSRenderHeightFogFalloff", 0.02f);
+    static LLCachedControl<F32> base_height(gSavedSettings, "FSRenderHeightFogBaseHeight", 0.f);
+    static LLCachedControl<bool> base_absolute(gSavedSettings, "FSRenderHeightFogBaseAbsolute", false);
+    static LLCachedControl<F32> max_opacity(gSavedSettings, "FSRenderHeightFogMaxOpacity", 0.85f);
+    static LLCachedControl<F32> anisotropy(gSavedSettings, "FSRenderHeightFogAnisotropy", 0.6f);
+    static LLCachedControl<bool> sky_color(gSavedSettings, "FSRenderHeightFogSkyColor", true);
+    static LLCachedControl<LLColor3> tint(gSavedSettings, "FSRenderHeightFogTint", LLColor3::white);
+    static LLCachedControl<bool> sky_haze(gSavedSettings, "FSRenderHeightFogSkyHaze", true);
+    static LLStaticHashedString sHeightFog("fs_height_fog");
+    static LLStaticHashedString sHeightFogColor("fs_height_fog_color");
+    static LLStaticHashedString sHeightFogScatter("fs_height_fog_scatter");
+
+    LLEnvironment& environment = LLEnvironment::instance();
+
+    F32 fog_density = llclamp((F32)density, 0.f, 0.1f);
+    LLSettingsSky::ptr_t psky = environment.getCurrentSky();
+    if (sky_haze && psky)
+    {
+        fog_density *= llclamp(sqrtf(llmax(psky->getHazeDensity(), 0.f) / 0.7f), 0.5f, 2.f);
+    }
+
+    // The shader measures heights from the water (waterPlane)
+    F32 base = llclamp((F32)base_height, -4096.f, 8192.f);
+    if (base_absolute)
+    {
+        base -= environment.getWaterHeight();
+    }
+
+    const LLColor3 tint_color = tint;
+    const LLColor3 tint_linear = linearColor3(tint_color);
+    const F32 sky_dist = llmax(LLViewerCamera::getInstance()->getFar(), 64.f);
+
+    shader.uniform4f(sHeightFog, fog_density, llclamp((F32)falloff, 0.f, 1.f), base, llclamp((F32)max_opacity, 0.f, 1.f));
+    shader.uniform4f(sHeightFogColor, tint_linear.mV[VRED], tint_linear.mV[VGREEN], tint_linear.mV[VBLUE], sky_color ? 1.f : 0.f);
+    shader.uniform2f(sHeightFogScatter, llclamp((F32)anisotropy, 0.f, 0.95f), sky_dist);
+}
 
 // Setting values the shared shader objects read as uniforms rather than global
 // defines, so that changing one does not change every program's binary cache key. Called from
@@ -1415,6 +1462,8 @@ void LLViewerShaderMgr::uploadValueUniforms(LLGLSLShader& shader)
     shader.uniform1f(sSpecularExponent, (F32)ll_round((F32)specular_exponent * 10.f) / 10.f);
     shader.uniform1f(sTriplanarFactor, (F32)ll_round((F32)triplanar_factor * 100.f) / 100.f);
     fs_upload_shading_occlusion(shader);
+
+    fs_upload_height_fog_uniforms(shader);
 
 // The shadow, GPU-driven and other programs outside mShaderList only take the value
 

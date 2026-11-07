@@ -52,3 +52,8 @@
                                           { FSFrameHooks::reads(FSFrameResource::MOTION, FSGPU::SAMPLED_READ),
                                             FSFrameHooks::readsWrites(FSFrameResource::DEBUG_VIEW, FSGPU::PIXEL_TRANSFER, FSGPU::IMAGE_WRITE),
                                             FSFrameHooks::writes(FSFrameResource::POST_TARGET, FSGPU::PIXEL_TRANSFER) });
+        // and an object pass every frame for nothing.
+        // The settings are read rather than FSFSR::frameActive(): that goes false for a snapshot frame, and turning
+        // the vectors off for one frame frees their target and programs only to make them again the next.
+        static LLCachedControl<bool> debug(gSavedSettings, "FSRenderMotionVectorsDebug", false);
+        return FSFSR::wanted() || debug;

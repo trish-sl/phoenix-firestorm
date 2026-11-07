@@ -10,3 +10,15 @@
  * $/LicenseInfo$
  */
 
+// Batched deferred spotlights without a shadow: one instance per light, drawn as an oriented box
+// around the part of its sphere in front of the projector's near plane
+// faces of six vertices: -X, +X, -Y, +Y, -Z, +Z, mapped onto the light's box (vec4s 10-13).
+#define FS_SPOT_VEC4_PER_LIGHT 14
+    // [8] proj_origin, proj_ambiance, [9] proj_focus, proj_lod, proj_ambient_lod,
+    vec3 box_center = fs_spot_data[k + 10].xyz;
+    vec3 box_x = fs_spot_data[k + 11].xyz;
+    vec3 box_y = fs_spot_data[k + 12].xyz;
+    vec3 box_z = fs_spot_data[k + 13].xyz;
+
+        int face = gl_VertexID / 6;
+        int axis = face / 2;

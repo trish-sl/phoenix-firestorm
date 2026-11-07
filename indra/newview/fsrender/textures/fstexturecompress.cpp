@@ -69,6 +69,8 @@
                     y += bh;
                 }
             // no end(): each level's barrier is above, before its copy; the pass unbinds and restores as it goes out of scope
+        // only when there is work: an idle frame spends no zone of the frame's budget on it
+        LL_PROFILE_GPU_ZONE("texture compress");
                                         &process, &process_active,
                                         { FSFrameHooks::readsWrites(FSFrameResource::TEXTURES, FSGPU::SAMPLED_READ,
                                                                     FSGPU::TEXTURE_TRANSFER) });

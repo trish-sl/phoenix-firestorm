@@ -57,6 +57,8 @@ static LLGLSLShader* moon_shader  = NULL;
 
 static float sStarTime;
 
+    LLEnvironment& environment = LLEnvironment::instance();
+    LLSettingsSky::ptr_t psky = environment.getCurrentSky();
 LLDrawPoolWLSky::LLDrawPoolWLSky(void) :
     LLDrawPool(POOL_WL_SKY)
 {

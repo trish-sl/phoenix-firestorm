@@ -180,6 +180,14 @@ vec3 pbrCalcPointLightOrSpotLight(vec3 diffuseColor, vec3 specularColor,
 vec3 fsPbrMultiscatterComp(vec3 specularColor, float perceptualRoughness, vec3 n, vec3 v);
 // </FS:Trish>
 
+// <FS:Trish> FSRenderAlphaFroxelLighting: the cheap tier's sun shadow and local lights from the froxel grid
+#if defined(FS_VOLUMETRIC_FOG) && defined(FS_HEIGHT_FOG)
+bool fsFroxelSurfaceLight(vec3 pos, out vec4 light); // fsHeightFogF.glsl
+#endif
+// The punctual lights' Lambert term for the grid's lights, which come without a direction: their scale, the
+// diffuse BRDF's 1 / pi and about the average N.L over the side of a surface that faces them (0.5)
+const float FS_FROXEL_LOCAL_PBR = PUNCTUAL_LIGHT_SCALE * 0.5 / 3.14159265;
+// </FS:Trish>
 
 void main()
 {
@@ -304,6 +312,23 @@ void main()
 #endif
 // </FS:Trish>
 
+    {
+        fs_vboit_t = fsVBOITTransmittance();
+        fs_cheap = fs_cheap || fs_vboit_t < fsVBOITCheapBelow();
+    }
+#endif
+    // </FS:Trish>
+    // <FS:Trish> FSRenderAlphaFroxelLighting: the cheap tier within the froxel grid's range takes the sun's
+    // visibility (a) and the local lights' irradiance (rgb) from it
+    vec4 fs_froxel = vec4(0.0, 0.0, 0.0, 1.0);
+    bool fs_froxel_lit = false;
+#if defined(FS_VOLUMETRIC_FOG) && defined(FS_HEIGHT_FOG)
+    if (fs_cheap)
+    {
+        fs_froxel_lit = fsFroxelSurfaceLight(pos.xyz, fs_froxel);
+    }
+#endif
+    // </FS:Trish>
 
     float scol = 1.0;
     vec3 sunlit;
@@ -323,6 +348,11 @@ void main()
 #ifdef HAS_SUN_SHADOW
     // <FS:Trish> pbrBaseLight multiplies scol by N.L (clamped to 0), so it doesn't matter facing away from the light
     //scol = sampleDirectionalShadow(pos.xyz, norm.xyz, frag);
+    if (fs_froxel_lit)
+    {
+        scol = fs_froxel.a;     // the grid's sun visibility (FSRenderAlphaFroxelLighting)
+    }
+    else if (dot(norm.xyz, light_dir) > 0.0)
     {
     }
     // </FS:Trish>
@@ -356,18 +386,30 @@ void main()
     vec3 light = vec3(0);
 
     // Punctual lights
-#define LIGHT_LOOP(i) light += pbrCalcPointLightOrSpotLight(diffuseColor, specularColor, perceptualRoughness, metallic, norm.xyz, pos.xyz, v, light_position[i].xyz, light_direction[i].xyz, light_diffuse[i].rgb, light_deferred_attenuation[i].x, light_deferred_attenuation[i].y, light_attenuation[i].z, light_attenuation[i].w);
-
 // <FS:Trish> A slot without a light (black, see LLPipeline::setupHWLights) adds exactly nothing:
 // skip it. The test is on a uniform, so every fragment takes the same branch.
 //#define LIGHT_LOOP(i) light += pbrCalcPointLightOrSpotLight(diffuseColor, specularColor, perceptualRoughness, metallic, norm.xyz, pos.xyz, v, light_position[i].xyz, light_direction[i].xyz, light_diffuse[i].rgb, light_deferred_attenuation[i].x, light_deferred_attenuation[i].y, light_attenuation[i].z, light_attenuation[i].w);
 // The pixel's multiple-scattering factor (FSRenderMultiscatter) once, not a LUT fetch per slot
 //#define LIGHT_LOOP(i) if (any(notEqual(light_diffuse[i], vec3(0.0)))) { light += pbrCalcPointLightOrSpotLight(diffuseColor, specularColor, perceptualRoughness, metallic, norm.xyz, pos.xyz, v, light_position[i].xyz, light_direction[i].xyz, light_diffuse[i].rgb, light_deferred_attenuation[i].x, light_deferred_attenuation[i].y, light_attenuation[i].z, light_attenuation[i].w); }
     vec3 fs_ms_comp = fsPbrMultiscatterComp(specularColor, perceptualRoughness, norm.xyz, v);
+
+    // <FS:Trish> FSRenderAlphaFroxelLighting: the grid's local light (diffuse only) in place of the loop
+    //LIGHT_LOOP(1)
+    //LIGHT_LOOP(2)
+    //LIGHT_LOOP(3)
+    //LIGHT_LOOP(4)
+    if (fs_froxel_lit)
+    {
+        light = diffuseColor * fs_froxel.rgb * FS_FROXEL_LOCAL_PBR;
+    }
+    else
+    {
     LIGHT_LOOP(1)
     LIGHT_LOOP(2)
     LIGHT_LOOP(3)
     LIGHT_LOOP(4)
+    }
+    // </FS:Trish>
     LIGHT_LOOP(5)
     LIGHT_LOOP(6)
     LIGHT_LOOP(7)

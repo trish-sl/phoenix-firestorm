@@ -37,3 +37,5 @@ bool FSClusteredLights::begin(const glm::mat4& modelview, const glm::mat4& proje
     mTileLists = !mProbe && scatterWanted();
     fsDrawScreenTriangle(screen_tri);
         fsDrawScreenTriangle(screen_tri);
+    LLEnvironment& environment = LLEnvironment::instance();
+    LLSettingsSky::ptr_t psky = environment.getCurrentSky();

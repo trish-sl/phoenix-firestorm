@@ -128,6 +128,7 @@ void prepare_alpha_shader(LLGLSLShader* shader, bool deferredEnvironment, F32 wa
         shader->uniform1f(waterSign, water_sign);
         shader->uniform4fv(LLShaderMgr::WATER_WATERPLANE, 1, LLDrawPoolAlpha::sWaterPlane.mV);
     }
+    FSFogInterior::uploadUniforms(*shader); // <FS:Trish/> height fog kept out of the rooms around the main camera
 
     if (LLPipeline::sImpostorRender)
     {
@@ -210,6 +211,16 @@ void LLDrawPoolAlpha::renderPostDeferred(S32 pass)
     LLGLSLShader::unbind();
 
     fsBeginLowResParticles(); // <FS:Trish/> FSRenderLowResParticles
+    // The pre-water pool always takes the sorted passes, without the hybrid OIT or the WBOIT accumulation. What it
+    // draws is cut at the water plane (waterSign) and seen through the water fog, where the layering those fix
+    // barely shows, yet they cost it a voxel splat and integration, the WBOIT clears, a second glass copy with mips
+    // and a composite. The sorted passes still write the depth the water fog needs (forwardRender), and nothing
+    // after reads what the OIT passes leave: beginWBOIT clears its targets and takes the glass copy again for the
+    // post-water pool, and the voxel grid's warp is built at the frame's first splat and its integration leaves the
+    // grid cleared.
+    const bool fs_sorted_only = getType() == LLDrawPool::POOL_ALPHA_PRE_WATER;
+    //if (!renderHybridOIT())
+    if (fs_sorted_only || !renderHybridOIT())
     if (!LLPipeline::sRenderingHUDs)
     {
         // first pass, render rigged objects only and render to depth buffer
@@ -224,6 +235,7 @@ void LLDrawPoolAlpha::renderPostDeferred(S32 pass)
     // HUDs and impostors take the stock path (canUseWBOIT).
     //// second pass, regular forward alpha rendering
     //forwardRender();
+    if (!fs_sorted_only && gPipeline.canUseWBOIT() && renderOITAccumulation(false))
     {
 
         forwardRender(false, WBOIT_RESIDUAL);

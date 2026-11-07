@@ -198,6 +198,14 @@ vec3 calcLegacyPointLightDiffuse(vec3 diffuse,
                     vec3 lp, vec3 ld, vec3 lightColor,
                     float lightSize, float falloff, float is_pointlight);
 
+// <FS:Trish> FSRenderAlphaFroxelLighting: the cheap tier's sun shadow and local lights from the froxel grid
+#if defined(FS_VOLUMETRIC_FOG) && defined(FS_HEIGHT_FOG)
+bool fsFroxelSurfaceLight(vec3 pos, out vec4 light); // fsHeightFogF.glsl
+#endif
+// The legacy lights' N.L for the grid's lights, which come without a direction: about the average over the side
+// of a surface that faces them
+const float FS_FROXEL_LOCAL_NL = 0.5;
+// </FS:Trish>
 
 void main()
 {
@@ -288,11 +296,27 @@ void main()
 #endif
 // </FS:Trish>
 
+    // <FS:Trish> FSRenderAlphaFroxelLighting: the cheap tier within the froxel grid's range takes the sun's
+    // visibility (a) and the local lights' irradiance (rgb) from it
+    vec4 fs_froxel = vec4(0.0, 0.0, 0.0, 1.0);
+    bool fs_froxel_lit = false;
+#if defined(FS_VOLUMETRIC_FOG) && defined(FS_HEIGHT_FOG)
+    if (fs_cheap)
+    {
+        fs_froxel_lit = fsFroxelSurfaceLight(pos.xyz, fs_froxel);
+    }
+#endif
+    // </FS:Trish>
     // After the alpha tests rather than ahead of them, so a fragment they reject does not pay
     // for the PCF taps. The shadow maps carry no mips, so nothing here depends on derivatives.
 #ifdef HAS_SUN_SHADOW
     // <FS:Trish> shadow only enters as min(clamp(N.L), shadow), which is 0 facing away from the light
     //shadow = sampleDirectionalShadow(pos.xyz, norm.xyz, frag);
+    if (fs_froxel_lit)
+    {
+        shadow = fs_froxel.a;   // the grid's sun visibility (FSRenderAlphaFroxelLighting)
+    }
+    else if (dot(norm.xyz, light_dir.xyz) > 0.0)
     {
     }
     // </FS:Trish>
@@ -352,10 +376,24 @@ void main()
 // alpha path already takes them. light_attenuation.z stays: it is the is-omni flag.
    // <FS:Trish> A slot without a light (black, see LLPipeline::setupHWLights) adds exactly nothing:
    // skip it. The test is on a uniform, so every fragment takes the same branch.
+
+    // <FS:Trish> FSRenderAlphaFroxelLighting: the grid's local light in place of the loop
+    //LIGHT_LOOP(1)
+    //LIGHT_LOOP(2)
+    //LIGHT_LOOP(3)
+    //LIGHT_LOOP(4)
+    if (fs_froxel_lit)
+    {
+        light.rgb = diffuse_linear.rgb * fs_froxel.rgb * FS_FROXEL_LOCAL_NL;
+    }
+    else
+    {
     LIGHT_LOOP(1)
     LIGHT_LOOP(2)
     LIGHT_LOOP(3)
     LIGHT_LOOP(4)
+    }
+    // </FS:Trish>
     LIGHT_LOOP(5)
     LIGHT_LOOP(6)
     LIGHT_LOOP(7)

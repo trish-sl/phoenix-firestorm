@@ -62,6 +62,8 @@ public:
                                           S32 dstX1, S32 dstY1, U32 mask, U32 filter);
 
     // The same with the depth texture too, for two unbound targets allocated alike (size, formats, mip
+    // levels). False, and nothing swapped, when they differ or either is bound.
+    bool fsSwapWithDepth(LLRenderTarget& other);
 
 protected:
     U32 mFSDepthFormat = 0; // FSRenderReverseZ: mDepth's internal format (float or 24 bit)

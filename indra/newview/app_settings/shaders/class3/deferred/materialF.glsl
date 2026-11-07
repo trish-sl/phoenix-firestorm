@@ -87,6 +87,14 @@ out vec4 frag_color;
 
 #ifdef HAS_SUN_SHADOW
 float sampleDirectionalShadow(vec3 pos, vec3 norm, vec2 pos_screen);
+// <FS:Trish> FSRenderAlphaFroxelLighting: the cheap tier's sun shadow and local lights from the froxel grid
+#if defined(FS_VOLUMETRIC_FOG) && defined(FS_HEIGHT_FOG)
+bool fsFroxelSurfaceLight(vec3 pos, out vec4 light); // fsHeightFogF.glsl
+#endif
+// The legacy lights' N.L for the grid's lights, which come without a direction: about the average over the side
+// of a surface that faces them
+const float FS_FROXEL_LOCAL_NL = 0.5;
+// </FS:Trish>
 #endif
 
 void sampleReflectionProbesLegacy(inout vec3 ambenv, inout vec3 glossenv, inout vec3 legacyenv,
@@ -348,6 +356,17 @@ void main()
 
     vec3 pos = vary_position;
 
+#endif
+    // FSRenderAlphaFroxelLighting: within the froxel grid's range the cheap tier takes the sun's visibility (a)
+    // and the local lights' irradiance (rgb) from it
+    vec4 fs_froxel = vec4(0.0, 0.0, 0.0, 1.0);
+    bool fs_froxel_lit = false;
+#if defined(FS_VOLUMETRIC_FOG) && defined(FS_HEIGHT_FOG)
+    if (fs_cheap)
+    {
+        fs_froxel_lit = fsFroxelSurfaceLight(pos, fs_froxel);
+    }
+#endif
     float shadow = getShadow(pos, norm);
 
     vec4 diffuse = diffcol;
@@ -439,10 +458,24 @@ void main()
 
 #define LIGHT_LOOP(i) light.rgb += calcPointLightOrSpotLight(light_diffuse[i].rgb, npos, diffuse.rgb, spec, pos.xyz, norm.xyz, light_position[i], light_direction[i].xyz, light_attenuation[i].x, light_attenuation[i].y, light_attenuation[i].z, glare, light_attenuation[i].w );
 
+
+    // <FS:Trish> FSRenderAlphaFroxelLighting: the grid's local light (diffuse only) in place of the loop
+    //LIGHT_LOOP(1)
+    //    LIGHT_LOOP(2)
+    //    LIGHT_LOOP(3)
+    //    LIGHT_LOOP(4)
+    if (fs_froxel_lit)
+    {
+        light.rgb = diffuse.rgb * fs_froxel.rgb * FS_FROXEL_LOCAL_NL;
+    }
+    else
+    {
     LIGHT_LOOP(1)
         LIGHT_LOOP(2)
         LIGHT_LOOP(3)
         LIGHT_LOOP(4)
+    }
+    // </FS:Trish>
         LIGHT_LOOP(5)
         LIGHT_LOOP(6)
         LIGHT_LOOP(7)

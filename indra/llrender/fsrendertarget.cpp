@@ -165,6 +165,23 @@ void LLRenderTarget::copyContentsToFramebuffer(LLRenderTarget& source, S32 srcX0
 }
 
 // swapFBORefs for targets with a depth texture: the depth is attached to the framebuffer, so it moves
+// with it. Checked rather than asserted, so a caller can fall back to copying when the two don't match.
+bool LLRenderTarget::fsSwapWithDepth(LLRenderTarget& other)
+{
+    if (!mFBO || !other.mFBO || !mDepth || !other.mDepth ||
+        sCurFBO == mFBO || sCurFBO == other.mFBO || isBoundInStack() || other.isBoundInStack() ||
+        mResX != other.mResX || mResY != other.mResY || mInternalFormat != other.mInternalFormat ||
+        mTex.size() != other.mTex.size() || mUseDepth != other.mUseDepth || mFSDepthFormat != other.mFSDepthFormat ||
+        mGenerateMipMaps != other.mGenerateMipMaps || mMipLevels != other.mMipLevels || mUsage != other.mUsage)
+    {
+        return false;
+    }
+    std::swap(mFBO, other.mFBO);
+    std::swap(mTex, other.mTex);
+    std::swap(mDepth, other.mDepth);
+    std::swap(mFSAllocFailed, other.mFSAllocFailed);
+    return true;
+}
 
 // LLRenderTarget::resize(): the depth texture again at the new size
 void LLRenderTarget::fsResizeDepth(U32 internal_type, S32 pix_diff)

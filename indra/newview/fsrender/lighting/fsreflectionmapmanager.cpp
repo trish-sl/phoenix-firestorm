@@ -860,6 +860,8 @@ void LLReflectionMapManager::applyProbeShaderUniforms()
     if (LLGLSLShader* shader = LLGLSLShader::sCurBoundShaderPtr)
     {
         static LLStaticHashedString sSHDering("fs_probe_sh_dering");
+        // FSRenderProbeInteriorMask: the roof map and its uniforms (fsfoginterior.cpp)
+        FSFogInterior::uploadProbeInteriorMask(*shader);
     }
     static LLCachedControl<F32> blend_smooth(gSavedSettings, "FSRenderProbeBlendSmooth", 0.f);
     const F32 smooth = llclamp((F32)blend_smooth, 0.f, 1.f);

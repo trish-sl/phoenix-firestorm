@@ -217,6 +217,8 @@ bool fs_alpha_sort_order_unchanged(LLSpatialGroup* group, const LLCamera& camera
     };
     std::vector<FaceOrder> faces;
 
+    for (LLSpatialGroup::element_iter it = group->getDataBegin(); it != group->getDataEnd(); ++it)
+    {
         LLDrawable* drawablep = (LLDrawable*)(*it)->getDrawable();
         if (!drawablep || drawablep->isDead())
         {

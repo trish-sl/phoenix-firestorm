@@ -29,6 +29,9 @@
 
 #include "fsrender/core/fsframedata.h"
 
+#include "llrender.h"
+#include "llrendertarget.h"
+#include "llviewercamera.h"
 #include "llviewerdisplay.h"    // gTeleportDisplay
 #include "llviewerwindow.h"
 #include "pipeline.h"

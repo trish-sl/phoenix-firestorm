@@ -218,6 +218,7 @@ public:
     ProbeShadowCache mProbeShadowCache;
 
     // FSRenderVolumetricFog: the drawables of the local lights near the camera (mNearbyLights), nearest first
+    void fsGetNearbyLights(std::vector<LLDrawable*>& out) const;
 
     const LLDrawable::ordered_drawable_set_t& getLights() const { return mLights; } // probe light signatures
 
@@ -226,6 +227,8 @@ public:
     static bool             isShadowCasterTooSmall(LLSpatialGroup* group, F32 min_size);
 
     // The scene before the post-water alpha pass, colour and depth together, for the
+    // screen-space reflections. copyScreenSpaceReflections swaps it with mSceneMap at the end of
+    // the frame (copies it when they don't match), and only it: never the finished scene.
     LLRenderTarget          mFSSSRStage;
     U32                     mFSSSRStageFrame = 0;
     U32                     mFSSceneMapFrame = 0;   // frame whose scene mSceneMap holds, 0 when not known (SSGI's bounce)
