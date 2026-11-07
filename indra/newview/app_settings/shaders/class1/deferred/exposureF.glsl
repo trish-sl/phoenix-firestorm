@@ -37,6 +37,13 @@ uniform vec2 noiseVec;
 
 uniform vec4 dynamic_exposure_params;
 uniform vec4 dynamic_exposure_params2;
+// x speed multiplier adapting to a brighter scene, y to a darker one, z centre weight (0 = the
+uniform vec4 fs_exposure_params;
+
+// <FS:Trish> NaN and Inf tests that AMD keeps (it may compile isnan and isinf out)
+bool fsIsNaN(float v); bvec2 fsIsNaN(vec2 v); bvec3 fsIsNaN(vec3 v); bvec4 fsIsNaN(vec4 v); // globalF.glsl: isnan that AMD keeps
+bool fsIsInf(float v); bvec2 fsIsInf(vec2 v); bvec3 fsIsInf(vec3 v); bvec4 fsIsInf(vec4 v); // globalF.glsl: isinf that AMD keeps
+// </FS:Trish>
 
 float lum(vec3 col)
 {
@@ -49,6 +56,13 @@ void main()
     vec2 tc = vec2(0.5,0.5);
 
     float L = textureLod(emissiveRect, tc, 8).r;
+    if (fs_exposure_params.z > 0.0)
+    {
+        // Centre weighted metering: the middle of the 256 square luminance map, from the
+        // centre sample of the 8x8 and 4x4 levels (the middle quarter and half of it)
+        float centre = 0.5 * (textureLod(emissiveRect, tc, 5).r + textureLod(emissiveRect, tc, 6).r);
+        L = mix(L, centre, clamp(fs_exposure_params.z, 0.0, 1.0));
+    }
     float max_L = dynamic_exposure_params.x;
     L = clamp(L, 0.0, max_L);
     L /= max_L;
@@ -59,6 +73,8 @@ void main()
 
     float speed = -log(dynamic_exposure_params.w) / dynamic_exposure_params2.w;
     s = mix(prev, s, 1 - exp(-speed * dt));
+    // A brighter scene lowers the exposure scale, a darker one raises it
+    speed *= s < prev ? fs_exposure_params.x : fs_exposure_params.y;
 #endif
 
     frag_color = max(vec4(s, s, s, dt), vec4(0.0));
