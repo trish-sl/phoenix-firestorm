@@ -182,6 +182,17 @@ void fs_add_shadow_slope_bias(LLGLSLShader& shader)
 
 // Cloud shadows: an extra term of the deferred sun shadow, in
 void add_sun_shadow_extras(LLGLSLShader& shader)
+{
+    static LLCachedControl<bool> cloud_shadows(gSavedSettings, "FSRenderCloudShadows", false);
+    {
+        return; // the light map's sun channel is only read with sun shadows on
+    }
+    shader.mShaderFiles.push_back(make_pair("deferred/fsShadowExtrasF.glsl", GL_FRAGMENT_SHADER));
+    if (cloud_shadows)
+    {
+        shader.addPermutation("FS_CLOUD_SHADOWS", "1");
+    }
+}
 
 // Half-resolution GTAO (FSRenderGTAOHalfRes): builds the pass that evaluates GTAO
 
