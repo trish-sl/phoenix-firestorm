@@ -199,7 +199,18 @@ void add_sun_shadow_extras(LLGLSLShader& shader)
 // Half-resolution GTAO (FSRenderGTAOHalfRes): builds the pass that evaluates GTAO
 
 // Specular AA: the tunable roughness filter (fsSpecularAAF.glsl) for the G-buffer
+// writers. Strength and threshold are uniforms, uploaded in updateShaderUniforms. Call before
+// make_rigged_variant so the skinned copy gets the define and the file too.
 void add_specular_aa(LLGLSLShader* shader)
+{
+    static LLCachedControl<bool> enabled(gSavedSettings, "FSRenderSpecularAA", false);
+
+    if (enabled)
+    {
+        shader->addPermutation("FS_SPECULAR_AA", "1");
+        shader->mShaderFiles.push_back(make_pair("deferred/fsSpecularAAF.glsl", GL_FRAGMENT_SHADER));
+    }
+}
 
 // Terrain anti-tiling (FSRenderTerrainAntiTiling): 0 off, 1 macro variation, 2 hex tiling
 void add_terrain_anti_tiling(LLGLSLShader* shader)
@@ -1156,6 +1167,18 @@ void fsLoadSSRAndOnDemandPrograms(LLViewerShaderMgr& mgr, bool success)
 void fsUpdateShaderUniforms(LLGLSLShader* shader)
 {
     // Specular AA strength and threshold. LLEnvironment marks every listed program and
+    // its rigged variant dirty each frame, so a slider change reaches the next bind without a
+    // shader rebuild.
+    {
+        static LLCachedControl<F32> strength(gSavedSettings, "FSRenderSpecularAAStrength", 0.25f);
+        static LLCachedControl<F32> threshold(gSavedSettings, "FSRenderSpecularAAThreshold", 0.18f);
+        static LLCachedControl<F32> normal_strength(gSavedSettings, "FSRenderSpecularAANormalStrength", 1.f);
+        static LLStaticHashedString sVariance("fs_specular_aa_variance");
+        static LLStaticHashedString sNormal("fs_specular_aa_normal");
+        static LLStaticHashedString sThreshold("fs_specular_aa_threshold");
+        shader->uniform1f(sVariance, llclamp((F32)strength, 0.f, 1.f));
+        shader->uniform1f(sThreshold, llclamp((F32)threshold, 0.f, 1.f));
+        shader->uniform1f(sNormal, llclamp((F32)normal_strength, 0.f, 1.f));
     }
 
     LLViewerShaderMgr::uploadValueUniforms(*shader);

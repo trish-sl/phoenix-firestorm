@@ -1384,6 +1384,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         gDeferredBumpProgram.mShaderFiles.push_back(make_pair("deferred/bumpF.glsl", GL_FRAGMENT_SHADER));
         gDeferredBumpProgram.mShaderLevel = mShaderLevel[SHADER_DEFERRED];
         add_common_permutations(&gDeferredBumpProgram);
+        add_specular_aa(&gDeferredBumpProgram); // <FS:Trish/>
         success = make_rigged_variant(gDeferredBumpProgram, gDeferredSkinnedBumpProgram);
         success = success && gDeferredBumpProgram.createShader();
         llassert(success);
@@ -1450,6 +1451,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
             }
 
             add_common_permutations(&gDeferredMaterialProgram[i]);
+            add_specular_aa(&gDeferredMaterialProgram[i]); // <FS:Trish/>
 
             gDeferredMaterialProgram[i].mFeatures.hasSrgb = true;
             gDeferredMaterialProgram[i].mFeatures.calculatesAtmospherics = true;
@@ -1497,6 +1499,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         gDeferredPBROpaqueProgram.clearPermutations();
 
         add_common_permutations(&gDeferredPBROpaqueProgram);
+        add_specular_aa(&gDeferredPBROpaqueProgram); // <FS:Trish/>
 
         success = make_rigged_variant(gDeferredPBROpaqueProgram, gDeferredSkinnedPBROpaqueProgram);
         if (success)
@@ -1608,6 +1611,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         }
 
         shader->mShaderLevel = mShaderLevel[SHADER_DEFERRED];
+        add_specular_aa(shader); // <FS:Trish/>
         // <FS:Trish> WBOIT, after the rigged variant copied the defines: rigged alpha stays sorted
         if (use_wboit)
         {
@@ -1702,6 +1706,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
             // </FS:Trish>
 
             add_common_permutations(shader);
+            add_specular_aa(shader); // <FS:Trish/>
 
             success = success && shader->createShader();
             llassert(success);
@@ -3768,6 +3773,7 @@ std::string LLViewerShaderMgr::getShaderDirPrefix(void)
 void LLViewerShaderMgr::updateShaderUniforms(LLGLSLShader * shader)
 {
     LLEnvironment::instance().updateShaderUniforms(shader);
+
     fsUpdateShaderUniforms(shader); // <FS:Trish/>
 }
 
