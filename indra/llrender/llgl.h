@@ -103,6 +103,7 @@ public:
     bool mHasTransformFeedback = false;
     bool mHasAnisotropic = false;
     bool mHasParallelShaderCompile = false; // <FS:Trish/> GL_KHR/ARB_parallel_shader_compile
+    bool mHasNVRepresentativeFragmentTest = false; // <FS:Trish/> GL_NV_representative_fragment_test (FSPerfRepresentativeFragmentTest)
 
     // Vendor-specific extensions
     bool mHasAMDAssociations = false;
