@@ -71,8 +71,10 @@ void LLPipeline::bindShadowMaps(LLGLSLShader& shader)
     bindColoredShadowMaps(shader); // <FS:Trish/> coloured shadows, only programs that sample them
 }
 
+// as stored depth. fsSunDepthValues0 and fsSunDepthValues1 get the same depth textures as shadowMap0 and shadowMap1, on
 {
     {
+        const S32 uniform = LLShaderMgr::FS_SUN_DEPTH_VALUES0 + cascade;
         {
         }
         {
@@ -127,6 +129,10 @@ static void fs_bind_skin_lighting(LLGLSLShader& shader)
     static LLCachedControl<F32> warm(gSavedSettings, "FSRenderSkinWarmShadowStrength", 0.5f);
     static LLCachedControl<F32> radius(gSavedSettings, "FSRenderSkinSSSRadius", 1.5f);
     static LLCachedControl<F32> tint(gSavedSettings, "FSRenderSkinSSSTint", 1.0f);
+    static LLStaticHashedString s_tone_match("sss_tone_match");
+    static LLStaticHashedString s_radius("sss_radius");
+    static LLStaticHashedString s_tint("sss_tint");
+    static LLStaticHashedString s_translucency("sss_translucency");
     static LLCachedControl<bool> bakes_only(gSavedSettings, "FSRenderSkinBakesOnly", true);
     static LLStaticHashedString s_bakes_only("fs_skin_bakes_only");
     const F32 values[10] = {
@@ -758,8 +764,16 @@ void fs_unbind_sun_shadow_extras(LLGLSLShader& shader)
 // sharp; irradiance above what diffuse light can reach is held out of the blur, so highlights
 // stay crisp (see fsSkinSSSF.glsl). Avatar pixels carry a biased g-buffer flag while the setting
 // is on (see LLShaderMgr::loadShaderFile); a skin-tone weight on the albedo keeps it off most
+// and before alpha, with the screen target bound, and leaves it bound.
+// FSRenderSkinSSSTranslucency adds sunlight transmitted through thin backlit skin in the
 
 void fs_render_skin_sss(LLRenderTarget* screen, bool tiled)
+{
+    static LLCachedControl<bool> enabled(gSavedSettings, "FSRenderSkinSSS", false);
+    static LLCachedControl<F32> strength(gSavedSettings, "FSRenderSkinSSSStrength", 1.0f);
+    static LLCachedControl<F32> radius(gSavedSettings, "FSRenderSkinSSSRadius", 1.5f);
+    static LLCachedControl<F32> tint(gSavedSettings, "FSRenderSkinSSSTint", 1.0f);
+    static LLCachedControl<F32> tone_match(gSavedSettings, "FSRenderSkinSSSToneMatch", 0.8f);
     static LLCachedControl<F32> exposure(gSavedSettings, "RenderExposure", 1.f);
     static LLCachedControl<F32> tone_range(gSavedSettings, "FSRenderSkinToneRange", 0.5f);
     static LLCachedControl<bool> debug_view(gSavedSettings, "FSRenderSkinDebug", false);
@@ -865,6 +879,9 @@ void fs_render_skin_sss(LLRenderTarget* screen, bool tiled)
     if (prep)
     {
         LLGLDisable blend(GL_BLEND);
+        shader.bindTexture(LLShaderMgr::ALTERNATE_DIFFUSE_MAP, screen, false, LLTexUnit::TFO_POINT);
+        shader.uniform1i(s_pass, 2);
+        if (fs_tile_shader)
         {
             FSTiledSoften::drawSkin(); // the avatar tiles hold every avatar pixel
         }
@@ -873,12 +890,21 @@ void fs_render_skin_sss(LLRenderTarget* screen, bool tiled)
             gPipeline.mScreenTriangleVB->setBuffer();
             gPipeline.mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
         }
+        // the blur passes read it linearly filtered (it is premultiplied by the skin weight, 0 off the skin), on the
+        // emissive sampler (the skin program has no other use for it)
 
     // Horizontal: screen -> scratch, every pixel written (not needed for translucency alone)
     if (scatter)
     {
         LLGLDisable blend(GL_BLEND);
         scratch->bindTarget();
+        if (prep && fs_tile_shader)
+        {
+            // pass 1 reads the scratch linearly, so a skin pixel at an avatar tile's edge blends with its neighbour
+            // outside the tiles, which this pass does not write: 0 there, as off the skin
+            glClearColor(0.f, 0.f, 0.f, 0.f);
+            scratch->clear(GL_COLOR_BUFFER_BIT);
+        }
         shader.bindTexture(LLShaderMgr::ALTERNATE_DIFFUSE_MAP, screen, false, LLTexUnit::TFO_POINT);
         shader.uniform1i(s_pass, 0);
         if (fs_tile_shader)
@@ -899,6 +925,8 @@ void fs_render_skin_sss(LLRenderTarget* screen, bool tiled)
         gGL.setColorMask(true, false);
         LLGLEnable blend(GL_BLEND);
         gGL.blendFunc(LLRender::BF_ONE, LLRender::BF_ONE_MINUS_SOURCE_ALPHA);
+        // with the prep, linearly filtered: pass 0 wrote its result premultiplied by the skin weight
+        shader.bindTexture(LLShaderMgr::ALTERNATE_DIFFUSE_MAP, scratch, false, prep ? LLTexUnit::TFO_BILINEAR : LLTexUnit::TFO_POINT);
         shader.uniform1i(s_pass, 1);
         if (translucent)
         {
@@ -1121,6 +1149,8 @@ LLRenderTarget* fs_render_indirect(LLRenderTarget* screen)
             shader.uniform1f(s_gtao_radius, llclamp((F32)gtao_radius, 0.05f, 10.f));
             shader.uniform1f(s_gtao_intensity, llclamp((F32)gtao_intensity, 0.1f, 8.f));
         }
+        gPipeline.mScreenTriangleVB->setBuffer();
+        gPipeline.mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
         gPipeline.unbindDeferredShader(shader);
         raw.flush();
     }
@@ -1140,6 +1170,12 @@ LLRenderTarget* fs_render_indirect(LLRenderTarget* screen)
         shader.bindTexture(LLShaderMgr::FS_INDIRECT_GI_MAP, &raw, false, LLTexUnit::TFO_POINT, 0);
         shader.bindTexture(LLShaderMgr::FS_INDIRECT_BENT_MAP, &raw, false, LLTexUnit::TFO_POINT, 1);
         // read texel by texel (the shader's own depth-aware 2x2)
+            const bool fs_jittered = FSTAAJitter::active();
+            shader.uniform2f(s_prev_jitter, (fs_frame.mPrevJitterX - (fs_jittered ? fs_frame.mJitterX : 0.f)) * 0.5f,
+                             (fs_frame.mPrevJitterY - (fs_jittered ? fs_frame.mJitterY : 0.f)) * 0.5f);
+        }
+        gPipeline.mScreenTriangleVB->setBuffer();
+        gPipeline.mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
         shader.unbind();
         next.flush();
     }

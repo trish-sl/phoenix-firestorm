@@ -39,6 +39,8 @@
         // fsr3gl samples the mask, and the next frame's pass samples the contribution (and writes the other one)
         pass.end(FSGPU::IMAGE_WRITE, FSGPU::SAMPLED_READ | FSGPU::IMAGE_WRITE);
         sContribIndex = 1 - sContribIndex;
+        gPipeline.mScreenTriangleVB->setBuffer();
+        gPipeline.mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
                                               &build_media_mask, &media_mask_active,
                                               { FSFrameHooks::reads(FSFrameResource::DEPTH, FSGPU::ATTACHMENT),
                                                 FSFrameHooks::writes(FSFrameResource::MEDIA_MASK, FSGPU::ATTACHMENT) });

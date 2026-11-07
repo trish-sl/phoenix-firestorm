@@ -1524,6 +1524,12 @@ void LLShaderMgr::initAttribsAndUniforms()
 
     llassert(mReservedUniforms.size() == LLShaderMgr::DEFERRED_SHADOW5+1);
 
+    mReservedUniforms.push_back("fsSunDepthValues0");
+    mReservedUniforms.push_back("fsSunDepthValues1");
+
+    llassert(mReservedUniforms.size() == LLShaderMgr::FS_SUN_DEPTH_VALUES1+1);
+    // </FS:Trish>
+
     mReservedUniforms.push_back("positionMap");
     mReservedUniforms.push_back("diffuseRect");
     mReservedUniforms.push_back("specularRect");
@@ -1531,7 +1537,9 @@ void LLShaderMgr::initAttribsAndUniforms()
     mReservedUniforms.push_back("exposureMap");
     mReservedUniforms.push_back("brdfLut");
     mReservedUniforms.push_back("noiseMap");
-    mReservedUniforms.push_back("lightFunc");
+    // <FS:Trish> Legacy Blinn-Phong LUT replaced by an analytic lobe (293e46686bb)
+    //mReservedUniforms.push_back("lightFunc");
+    // </FS:Trish>
     mReservedUniforms.push_back("lightMap");
     mReservedUniforms.push_back("bloomMap");
     mReservedUniforms.push_back("projectionMap");

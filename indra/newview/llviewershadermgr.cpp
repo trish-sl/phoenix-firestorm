@@ -487,6 +487,7 @@ void LLViewerShaderMgr::finalizeShaderList()
     mShaderList.push_back(&gDeferredDiffuseAlphaMaskProgram);
     mShaderList.push_back(&gDeferredNonIndexedDiffuseAlphaMaskProgram);
     mShaderList.push_back(&gDeferredTreeProgram);
+    mShaderList.push_back(&gFSSkinSSSProgram); // <FS:Trish/> Skin SSS reads the sky's sun and ambient
 
     // make sure there are no redundancies
     llassert(no_redundant_shaders(mShaderList));

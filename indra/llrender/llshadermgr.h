@@ -218,6 +218,9 @@ public:
         DEFERRED_SHADOW3,                   //  "shadowMap3"
         DEFERRED_SHADOW4,                   //  "shadowMap4"
         DEFERRED_SHADOW5,                   //  "shadowMap5"
+        FS_SUN_DEPTH_VALUES0,               //  "fsSunDepthValues0"
+        FS_SUN_DEPTH_VALUES1,               //  "fsSunDepthValues1"
+        // </FS:Trish>
         DEFERRED_POSITION,                  //  "positionMap"
         DEFERRED_DIFFUSE,                   //  "diffuseRect"
         DEFERRED_SPECULAR,                  //  "specularRect"
@@ -225,7 +228,9 @@ public:
         EXPOSURE_MAP,                       //  "exposureMap"
         DEFERRED_BRDF_LUT,                  //  "brdfLut"
         DEFERRED_NOISE,                     //  "noiseMap"
-        DEFERRED_LIGHTFUNC,                 //  "lightFunc"
+        // <FS:Trish> Legacy Blinn-Phong LUT replaced by an analytic lobe (293e46686bb)
+        //DEFERRED_LIGHTFUNC,                 //  "lightFunc"
+        // </FS:Trish>
         DEFERRED_LIGHT,                     //  "lightMap"
         DEFERRED_BLOOM,                     //  "bloomMap"
         DEFERRED_PROJECTION,                //  "projectionMap"

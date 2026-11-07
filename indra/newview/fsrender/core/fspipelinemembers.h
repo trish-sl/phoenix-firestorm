@@ -192,6 +192,7 @@ public:
 
     bool postSortBuildRenderMapParallel(LLCamera& camera); // FSPerfParallelPostSort
 
+    void fsBindSunDepthValues(LLGLSLShader& shader, bool on); // fsSunDepthValues0/1: sun cascades 0 and 1 as stored depth (skin translucency)
 
 
 
