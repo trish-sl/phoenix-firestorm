@@ -10,3 +10,6 @@
  * $/LicenseInfo$
  */
 
+#include "llviewershadermgr.h"
+#include "pipeline.h"
+

@@ -33,6 +33,17 @@ public:
     // FSPerfDSATextureBinds (GL 4.5 only): bindFast binds with glBindTextureUnit, which needs no
 
     // Filter state cache for render target textures (per GL thread).
+    // Registered texture names get their filtering state recorded whenever it is set through
+    // LLTexUnit, so LLRenderTarget::bindTexture can skip redundant glTexParameter calls.
+    static void registerFilterCacheTexture(U32 tex);
+    static void unregisterFilterCacheTexture(U32 tex);
+    // True when setTextureFilteringOption(option) on this unit would not change any GL state
+    bool isFilteringOptionCached(eTextureFilterOptions option) const;
+
+    // Forget what bindFast last bound on this unit, so its next call really binds.
+    // Must be called by anything that binds a texture on this unit without going through
+    // LLTexUnit, or that deletes a texture which may be bound.
+    void invalidateFastBind() { mFastBoundTex = 0; }
 
     // true when the texture took the parameters here; then the filter state cache records what was applied
     bool fsAddressModeWritable(eTextureAddressMode mode, eTextureType tex_type);
@@ -41,3 +52,5 @@ public:
 
 protected:
     // texture name and target bindFast last bound on this unit (0 = unknown)
+    U32                 mFastBoundTex = 0;
+    eTextureType        mFastBoundType = TT_NONE;

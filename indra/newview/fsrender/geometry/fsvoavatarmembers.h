@@ -52,6 +52,14 @@ private:
 
 public:
     // Culling runs these checks once per attachment and render pass; the results only
+    // change in idle updates, so cache them per drawable frame (LLDrawable::getCurrentFrame())
+    bool        isImpostorThisFrame();
+    AvatarOverallAppearance getOverallAppearanceThisFrame() const;
+private:
+    S32         mImpostorCacheFrame = S32_MIN;
+    bool        mImpostorCache = false;
+    mutable S32 mAppearanceCacheFrame = S32_MIN;
+    mutable AvatarOverallAppearance mAppearanceCache = AOA_NORMAL;
 
 public:
     // The 4 second impostor refresh only redraws an impostor whose pose changed since it was drawn

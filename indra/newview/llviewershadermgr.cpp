@@ -1841,6 +1841,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
     }
 
     fsLoadBatchedPointLights(*this, success); // <FS:Trish/>
+
     for (U32 i = 0; i < LL_DEFERRED_MULTI_LIGHT_COUNT; i++)
     {
         if (success)

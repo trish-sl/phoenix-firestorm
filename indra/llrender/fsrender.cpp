@@ -27,6 +27,27 @@ std::unordered_map<U32, U32>& filter_cache_state()
 // See LLGLSLShader::sFSLazyTextureEnable
 
 // Render target filter state cache
+//static
+void LLTexUnit::registerFilterCacheTexture(U32 tex)
+{
+    if (tex)
+    {
+    }
+}
+
+//static
+void LLTexUnit::unregisterFilterCacheTexture(U32 tex)
+{
+}
+
+bool LLTexUnit::isFilteringOptionCached(eTextureFilterOptions option) const
+{
+    {
+        return false;
+    }
+
+        && it->second == (FILTER_CACHE_VALID | (mHasMipMaps ? FILTER_CACHE_MIPS : 0) | (U32)option);
+}
 
 // Material shader uniforms that follow FSR's camera jitter, set with the projection (LLRender::syncMatrices).
 void fsSyncJitterUniforms(LLGLSLShader* shader)
@@ -86,6 +107,23 @@ bool LLTexUnit::fsFilteringOptionWritable(eTextureFilterOptions option, eTexture
 void LLTexUnit::fsRecordFilteringOption(eTextureFilterOptions option, eTextureType tex_type)
 {
     // Record what was just applied for the texture bound to the active unit
+    {
+        // glTexParameter acts on the active unit, which is not necessarily this one
+        const LLTexUnit* active = gGL.getTexUnit(gGL.getCurrentTexUnitIndex());
+        if (active && active->mCurrTexType == tex_type && active->mCurrTexture != 0)
+        {
+            {
+                // anisotropic level is a global that can change, never cache it
+                it->second = (option == TFO_ANISOTROPIC) ? 0 : (FILTER_CACHE_VALID | (mHasMipMaps ? FILTER_CACHE_MIPS : 0) | (U32)option);
+            }
+        }
+        else
+        { // can't tell which texture was affected, forget everything
+            {
+                entry.second = 0;
+            }
+        }
+    }
 }
 
 // LLRender::blendFunc(eBlendFactor, eBlendFactor): true when it blended here (premultiplied).
