@@ -28,6 +28,8 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/core/pipeline_internal.h"
+#include "fsrender/core/fsframedata.h"
+#include "fsrender/post/fsfsr.h" // FSRenderGTAOFromSSGI: whether FSR averages the walk's noise
 
 void LLPipeline::bindBrdfLut(LLGLSLShader& shader)
 {
@@ -979,9 +981,15 @@ LLRenderTarget* fs_render_gtao_half(LLRenderTarget* light_map)
     return &target;
 }
 
+// The sun program's upsample reads the half-resolution GTAO as occlusionMap: attachment index of
+// gtao_half (2 when it is the indirect walk's target, fs_render_gtao_from_indirect)
+void fs_bind_gtao_half(LLGLSLShader& sun_shader, LLRenderTarget* gtao_half, U32 index)
 {
     if (gtao_half)
     {
+        sun_shader.bindTexture(LLShaderMgr::OCCLUSION_MAP, gtao_half, false, LLTexUnit::TFO_POINT, index);
+        // where in its 2x2 block each texel's AO was taken: the block's middle for the GTAO pass (one of its four
+        // pixels, alternating), the block's first pixel for the indirect walk's
         static LLStaticHashedString s_phase("fs_gtao_up_phase");
         sun_shader.uniform1f(s_phase, index == 2 ? 0.5f : 1.f);
     }
@@ -994,16 +1002,36 @@ LLRenderTarget* fs_render_gtao_half(LLRenderTarget* light_map)
 // </FS:Trish>
 
 // <FS:Trish> Bent normals and screen-space indirect light (FSRenderBentNormals, FSRenderSSGI).
+// Two RGBA16F attachments: indirect light and view depth, bent normal offset and view depth. The
+// walk's own target takes a third with GTAO from the walk (FS_IND_AO): visibility, view depth and
+// geometric normal, fsGTAOHalfF.glsl's layout.
+static bool fs_ensure_indirect_target(LLRenderTarget& target, U32 width, U32 height, U32 attachments = 2)
 {
+    if (target.isComplete() && target.getWidth() == width && target.getHeight() == height &&
+        target.getNumTextures() == attachments)
     {
         return true;
     }
     target.release();
+    bool ok = target.allocate(width, height, GL_RGBA16F);
+    for (U32 i = 1; ok && i < attachments; ++i)
+    {
+        ok = target.addColorAttachment(GL_RGBA16F);
+    }
+    if (ok)
     {
         return true;
     }
     target.release();
     return false;
+}
+
+// FSRenderGTAOFromSSGI: whether the walk program was built with the GTAO output and the setting
+// still asks for it (a change reloads the shaders, but not before this frame)
+static bool fs_indirect_has_ao()
+{
+    static LLCachedControl<bool> gtao_from_ssgi(gSavedSettings, "FSRenderGTAOFromSSGI", true);
+    return gtao_from_ssgi && gFSIndirectHalfProgram.isComplete() && gFSIndirectHalfProgram.mDefines.count("FS_IND_AO");
 }
 
 static void fs_release_indirect()
@@ -1050,6 +1078,9 @@ LLRenderTarget* fs_render_indirect(LLRenderTarget* screen)
             history = false;
         }
     }
+    // the GTAO output goes with the program build, whatever the setting says until it reloads
+    const bool ao_built = gFSIndirectHalfProgram.mDefines.count("FS_IND_AO") > 0;
+    if (!fs_ensure_indirect_target(raw, res_x, res_y, ao_built ? 3 : 2) ||
         !fs_ensure_indirect_target(gPipeline.mFSIndirectHistory[0], res_x, res_y) ||
         !fs_ensure_indirect_target(gPipeline.mFSIndirectHistory[1], res_x, res_y))
     {
@@ -1079,6 +1110,17 @@ LLRenderTarget* fs_render_indirect(LLRenderTarget* screen)
         // Without FSR to average a moving pattern the walk keeps a fixed one (frame offset 0): a pattern that
         // rotated each frame left the indirect light and bent normals shimmering, and raw 2-slice noise on
         // disocclusions while the history caught up. The AO it can also make (FSRenderGTAOFromSSGI) is read without
+        if (ao_built)
+        {
+            // GTAO's own radius and exponent, as fs_render_gtao_half gives them (ssao_factor and ssao_max_radius came
+            // with bindDeferredShader)
+            static LLCachedControl<F32> gtao_radius(gSavedSettings, "FSRenderGTAORadius", 1.f);
+            static LLCachedControl<F32> gtao_intensity(gSavedSettings, "FSRenderGTAOIntensity", 1.5f);
+            static LLStaticHashedString s_gtao_radius("fs_gtao_radius");
+            static LLStaticHashedString s_gtao_intensity("fs_gtao_intensity");
+            shader.uniform1f(s_gtao_radius, llclamp((F32)gtao_radius, 0.05f, 10.f));
+            shader.uniform1f(s_gtao_intensity, llclamp((F32)gtao_intensity, 0.1f, 8.f));
+        }
         gPipeline.unbindDeferredShader(shader);
         raw.flush();
     }
@@ -1104,6 +1146,35 @@ LLRenderTarget* fs_render_indirect(LLRenderTarget* screen)
 
     gPipeline.mFSIndirectHistoryIndex = 1 - gPipeline.mFSIndirectHistoryIndex;
     return &next;
+}
+
+// FSRenderGTAOFromSSGI: in place of fs_render_gtao_half, runs the indirect walk early (it needs only the g-buffer
+// and last frame's scene map) and returns its own target, whose attachment 2 holds the half-resolution GTAO in
+// fsGTAOHalfF.glsl's layout, for fs_bind_gtao_half. Call where fs_render_gtao_half would be called. indirect
+// receives the blended result for the soften pass: when it is set, the walk ran, and the soften pass must take
+// it rather than run fs_render_indirect a second time this frame (that would also restart the history).
+// Returns null when the walk has no GTAO output or the light map is not the screen's size (the upsample places
+// its pixels by gl_FragCoord); the caller then draws the separate pass.
+LLRenderTarget* fs_render_gtao_from_indirect(LLRenderTarget* light_map, LLRenderTarget* screen, LLRenderTarget*& indirect)
+{
+    if (!fs_indirect_has_ao() || !light_map || !screen || gCubeSnapshot ||
+        light_map->getWidth() != screen->getWidth() || light_map->getHeight() != screen->getHeight())
+    {
+        return nullptr;
+    }
+
+    indirect = fs_render_indirect(screen);
+    if (!indirect || !raw.isComplete() || raw.getNumTextures() < 3)
+    {
+        return nullptr;
+    }
+
+    // the separate pass's target is not drawn while this one serves
+    if (gPipeline.mMainRT.fsGTAOHalf.isComplete())
+    {
+        gPipeline.mMainRT.fsGTAOHalf.release();
+    }
+    return &raw;
 }
 
 // The soften program's upsample reads the blended result as fs_indirect_gi and fs_indirect_bent

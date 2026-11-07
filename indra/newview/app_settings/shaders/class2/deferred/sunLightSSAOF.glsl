@@ -44,6 +44,9 @@ float sampleSpotShadow(vec3 shadow_pos, vec3 norm, int index, vec2 pos_screen);
 float fsSunShadowExtras(float shadow, vec3 pos, vec3 norm); // fsShadowExtrasF.glsl
 #endif
 float calcAmbientOcclusion(vec4 pos, vec3 norm, vec2 pos_screen);
+#ifdef FS_GTAO
+float fsCalcGTAO(vec3 pos, vec3 norm, vec2 pos_screen);
+#endif
 vec3 getGeoNorm(vec2 pos_screen);
 vec4 getNormAndGeoNorm(vec2 screenpos, out vec3 geo); // <FS:Trish/> deferredUtil.glsl: both from one fetch
 // <FS:Trish> FSPerfSunShadowSkipBackFaces: 1 skips the sun shadow lookup on plain surfaces turned well away from the sun
@@ -84,6 +87,12 @@ void main()
     // Geometric normal, not the shading one. The occlusion test compares neighbouring depths
     // against this plane, and depth knows nothing about normal-mapped detail -- testing against a
     // perturbed normal makes a flat wall occlude itself wherever its map has texture.
+#ifdef FS_GTAO
+    col.g = fsCalcGTAO(pos.xyz, fs_geo_norm, pos_screen); // <FS:Trish/>
+#else
+    //col.g = calcAmbientOcclusion(pos, getGeoNorm(pos_screen), pos_screen);
+    col.g = calcAmbientOcclusion(pos, fs_geo_norm, pos_screen); // <FS:Trish/>
+#endif
         //vec3 spot_pos = pos.xyz + norm.xyz * spot_shadow_offset;
         vec3 spot_pos = pos.xyz; // sampleSpotShadow adds each projector's normal offset, sized to its texels
 

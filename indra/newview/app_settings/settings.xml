@@ -26808,6 +26808,50 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>0.17</real>
     </map>
+    <key>FSRenderGTAO</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. Use ground-truth ambient occlusion (horizon-based GTAO) instead of the classic SSAO estimator. Requires RenderDeferredSSAO.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSRenderGTAORadius</key>
+    <map>
+      <key>Comment</key>
+      <string>World-space search radius of GTAO, in metres (screen size capped by RenderSSAOMaxScale).</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>1.0</real>
+    </map>
+    <key>FSRenderGTAOIntensity</key>
+    <map>
+      <key>Comment</key>
+      <string>GTAO intensity: exponent applied to the computed visibility (1 = physically based, higher = darker occlusion).</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>1.5</real>
+    </map>
+    <key>FSRenderGTAOSlices</key>
+    <map>
+      <key>Comment</key>
+      <string>GTAO quality: slice directions per pixel (1-4), each 16 depth samples. Rebuilds the sun shader.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>S32</string>
+      <key>Value</key>
+      <integer>2</integer>
+    </map>
     <key>FSPerfTextureThreadUploadRate</key>
     <map>
       <key>Comment</key>
@@ -26917,6 +26961,28 @@ Change of this parameter will affect the layout of buttons in notification toast
       <string>Boolean</string>
       <key>Value</key>
       <integer>0</integer>
+    </map>
+    <key>FSRenderGTAOHalfRes</key>
+    <map>
+      <key>Comment</key>
+      <string>Compute ground-truth ambient occlusion (FSRenderGTAO) at half resolution, once per 2x2 pixels, and upsample it with a depth and normal aware filter. Roughly a quarter of the GTAO cost, slightly softer contact detail. Only used with FSRenderGTAO and RenderDeferredSSAO on. Rebuilds the sun light shader.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSRenderGTAOFromSSGI</key>
+    <map>
+      <key>Comment</key>
+      <string>Take the half-resolution GTAO (FSRenderGTAOHalfRes) from the bent normal and indirect light walk (FSRenderBentNormals or FSRenderSSGI) instead of drawing a separate GTAO pass: both search the same depth samples, so one walk serves both. GTAO's radius, strength, falloff and slice count still apply. Without FSR the walk then keeps a fixed noise pattern instead of a new one each frame, so the AO stays steady. Only used when the half-resolution GTAO and the bent normal or indirect light pass are both on. Rebuilds the shaders.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
     </map>
     <key>FSPerfShadowSinglePassAlpha</key>
     <map>

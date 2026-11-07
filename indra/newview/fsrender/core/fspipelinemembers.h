@@ -47,6 +47,9 @@ private:
         LLViewerCamera* camera = nullptr;
         glm::mat4 mat{ 1.f };
         bool fs_cl_collected = false;
+        // FSRenderGTAOFromSSGI: the indirect walk already ran in the AO stage, and its blended result for the soften pass
+        bool fs_indirect_done = false;
+        LLRenderTarget* fs_indirect = nullptr;
     };
     void fsLightSunShadowAndAO(FSLightingFrame& f);
     void fsLightBlurLightMap(FSLightingFrame& f);

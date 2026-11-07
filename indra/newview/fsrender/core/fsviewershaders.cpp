@@ -197,6 +197,36 @@ void add_sun_shadow_extras(LLGLSLShader& shader)
 }
 
 // Half-resolution GTAO (FSRenderGTAOHalfRes): builds the pass that evaluates GTAO
+// once per 2x2 pixels (fsGTAOHalfF.glsl with the unchanged fsGTAOF.glsl) and returns the file
+// the sun program links for its FS_GTAO term: the joint bilateral upsample of that pass, or the
+// full-resolution GTAO when the setting is off or the pass did not build.
+static std::string fs_load_gtao_half(S32 shader_level, S32 slices)
+{
+    static LLCachedControl<bool> half_res(gSavedSettings, "FSRenderGTAOHalfRes", false);
+
+    gFSGTAOHalfProgram.unload();
+    if (!half_res)
+    {
+        return "deferred/fsGTAOF.glsl";
+    }
+
+    gFSGTAOHalfProgram.mName = "FS GTAO Half Resolution";
+    gFSGTAOHalfProgram.mFeatures.isDeferred = true;
+    gFSGTAOHalfProgram.mShaderFiles.clear();
+    gFSGTAOHalfProgram.clearPermutations();
+    gFSGTAOHalfProgram.mShaderFiles.push_back(make_pair("deferred/postDeferredNoTCV.glsl", GL_VERTEX_SHADER));
+    gFSGTAOHalfProgram.mShaderFiles.push_back(make_pair("deferred/fsGTAOHalfF.glsl", GL_FRAGMENT_SHADER));
+    gFSGTAOHalfProgram.mShaderFiles.push_back(make_pair("deferred/fsGTAOF.glsl", GL_FRAGMENT_SHADER));
+    gFSGTAOHalfProgram.addPermutation("FS_GTAO_SLICES", llformat("%d", slices));
+    gFSGTAOHalfProgram.mShaderLevel = shader_level;
+    if (!gFSGTAOHalfProgram.createShader())
+    {
+        LL_WARNS("ShaderLoading") << "FS GTAO half resolution failed to build, GTAO stays full resolution" << LL_ENDL;
+        gFSGTAOHalfProgram.unload();
+        return "deferred/fsGTAOF.glsl";
+    }
+    return "deferred/fsGTAOUpsampleF.glsl";
+}
 
 // Specular AA: the tunable roughness filter (fsSpecularAAF.glsl) for the G-buffer
 // writers. Strength and threshold are uniforms, uploaded in updateShaderUniforms. Call before
