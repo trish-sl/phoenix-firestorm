@@ -43,6 +43,10 @@
 #include "llstartup.h"
 #include "llviewermenufile.h"
 #include "llnotificationsutil.h"
+// <FS:Trish>
+#include "llappviewer.h"
+#include "lltexturefetch.h"
+// </FS:Trish>
 
 #if LL_WINDOWS
 #pragma warning (push)
@@ -194,6 +198,10 @@ struct CompareProbeDistance
         }
         // </FS:Trish>
 
+        // <FS:Trish> Within each kind, probes in view first: in a wide view more probes are on screen than there
+        {
+        }
+        // </FS:Trish>
 
         return lhs->mDistance < rhs->mDistance;
     }
@@ -201,6 +209,12 @@ struct CompareProbeDistance
 
 static F32 update_score(LLReflectionMap* p)
 {
+    // <FS:Trish>
+    if (sImportancePriority)
+    {
+        return (gFrameTimeSeconds - p->mLastUpdateTime) * update_importance(p);
+    }
+    // </FS:Trish>
     return gFrameTimeSeconds - p->mLastUpdateTime  - p->mDistance*0.1f;
 }
 
@@ -220,6 +234,13 @@ static bool check_priority(LLReflectionMap* a, LLReflectionMap* b)
     //{ //neither probe is complete, use distance
     { //neither probe is complete, generate the placed one first, then use distance
     // </FS:Trish>
+        // <FS:Trish> A missing probe on screen is filled before one off screen
+        if (a->mInView != b->mInView)
+        {
+            return a->mInView;
+        }
+        // </FS:Trish>
+        // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
         if (a->mPriority != b->mPriority)
         {
             return a->mPriority > b->mPriority;
@@ -233,7 +254,10 @@ static bool check_priority(LLReflectionMap* a, LLReflectionMap* b)
     }
 
     // a or b is not complete,
-    if (sUpdateCount % 3 == 0)
+    // <FS:Trish> Attempt to make proves less flaky from culling
+    //if (sUpdateCount % 3 == 0)
+    // </FS:Trish>
+    if (!sMissingInView && sUpdateCount % 3 == 0) // <FS:Trish/> not while a probe on screen has no map yet
     { // every third update, allow complete probes to cut in line in front of non-complete probes to avoid spammy probe generators from deadlocking scheduler (SL-20258))
         return !b->mComplete;
     }
@@ -378,6 +402,7 @@ void LLReflectionMapManager::update()
     updateInvalidationAndCullLog(); // <FS:Trish/> sky change (see invalidate()) and ProbeCull summary
 
     const auto [skip_unchanged, fs_max_stale, fs_reuse_irradiance, fs_slow_sky] = fsSchedulingOptions(); // <FS:Trish/> scheduling options (fsreflectionmapmanager.cpp)
+
     bool did_update = false;
 
     bool realtime = mRenderReflectionProbeDetail >= (S32)LLReflectionMapManager::DetailLevel::REALTIME;
@@ -447,7 +472,13 @@ void LLReflectionMapManager::update()
     // next distribute the free indices
     U32 count = llmin(mReflectionProbeCount, (U32)mProbes.size());
 
-    for (U32 i = 1; i < count && !mCubeFree.empty(); ++i)
+    // <FS:Trish> Only a probe clearly inside the budget takes a slot from another. Without the band, two
+    // probes either side of the last place traded the slot every time walking swapped their distances, and
+    // each lost its capture before it was finished.
+    const U32 evict_margin = llmin(16U, count / 8);
+    // </FS:Trish>
+
+    // <FS:Trish> Reflections: Fuse probe walks, gate the hero probe and hoist radiance prefilter setup
     //for (U32 i = 1; i < count && !mCubeFree.empty(); ++i)
     // </FS:Trish>
     for (U32 i = 1; i < count; ++i) // <FS:Trish/> evictCubeIndex can make room
@@ -468,6 +499,7 @@ void LLReflectionMapManager::update()
             //llassert(idx > 0); //if we're still in this loop, mCubeFree should not be empty and allocateCubeIndex should be returning good indices
             //probe->mCubeArray = mTexture;
             //probe->mCubeIndex = idx;
+            if (mCubeFree.empty() && (i + evict_margin >= count || !evictCubeIndex(count)))
             {
                 break;
             }
@@ -545,6 +577,7 @@ void LLReflectionMapManager::update()
                 i < mReflectionProbeCount &&
                 !probe->mOrphaned && // <FS:Trish/>
                 !recently_refreshed && // <FS:Trish/>
+                !(skip_unchanged && probe->mLastUpdateTime > 0.f && isProbeUnchanged(probe, fs_max_stale)) && // <FS:Trish/>
                 (oldestProbe == nullptr ||
                     check_priority(probe, oldestProbe)))
             {
@@ -579,6 +612,14 @@ void LLReflectionMapManager::update()
         // </FS:Trish>
     }
 
+    // <FS:Trish> Spread the realtime probe's faces over several frames
+    static LLCachedControl<U32> fs_rt_faces(gSavedSettings, "FSPerfProbeRealtimeFacesPerFrame", 6);
+    if (realtime && closestDynamic != nullptr && fs_rt_faces < 6)
+    {
+        updateRealtimeProbeSpread(closestDynamic, fs_rt_faces);
+    }
+    else
+    // </FS:Trish>
     if (realtime && closestDynamic != nullptr)
     {
         LL_PROFILE_ZONE_NAMED_CATEGORY_DISPLAY("rmmu - realtime");
@@ -617,7 +658,9 @@ void LLReflectionMapManager::update()
     // </FS:Trish>
     { // when probes are enabled don't update the default probe less often than the prescribed update period
       // <FS:Trish> FSPerfProbeSlowSky, FSRenderMovingProbeHold: the sky probe may wait (fsreflectionmapmanager.cpp)
+      //oldestProbe = mDefaultProbe;
       fsPickSkyProbe(oldestProbe, fs_slow_sky, fs_probe_hold);
+      // </FS:Trish>
     }
 
     fsFinalizeOldestProbe(oldestProbe, did_update, fs_probe_hold); // <FS:Trish/> default probe first, FSRenderMovingProbeHold
@@ -630,17 +673,21 @@ void LLReflectionMapManager::update()
         probe->autoAdjustOrigin();
 
         sUpdateCount++;
+        mFSUrgentProbeUpdate = (probe->mLastUpdateTime <= 0.f); // <FS:Trish/> sky invalidation
         mUpdatingProbe = probe;
         // <FS:Trish> Remember what the world looked like when this capture started (fsreflectionmapmanager.cpp)
         fsBeginProbeCapture(probe, fs_reuse_irradiance);
+        //doProbeUpdate();
         fsRunProbeFaces(); // FSRenderProbeNewFacesPerFrame
+        // </FS:Trish>
     }
 
     if (oldestOccluded)
     {
         // as far as this occluded probe is concerned, an origin/radius update is as good as a full update
         oldestOccluded->autoAdjustOrigin();
-        oldestOccluded->mLastUpdateTime = gFrameTimeSeconds;
+        if (oldestOccluded->mLastUpdateTime > 0.f) // <FS:Trish/> preserve sky invalidation until recaptured
+            oldestOccluded->mLastUpdateTime = gFrameTimeSeconds;
     }
 }
 
@@ -991,6 +1038,10 @@ void LLReflectionMapManager::updateProbeFace(LLReflectionMap* probe, U32 face)
         mLightScale = max_local_light_ambiance / probe->getAmbiance();
     }
 
+    // <FS:Trish> Capture radiance with the new irradiance, while preserving
+    // the old-to-new blend displayed by the main view.
+    const bool fs_capture_new_irradiance = isRadiancePass() && FSProbeBlend::beginRadianceCapture(*this, probe);
+    // </FS:Trish>
     if (probe == mDefaultProbe)
     {
         touch_default_probe(probe);
@@ -1015,11 +1066,20 @@ void LLReflectionMapManager::updateProbeFace(LLReflectionMap* probe, U32 face)
     }
 
     // <FS:Trish> FSPerfProbeRelight, and the radiance capture's displayed blend put back
+    FSProbeRelight::endFace();
+    if (fs_capture_new_irradiance)
+    {
+        FSProbeBlend::endRadianceCapture(*this, probe);
+    }
+    // </FS:Trish>
     gPipeline.mRT = &gPipeline.mMainRT;
 
     S32 sourceIdx = mReflectionProbeCount;
 
-    if (probe != mUpdatingProbe)
+    // <FS:Trish> Reflections: Spread realtime probe faces over several frames
+    //if (probe != mUpdatingProbe)
+    // </FS:Trish>
+    if (probe != mUpdatingProbe || mRealtimeUpdating) // <FS:Trish/> spread realtime faces must stay in their own scratch cube
     { // this is the "realtime" probe that's updating every frame, use the secondary scratch space channel
         sourceIdx += 1;
     }
@@ -1299,6 +1359,12 @@ void LLReflectionMapManager::pause(F32 duration)
 
 void LLReflectionMapManager::resume()
 {
+    // <FS:Trish> Invalidate again once the new sky is in place.
+    if (mPaused)
+    {
+        invalidate();
+    }
+    // </FS:Trish>
     mPaused = false;
 }
 
@@ -1904,9 +1970,13 @@ void LLReflectionMapManager::initReflectionMaps()
         mUpdatingProbe = nullptr;
         mRadiancePass = false;
         mRealtimeRadiancePass = false;
+        // <FS:Trish>
+        mRealtimeProbe = nullptr;
+        mRealtimeFace = 0;
+        // </FS:Trish>
 
         // if default probe already exists, remember whether or not it's complete (SL-20498)
-        bool default_complete = mDefaultProbe.isNull() ? false : mDefaultProbe->mComplete;
+        //bool default_complete = mDefaultProbe.isNull() ? false : mDefaultProbe->mComplete; // <FS:Trish/> SH storage was reallocated
 
         for (auto& probe : mProbes)
         {
@@ -1950,7 +2020,8 @@ void LLReflectionMapManager::initReflectionMaps()
         mDefaultProbe->mDistance = 64.f;
         mDefaultProbe->mRadius = 4096.f;
         mDefaultProbe->mProbeIndex = 0;
-        mDefaultProbe->mComplete = default_complete;
+        //mDefaultProbe->mComplete = default_complete; // <FS:Trish>
+        mDefaultProbe->mComplete = false; // </FS:Trish>
 
         touch_default_probe(mDefaultProbe);
     }

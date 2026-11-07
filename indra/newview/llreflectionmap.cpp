@@ -377,6 +377,11 @@ void LLReflectionMap::doOcclusion(const LLVector4a& eye, bool in_frustum) // <FS
     // a bounding sphere, pad radius so we assume if the eye is within
     // the bounding sphere of the bounding cube, the node is not culled
     F32 dist = mRadius * F_SQRT3 + 1.f;
+    // <FS:Trish> Probes close to the camera are never culled: they light what fills most of the screen, and a
+    // late or borderline query dropping one left a dark patch right in front of the viewer
+    static LLCachedControl<F32> keep_distance(gSavedSettings, "FSRenderProbeOcclusionKeepDistance", 32.f);
+    dist += llmax((F32)keep_distance, 0.f);
+    // </FS:Trish>
 
     LLVector4a o;
     o.setSub(mOrigin, eye);
@@ -403,14 +408,34 @@ void LLReflectionMap::doOcclusion(const LLVector4a& eye, bool in_frustum) // <FS
         // if previous query is available
         LL_PROFILE_ZONE_NAMED_CATEGORY_PIPELINE("rmdo - glGetQueryObject");
         GLuint result = 0;
-        glGetQueryObjectuiv(mOcclusionQuery, GL_QUERY_RESULT_AVAILABLE, &result);
-
-        if (result > 0)
+        // <FS:Trish> FSRenderThread: read the result the render thread collected, never with a read that waits for it
+        //glGetQueryObjectuiv(mOcclusionQuery, GL_QUERY_RESULT_AVAILABLE, &result);
+        bool fs_ready = false;
+        GLuint fs_result = 0;
         fsCheckOcclusionAvailable(result, fs_ready, fs_result, do_query);
+        // </FS:Trish>
+
+        // <FS:Trish> Fix synchronous probe occlusion queries
+        //if (result > 0)
+        if (do_query)
+        {
+            // <FS:Trish/> untracked query: a new one goes out below, nothing to read
+        }
+        else if (result > 0)
+        // </FS:Trish>
         {
             do_query = true;
-            glGetQueryObjectuiv(mOcclusionQuery, GL_QUERY_RESULT, &result);
-            mOccluded = result == 0;
+            // <FS:Trish> as read above while recording
+            //glGetQueryObjectuiv(mOcclusionQuery, GL_QUERY_RESULT, &result);
+            if (fs_ready)
+            {
+                result = fs_result;
+            }
+            else
+            {
+                glGetQueryObjectuiv(mOcclusionQuery, GL_QUERY_RESULT, &result);
+            }
+            // </FS:Trish>
             // <FS:Trish> Cull only once every result for a while has said occluded (fsApplyOcclusionResult)
             //mOccluded = result == 0;
             fsApplyOcclusionResult(result);

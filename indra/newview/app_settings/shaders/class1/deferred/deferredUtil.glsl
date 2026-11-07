@@ -612,6 +612,36 @@ float horizonOcclusion(vec3 r, vec3 geometricNormal)
     return horizon * horizon;
 }
 
+// <FS:Trish> acos to about 7e-5 radians (Abramowitz and Stegun 4.4.45, the form of Lagarde's acosFast4):
+// one square root and a cubic in place of the library acos, for fsHorizonOcclusion and fsSmoothTerminator.
+float fsFastAcos(float x)
+{
+    float ax = min(abs(x), 1.0);
+    float s = ((-0.0187293 * ax + 0.0742610) * ax - 0.2121144) * ax + 1.5707288;
+    s *= sqrt(1.0 - ax);
+    return x >= 0.0 ? s : 3.14159265 - s;
+}
+// </FS:Trish>
+
+// theta_p is signed: positive when n_p leans the way r heads along the surface, which turns r down toward the
+// horizon (the back side of a bump); negative when it leans toward the viewer and lifts r away from it, which
+// can only open the cone compared with the flat surface the BRDF already accounts for, so it occludes nothing.
+// Unsigned, a bump facing the viewer was occluded as if it faced away, on rough surfaces at grazing angles.
+        return horizonOcclusion(r, n_v);
+    // horizonOcclusion(r, n_v), from the vectors already normalized here
+    float rv = dot(rn, vn);
+    float stock = clamp(1.0 + rv, 0.0, 1.0);
+    stock *= stock;
+    //float theta_p = acos(clamp(dot(np, vn), -1.0, 1.0));
+    //float theta_r = acos(clamp(dot(rn, vn), -1.0, 1.0));
+    //float alpha = perceptual_roughness * perceptual_roughness;
+    //float theta_c = atan(alpha * 4.3588989);
+    // signed, see above: rn - vn rv is the way r heads along the surface
+    float theta_p = fsFastAcos(clamp(dot(np, vn), -1.0, 1.0));
+    theta_p = dot(np, rn - vn * rv) >= 0.0 ? theta_p : -theta_p;
+    float theta_r = fsFastAcos(clamp(rv, -1.0, 1.0));
+    float x = perceptual_roughness * perceptual_roughness * 4.3588989;
+    float theta_c = fsFastAcos(inversesqrt(1.0 + x * x)); // atan(x), x >= 0
 // Widen a specular lobe to account for the sun being a disc rather than a point (Karis 2013,
 // "Real Shading in Unreal Engine 4" -- the sphere-light normalization).
 //
@@ -651,6 +681,15 @@ void pbrIbl(vec3 diffuseColor,
     vec3 specular = specularLight * (specularColor * brdf.x + brdf.y);
     vec2 brdf = BRDF(clamp(nv, 0.0, 1.0), 1.0-perceptualRough);
     // <FS:Trish> FSRenderMultiscatter (the energy single scattering loses, added back), FSRenderEONDiffuse, the reflection's own visibility (specAo) and FSRenderConeSpecularOcclusion
+    // (not evaluated when FSRenderConeSpecularOcclusion at full strength replaces it entirely, below)
+    specularOut = vec3(0.0);
+    if (fs_cone_spec_occ < 1.0)
+    {
+        specularOut = (radiance * FssEss + ms) * fsSpecularOcclusion(specAo, nv, perceptualRough);
+    }
+    // FSRenderConeSpecularOcclusion (Chan 2018): the reflection's visibility as a cone around the normal
+        vec3 cone_spec = radiance * FssEssCone + ms * kept;
+        specularOut = fs_cone_spec_occ >= 1.0 ? cone_spec : mix(specularOut, cone_spec, fs_cone_spec_occ);
 
     diffuseOut = diffuse * ao;
     specularOut = specular * ao;
@@ -684,6 +723,15 @@ vec3 diffuse(PBRInfo pbrInputs)
     return pbrInputs.diffuseColor / M_PI;
 }
 
+    float td = 1.0 - fsFastAcos(clamp(LdotH, 0.0, 1.0)) * INV_HALF_PI;
+    float th = 1.0 - fsFastAcos(clamp(NdotH, 0.0, 1.0)) * INV_HALF_PI;
+    // at full strength the base below would be mixed away entirely: not evaluated (with FSRenderDiffuseAA, Proxima)
+    if (fs_ms_diffuse >= 1.0)
+    {
+        return chan;
+    }
+    vec3 lambert = (1.0 - F) * fsDiffuseBase(pbrInputs, VdotL);
+    return mix(lambert, chan, fs_ms_diffuse);
 // The following equation models the Fresnel reflectance term of the spec equation (aka F())
 // Implementation of fresnel from [4], Equation 15
 vec3 specularReflection(PBRInfo pbrInputs)

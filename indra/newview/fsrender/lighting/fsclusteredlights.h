@@ -18,3 +18,8 @@
  * $/LicenseInfo$
  */
 
+    // probe: a reflection probe face (FSPerfProbeFastLights) with its own camera and target: shading
+    // only, no glow, and the lists the main view's glow reads later in the frame stay out of it.
+    bool begin(const glm::mat4& modelview, const glm::mat4& projection, U32 width, U32 height, bool probe = false);
+    bool mProbe = false;                // collecting for a reflection probe face
+    U32 mFrame = 0;                     // frame of the last begin() that collected for the main view

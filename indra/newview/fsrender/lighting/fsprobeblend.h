@@ -22,3 +22,6 @@
  * $/LicenseInfo$
  */
 
+    // Temporarily expose the new irradiance while capturing the probe's radiance.
+    static bool beginRadianceCapture(LLReflectionMapManager& mgr, LLReflectionMap* probe);
+    static void endRadianceCapture(LLReflectionMapManager& mgr, LLReflectionMap* probe);

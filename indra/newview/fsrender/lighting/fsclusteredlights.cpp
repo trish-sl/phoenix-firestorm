@@ -24,5 +24,16 @@
 #include "fsrender/core/fsdrawutil.h" // render-architecture: fsDrawScreenTriangle
 #include "fsrender/shadows/fspointlightshadows.h"
 #include "fsrender/environment/fswindfield.h"
+bool FSClusteredLights::begin(const glm::mat4& modelview, const glm::mat4& projection, U32 width, U32 height, bool probe)
+    mProbe = probe;
+    if (probe)
+    {   // a probe face's lights are no main view frame's: prepareScatter must not take them
+        mFrame = U32_MAX;
+    }
+    const bool scatter = !probe && scatterWanted();
+    mFrame = probe ? U32_MAX : LLFrameTimer::getFrameCount();
+    // The glow's tile lists are binned with the clusters, while the lights are at hand (not for
+    // a probe face, which has no glow)
+    mTileLists = !mProbe && scatterWanted();
     fsDrawScreenTriangle(screen_tri);
         fsDrawScreenTriangle(screen_tri);

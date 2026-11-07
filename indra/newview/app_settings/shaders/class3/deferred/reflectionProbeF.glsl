@@ -61,7 +61,6 @@ layout (std140) uniform ReflectionProbes
     ivec4 refNeighbor[1024];
     ivec4 refBucket[256];
     int refmapCount;
-
     int heroShape;
     int heroMipCount;
     int heroProbeCount;
@@ -72,7 +71,23 @@ uniform mat3 env_mat;
 
 // list of probeIndexes shader will actually use after "getRefIndex" is called
 // (stores refIndex/refSphere indices, NOT rerflectionProbes layer)
-int probeIndex[REF_SAMPLE_COUNT];
+// <FS:Trish> Four probe indices to an int, 8 bits each (an index is below MAX_REFMAP_COUNT, 256). The soften pass
+// keeps this list per pixel in local memory, and at 32 ints it pushed the whole sun lighting program into a build
+// twice as slow on NVIDIA. Written and read through fsSetProbeIndex and fsGetProbeIndex.
+//int probeIndex[REF_SAMPLE_COUNT];
+int probeIndex[(REF_SAMPLE_COUNT + 3) / 4];
+
+void fsSetProbeIndex(int k, int i)
+{
+    int s = (k & 3) * 8;
+    probeIndex[k >> 2] = (probeIndex[k >> 2] & ~(255 << s)) | ((i & 255) << s);
+}
+
+int fsGetProbeIndex(int k)
+{
+    return (probeIndex[k >> 2] >> ((k & 3) * 8)) & 255;
+}
+// </FS:Trish>
 
 // number of probes stored in probeIndex
 int probeInfluences = 0;
@@ -150,6 +165,7 @@ void preProbeSample(vec3 pos)
     // populate self-contained instead of correct by coincidence; it is a no-op on
     // every existing call path.
     probeInfluences = 0;
+    if (refmapCount == 0) return; // <FS:Trish/> no completed default probe
 
 #if REFMAP_LEVEL > 0
 
@@ -164,7 +180,10 @@ void preProbeSample(vec3 pos)
         // found an influencing probe
         if (shouldSampleProbe(i, pos))
         {
-            probeIndex[probeInfluences] = i;
+            // <FS:Trish> packed (see probeIndex)
+            //probeIndex[probeInfluences] = i;
+            fsSetProbeIndex(probeInfluences, i);
+            // </FS:Trish>
             ++probeInfluences;
             if (probeInfluences == REF_SAMPLE_COUNT)
             {
@@ -189,7 +208,10 @@ void preProbeSample(vec3 pos)
                     int idx = refNeighbor[neighborIdx].x;
                     if (shouldSampleProbe(idx, pos))
                     {
-                        probeIndex[probeInfluences++] = idx;
+                        // <FS:Trish> packed (see probeIndex)
+                        //probeIndex[probeInfluences++] = idx;
+                        fsSetProbeIndex(probeInfluences++, idx);
+                        // </FS:Trish>
                         if (probeInfluences == REF_SAMPLE_COUNT)
                         {
                             break;
@@ -205,7 +227,10 @@ void preProbeSample(vec3 pos)
                     idx = refNeighbor[neighborIdx].y;
                     if (shouldSampleProbe(idx, pos))
                     {
-                        probeIndex[probeInfluences++] = idx;
+                        // <FS:Trish> packed (see probeIndex)
+                        //probeIndex[probeInfluences++] = idx;
+                        fsSetProbeIndex(probeInfluences++, idx);
+                        // </FS:Trish>
                         if (probeInfluences == REF_SAMPLE_COUNT)
                         {
                             break;
@@ -221,7 +246,10 @@ void preProbeSample(vec3 pos)
                     idx = refNeighbor[neighborIdx].z;
                     if (shouldSampleProbe(idx, pos))
                     {
-                        probeIndex[probeInfluences++] = idx;
+                        // <FS:Trish> packed (see probeIndex)
+                        //probeIndex[probeInfluences++] = idx;
+                        fsSetProbeIndex(probeInfluences++, idx);
+                        // </FS:Trish>
                         if (probeInfluences == REF_SAMPLE_COUNT)
                         {
                             break;
@@ -237,7 +265,10 @@ void preProbeSample(vec3 pos)
                     idx = refNeighbor[neighborIdx].w;
                     if (shouldSampleProbe(idx, pos))
                     {
-                        probeIndex[probeInfluences++] = idx;
+                        // <FS:Trish> packed (see probeIndex)
+                        //probeIndex[probeInfluences++] = idx;
+                        fsSetProbeIndex(probeInfluences++, idx);
+                        // </FS:Trish>
                         if (probeInfluences == REF_SAMPLE_COUNT)
                         {
                             break;
@@ -255,10 +286,16 @@ void preProbeSample(vec3 pos)
 
     if (sample_automatic && probeInfluences < REF_SAMPLE_COUNT)
     { // probe at index 0 is a special probe for smoothing out automatic probes
-        probeIndex[probeInfluences++] = 0;
+        // <FS:Trish> packed (see probeIndex)
+        //probeIndex[probeInfluences++] = 0;
+        fsSetProbeIndex(probeInfluences++, 0);
+        // </FS:Trish>
     }
 #else
-    probeIndex[probeInfluences++] = 0;
+    // <FS:Trish> packed (see probeIndex)
+    //probeIndex[probeInfluences++] = 0;
+    fsSetProbeIndex(probeInfluences++, 0);
+    // </FS:Trish>
 #endif
 }
 
@@ -537,6 +574,14 @@ float sphereWeight(vec3 pos, vec3 dir, vec3 origin, float r, vec4 i, out float d
 // c - center of probe
 // r2 - radius of probe squared
 // i - index of probe
+// (their v lies 4096 m out, the ratio 1), so the callers skip them: refIndex[i].w is 0 for an automatic probe,
+// negative for a box and 1 or more for a manual sphere. 0 off.
+    // sqrt(d_e / d_c) from the squared distances, two inverse square roots in place of three square roots
+    // and a division: inversesqrt(inversesqrt(x)) = x^(1/4). Clamped as the ratio was, to 1/16 to 16.
+    vec3 to_pos = v - pos;
+    vec3 to_c = v - c;
+    float ratio2 = clamp(dot(to_pos, to_pos) / max(dot(to_c, to_c), 1e-6), 1.0 / 256.0, 256.0);
+    return lod * mix(1.0, inversesqrt(inversesqrt(ratio2)), min(fs_probe_parallax_rough, 1.0));
 vec3 tapRefMap(vec3 pos, vec3 dir, out float w, out float dw, float lod, vec3 c, int i)
 {
     // parallax adjustment
@@ -563,11 +608,18 @@ vec3 tapRefMap(vec3 pos, vec3 dir, out float w, out float dw, float lod, vec3 c,
         w = sphereWeight(pos, dir, refSphere[i].xyz, r, refParams[i], dw);
     }
 
-    v -= c;
-    vec3 d = normalize(v);
+    // <FS:Trish> FSRenderProbeParallaxRoughness, manual probes only (see fsParallaxLod)
+    if (refIndex[i].w != 0)
+    {
+        lod = fsParallaxLod(lod, pos, v, c);
+    }
+    // </FS:Trish>
 
+    v -= c;
     v = env_mat * v;
 
+    // Unnormalized on purpose: a cubemap fetch takes a direction of any length, and a normalize
+    // here would cost an inverse square root per probe tap on a vector that may be zero.
     vec4 ret = textureLod(reflectionProbes, vec4(v.xyz, refIndex[i].x), lod) * refParams[i].y;
 
     return ret.rgb;
@@ -586,6 +638,9 @@ vec3 tapRefMap(vec3 pos, vec3 dir, out float w, out float dw, float lod, vec3 c,
 // cosine-weighted AVERAGE radiance rather than irradiance proper -- that is the quantity the
 // cubemap held and the quantity pbrIbl multiplies by diffuseColor, so the units downstream are
 // unchanged.
+// <FS:Trish> FSRenderProbeSHDering: windowed bands for the local probes, see evalSHIrradiance
+uniform float fs_probe_sh_dering; // 0 to 1, set with the probe uniforms
+// </FS:Trish>
 vec3 evalSHIrradiance(vec3 n, int layer)
 {
     vec3 L0 = texelFetch(shCoeffs, ivec2(0, layer), 0).rgb;
@@ -599,6 +654,19 @@ vec3 evalSHIrradiance(vec3 n, int layer)
     vec3 L8 = texelFetch(shCoeffs, ivec2(8, layer), 0).rgb;
 
     const float A0 = 1.0;        // pi   / pi
+    // <FS:Trish> FSRenderProbeSHDering. Truncated at band 2, the clamped-cosine kernel rings: its
+    // response 0.375 + 2c + 1.875c^2 (c the cosine to the source) dips to -0.16 of the source near
+    // c = -0.53. A small bright source in a local probe's capture (an opening, a lit patch) then
+    // drove the far side of that probe below zero, and the clamp below turned whole surfaces black.
+    // Bands 1 and 2 scaled by 0.85 and 0.7 give 0.5625 + 1.7c + 1.3125c^2, whose minimum is +0.012:
+    // never negative, band 0 (the average) untouched, about the gentlest window that does it.
+    // Slot 0, the default sky probe, keeps the full kernel. Values between 0 and 1 blend the two.
+    //const float A1 = 0.6666667;  // 2pi/3 / pi
+    //const float A2 = 0.25;       // pi/4  / pi
+    float window = layer == 0 ? 0.0 : clamp(fs_probe_sh_dering, 0.0, 1.0);
+    float A1 = 0.6666667 * mix(1.0, 0.85, window);  // 2pi/3 / pi, windowed
+    float A2 = 0.25 * mix(1.0, 0.7, window);        // pi/4  / pi, windowed
+    // </FS:Trish>
 
     vec3 e = A0 * 0.282095 * L0
            + A1 * 0.488603 * (n.y * L1 + n.z * L2 + n.x * L3)
@@ -606,6 +674,7 @@ vec3 evalSHIrradiance(vec3 n, int layer)
                  + 0.315392 * (3.0 * n.z * n.z - 1.0) * L6
                  + 0.546274 * (n.x * n.x - n.y * n.y) * L8);
 
+    // Still needed: the sky probe and partial windows can ring, and the coefficients are 16 bit.
     return max(e, vec3(0.0));
 }
 
@@ -656,11 +725,13 @@ vec3 tapIrradianceMap(vec3 pos, vec3 dir, out float w, out float dw, vec3 c, int
     return col;
 }
 
+    if (classic_mode != 0 || refmapCount == 0) // <FS:Trish/> no completed default probe
     float perceptualRoughness = 1.0 - glossiness;
         float perceptualRoughness = 1.0 - glossiness;
         vec3 dominantDir = getSpecularDominantDir(norm.xyz, normalize(refnormpersp), perceptualRoughness);
 vec3 sampleProbes(vec3 pos, vec3 dir, float lod)
 {
+    if (refmapCount == 0) return vec3(0.0); // <FS:Trish/> no completed default probe
     float wsum[2];
     wsum[0] = 0;
     wsum[1] = 0;
@@ -675,7 +746,10 @@ vec3 sampleProbes(vec3 pos, vec3 dir, float lod)
 
     for (int idx = 0; idx < probeInfluences; ++idx)
     {
-        int i = probeIndex[idx];
+        // <FS:Trish> packed (see probeIndex)
+        //int i = probeIndex[idx];
+        int i = fsGetProbeIndex(idx);
+        // </FS:Trish>
         int p = clamp(abs(refIndex[i].w), 0, 1);
 
         if (p == 0 && !sample_automatic)
@@ -719,6 +793,7 @@ vec3 sampleProbes(vec3 pos, vec3 dir, float lod)
 
 vec3 sampleProbeAmbient(vec3 pos, vec3 dir, vec3 amblit)
 {
+    if (refmapCount == 0) return amblit; // <FS:Trish/> no completed default probe
     // modified copy/paste of sampleProbes follows, will likely diverge from sampleProbes further
     // as irradiance map mixing is tuned independently of radiance map mixing
     float wsum[2];
@@ -735,7 +810,10 @@ vec3 sampleProbeAmbient(vec3 pos, vec3 dir, vec3 amblit)
 
     for (int idx = 0; idx < probeInfluences; ++idx)
     {
-        int i = probeIndex[idx];
+        // <FS:Trish> packed (see probeIndex)
+        //int i = probeIndex[idx];
+        int i = fsGetProbeIndex(idx);
+        // </FS:Trish>
         int p = clamp(abs(refIndex[i].w), 0, 1);
 
         if (p == 0 && !sample_automatic)
@@ -773,6 +851,12 @@ vec3 sampleProbeAmbient(vec3 pos, vec3 dir, vec3 amblit)
         col[0] = vec3(0);
     }
 
+    // <FS:Trish> No contributing weight can occur while probes fade in or the influence list
+    // is saturated. Preserve the scene's ambient light rather than making those pixels black.
+    //return col[1]+col[0];
+    return (wsum[0] > 0.0 || wsum[1] > 0.0) ? col[1]+col[0] : amblit;
+    // </FS:Trish>
+}
 
 // sampleProbeAmbient and sampleProbes in one walk of the probe list.
 //
@@ -786,6 +870,18 @@ vec3 sampleProbeAmbient(vec3 pos, vec3 dir, vec3 amblit)
 //  refDir  - reflection lookup direction, for the radiance lobe
 void sampleProbesAmbientAndGloss(vec3 pos, vec3 norm, vec3 refDir, float lod, vec3 amblit,
 {
+    // <FS:Trish> Use ambient light until the default probe is ready.
+    if (refmapCount == 0)
+    {
+        ambenv = amblit;
+        glossenv = vec3(0.0);
+        return;
+    }
+    // </FS:Trish>
+    float wsum[2];
+    wsum[0] = 0;
+    wsum[1] = 0;
+
     float dwsum[2];
     dwsum[0] = 0;
     dwsum[1] = 0;
@@ -798,6 +894,15 @@ void sampleProbesAmbientAndGloss(vec3 pos, vec3 norm, vec3 refDir, float lod, ve
     gloss[0] = vec3(0);
     gloss[1] = vec3(0);
 
+    {
+        // <FS:Trish> packed (see probeIndex)
+        //int i = probeIndex[idx];
+        int i = fsGetProbeIndex(idx);
+        // </FS:Trish>
+        int p = clamp(abs(refIndex[i].w), 0, 1);
+
+        if (p == 0 && !sample_automatic)
+        {
             continue;
         }
 
@@ -829,6 +934,7 @@ void sampleProbesAmbientAndGloss(vec3 pos, vec3 norm, vec3 refDir, float lod, ve
         }
 
         // Radiance, as tapRefMap.
+        float fs_lod = p != 0 ? fsParallaxLod(lod, pos, vr, c) : lod; // <FS:Trish/> FSRenderProbeParallaxRoughness, manual probes only
         vr = env_mat * (vr - c);
 
         // Irradiance, as tapIrradianceMap.
@@ -867,6 +973,10 @@ void sampleProbesAmbientAndGloss(vec3 pos, vec3 norm, vec3 refDir, float lod, ve
     }
 
     glossenv = gloss[1] + gloss[0];
+    // <FS:Trish> Match sampleProbeAmbient's fallback when no sampled probe contributes.
+    //ambenv = amb[1] + amb[0];
+    ambenv = (wsum[0] > 0.0 || wsum[1] > 0.0) ? amb[1] + amb[0] : amblit;
+    // </FS:Trish>
 }
 
 #if defined(HERO_PROBES)
@@ -984,8 +1094,12 @@ void sampleReflectionProbesWater(inout vec3 ambenv, inout vec3 glossenv,
     preProbeSample(pos);
     sample_automatic = true;
     // always include void probe on water
-    probeIndex[probeInfluences++] = 0;
+    if (refmapCount > 0 && probeInfluences < REF_SAMPLE_COUNT) // <FS:Trish/> no default while recapturing
     {
+        // <FS:Trish> packed (see probeIndex)
+        //probeIndex[probeInfluences++] = 0;
+        fsSetProbeIndex(probeInfluences++, 0);
+        // </FS:Trish>
     }
 
     doProbeSample(ambenv, glossenv, tc, pos, norm, glossiness, false, amblit);

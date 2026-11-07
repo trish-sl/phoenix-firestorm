@@ -22,3 +22,9 @@
  * $/LicenseInfo$
  */
 
+// The radiance pass of a refresh takes the G-buffer of its own irradiance pass a few frames earlier without the
+// scene check (up to 5 s old), so a refresh draws the opaque scene for six faces instead of twelve even where
+// something always moves; a refresh after a sky or sun change, of a
+// When fewer than FSPerfProbeRelightMinHitRate of the faces of kept probes were relit in the last 30 s (up to 120 s
+// when there were few), all but one probe's storage is freed (for 60 s, doubling to 10 min while it stays useless):
+// the one left serves the radiance half of every refresh, and no scene check is made. Needs glCopyImageSubData

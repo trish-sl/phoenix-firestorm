@@ -46,6 +46,7 @@ private:
     std::vector<LLReflectionMap*> mSlotOwner;
 
     bool mInvalidate = false;
+
     // Parts of update() and updateProbeFace(), defined in fsrender/lighting/fsreflectionmapmanager.cpp
     void updateInvalidationAndCullLog();
     void updateProbeVisibility(const LLVector4a& camera_pos);
@@ -79,6 +80,30 @@ private:
     bool fsDefaultProbePending(std::vector<LLReflectionMap*>& maps);
     // registerSpatialGroup(): an orphaned probe of a group rebuilt over the same octree node, adopted; nullptr if none
     LLReflectionMap* fsAdoptOrphan(LLSpatialGroup* group, const LLVector4a& center);
+
+    // Realtime probe faces spread over frames (FSPerfProbeRealtimeFacesPerFrame)
+    void updateRealtimeProbeSpread(LLReflectionMap* probe, U32 faces_per_frame);
+    LLReflectionMap* mRealtimeProbe = nullptr; // probe whose faces sit in the realtime scratch cube
+    S32 mRealtimeCubeIndex = -1;
+    U32 mRealtimeFace = 0;
+    bool mRealtimeUpdating = false;            // updateProbeFace is rendering the realtime probe
+
+    // Unchanged-probe skipping (FSPerfProbeSkipUnchanged)
+    void updateEnvironmentVersion(F32 angle_threshold_deg);
+    bool isProbeUnchanged(LLReflectionMap* probe, F32 max_stale);
+    U32 mEnvVersion = 1;                       // bumped when sun, moon or sky light drift past a threshold
+    bool mEnvValid = false;
+    LLVector3 mEnvSunDir;
+    LLVector3 mEnvMoonDir;
+    LLVector3 mEnvSunColor;
+    LLVector3 mEnvAmbient;
+    bool mTexturesPending = false;
+    U32 mSceneChecksThisFrame = 0;
+    // Irradiance kept across refreshes (FSPerfProbeReuseIrradiance)
+    bool reuseIrradiance(LLReflectionMap* probe);
+    void logIrradianceReuse();
+    U32 mFSIrradianceMade = 0;                 // since the last log line
+    U32 mFSIrradianceReused = 0;
 
 
     bool mFSUrgentProbeUpdate = false; // refresh invalidated lighting without the normal throttle

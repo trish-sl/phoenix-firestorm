@@ -38,6 +38,40 @@
 
 extern U32 gFrameCount;
 
+// The hero probe sits at the camera position reflected through the mirror plane, and every reflection
+// ray from the mirror surface leaves it towards the mirror side (dot(dir, mMirrorNormal) > 0).
+// A cube face whose whole frustum (including its corners) points away from the mirror side can never
+// be hit by those rays. Face order and orientation match LLViewerWindow::cubeSnapshot (+X, -X, +Y, -Y, +Z, -Z).
+U32 LLHeroProbeManager::getHiddenFaceMask() const
+{
+    // margin keeps faces whose edge only just grazes the mirror plane (seamless filtering, normal maps)
+    constexpr F32 MARGIN = 0.05f;
+
+    const F32 ax = fabsf(mMirrorNormal.mV[VX]);
+    const F32 ay = fabsf(mMirrorNormal.mV[VY]);
+    const F32 az = fabsf(mMirrorNormal.mV[VZ]);
+    const F32 sum = ax + ay + az;
+
+    // most positive dot(corner direction, normal) for each face: n.look + |n.right| + |n.up|
+    const F32 reach[6] = {
+         mMirrorNormal.mV[VX] + sum - ax,
+        -mMirrorNormal.mV[VX] + sum - ax,
+         mMirrorNormal.mV[VY] + sum - ay,
+        -mMirrorNormal.mV[VY] + sum - ay,
+         mMirrorNormal.mV[VZ] + sum - az,
+        -mMirrorNormal.mV[VZ] + sum - az
+    };
+
+    U32 mask = 0;
+    for (U32 i = 0; i < 6; ++i)
+    {
+        if (reach[i] < -MARGIN)
+        {
+            mask |= 1 << i;
+        }
+    }
+    return mask;
+}
 
 // The faces renderProbes may leave alone this frame (bit per face), refreshed every FS_HERO_HIDDEN_FACE_REFRESH
 // frames; rate drops to 1 when the faces that are read fit in one frame's share

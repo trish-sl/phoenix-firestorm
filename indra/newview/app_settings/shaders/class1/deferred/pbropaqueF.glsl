@@ -68,6 +68,41 @@ float filterSpecularRoughness(float perceptualRoughness, vec3 n);
 
 uniform mat3 normal_matrix;
 
+// The radii are in texels of the mip the pixel actually sees, and the taps read that mip: in texels of the full
+// map, a distant surface's taps all landed in one filtered texel and its occlusion faded out, while the slopes
+// they compare were already averaged over the footprint. The sine above depends only on slopes, not on the
+// distance, so the same formula holds at every mip. Up close (mip 0) it is as before. Not for the default flat
+// map (4 x 4) of a material without a normal map, which has nothing to occlude. Away from mip 0 the pixel's
+// own slope is read again at that mip, a ninth tap.
+float fsNormalMapAOSlope(vec2 uv, int axis, float lod)
+float fsNormalMapAOVisibility(vec2 uv, vec2 slope, vec2 texel, float radius, float lod)
+        float sf = fsNormalMapAOSlope(uv + offset, axis, lod);
+        float sb = fsNormalMapAOSlope(uv - offset, axis, lod);
+    vec2 size = vec2(textureSize(bumpMap, 0));
+    if (max(size.x, size.y) <= 4.0)
+    {
+        return 1.0;     // the flat default (flatnormal.tga), uniform across the draw
+    }
+    // the isotropic mip of the footprint, as trilinear filtering picks it, kept to mips of 16 texels or more
+    vec2 dx = dFdx(uv) * size;
+    vec2 dy = dFdy(uv) * size;
+    float lod = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8));
+    // Past that cap the taps read a finer mip than the pixel covers and shimmered on distant or narrow surfaces:
+    // faded out over the next mip, and not taken at all past it
+    float lod_max = max(log2(min(size.x, size.y)) - 4.0, 0.0);
+    float fs_fade = 1.0 - clamp(lod - lod_max, 0.0, 1.0);
+    if (fs_fade <= 0.0)
+    {
+        return 1.0;
+    }
+    lod = clamp(lod, 0.0, lod_max);
+    vec2 texel = exp2(lod) / size;
+    // the pixel's own slope from the same mip as its neighbours' (the caller's tap may be anisotropic, finer)
+    if (lod > 0.0)
+    {
+    }
+    float vis = 0.5 * (fsNormalMapAOVisibility(uv, slope, texel, 3.0, lod) + fsNormalMapAOVisibility(uv, slope, texel, 10.0, lod));
+    return mix(1.0, vis, min(fs_normal_map_ao, 1.0) * fs_fade);
 void main()
 {
     mirrorClip(vary_position);

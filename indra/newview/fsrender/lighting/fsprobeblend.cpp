@@ -25,3 +25,30 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/lighting/fsprobeblend.h"
+// The radiance pass must see the new irradiance, even while the main view is
+// fading from the old coefficients. Restore the displayed blend after each face.
+bool FSProbeBlend::beginRadianceCapture(LLReflectionMapManager& mgr, LLReflectionMap* probe)
+{
+    {
+        return false;
+    }
+    return true;
+}
+
+void FSProbeBlend::endRadianceCapture(LLReflectionMapManager& mgr, LLReflectionMap* probe)
+{
+    {
+    }
+}
+
+        if (b.mProbe.isNull() || b.mIndex < 0 || b.mProbe->mCubeIndex != b.mIndex)
+        {
+            return false;
+        }
+        // Slot zero is reserved for the default sky probe; it is not assigned through
+        // assignCubeIndex and therefore has no entry in mSlotOwner.
+        if (b.mIndex == 0)
+        {
+            return b.mProbe == mgr.mDefaultProbe;
+        }
+        return (size_t)b.mIndex < mgr.mSlotOwner.size() && mgr.mSlotOwner[b.mIndex] == b.mProbe.get();

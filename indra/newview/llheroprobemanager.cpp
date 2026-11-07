@@ -297,12 +297,25 @@ void LLHeroProbeManager::renderProbes()
             LL_PROFILE_ZONE_NUM(rate);
 
             bool dynamic = mNearestHero->getReflectionProbeIsDynamic() && sDetail() > 0;
+
+            // <FS:Trish> Faces that only look behind the mirror plane are never sampled by the mirror surface.
+            // Refresh them every HIDDEN_FACE_REFRESH frames and whenever the mirror, its orientation or the
+            // cube map storage changes, so whatever off-mirror glossy fragment might sample them is never
+            // more than a few frames out of date.
             constexpr U32 HIDDEN_FACE_REFRESH = FS_HERO_HIDDEN_FACE_REFRESH;
             const U32 hidden_mask = fsUpdateHiddenFaces(rate); // FSPerfHeroProbeSkipHiddenFaces, fsheroprobemanager.cpp
+            // </FS:Trish>
+
             for (U32 i = 0; i < 6; ++i)
             {
                 if ((gFrameCount % rate) == (i % rate))
                 { // update 6/rate faces per frame
+                    // <FS:Trish> Skip faces that look entirely behind the mirror plane (FSPerfHeroProbeSkipHiddenFaces)
+                    {
+                        continue;
+                    }
+                    mFaceRenderFrame[i] = gFrameCount;
+                    // </FS:Trish>
                     LL_PROFILE_ZONE_NUM(i);
                     updateProbeFace(mProbes[0], i, dynamic, near_clip);
                 }

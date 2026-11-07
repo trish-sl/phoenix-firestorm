@@ -60,6 +60,7 @@ public:
 
     // Probe culling stability
     U8 mOccludedResults = 0;
+    F32 mOccludedSince = 0.f;   // frame time of the first of the mOccludedResults occluded results in a row
     bool mDiscardOcclusionResult = false;
     bool mInView = false;
     S32 mRetainedCubeIndex = -1;
@@ -68,5 +69,17 @@ public:
     F32 mOrphanTime = 0.f;
     LLVector4a mGroupCenter;
 
+    // Unchanged-probe skipping (FSPerfProbeSkipUnchanged)
+    F32 mFSUpdateStart = -1.f;     // frame time the last full update started
+    U32 mFSEnvVersion = 0;         // manager environment version when it started
+    F32 mFSSceneCheckTime = -1.f;  // when the surroundings were last checked
+    bool mFSSceneDirty = true;     // geometry near the probe rebuilt since mFSUpdateStart
+    U64 mFSLightSig = 0;           // the local lights within its reach when the last full update started
+    U64 mFSIrradianceLightSig = 0; // the same, for the update its irradiance comes from (FSPerfProbeReuseIrradiance)
 
     // Irradiance kept across refreshes (FSPerfProbeReuseIrradiance): when its last irradiance
+    // pass was captured (frame time of that update's start, -1 none), under which environment version, and
+    // into which cube slot's spherical harmonics row
+    F32 mFSIrradianceTime = -1.f;
+    U32 mFSIrradianceEnv = 0;
+    S32 mFSIrradianceIndex = -1;
