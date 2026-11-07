@@ -673,7 +673,12 @@ bool LLRenderPass::uploadMatrixPalette(LLVOAvatar* avatar, const LLMeshSkinInfo*
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_AVATAR;
 
-    if (!avatar)
+    // <FS:Trish> LL #6568: no skin info, nothing to upload
+    //if (!avatar)
+    if (!avatar || !skinInfo)
+    // </FS:Trish>
+    {
+        return false;
     }
     // <FS:Trish> FSRenderAvatarShadowCascades: no draw
     if (LLPipeline::fsShadowSkipsAvatar(avatar)) // <FS:Trish/> FSRenderAvatarShadowCascades: no draw
@@ -694,6 +699,9 @@ bool LLRenderPass::uploadMatrixPalette(LLVOAvatar* avatar, const LLMeshSkinInfo*
     // LLGLSLShader::sCurBoundShaderPtr->uniformMatrix3x4fv(LLViewerShaderMgr::AVATAR_MATRIX,
     //     count,
     //     false,
+    //     (GLfloat*)&(mpc.mGLMp[0]));
+    fs_upload_palette(mpc, count, avatar, skinInfo); // <FS:Trish/> once per program, or into the palette buffer
+    // </FS:Trish>
 
     return true;
 }
@@ -707,7 +715,10 @@ bool LLRenderPass::uploadMatrixPalette(LLVOAvatar* avatar, const LLMeshSkinInfo*
     llassert(skinInfo);
     llassert(LLGLSLShader::sCurBoundShaderPtr);
 
-    if (!avatar)
+    // <FS:Trish> LL #6568: the assert is gone in release builds
+    //if (!avatar)
+    if (!avatar || !skinInfo)
+    // </FS:Trish>
     {
         return false;
     }
@@ -732,13 +743,13 @@ bool LLRenderPass::uploadMatrixPalette(LLVOAvatar* avatar, const LLMeshSkinInfo*
 
     if (!skipLastSkin)
     {
-        LLGLSLShader::sCurBoundShaderPtr->uniformMatrix3x4fv(LLViewerShaderMgr::AVATAR_MATRIX,
-            count,
-            false,
-            (GLfloat*)&(mpc.mGLMp[0]));
         // <FS:Trish> Palette uploaded once per program, or into the palette buffer
         // LLGLSLShader::sCurBoundShaderPtr->uniformMatrix3x4fv(LLViewerShaderMgr::AVATAR_MATRIX,
         //     count,
+        //     false,
+        //     (GLfloat*)&(mpc.mGLMp[0]));
+        fs_upload_palette(mpc, count, avatar, skinInfo); // <FS:Trish/> once per program, or into the palette buffer
+        // </FS:Trish>
     }
 
     return !skipLastSkin;
@@ -753,7 +764,12 @@ bool LLRenderPass::uploadMatrixPalette(LLVOAvatar* avatar, const LLMeshSkinInfo*
     llassert(skinInfo);
     llassert(LLGLSLShader::sCurBoundShaderPtr);
 
-    if (!avatar)
+    // <FS:Trish> LL #6568: the assert is gone in release builds
+    //if (!avatar)
+    if (!avatar || !skinInfo)
+    // </FS:Trish>
+    {
+        return false;
     }
     // <FS:Trish> FSRenderAvatarShadowCascades: no draw
     if (LLPipeline::fsShadowSkipsAvatar(avatar)) // <FS:Trish/> FSRenderAvatarShadowCascades: no draw
