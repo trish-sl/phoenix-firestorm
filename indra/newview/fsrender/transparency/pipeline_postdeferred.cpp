@@ -377,6 +377,11 @@ void fs_render_held_overlays(LLPipeline& pipe, bool debug_alpha)
 }
 
 // Weighted blended order-independent transparency (McGuire and Bavoil 2013), for the
+// hybrid OIT's fringe and FSRenderAlphaVBOIT. The alpha pools accumulate their source-over draws into mWBOITTarget and
+// composite the weighted average over the scene once per pool, so the water surface still goes
+// between the under and above water alpha.
+bool LLPipeline::canUseWBOIT()
+{
     {
         if (mWBOITTarget.isComplete() && !mWBOITTarget.isBoundInStack())
         {
@@ -580,3 +585,5 @@ void LLPipeline::releaseWBOITTarget()
     mWBOITTarget.release();
     mFSGlassLayout = false;
     mFSGlassActive = false;
+}
+// </FS:Trish>

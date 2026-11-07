@@ -104,6 +104,8 @@ LLGLSLShader            gFSIndirectHalfProgram; // FSRenderBentNormals, FSRender
 LLGLSLShader            gFSIndirectTemporalProgram;
 
 // Weighted blended order-independent transparency
+LLGLSLShader            gFSWBOITCompositeProgram;
+bool                    gFSAlphaWBOITShaders = false;  // the alpha shaders were built with FS_WBOIT
 bool                    gFSAlphaHybridOITShaders = false; // and with FS_HAIR, rigged and not (FSRenderAlphaHybridOIT)
 bool                    gFSAlphaVBOITShaders = false;  // and with FS_VBOIT and fsVBOITF.glsl (FSRenderAlphaVBOIT)
 LLGLSLShader            gFSWBOITGlassCompositeProgram; // FSRenderAlphaGlassScattering: the composite with FS_GLASS
@@ -457,6 +459,9 @@ void fs_add_water_features(LLGLSLShader& shader, bool underwater)
 bool fsBeginDeferredShaders(bool use_sun_shadow)
 {
     // WBOIT accumulation, for the hybrid OIT's fringe: the non-rigged world alpha shaders get a second,
+        (gGLManager.mGLSLVersionMajor > 3 || (gGLManager.mGLSLVersionMajor == 3 && gGLManager.mGLSLVersionMinor >= 30));
+    gFSAlphaWBOITShaders = false;
+    gFSAlphaHybridOITShaders = use_wboit;
     // Coloured shadows, sun shadows only
     const bool use_colored_shadow = use_sun_shadow && gSavedSettings.getBOOL("FSRenderColoredShadows");
     gFSColoredShadowShaders = false;
@@ -1124,6 +1129,8 @@ void fs_add_rigged_material_permutations(LLGLSLShader& shader, U32 alpha_mode)
 void fs_add_material_permutations(LLGLSLShader& shader, U32 alpha_mode, bool use_wboit)
 {
                 // WBOIT, blended alpha mode only
+                if (use_wboit && alpha_mode == LLMaterial::DIFFUSE_ALPHA_MODE_BLEND)
+                {
                     shader.addPermutation("FS_WBOIT", "1");
                     add_fs_vboit(shader); // FSRenderAlphaVBOIT
                 }
@@ -1151,6 +1158,9 @@ void fs_add_alpha_split_permutations(LLGLSLShader* shader, bool rigged, bool hud
 void fs_add_alpha_pass_permutations(LLGLSLShader* shader, bool rigged, bool hud, bool no_discard, bool use_wboit)
 {
             // WBOIT
+            {
+                shader->addPermutation("FS_WBOIT", "1");
+                add_fs_vboit(*shader); // FSRenderAlphaVBOIT
             }
             // Soft particles
             if (!hud && !rigged)

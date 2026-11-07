@@ -49,6 +49,7 @@ float blinnPhongLobe(float nh, float glossiness);
 vec3 srgb_to_linear(vec3 cs);
 vec3 linear_to_srgb(vec3 cs);
 
+// Same block in class2 alphaF, class1 fullbrightF, class3 materialF and class2 pbralphaF.
 uniform mat4 modelview_matrix;
 uniform mat3 normal_matrix;
 
@@ -60,7 +61,16 @@ float filterSpecularRoughness(float perceptualRoughness, vec3 n);
 
 #if (DIFFUSE_ALPHA_MODE == DIFFUSE_ALPHA_MODE_BLEND)
 
+#ifdef FS_WBOIT
+// Weighted blended order-independent transparency (the hybrid OIT's fringe and FSRenderAlphaVBOIT, see fsWBOITCompositeF).
+// Same block in class2 alphaF, class1 fullbrightF, class3 materialF and class2 pbralphaF.
+layout(location = 0) out vec4 frag_color;
+layout(location = 1) out vec4 fs_wboit_weight;
+uniform int fs_wboit; // 1 while accumulating, 0 for the stock sorted output
+#else
 out vec4 frag_color;
+#endif
+
 
 #ifdef HAS_SUN_SHADOW
 float sampleDirectionalShadow(vec3 pos, vec3 norm, vec2 pos_screen);
@@ -396,6 +406,21 @@ void main()
     if (classic_mode > 0)
         final_scale = 1.1;
     frag_color = max(vec4(color * final_scale, al), vec4(0));
+    // <FS:Trish> NaN and infinity scrubbed: max() lets a NaN through on AMD
+    //frag_color = max(vec4(color * final_scale, al), vec4(0));
+    frag_color = max(vec4(fsScrubNaN(color * final_scale), al), vec4(0));
+    // </FS:Trish>
+#ifdef FS_WBOIT
+    fs_wboit_weight = vec4(0.0);
+    if (fs_wboit != 0)
+    { // weight falls with the square of the view distance in metres (McGuire and Bavoil eq. 7)
+        float wboit_a = clamp(frag_color.a, 0.0, 1.0);
+        float wboit_z = 1.0 / gl_FragCoord.w;
+        float wboit_w = wboit_a * clamp(1.0 / (1e-5 + pow(wboit_z / 5.0, 2.0) + pow(wboit_z / 200.0, 6.0)), 1e-3, 300.0);
+        frag_color = vec4(min(frag_color.rgb, vec3(64.0)) * wboit_a * wboit_w, wboit_a);
+        fs_wboit_weight = vec4(wboit_a * wboit_w, 0.0, 0.0, 0.0);
+    }
+#endif
 
 #else // mode is not DIFFUSE_ALPHA_MODE_BLEND, encode to gbuffer
     // deferred path               // See: C++: addDeferredAttachment(), shader: softenLightF.glsl

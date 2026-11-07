@@ -50,6 +50,8 @@ extern LLGLSLShader         gFSIndirectTemporalProgram;
 extern LLGLSLShader         gFSDeferredSkinnedAlphaNoDiscardProgram; // FSRenderAlphaRiggedNoDiscard
 
 // Weighted blended order-independent transparency
+extern LLGLSLShader         gFSWBOITCompositeProgram;
+extern bool                 gFSAlphaWBOITShaders;   // the alpha shaders were built with FS_WBOIT
 extern bool                 gFSAlphaHybridOITShaders; // and with FS_HAIR, rigged and not (FSRenderAlphaHybridOIT)
 extern bool                 gFSAlphaVBOITShaders;   // and with FS_VBOIT and fsVBOITF.glsl (FSRenderAlphaVBOIT)
 extern LLGLSLShader         gFSWBOITGlassCompositeProgram; // FSRenderAlphaGlassScattering: the composite with FS_GLASS

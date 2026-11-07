@@ -89,6 +89,17 @@ static bool sFSGlassSplit = false;
 
 // The output of the non-rigged alpha programs (built with FS_WBOIT while the hybrid OIT or VBOIT is on), as
 // FSVBOIT::EOutput: stock colour, the WBOIT terms, the VBOIT splat (set on the splat programs, which hold its image
+{
+    static LLStaticHashedString fs_wboit("fs_wboit");
+    const bool vboit = output == FSVBOIT::OUTPUT_SPLAT || output == FSVBOIT::OUTPUT_VBOIT;
+    for (U32 i = 0; i < LLMaterial::SHADER_COUNT; ++i)
+    {
+        if ((i & 0x3) == LLMaterial::DIFFUSE_ALPHA_MODE_BLEND)
+        {
+            shaders.push_back(&gDeferredMaterialProgram[i]);
+        }
+    }
+    // FSRenderAlphaVBOIT: the splat draws with the splat programs (FSVBOIT::splatProgram), which take
 
     }
 
@@ -131,12 +142,22 @@ static bool sFSGlassSplit = false;
         if (fs_two_buffers && LLRenderTarget::getCurrentBoundTarget() == &gPipeline.mWBOITTarget)
         {
             static const GLenum three_buffers[] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2 };
+    for (U32 i = 0; i < LLMaterial::SHADER_COUNT; ++i)
+    {
+        if ((i & 0x3) == LLMaterial::DIFFUSE_ALPHA_MODE_BLEND)
+        {
+            shaders.push_back(&gDeferredMaterialProgram[i]);
+        }
+    }
+    for (LLGLSLShader* shader : shaders)
+    {
             if (mode & FS_GLASS_WRITE)
             {
             }
         }
     }
 
+    gGL.blendFunc(LLRender::BF_SOURCE_ALPHA, LLRender::BF_ONE_MINUS_SOURCE_ALPHA, LLRender::BF_ZERO, LLRender::BF_ONE_MINUS_SOURCE_ALPHA);
     if (at_cut)
     {
         setHairOpaqueAtCut(true);
@@ -150,6 +171,13 @@ static bool sFSGlassSplit = false;
     mHairPass = pass;
 }
 
+    for (U32 i = 0; i < LLMaterial::SHADER_COUNT; ++i)
+    {
+        if ((i & 0x3) == LLMaterial::DIFFUSE_ALPHA_MODE_BLEND)
+        {
+            shaders.push_back(&gDeferredMaterialProgram[i]);
+        }
+    }
 
     static std::vector<LLGLSLShader*> all;
     all.clear();
@@ -192,6 +220,12 @@ void LLDrawPoolAlpha::setHairOpaqueAtCut(bool at_cut)
             forwardRender(true);
             forwardRender(false);
         }
+        forwardRender(false, WBOIT_RESIDUAL);
+        if (LLDrawPoolWater::sSkipScreenCopy || getType() == LLDrawPool::POOL_ALPHA_PRE_WATER)
+        {
+            forwardRender(false, WBOIT_DEPTH);
+        }
+    }
 
     setHairUniforms(threshold, true);
     // FSRenderAlphaGlassScattering
@@ -285,8 +319,18 @@ void LLDrawPoolAlpha::fsBeginLowResParticles()
 void LLDrawPoolAlpha::fsPassDepthWrites(bool& write_depth, EWBOITPhase wboit_phase)
 {
     // WBOIT: overlapping accumulated layers must not reject each other, their depth
+    // is laid down afterwards by the depth only phase
+    {
+        write_depth = false;
+    }
+    else if (wboit_phase == WBOIT_DEPTH)
+    {
+        write_depth = true;
+        gGL.setColorMask(false, false);
+    }
 
     // The hair split (hybrid OIT, core prepasses): the fringe tests against the cores' depth without writing its own;
+    }
 }
 
 // forwardRender, in place of renderDebugAlpha()

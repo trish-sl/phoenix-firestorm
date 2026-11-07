@@ -231,6 +231,12 @@ public:
     std::vector<LLPointer<LLDrawable> > mAvatarOnlyActivated; // static selected roots given a bridge for the snapshot
 
     // Weighted blended order-independent transparency (the hybrid OIT's fringe, FSRenderAlphaVBOIT). One target,
+    // two colour attachments: RGBA16F rgb = sum(colour * alpha * weight), a = product(1 - alpha),
+    // and R16F sum(alpha * weight). Shares the main camera's depth buffer, never written.
+    LLRenderTarget          mWBOITTarget;
+    bool                    canUseWBOIT();              // this alpha pass may accumulate (main camera, an OIT setting on)
+    void                    endWBOIT();                 // unbind, composite over mRT->screen
+    void                    releaseWBOITTarget();
     // The frame endWBOIT last composited the main view's alpha in: mWBOITTarget's revealage (attachment 0 alpha) then
     // holds the last pool's see-through layers, which the sun rays' composites dim the rays behind them by
     U32                     mFSWBOITFrame = U32_MAX;

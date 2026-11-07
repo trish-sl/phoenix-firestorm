@@ -1600,7 +1600,12 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         }
 
         shader->mShaderLevel = mShaderLevel[SHADER_DEFERRED];
-        success = make_rigged_variant(*shader, gDeferredSkinnedPBRAlphaProgram);
+        // <FS:Trish> WBOIT, after the rigged variant copied the defines: rigged alpha stays sorted
+        if (use_wboit)
+        {
+            shader->addPermutation("FS_WBOIT", "1");
+        }
+        // </FS:Trish>
         if (success)
         {
             success = shader->createShader();
@@ -1962,6 +1967,8 @@ bool LLViewerShaderMgr::loadShadersDeferred()
                 shader->addPermutation("IS_HUD", "1");
             }
 
+            fs_add_alpha_pass_permutations(shader, rigged, hud, no_discard, use_wboit); // <FS:Trish/> WBOIT, soft particles (fsviewershaders.cpp)
+
             shader->mShaderLevel = mShaderLevel[SHADER_DEFERRED];
 
             // <FS:Trish> The no discard program is optional: without it its draws take the stock rigged program (fsviewershaders.cpp)
@@ -2166,7 +2173,12 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         add_common_permutations(&gDeferredFullbrightAlphaMaskAlphaProgram);
 
         gDeferredFullbrightAlphaMaskAlphaProgram.mShaderLevel = mShaderLevel[SHADER_DEFERRED];
-        success = make_rigged_variant(gDeferredFullbrightAlphaMaskAlphaProgram, gDeferredSkinnedFullbrightAlphaMaskAlphaProgram);
+        // <FS:Trish> WBOIT, after the rigged variant copied the defines: rigged alpha stays sorted
+        if (use_wboit)
+        {
+            gDeferredFullbrightAlphaMaskAlphaProgram.addPermutation("FS_WBOIT", "1");
+        }
+        // </FS:Trish>
         success = success && gDeferredFullbrightAlphaMaskAlphaProgram.createShader();
         llassert(success);
     }
