@@ -27,6 +27,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "llfloatertools.h"
+#include "fspanelbuildinfo.h" // <FS:Trish/> link number helper
 
 #include "llfontgl.h"
 #include "llcoord.h"
@@ -612,6 +613,7 @@ void LLFloaterTools::refresh()
         // Idea from the i-doll fork (Amalthea Skydancer).
         S32 link_num = 0;
         S32 link_count = 0;
+        if (FSPanelBuildInfo::getLinkNumber(objectp, link_num, link_count) && link_count > 1)
         {
             desc_string = llformat("Link %d/%d, ", link_num, link_count) + desc_string;
         }
