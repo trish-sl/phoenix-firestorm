@@ -224,6 +224,7 @@ void LLPipeline::renderShadow(const glm::mat4& view, const glm::mat4& proj, LLCa
     // The coloured shadow cascades (0 and 1) follow the same limit, so alpha casters never stop at the seam
     // between a coloured and a plain cascade.
     const bool fs_alpha_casters = gCubeSnapshot || mFSSunShadowCascade < 0 ||
+                                  mFSSunShadowCascade < fs_alpha_limit;
     if (fs_alpha_casters)
     // </FS:Trish>
     {
@@ -258,6 +259,9 @@ void LLPipeline::renderShadow(const glm::mat4& view, const glm::mat4& proj, LLCa
             }
 
             // <FS:Trish> With coloured shadows they tint this cascade instead of blocking light
+            // </FS:Trish>
+            {
+                LL_PROFILE_ZONE_NAMED_CATEGORY_PIPELINE("shadow alpha blend");
                 renderAlphaObjects(rigged);
             }
 

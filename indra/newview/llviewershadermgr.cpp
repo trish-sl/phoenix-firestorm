@@ -1186,6 +1186,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         gSavedSettings.getS32("RenderShadowDetail") > 0;
 
     const bool use_wboit = fsBeginDeferredShaders(use_sun_shadow); // <FS:Trish/> WBOIT, VBOIT, coloured shadows
+
     if (mShaderLevel[SHADER_DEFERRED] == 0)
     {
         gDeferredTreeProgram.unload();
@@ -2270,6 +2271,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
     }
 
     fsLoadColoredShadowCasters(*this, success); // <FS:Trish/> the soften program samples their maps
+
     if (success)
     {
         gDeferredSoftenProgram.mName = "Deferred Soften Shader";
@@ -2302,7 +2304,9 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         }
 
         // <FS:Trish> The fork's soften permutations and passes, and the coloured shadow fallback (fsviewershaders.cpp)
+        //success = gDeferredSoftenProgram.createShader();
         success = fsCreateSoftenProgram(*this);
+        // </FS:Trish>
         llassert(success);
     }
 

@@ -58,6 +58,9 @@ extern bool                 gFSAlphaVBOITShaders;   // and with FS_VBOIT and fsV
 extern LLGLSLShader         gFSWBOITGlassCompositeProgram; // FSRenderAlphaGlassScattering: the composite with FS_GLASS
 
 // Coloured shadows (FSRenderColoredShadows)
+extern LLGLSLShader         gFSColoredShadowProgram;
 extern LLGLSLShader         gFSSkinnedColoredShadowProgram;
+extern LLGLSLShader         gFSColoredShadowPBRProgram;
 extern LLGLSLShader         gFSSkinnedColoredShadowPBRProgram;
+extern bool                 gFSColoredShadowShaders;    // the caster programs are built and the soften program samples the maps
 #endif // FS_SHADERPROGRAMS_H

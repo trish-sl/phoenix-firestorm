@@ -154,6 +154,9 @@ void LLShaderMgr::fsPersistCacheIndexIfDirty()
 void fsAddReservedUniforms(std::vector<std::string>& mReservedUniforms)
 {
     // Coloured shadows
+    mReservedUniforms.push_back("coloredShadowMap0");
+    mReservedUniforms.push_back("coloredShadowMap1");
+    // Water fog variation
 }
 
 // Parallel shader compile (FSPerfParallelShaderCompile)

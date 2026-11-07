@@ -23,3 +23,5 @@ void fsGDDShadowAlphaCollectSP(U32 kind, std::vector<LLPipeline::FSShadowSPEntry
         if (!collect(kind, list[i].mParams, list[i].mMask, fixed_cutoff))
             default:                        return single_pass ? (gFSShadowSPGLTFAlphaMaskProgram.isComplete() ? &gFSShadowSPGLTFAlphaMaskProgram : nullptr) :
                                                    &gDeferredShadowGLTFAlphaMaskProgram;
+        gGLLastMatrix = NULL;
+        gGLLastMatrix = NULL;

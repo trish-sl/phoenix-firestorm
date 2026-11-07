@@ -1018,6 +1018,8 @@ void LLPipeline::fsShadowSunCascades(FSSunShadowFrame& f)
             fsShadowCascade(f, j);  // render-architecture 1c: the loop body, one cascade
         }
         fsShadowSharedSortEnd(); // <FS:Trish/> FSPerfShadowSharedStateSort: its draw info list is for this loop only
+        mColoredShadowCascade = -1; // <FS:Trish/> not for the projector shadows below
+    }
 
 }
 

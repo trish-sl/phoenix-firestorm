@@ -112,6 +112,11 @@ bool                    gFSAlphaVBOITShaders = false;  // and with FS_VBOIT and 
 LLGLSLShader            gFSWBOITGlassCompositeProgram; // FSRenderAlphaGlassScattering: the composite with FS_GLASS
 
 // Coloured shadows: translucent casters into the sun cascades' colour maps
+LLGLSLShader            gFSColoredShadowProgram;
+LLGLSLShader            gFSSkinnedColoredShadowProgram;
+LLGLSLShader            gFSColoredShadowPBRProgram;
+LLGLSLShader            gFSSkinnedColoredShadowPBRProgram;
+bool                    gFSColoredShadowShaders = false;    // the caster programs are built and the soften program samples the maps
 
 // llviewershadermgr.cpp's own helpers, under the names the moved code uses
 static bool make_rigged_variant(LLGLSLShader& shader, LLGLSLShader& riggedShader)
@@ -128,6 +133,49 @@ static void add_common_permutations(LLGLSLShader* shader)
 static bool sFSUseColoredShadow = false;
 
 // Coloured shadows (FSRenderColoredShadows): the programs that draw alpha-blended
+// casters into the sun cascades' colour maps. Legacy prims reuse the alpha mask shadow vertex
+// shader, glTF materials the glTF one; both share one fragment shader.
+static void unload_fs_colored_shadow_casters()
+{
+    gFSColoredShadowProgram.unload();
+    gFSSkinnedColoredShadowProgram.unload();
+    gFSColoredShadowPBRProgram.unload();
+    gFSSkinnedColoredShadowPBRProgram.unload();
+    gFSColoredShadowShaders = false;
+}
+
+static bool load_fs_colored_shadow_casters(S32 shader_level)
+{
+    gFSColoredShadowProgram.mName = "FS Coloured Shadow Caster Shader";
+    gFSColoredShadowProgram.mFeatures.mIndexedTextureChannels = LLGLSLShader::sIndexedTextureChannels;
+    gFSColoredShadowProgram.mShaderFiles.clear();
+    gFSColoredShadowProgram.clearPermutations();
+    gFSColoredShadowProgram.mShaderFiles.push_back(make_pair("deferred/shadowAlphaMaskV.glsl", GL_VERTEX_SHADER));
+    gFSColoredShadowProgram.mShaderFiles.push_back(make_pair("deferred/fsColoredShadowCasterF.glsl", GL_FRAGMENT_SHADER));
+    gFSColoredShadowProgram.mShaderLevel = shader_level;
+    bool success = make_rigged_variant(gFSColoredShadowProgram, gFSSkinnedColoredShadowProgram);
+    success = success && gFSColoredShadowProgram.createShader();
+
+    if (success)
+    {
+        gFSColoredShadowPBRProgram.mName = "FS Coloured Shadow glTF Caster Shader";
+        gFSColoredShadowPBRProgram.mShaderFiles.clear();
+        gFSColoredShadowPBRProgram.clearPermutations();
+        gFSColoredShadowPBRProgram.mShaderFiles.push_back(make_pair("deferred/pbrShadowAlphaMaskV.glsl", GL_VERTEX_SHADER));
+        gFSColoredShadowPBRProgram.mShaderFiles.push_back(make_pair("deferred/fsColoredShadowCasterF.glsl", GL_FRAGMENT_SHADER));
+        gFSColoredShadowPBRProgram.mShaderLevel = shader_level;
+        gFSColoredShadowPBRProgram.addPermutation("FS_PBR_CASTER", "1");
+        success = make_rigged_variant(gFSColoredShadowPBRProgram, gFSSkinnedColoredShadowPBRProgram);
+        success = success && gFSColoredShadowPBRProgram.createShader();
+    }
+
+    if (!success)
+    {
+        LL_WARNS("ShaderLoading") << "FS coloured shadow casters failed to build, coloured shadows stay off" << LL_ENDL;
+        unload_fs_colored_shadow_casters();
+    }
+    return success;
+}
 
 // FSRenderShadowSlopeBias: the deferred sun programs give the sun shadow lookup the
 void fs_add_shadow_slope_bias(LLGLSLShader& shader)
@@ -181,6 +229,7 @@ void fs_add_skin_lighting(LLGLSLShader& shader, bool sun)
 
 // Projector shadow slots past the first two (FSRenderSpotShadowCount above 2) are
 void fs_add_spot_shadow_extra(LLGLSLShader& shader)
+    static LLCachedControl<bool> colored_shadows(gSavedSettings, "FSRenderColoredShadows", false);
 
 
 // Shadow maps of the local point lights (FSRenderLocalLightShadows): the local light

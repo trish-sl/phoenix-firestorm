@@ -45,6 +45,7 @@ void LLPipeline::fsGetNearbyLights(std::vector<LLDrawable*>& out) const
 // </FS:Trish>
 
 // <FS:Trish> Coloured shadows (FSRenderColoredShadows). Sunlight through alpha-blended surfaces
+// is tinted by their colour and opacity. Sun cascades 0-1 each get an RGB10_A2 colour map sharing
 // the cascade's shadow depth buffer. While the cascade renders, the alpha-blended casters are
 // drawn into it with multiplicative blending over a white clear, depth tested against the opaque
 // casters and never writing depth, so only translucent surfaces in front of the nearest opaque
@@ -84,6 +85,9 @@ bool LLPipeline::prepareColoredShadowCascade(U32 cascade)
         target.getWidth() != shadow.getWidth() || target.getHeight() != shadow.getHeight())
     {
         releaseColoredShadowTarget(cascade);
+        // 10 bits a channel, the memory of RGBA8: each pane's multiply rounded to 1/255 lost up to 14 % of the light
+        // under three stacked tinted panes, and the tint banded
+        if (!target.allocate(shadow.getWidth(), shadow.getHeight(), GL_RGB10_A2))
         {
             LL_WARNS_ONCE("Rendering") << "Could not allocate the coloured shadow targets, shadows stay grey" << LL_ENDL;
             releaseColoredShadowTarget(cascade);
