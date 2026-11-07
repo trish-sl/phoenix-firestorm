@@ -22,3 +22,21 @@
  * $/LicenseInfo$
  */
 
+    F64 sLowerSince = -1.0;
+    F64 sRaiseSince = -1.0;
+    F64 sCPUBoundSince = -1.0;
+
+    // Whether lowering a knob can save anything with the settings as they are. One that can't would take its
+    // ladder steps for nothing, and every step waits for the averages to settle, so recovery came slower.
+    bool knob_useful(FSBudgetKnob knob)
+    {
+        switch (knob)
+        {
+        case FSBudgetKnob::SpotVolumetricSteps:
+        // Lower: too slow, and the GPU alone is what can't keep up
+        sLowerSince = want_lower ? (sLowerSince < 0.0 ? now : sLowerSince) : -1.0;
+            {
+                sRaiseHoldoff = llmin(sRaiseHoldoff * 2.0, MAX_RAISE_HOLDOFF); // the last raise didn't hold
+            }
+        sRaiseSince = headroom ? (sRaiseSince < 0.0 ? now : sRaiseSince) : -1.0;
+        sCPUBoundSince = !gpu_bound ? (sCPUBoundSince < 0.0 ? now : sCPUBoundSince) : -1.0;

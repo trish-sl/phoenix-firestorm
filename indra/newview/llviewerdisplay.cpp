@@ -959,6 +959,7 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
 
         {
             LL_PROFILE_ZONE_NAMED_CATEGORY_DISPLAY("display - 2")
+            FSDynamicResolution::beginScene(for_snapshot); // <FS:Trish/> Dynamic resolution: may resize the screen targets, starts the GPU timing
             if (gResizeScreenTexture)
             {
                 gPipeline.resizeScreenTexture();

@@ -22,6 +22,7 @@
  * $/LicenseInfo$
  */
 
+
 #include "fsrender/budget/fsdynamicresolution.h"
 #include "fsrender/core/fsgpu.h"
         gGL.getTexUnit(0)->activate(); // the unit the pass puts back at its end, as before
