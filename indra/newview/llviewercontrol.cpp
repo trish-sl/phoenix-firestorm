@@ -107,6 +107,8 @@
 #include "fslslbridge.h"
 #include "fsrender/gpudriven/fsgddarena.h" // <FS:Trish/> FSPerfGeometryStore
 #include "fsrender/shadows/fspointlightshadows.h" // <FS:Trish/> FSRenderLocalLightShadows
+#include "llfocusmgr.h" // <FS:Trish/> coalesced shader reloads: a held slider
+#include "llsdutil.h" // <FS:Trish/> coalesced shader reloads: llsd_equals
 #include "fsradar.h"
 #include "llavataractions.h"
 #include "lldiskcache.h"
@@ -265,11 +267,57 @@ static bool handleAvatarHoverOffsetChanged(const LLSD& newvalue)
 }
 
 
+// <FS:Trish> Coalesced shader reloads. A full reload stalls the main thread for seconds, and every
+// setting that changes the shaders used to start one at once: toggling a few options in a row,
+// or Cancel in Preferences restoring several, reloaded once per setting. Once the shaders are
+// loaded, a change now only marks the reload as due, and process_deferred_shader_reload runs it
+// once from display() when no further change has come in for SHADER_RELOAD_QUIET_SECONDS. Until
+// then the old programs, all still complete, keep drawing; code that picks a program by a setting
+// checks that the program was built for it. Before the first load (startup), and while a caller
+// batches settings under LLViewerShaderMgr::sSkipReload and reloads itself afterwards, it runs at
+// once as before.
+static constexpr F32 SHADER_RELOAD_QUIET_SECONDS = 0.4f;
+static bool sShaderReloadPending = false;
+static bool sShaderReloadRunning = false;
+static LLTimer sShaderReloadTimer;
+// A reload was asked for without a noted setting change (a commit callback, a handler that does more than
+// reload): it runs even when every noted setting is back to its loaded value
+static bool sShaderReloadUnnoted = false;
+// handleSetShaderChanged is running as the listener of a setting whose change was noted
+// (setting_setup_signal_listener)
+static bool sFSNotedShaderCallback = false;
+// Since the first change of the pending reload: a slider or spinner held down keeps it waiting, but not
+// longer than SHADER_RELOAD_MAX_HOLD_SECONDS
+static constexpr F32 SHADER_RELOAD_MAX_HOLD_SECONDS = 3.f;
+static LLTimer sShaderReloadSince;
+// Describes the settings changed since the last load (name, old -> new) in text; false when every one of
+// them is back at the value that load used (defined with the noted changes below)
+static bool fs_pending_shader_changes(std::string& text);
+// </FS:Trish>
+
 // <FS:Ansariel> Expose handleSetShaderChanged()
 //static bool handleSetShaderChanged(const LLSD& newvalue)
 bool handleSetShaderChanged(const LLSD& newvalue)
 // </FS:Ansariel>
 {
+    // <FS:Trish> Coalesced shader reloads
+    if (!sShaderReloadRunning && gPipeline.isInit() && gPipeline.mShadersLoaded &&
+        LLViewerShaderMgr::sInitialized && !LLViewerShaderMgr::sSkipReload)
+    {
+        if (!sShaderReloadPending)
+        {
+            sShaderReloadSince.reset();
+        }
+        sShaderReloadPending = true;
+        sShaderReloadTimer.reset();
+        if (!sFSNotedShaderCallback)
+        {
+            sShaderReloadUnnoted = true;
+        }
+        return true;
+    }
+    // </FS:Trish>
+
     // changing shader level may invalidate existing cached bump maps, as the shader type determines the format of the bump map it expects - clear and repopulate the bump cache
     gBumpImageList.destroyGL();
     gBumpImageList.restoreGL();
@@ -284,6 +332,46 @@ bool handleSetShaderChanged(const LLSD& newvalue)
     LLViewerShaderMgr::instance()->setShaders();
     return true;
 }
+
+// <FS:Trish> Coalesced shader reloads: runs a reload marked as due by handleSetShaderChanged once
+// shader-affecting settings have stopped changing
+void process_deferred_shader_reload()
+{
+    if (!sShaderReloadPending || sShaderReloadTimer.getElapsedTimeF32() < SHADER_RELOAD_QUIET_SECONDS)
+    {
+        return;
+    }
+    // A slider or spinner held down is still moving its setting: reloading at a pause in the drag froze
+    // the viewer for seconds, and the value it was let go at reloaded a second time
+    if (gFocusMgr.getMouseCapture() && sShaderReloadSince.getElapsedTimeF32() < SHADER_RELOAD_MAX_HOLD_SECONDS)
+    {
+        return;
+    }
+    const bool unnoted = sShaderReloadUnnoted;
+    std::string changes;
+    if (!fs_pending_shader_changes(changes) && !unnoted)
+    {
+        // Every setting changed since the last load is back at the value it loaded with (switched off and
+        // on again before it loaded, a reload already run for it): the loaded
+        // shaders are the ones these settings want
+        sShaderReloadUnnoted = false;
+        LL_INFOS("Shader") << "Shader reload skipped: the settings that asked for it are back at their loaded values"
+                           << (changes.empty() ? std::string() : " (" + changes + ")") << LL_ENDL;
+        fs_shader_load_succeeded();
+        return;
+    }
+    {
+        return;
+    }
+    sShaderReloadPending = false;
+    sShaderReloadUnnoted = false;
+    LL_INFOS("Shader") << "Reloading shaders for: " << (changes.empty() ? std::string("a reload asked for directly") : changes)
+                       << (unnoted && !changes.empty() ? ", and a reload asked for directly" : "") << LL_ENDL;
+    sShaderReloadRunning = true;
+    handleSetShaderChanged(LLSD());
+    sShaderReloadRunning = false;
+}
+// </FS:Trish>
 
 static bool handleRenderPerfTestChanged(const LLSD& newvalue)
 {
@@ -379,16 +467,17 @@ static bool handleEnableHDR(const LLSD& newvalue)
     return handleReleaseGLBufferChanged(newvalue) && handleSetShaderChanged(newvalue);
 }
 
-static bool handleLUTBufferChanged(const LLSD& newvalue)
-{
-    if (gPipeline.isInit())
-    {
-        gPipeline.releaseLUTBuffers();
-        gPipeline.createLUTBuffers();
-    }
-    return true;
-}
-
+// <FS:Trish>
+// static bool handleLUTBufferChanged(const LLSD& newvalue)
+// {
+//     if (gPipeline.isInit())
+//     {
+//         gPipeline.releaseLUTBuffers();
+//         gPipeline.createLUTBuffers();
+//     }
+//     return true;
+// }
+// </FS:Trish>
 static bool handleAnisotropicFilteringChanged(const LLSD& newval)
 {
     F32 val = static_cast<F32>(newval.asReal());
@@ -594,6 +683,7 @@ static bool handleRenderDynamicLODChanged(const LLSD& newvalue)
     return true;
 }
 
+        sShaderReloadUnnoted = false;
 static bool handleReflectionProbeDetailChanged(const LLSD& newvalue)
 {
     gPipeline.mReflectionMapManager.refreshSettings();
@@ -1296,10 +1386,35 @@ LLPointer<LLControlVariable> setting_get_control(LLControlGroup& group, const st
     return cntrl_ptr;
 }
 
+// Coalesced shader reloads: the settings noted since the last load, and whether any is not at its loaded value
+static bool fs_pending_shader_changes(std::string& text)
+{
+    bool changed = false;
+    for (const auto& change : sFSPendingShaderChanges)
+    {
+        const LLSD now = change.first->getValue();
+        const bool same = llsd_equals(now, change.second);
+        changed = changed || !same;
+        if (!text.empty())
+        {
+            text += ", ";
+        }
+        text += change.first->getName();
+        text += same ? " (back at " + now.asString() + ")" : " " + change.second.asString() + " -> " + now.asString();
+    }
+    return changed;
+}
+
 void setting_setup_signal_listener(LLControlGroup& group, const std::string& setting, std::function<void(const LLSD& newvalue)> callback)
 {
     setting_get_control(group, setting)->getSignal()->connect([callback](LLControlVariable* control, const LLSD& new_val, const LLSD& old_val)
     {
+            // coalesced shader reloads: this request comes with a noted change
+            const bool was_noted = sFSNotedShaderCallback;
+            sFSNotedShaderCallback = true;
+            callback(new_val);
+            sFSNotedShaderCallback = was_noted;
+            return;
         callback(new_val);
     });
 }
