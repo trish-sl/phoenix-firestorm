@@ -15852,6 +15852,9 @@ Delete the [COUNT] selected linked part(s), and keep the rest of the linkset?
 Each part is unlinked, then deleted to your trash. Link numbers of the parts after it change, so scripts that use link numbers may need adjusting. If you cancel a further delete confirmation, the parts stay as objects of their own.
     <tag>confirm</tag>
     <usetemplate
+     name="okcancelbuttons"
+     notext="Cancel"
+     yestext="Delete"/>
   </notification>
   <notification
    icon="alertmodal.tga"
@@ -15861,16 +15864,74 @@ Couldn't delete the linked parts: [REASON]
     <tag>fail</tag>
   </notification>
   <!-- </FS:Trish> -->
+  <!-- <FS:Trish> Experimental settings presets -->
+  <notification
+   icon="alertmodal.tga"
+   label="Save Experimental Preset"
+   name="FSExperimentalPresetSaveAs"
+   type="alertmodal">
+    <unique/>
+Save the settings of the Photo, Effects, Rendering, Shadows and Performance tabs as preset:
+    <tag>confirm</tag>
+    <form name="form">
+      <input name="message" type="text" default="true">
+[NAME]
+      </input>
+      <button
+       default="true"
+       index="0"
+       name="OK"
+       text="Save"/>
+      <button
+       index="1"
+       name="Cancel"
+       text="Cancel"/>
+    </form>
   </notification>
   <notification
+   icon="alertmodal.tga"
+   name="FSExperimentalPresetOverwrite"
+   type="alertmodal">
+A preset named "[NAME]" already exists. Replace it with the current settings?
+    <tag>confirm</tag>
+    <usetemplate
+     name="okcancelbuttons"
+     notext="Cancel"
+     yestext="Replace"/>
   </notification>
   <notification
+   icon="alertmodal.tga"
+   name="FSExperimentalPresetDelete"
+   type="alertmodal">
+Delete the preset "[NAME]"?
+    <tag>confirm</tag>
+    <usetemplate
+     name="okcancelbuttons"
+     notext="Cancel"
+     yestext="Delete"/>
   </notification>
   <notification
-  </notification>
-  <notification
+   icon="alertmodal.tga"
+   name="FSExperimentalPresetNameReserved"
+   type="alertmodal">
+"[NAME]" is the name of a built-in preset. Please choose another name.
     <tag>fail</tag>
   </notification>
+  <notification
+   icon="alertmodal.tga"
+   name="FSExperimentalPresetSaveFailed"
+   type="alertmodal">
+Couldn't save the preset "[NAME]".
+    <tag>fail</tag>
+  </notification>
+  <notification
+   icon="alertmodal.tga"
+   name="FSExperimentalPresetLoadFailed"
+   type="alertmodal">
+Couldn't read the preset "[NAME]". The file is missing or not a valid preset.
+    <tag>fail</tag>
+  </notification>
+  <!-- </FS:Trish> -->
   <!-- <FS:Trish> Camera links -->
   <notification
    icon="alertmodal.tga"
@@ -16131,9 +16192,20 @@ Set the camera bookmark "[NAME]" to the current camera view? Its old view is rep
    icon="alertmodal.tga"
    label="Build Checkpoint"
    name="FSBuildCheckpointName"
+   type="alertmodal">
+    <unique/>
 Name of the build checkpoint:
     <tag>confirm</tag>
     <form name="form">
+      <input name="message" type="text" default="true">
+[NAME]
+      </input>
+      <button
+       default="true"
+       index="0"
+       name="OK"
+       text="OK"/>
+      <button
        index="1"
        name="Cancel"
        text="Cancel"/>
@@ -16146,6 +16218,9 @@ Name of the build checkpoint:
 Delete the build checkpoint "[NAME]"?
     <tag>confirm</tag>
     <usetemplate
+     name="okcancelbuttons"
+     notext="Cancel"
+     yestext="Delete"/>
   </notification>
   <notification
    icon="alertmodal.tga"

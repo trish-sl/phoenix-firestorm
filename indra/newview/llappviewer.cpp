@@ -3761,6 +3761,41 @@ bool tempSetControl(const std::string& name, const std::string& value)
     return false;
 }
 
+// <FS:Trish> The first run's experimental preset depends on the graphics card the viewer renders
+// on. That is known once GL is up (gGLManager.mIsAMD, from the GL vendor string), as the preset bar
+// knows it, but most settings are read before then: the first run applies Balanced early, and once
+// the window is made, on AMD, Balanced-AMD over it. The two differ in GL and render settings only.
+namespace
+{
+    bool sFSFirstRunPresetPending = false;
+
+    LLSD fs_read_builtin_preset(const char* preset_file_name)
+    {
+        const std::string preset_path = gDirUtilp->getExpandedFilename(LL_PATH_APP_SETTINGS, "experimental_presets", preset_file_name);
+        llifstream preset_file(preset_path.c_str());
+        LLSD preset;
+        if (preset_file.is_open() && LLSDSerialize::fromXML(preset, preset_file) != LLSDParser::PARSE_FAILURE
+            && preset.has("Settings") && preset["Settings"].isMap())
+        {
+            return preset["Settings"];
+        }
+        LL_WARNS("AppInit") << "First run: cannot read experimental preset " << preset_path << LL_ENDL;
+        return LLSD();
+    }
+
+    // Sets what the preset lists; settings only the replaced preset listed go back to their defaults,
+    // as when the preset is loaded from the preset bar
+    bool fs_apply_builtin_preset(const char* preset_file_name, const LLSD& replaced = LLSD())
+    {
+        const LLSD settings = fs_read_builtin_preset(preset_file_name);
+        if (!settings.isMap())
+        {
+            return false;
+        }
+        for (LLSD::map_const_iterator it = settings.beginMap(); it != settings.endMap(); ++it)
+        {
+            if (LLControlVariable* control = gSavedSettings.getControl(it->first))
+            {
                 // as the preset panel loads them: the value in the setting's own type
                 const LLSD& value = it->second;
                 switch (control->type())
@@ -3772,6 +3807,25 @@ bool tempSetControl(const std::string& name, const std::string& value)
                     case TYPE_STRING:  control->setValue(value.asString()); break;
                     default:           control->setValue(value); break;
                 }
+            }
+        }
+        if (replaced.isMap())
+        {
+            for (LLSD::map_const_iterator it = replaced.beginMap(); it != replaced.endMap(); ++it)
+            {
+                LLControlVariable* control = settings.has(it->first) ? nullptr : gSavedSettings.getControl(it->first);
+                if (control)
+                {
+                    control->setValue(control->getDefault());
+                }
+            }
+        }
+        LL_INFOS("AppInit") << "First run: applied experimental preset " << preset_file_name << LL_ENDL;
+        return true;
+    }
+}
+// </FS:Trish>
+
 bool LLAppViewer::initConfiguration()
 {
     // Load settings files list
@@ -3946,6 +4000,12 @@ bool LLAppViewer::initConfiguration()
             gSavedSettings.setString("SessionSettingsFile", "settings_firestorm.xml");
         }
         // </FS>
+
+        // <FS:Trish> A fresh install starts on the built-in Balanced experimental preset, or Balanced-AMD on an AMD card
+        // (applied in initWindow, once GL tells which card renders). Settings it doesn't list keep their defaults;
+        // Stock Firestorm in the preset bar goes back to stock.
+        sFSFirstRunPresetPending = fs_apply_builtin_preset("Balanced.xml");
+        // </FS:Trish>
 
 
         gSavedSettings.setBOOL("FirstRunThisInstall", false);
@@ -4609,6 +4669,19 @@ bool LLAppViewer::initWindow()
     gViewerWindow = new LLViewerWindow(window_params);
 
     LL_INFOS("AppInit") << "gViewerwindow created." << LL_ENDL;
+
+    // <FS:Trish> First run on an AMD card: Balanced-AMD over the Balanced applied in initConfiguration. GL is up
+    // (gGLManager.mIsAMD, which the preset bar's default also follows) and the pipeline and its shaders are not
+    // made yet, so its GL and render settings take effect from the start.
+    if (sFSFirstRunPresetPending)
+    {
+        sFSFirstRunPresetPending = false;
+        if (gGLManager.mIsAMD)
+        {
+            fs_apply_builtin_preset("Balanced-AMD.xml", fs_read_builtin_preset("Balanced.xml"));
+        }
+    }
+    // </FS:Trish>
 
     // Need to load feature table before cheking to start watchdog.
     bool use_watchdog = false;

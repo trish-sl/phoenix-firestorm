@@ -109,6 +109,15 @@ void FSViewerDisplay::beginDisplay()
     // login screens) presents a real frame still held on the render thread first, before anything of it replays;
     // held on, it could fire between this frame's drawing and its swap. (No-op with nothing held.)
     if (gTeleportDisplay || LLStartUp::getStartupState() < STATE_STARTED || gDisconnected)
+    {
+        FSGLStream::flushScheduledOnRender();
+    }
+    // FSRenderFSR: its context (every FSR program, the frame generation ones too: about a second of shader builds)
+    // made behind the loading screen, not in the first frames in world
+    if (LLStartUp::getStartupState() >= STATE_WORLD_INIT && LLStartUp::getStartupState() < STATE_STARTED)
+    {
+        FSFSR::prewarm();
+    }
 }
 
 void FSViewerDisplay::adjustImageDecodeTime(F32& max_image_decode_time)

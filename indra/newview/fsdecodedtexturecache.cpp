@@ -1035,8 +1035,14 @@ void FSDecodedTextureCache::evictIfNeeded()
 // The Preferences > Experimental panel (presets, section resets, unsupported options, cost marks), kept in this
 // file with the decoded texture cache's stats line it shows
 
+#include "llbutton.h"
+#include "llcombobox.h"
+#include "lldiriterator.h"
 #include "llfloaterpreference.h"
+#include "llnotificationsutil.h"
+#include "llsdserialize.h"
 #include "lltextbox.h"
+#include "lluri.h"
 #include "llgl.h"
 #include "lluictrl.h"
 #include "fsexperimentaldebugview.h"
@@ -1053,6 +1059,12 @@ public:
         // Each section heading's "Reset to default" button lists the settings of that section
         mCommitCallbackRegistrar.add("FSExperimental.ResetSection",
             [this](LLUICtrl*, const LLSD& param) { onResetSection(param.asString()); });
+
+        // Preset bar above the tabs
+        mCommitCallbackRegistrar.add("FSExperimental.PresetSelect", [this](LLUICtrl*, const LLSD&) { updatePresetButtons(); });
+        mCommitCallbackRegistrar.add("FSExperimental.PresetLoad", [this](LLUICtrl*, const LLSD&) { onPresetLoad(); });
+        mCommitCallbackRegistrar.add("FSExperimental.PresetSaveAs", [this](LLUICtrl*, const LLSD&) { onPresetSaveAs(); });
+        mCommitCallbackRegistrar.add("FSExperimental.PresetDelete", [this](LLUICtrl*, const LLSD&) { onPresetDelete(); });
     }
 
     bool postBuild() override
@@ -1067,6 +1079,11 @@ public:
 
         bindSunRaysQuality();
 
+        mPresetCombo = findChild<LLComboBox>("experimental_preset_combo");
+        mPresetLoadBtn = findChild<LLButton>("experimental_preset_load");
+        mPresetDeleteBtn = findChild<LLButton>("experimental_preset_delete");
+        refreshPresetList(LLStringUtil::null);
+
         findUnsupportedControls(this);
         applyUnsupported();
 
@@ -1080,8 +1097,24 @@ public:
         return LLPanelPreference::postBuild();
     }
 
+    // The base class saves the setting of every control so Cancel can restore it. Settings edited
+    // per component (RenderShadowSplitExponent) have no control of their own, but loading a preset
+    // or resetting a section changes them too, so save them as well.
+    void saveSettings() override
+    {
+        LLPanelPreference::saveSettings();
         for (const VectorComponent& component : mVectorComponents)
         {
+            if (LLControlVariable* control = gSavedSettings.getControl(component.mSetting))
+            {
+                mSavedValues[control] = control->getValue();
+            }
+        }
+    }
+
+    void cancel(const std::vector<std::string> settings_to_skip = {}) override
+    {
+        LLPanelPreference::cancel(settings_to_skip);
         refreshVectorComponents();
         refreshSunRaysQuality();
     }
@@ -1323,19 +1356,250 @@ private:
 
     LLUICtrl* mSunRaysQuality = nullptr;
 
+    //------------------------------------------------------------------------
+    // Presets of the rendering tabs' settings.
+    //
+    // A preset file is an LLSD map { Version: 1, Settings: { name: value, ... } }. A preset covers
     // every setting a control on the tabs in PRESET_TABS is bound to (every tab but General and
     // Logging, sub tabs included), found by walking those tabs whenever a preset is saved or loaded,
     // so settings added to the tabs later are covered without listing them anywhere. Loading sets the
     // settings in the file and resets every other covered setting to its default, so a preset fully
     // defines the state. "Stock Firestorm" is the empty preset, all defaults. Built-in presets ship in
+    // app_settings/experimental_presets and are read-only; user presets are saved in
+    // user_settings/experimental_presets, one file per preset named after the escaped name.
+
+    static constexpr const char* PRESET_DIR = "experimental_presets";
+    static constexpr const char* PRESET_STOCK = "stock";
+    static constexpr const char* PRESET_BUILTIN_PREFIX = "builtin:";
+    static constexpr const char* PRESET_USER_PREFIX = "user:";
+    static constexpr const char* PRESET_DEFAULT_BUILTIN = "Balanced";
+    static constexpr const char* PRESET_DEFAULT_BUILTIN_AMD = "Balanced-AMD";
+    static constexpr S32 PRESET_VERSION = 1;
+    static constexpr size_t PRESET_NAME_MAX_LENGTH = 64;
+
+    typedef std::map<std::string, LLControlVariable*> preset_controls_t;
+
+    // Every setting a preset covers, by name
+    preset_controls_t collectPresetControls()
+    {
+        static const char* const PRESET_TABS[] =
+        {
+            "experimental_photo_tab",
+            "experimental_effects_tab",
+            "experimental_rendering_tab",
+            "experimental_shadows_tab",
             "experimental_performance_tab",
             // Sections moved here from the tabs above when the Experimental tabs were sorted
             // by subject (texture uploads; avatar performance, login, skin, hair). Their other settings,
             // which presets never covered, are in preset_excluded_settings.
             "experimental_textures_tab",
             "experimental_avatar_tab"
+        };
+
+        // Settings on those tabs that are not part of the look, such as driver workarounds that
+        // need a restart, are listed in the panel's preset_excluded_settings string
+        std::set<std::string> excluded;
+        if (hasString("preset_excluded_settings"))
+        {
+            std::vector<std::string> list;
+            boost::split(list, getString("preset_excluded_settings"), boost::is_any_of(","));
+            for (std::string name : list)
+            {
+                LLStringUtil::trim(name);
+                excluded.insert(name);
+            }
+        }
+
+        preset_controls_t controls;
+        auto add = [&controls, &excluded](LLControlVariable* control)
+        {
+            if (control && !excluded.count(control->getName()))
+            {
+                controls.emplace(control->getName(), control);
+            }
+        };
+
+        for (const char* tab_name : PRESET_TABS)
+        {
+            LLView* tab = findChild<LLView>(tab_name);
+            if (!tab)
+            {
+                continue;
+            }
+            std::list<LLView*> view_stack{ tab };
+            while (!view_stack.empty())
+            {
+                LLView* view = view_stack.front();
+                view_stack.pop_front();
+                if (LLUICtrl* ctrl = dynamic_cast<LLUICtrl*>(view))
+                {
+                    add(ctrl->getControlVariable());
+                }
+                for (LLView* child : *view->getChildList())
+                {
+                    view_stack.push_back(child);
+                }
+            }
+        }
+
+        // Settings edited per component, which no control is bound to
         for (const VectorComponent& component : mVectorComponents)
         {
+            add(gSavedSettings.getControl(component.mSetting));
+        }
+
+        // Settings on tabs presets don't walk (General), listed in the panel's preset_extra_settings
+        if (hasString("preset_extra_settings"))
+        {
+            std::vector<std::string> list;
+            boost::split(list, getString("preset_extra_settings"), boost::is_any_of(","));
+            for (std::string name : list)
+            {
+                LLStringUtil::trim(name);
+                if (!name.empty())
+                {
+                    add(gSavedSettings.getControl(name));
+                }
+            }
+        }
+        return controls;
+    }
+
+    static std::string userPresetDir()
+    {
+        const std::string dir = gDirUtilp->getExpandedFilename(LL_PATH_USER_SETTINGS, PRESET_DIR);
+        if (!gDirUtilp->fileExists(dir))
+        {
+            LLFile::mkdir(dir);
+        }
+        return dir;
+    }
+
+    static std::string builtinPresetDir()
+    {
+        return gDirUtilp->getExpandedFilename(LL_PATH_APP_SETTINGS, PRESET_DIR);
+    }
+
+    static std::string presetPath(const std::string& dir, const std::string& name)
+    {
+        return gDirUtilp->add(dir, LLURI::escape(name) + ".xml");
+    }
+
+    // Names of the presets in a directory, sorted
+    static std::vector<std::string> listPresets(const std::string& dir)
+    {
+        std::vector<std::string> names;
+        if (!gDirUtilp->fileExists(dir))
+        {
+            return names;
+        }
+        LLDirIterator iter(dir, "*.xml");
+        std::string file;
+        while (iter.next(file))
+        {
+            names.push_back(LLURI::unescape(gDirUtilp->getBaseFileName(file, true)));
+        }
+        std::sort(names.begin(), names.end(), [](const std::string& a, const std::string& b)
+        {
+            return LLStringUtil::compareDict(a, b) < 0;
+        });
+        return names;
+    }
+
+    // Reads the settings map of a preset file
+    static bool readPresetFile(const std::string& path, LLSD& settings)
+    {
+        llifstream file(path.c_str());
+        if (!file.is_open())
+        {
+            LL_WARNS("Preferences") << "Cannot open experimental preset " << path << LL_ENDL;
+            return false;
+        }
+        LLSD preset;
+        if (LLSDSerialize::fromXML(preset, file) == LLSDParser::PARSE_FAILURE || !preset.isMap()
+            || !preset.has("Settings") || !preset["Settings"].isMap())
+        {
+            LL_WARNS("Preferences") << "Experimental preset " << path << " is not a valid preset file" << LL_ENDL;
+            return false;
+        }
+        settings = preset["Settings"];
+        return true;
+    }
+
+    static bool writePresetFile(const std::string& path, const LLSD& settings)
+    {
+        LLSD preset;
+        preset["Version"] = PRESET_VERSION;
+        preset["Settings"] = settings;
+        llofstream file(path.c_str());
+        if (!file.is_open())
+        {
+            LL_WARNS("Preferences") << "Cannot write experimental preset " << path << LL_ENDL;
+            return false;
+        }
+        LLSDSerialize::toPrettyXML(preset, file);
+        file.close();
+        return !file.fail();
+    }
+
+    // Converts a value read from a preset file to the type of the setting, false if it can't be
+    static bool presetValueForControl(LLControlVariable* control, const LLSD& value, LLSD& result)
+    {
+        if (value.isUndefined())
+        {
+            return false;
+        }
+        switch (control->type())
+        {
+            case TYPE_LLSD:
+                result = value;
+                return true;
+            case TYPE_BOOLEAN:
+                // The setting itself parses "true", "false" and the like
+                result = value.isString() ? value : LLSD(value.asBoolean());
+                return !value.isArray() && !value.isMap();
+            case TYPE_U32:
+            case TYPE_S32:
+                result = value.asInteger();
+                return !value.isArray() && !value.isMap();
+            case TYPE_F32:
+                result = value.asReal();
+                return !value.isArray() && !value.isMap();
+            case TYPE_STRING:
+                result = value.asString();
+                return !value.isArray() && !value.isMap();
+            default:
+                // Vectors, colours, rectangles: an array as long as the default value
+                result = value;
+                return value.isArray() && value.size() == control->getDefault().size();
+        }
+    }
+
+    // Sets every covered setting from the preset, or to its default when the preset doesn't have
+    // it, through the settings' own setters so their listeners run. Cancel restores the values
+    // the floater was opened with, as for any other change on the panel.
+    void applyPreset(const LLSD& settings)
+    {
+        for (const auto& [name, control] : collectPresetControls())
+        {
+            LLSD value;
+            if (settings.has(name) && presetValueForControl(control, settings[name], value))
+            {
+                control->set(value);
+            }
+            else
+            {
+                if (settings.has(name))
+                {
+                    LL_WARNS("Preferences") << "Experimental preset: invalid value for " << name << ", using the default" << LL_ENDL;
+                }
+                if (!control->isDefault())
+                {
+                    control->resetToDefault(true);
+                }
+            }
+        }
+        applyOptionalPresetSettings(settings);
         refreshVectorComponents();
         refreshSunRaysQuality();
     }
@@ -1346,6 +1610,19 @@ private:
         std::vector<std::string> list;
         if (hasString("preset_optional_settings"))
         {
+            boost::split(list, getString("preset_optional_settings"), boost::is_any_of(","));
+            for (std::string& name : list)
+            {
+                LLStringUtil::trim(name);
+            }
+        }
+        return list;
+    }
+
+    // Settings a preset changes only when it lists them, as their controls are elsewhere and the user may have set them
+    // there. FSExperimentalPresetKept remembers the user's value and the preset's: a later preset without the setting
+    // puts the user's back, unless it was changed by hand in between.
+    void applyOptionalPresetSettings(const LLSD& settings)
     {
         LLSD kept = gSavedSettings.getLLSD("FSExperimentalPresetKept");
         if (!kept.isMap())
@@ -1359,7 +1636,236 @@ private:
             {
                 continue;
             }
+            const bool still_preset = kept.has(name) &&
+                fabs(control->getValue().asReal() - kept[name]["Preset"].asReal()) < 0.0001;
+            LLSD value;
+            if (settings.has(name) && presetValueForControl(control, settings[name], value))
+            {
+                LLSD entry;
+                entry["User"] = still_preset ? kept[name]["User"] : control->getValue();
+                control->set(value);
+                entry["Preset"] = control->getValue();
+                kept[name] = entry;
+            }
+            else if (kept.has(name))
+            {
+                if (still_preset)
+                {
+                    control->set(kept[name]["User"]);
+                }
+                kept.erase(name);
+            }
+        }
+        gSavedSettings.setLLSD("FSExperimentalPresetKept", kept);
+    }
+
+    // Fills the preset combo: Stock Firestorm, the built-in presets, then the user's own. Selects
+    // the given entry, else keeps the current one, else selects the first.
+    void refreshPresetList(const std::string& select_value)
+    {
+        if (!mPresetCombo)
+        {
+            return;
+        }
+        std::string selection = select_value.empty() ? mPresetCombo->getValue().asString() : select_value;
+        mPresetCombo->removeall();
+
+        mPresetCombo->add(getString("preset_stock_name"), LLSD(PRESET_STOCK));
+        for (const std::string& name : listPresets(builtinPresetDir()))
+        {
+            LLStringUtil::format_map_t args;
+            args["[NAME]"] = name;
+            mPresetCombo->add(getString("preset_builtin_label", args), LLSD(PRESET_BUILTIN_PREFIX + name));
+        }
+        const std::vector<std::string> user_presets = listPresets(userPresetDir());
+        if (!user_presets.empty())
+        {
+            mPresetCombo->addSeparator();
+            for (const std::string& name : user_presets)
+            {
+                mPresetCombo->add(name, LLSD(PRESET_USER_PREFIX + name));
+            }
+        }
+
+        // Nothing chosen yet: the preset a fresh install starts on (LLAppViewer::initConfiguration and
+        // initWindow, which decide by gGLManager.mIsAMD too)
+        if (selection.empty())
+        {
+            selection = std::string(PRESET_BUILTIN_PREFIX) + (gGLManager.mIsAMD ? PRESET_DEFAULT_BUILTIN_AMD : PRESET_DEFAULT_BUILTIN);
+        }
+        if (!mPresetCombo->selectByValue(LLSD(selection)))
+        {
+            mPresetCombo->selectFirstItem();
+        }
+        updatePresetButtons();
+    }
+
+    std::string selectedPreset() const
+    {
+        return mPresetCombo ? mPresetCombo->getValue().asString() : std::string();
+    }
+
+    void updatePresetButtons()
+    {
+        const std::string selected = selectedPreset();
+        if (mPresetLoadBtn)
+        {
+            mPresetLoadBtn->setEnabled(!selected.empty());
+        }
+        if (mPresetDeleteBtn)
+        {
+            mPresetDeleteBtn->setEnabled(LLStringUtil::startsWith(selected, PRESET_USER_PREFIX));
+        }
+    }
+
+    void onPresetLoad()
+    {
+        const std::string selected = selectedPreset();
+        LLSD settings = LLSD::emptyMap();
+        std::string name = getString("preset_stock_name");
+        if (LLStringUtil::startsWith(selected, PRESET_BUILTIN_PREFIX))
+        {
+            name = selected.substr(strlen(PRESET_BUILTIN_PREFIX));
+            if (!readPresetFile(presetPath(builtinPresetDir(), name), settings))
+            {
+                LLNotificationsUtil::add("FSExperimentalPresetLoadFailed", LLSD().with("NAME", name));
+                return;
+            }
+        }
+        else if (LLStringUtil::startsWith(selected, PRESET_USER_PREFIX))
+        {
+            name = selected.substr(strlen(PRESET_USER_PREFIX));
+            if (!readPresetFile(presetPath(userPresetDir(), name), settings))
+            {
+                LLNotificationsUtil::add("FSExperimentalPresetLoadFailed", LLSD().with("NAME", name));
+                return;
+            }
+        }
+        else if (selected != PRESET_STOCK)
+        {
+            return;
+        }
+        LL_INFOS("Preferences") << "Loading experimental preset " << name << LL_ENDL;
+        applyPreset(settings);
+    }
+
+    void onPresetSaveAs()
+    {
+        LLSD args;
+        const std::string selected = selectedPreset();
+        if (LLStringUtil::startsWith(selected, PRESET_USER_PREFIX))
+        {
+            args["NAME"] = selected.substr(strlen(PRESET_USER_PREFIX));
+        }
+        LLHandle<FSPanelPreferenceExperimental> handle = getDerivedHandle<FSPanelPreferenceExperimental>();
+        LLNotificationsUtil::add("FSExperimentalPresetSaveAs", args, LLSD(),
+            [handle](const LLSD& notification, const LLSD& response)
+            {
+                FSPanelPreferenceExperimental* self = handle.get();
+                if (self && LLNotificationsUtil::getSelectedOption(notification, response) == 0)
+                {
+                    self->onPresetNameEntered(response["message"].asString());
+                }
+            });
+    }
+
+    void onPresetNameEntered(std::string name)
+    {
+        LLStringUtil::trim(name);
+        if (name.empty())
+        {
+            return;
+        }
+        if (name.size() > PRESET_NAME_MAX_LENGTH)
+        {
+            name = utf8str_truncate(name, (S32)PRESET_NAME_MAX_LENGTH);
             LLStringUtil::trim(name);
+        }
+
+        // Built-in names stay unambiguous in the list
+        std::vector<std::string> reserved = listPresets(builtinPresetDir());
+        reserved.push_back(getString("preset_stock_name"));
+        for (const std::string& builtin : reserved)
+        {
+            if (LLStringUtil::compareInsensitive(name, builtin) == 0)
+            {
+                LLNotificationsUtil::add("FSExperimentalPresetNameReserved", LLSD().with("NAME", name));
+                return;
+            }
+        }
+
+        if (gDirUtilp->fileExists(presetPath(userPresetDir(), name)))
+        {
+            LLHandle<FSPanelPreferenceExperimental> handle = getDerivedHandle<FSPanelPreferenceExperimental>();
+            LLNotificationsUtil::add("FSExperimentalPresetOverwrite", LLSD().with("NAME", name), LLSD(),
+                [handle, name](const LLSD& notification, const LLSD& response)
+                {
+                    FSPanelPreferenceExperimental* self = handle.get();
+                    if (self && LLNotificationsUtil::getSelectedOption(notification, response) == 0)
+                    {
+                        self->savePreset(name);
+                    }
+                });
+            return;
+        }
+        savePreset(name);
+    }
+
+    void savePreset(const std::string& name)
+    {
+        LLSD settings = LLSD::emptyMap();
+        for (const auto& [setting, control] : collectPresetControls())
+        {
+            settings[setting] = control->getValue();
+        }
+        // the optional ones while a preset has them set
+        const LLSD kept = gSavedSettings.getLLSD("FSExperimentalPresetKept");
+        for (const std::string& setting : optionalPresetSettings())
+        {
+            LLControlVariable* control = gSavedSettings.getControl(setting);
+            if (control && kept.has(setting))
+            {
+                settings[setting] = control->getValue();
+            }
+        }
+        if (!writePresetFile(presetPath(userPresetDir(), name), settings))
+        {
+            LLNotificationsUtil::add("FSExperimentalPresetSaveFailed", LLSD().with("NAME", name));
+            return;
+        }
+        LL_INFOS("Preferences") << "Saved experimental preset " << name << " with " << settings.size() << " settings" << LL_ENDL;
+        refreshPresetList(PRESET_USER_PREFIX + name);
+    }
+
+    void onPresetDelete()
+    {
+        const std::string selected = selectedPreset();
+        if (!LLStringUtil::startsWith(selected, PRESET_USER_PREFIX))
+        {
+            return;
+        }
+        const std::string name = selected.substr(strlen(PRESET_USER_PREFIX));
+        LLHandle<FSPanelPreferenceExperimental> handle = getDerivedHandle<FSPanelPreferenceExperimental>();
+        LLNotificationsUtil::add("FSExperimentalPresetDelete", LLSD().with("NAME", name), LLSD(),
+            [handle, name](const LLSD& notification, const LLSD& response)
+            {
+                FSPanelPreferenceExperimental* self = handle.get();
+                if (LLNotificationsUtil::getSelectedOption(notification, response) != 0)
+                {
+                    return;
+                }
+                LLFile::remove(presetPath(userPresetDir(), name));
+                if (self)
+                {
+                    self->refreshPresetList(PRESET_STOCK);
+                }
+            });
+    }
+
+    LLComboBox* mPresetCombo = nullptr;
+    LLButton* mPresetLoadBtn = nullptr;
+    LLButton* mPresetDeleteBtn = nullptr;
+
     std::string formatStats() const
     {
         const FSDecodedTextureCache::Stats stats = FSDecodedTextureCache::instance().getStats();
