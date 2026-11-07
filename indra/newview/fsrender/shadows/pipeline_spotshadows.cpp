@@ -1248,6 +1248,8 @@ bool LLPipeline::fsSpotDynamicHeld(U32 slot, LLCamera& shadow_cam, const glm::ma
 // After binding a projector program: when it samples slots 2+ (FS_SPOT_SHADOW_EXTRA), give
 // fs_spot_shadow_map the first texture unit past the program's own, with a depth map bound so
 // the unit never holds a texture of the wrong kind for the draw's samplers.
+// Coloured projector shadows (FS_SPOT_COLORED_SHADOW) take one more unit for fs_spot_colored_map,
+// white until fsBindSpotColoredShadow binds a light's map.
 void LLPipeline::fsBeginExtraSpotShadows(LLGLSLShader& shader)
 {
     static LLStaticHashedString s_spot_shadow_map("fs_spot_shadow_map");

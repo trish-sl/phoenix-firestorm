@@ -289,14 +289,23 @@ void fs_add_skin_lighting(LLGLSLShader& shader, bool sun)
 // Projector shadow slots past the first two (FSRenderSpotShadowCount above 2) are
 // sampled by the projector programs themselves, see fsSpotShadowExtraF.glsl. At the stock two the
 // programs are built exactly as before.
+// Coloured projector shadows (FSRenderColoredShadows and FSRenderColoredShadowsProjectors) link
+// fsSpotColoredShadowF.glsl (FS_SPOT_COLORED_SHADOW). With all of them off, nothing is added.
 void fs_add_spot_shadow_extra(LLGLSLShader& shader)
 {
     static LLCachedControl<S32> spot_shadow_count(gSavedSettings, "FSRenderSpotShadowCount", 2);
     static LLCachedControl<bool> colored_shadows(gSavedSettings, "FSRenderColoredShadows", false);
+    static LLCachedControl<bool> colored_projectors(gSavedSettings, "FSRenderColoredShadowsProjectors", false);
+    const bool spot_shadows = gSavedSettings.getS32("RenderShadowDetail") > 1;
     if (spot_shadows && spot_shadow_count > 2)
     {
         shader.addPermutation("FS_SPOT_SHADOW_EXTRA", "1");
         shader.mShaderFiles.push_back(make_pair("deferred/fsSpotShadowExtraF.glsl", GL_FRAGMENT_SHADER));
+    }
+    if (spot_shadows && colored_shadows && colored_projectors)
+    {
+        shader.addPermutation("FS_SPOT_COLORED_SHADOW", "1");
+        shader.mShaderFiles.push_back(make_pair("deferred/fsSpotColoredShadowF.glsl", GL_FRAGMENT_SHADER));
     }
 }
 
