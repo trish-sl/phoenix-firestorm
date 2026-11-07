@@ -38,6 +38,12 @@ uniform float fs_dynres_sharpness;  // 0 = plain Catmull-Rom, 1 = strongest
 
 in vec2 vary_fragcoord;
 
+uniform float fs_deband;    // > 0: triangular debanding dither replaces the stock noise
+bool fsIsNaN(float v); bvec2 fsIsNaN(vec2 v); bvec3 fsIsNaN(vec3 v); bvec4 fsIsNaN(vec4 v); // globalF.glsl: isnan that AMD keeps
+bool fsIsInf(float v); bvec2 fsIsInf(vec2 v); bvec3 fsIsInf(vec3 v); bvec4 fsIsInf(vec4 v); // globalF.glsl: isinf that AMD keeps
+
+vec3 fsDeband(vec3 c);      // fsDebandF.glsl
+
 
 vec3 catmullRom(vec2 uv)
 {
@@ -95,6 +101,14 @@ void main()
 
     color = clamp(color, mn, mx);
 
+    if (fs_deband > 0.0)
+    {
+        // Triangular debanding dither (fsDebandF.glsl) in place of the stock noise
+        color = fsDeband(clamp(color, vec3(0.0), vec3(1.0)));
+    }
+    else
+    {
+    }
 
     // Same guard as clampHDRRange in the stock present
     color = mix(color, vec3(0.0), fsIsNaN(color));

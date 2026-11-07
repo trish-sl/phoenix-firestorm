@@ -379,6 +379,11 @@ void FSPostChain::present()
 
     // Avatars only snapshot: no dither noise, the colour has to line up with the matte
     //gDeferredPostNoDoFNoiseProgram.bind(); // Add noise as part of final render to screen pass to avoid damaging other post effects
+    // Debanding dither: an 8 bit post chain was dithered when it was written, so the present
+    // copies it unchanged; a 16 bit float one is dithered here, in place of the stock noise.
+    // The dynamic resolution upscale resamples, so it always dithers.
+    // FSR upscales after the tone mapper, which then leaves the dither out (a screen-locked pattern at the
+    // render resolution fed FSR's history): the present dithers the upscaled frame instead.
     LLGLSLShader& present_noise = (fs_deband_enabled() && fs_post_chain_8bit() && !FSFSR::frameActive()) ? gDeferredPostNoDoFProgram : gDeferredPostNoDoFNoiseProgram;
     LLGLSLShader& present_shader = mAvatarsOnly ? gDeferredPostNoDoFProgram : FSDynamicResolution::presentShader(present_noise, mSource);
     present_shader.bind(); // Add noise as part of final render to screen pass to avoid damaging other post effects
