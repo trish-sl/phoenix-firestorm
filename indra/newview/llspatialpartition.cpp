@@ -669,10 +669,29 @@ void LLSpatialGroup::updateDistance(LLCamera &camera)
 #endif
     if (!isEmpty())
     {
+        // <FS:Trish> Alpha groups get their distance updated in markNotCulled and again in postSort with the
+        // same camera. Skip the second one, unless the camera changed in between (e.g. impostor renders)
+        // or the group had no blended alpha (no depth) when it was culled.
+        const bool has_alpha = mDrawMap.find(LLRenderPass::PASS_ALPHA) != mDrawMap.end();
+        const LLVector3& origin = camera.getOrigin();
+        const LLVector3 at = camera.getAtAxis();
+        if (has_alpha && mAlphaDistanceFrame == gFrameCount && mAlphaDistanceOrigin == origin && mAlphaDistanceAt == at)
+        {
+            return;
+        }
+        // </FS:Trish>
         mRadius = getSpatialPartition()->mRenderByGroup ? mObjectBounds[1].getLength3().getF32() :
                         (F32) mOctreeNode->getSize().getLength3().getF32();
         mDistance = getSpatialPartition()->calcDistance(this, camera);
         mPixelArea = getSpatialPartition()->calcPixelArea(this, camera);
+        // <FS:Trish>
+        if (has_alpha)
+        {
+            mAlphaDistanceFrame = gFrameCount;
+            mAlphaDistanceOrigin = origin;
+            mAlphaDistanceAt = at;
+        }
+        // </FS:Trish>
     }
 }
 
@@ -711,8 +730,16 @@ F32 LLSpatialPartition::calcDistance(LLSpatialGroup* group, LLCamera& camera)
                     //for occasional alpha sorting within the group
                     //NOTE: If there is a trivial way to detect that alpha sorting here would not change the render order,
                     //not setting this node to dirty would be a very good thing
-                    group->setState(LLSpatialGroup::ALPHA_DIRTY);
-                    gPipeline.markRebuild(group);
+                    // <FS:Trish> Only rebuild when the distance sort would actually change the alpha draw order
+                    //group->setState(LLSpatialGroup::ALPHA_DIRTY);
+                    //gPipeline.markRebuild(group);
+                    static LLCachedControl<bool> alpha_resort_only(gSavedSettings, "FSPerfAlphaResortOnly", false);
+                    if (!alpha_resort_only || !fs_alpha_sort_order_unchanged(group, camera))
+                    {
+                        group->setState(LLSpatialGroup::ALPHA_DIRTY);
+                        gPipeline.markRebuild(group);
+                    }
+                    // </FS:Trish>
                 }
             }
         }

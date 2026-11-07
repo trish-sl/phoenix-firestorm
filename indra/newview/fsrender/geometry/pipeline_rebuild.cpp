@@ -203,6 +203,7 @@ void LLPipeline::rebuildPriorityGroups()
     // before the frame's first scan, and the groups a shadow pass sees are rebuilt by its own postSort loop.
     static U32 s_fs_scan_frame = U32_MAX;
     static size_t s_fs_left_queued = 0;
+    const U32 fs_frame = LLFrameTimer::getFrameCount();
     {
         return;
     }
@@ -213,11 +214,15 @@ void LLPipeline::rebuildPriorityGroups()
     LLTimer fs_rebuild_timer; // <FS:Trish/> FSPerfGroupRebuildBudgetMs
         {
             group->clearState(LLSpatialGroup::IN_BUILD_Q1);
+        if (rebuild_budget && fs_can_defer_group_rebuild(group))
+        {
             continue;
         }
             deferred_groups.push_back(group);
             continue;
         }
+        // </FS:Trish>
+        group->rebuildGeom();
     }
     sFSGroupRebuildMs += fs_rebuild_timer.getElapsedTimeF32().value() * 1000.f; // <FS:Trish/>
 
@@ -227,6 +232,8 @@ void LLPipeline::rebuildPriorityGroups()
     // </FS:Trish>
     mGroupQ1.clear();
     mGroupQ1Locked = false;
+    s_fs_scan_frame = fs_frame;
+    s_fs_left_queued = mGroupQ1.size();
     // </FS:Trish>
 
 }
@@ -403,6 +410,7 @@ void LLPipeline::updateGeom(F32 max_dtime)
         if (fs_budget_active && drawablep && !drawablep->isDead() && num_updated > 0 && !over_budget)
         {
             // only the drawable updates count against the budget, not the queue preparation
+        }
             !(drawablep->isState(LLDrawable::REBUILD_POSITION) && !drawablep->isState(LLDrawable::REBUILD_VOLUME)) &&
             !(fs_loop_cap_s > 0.f && drawablep->isState(LLDrawable::ANIMATED_CHILD)))
         {

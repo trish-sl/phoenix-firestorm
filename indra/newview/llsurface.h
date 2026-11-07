@@ -109,7 +109,9 @@ public:
     LLSurfacePatch *getPatch(const S32 x, const S32 y) const;
 
     // Update methods (called during idle, normally)
-    template<bool PBR>
+    // <FS:Trish>
+    // template<bool PBR>
+    // </FS:Trish>
     bool idleUpdate(F32 max_update_time);
 
     bool containsPosition(const LLVector3 &position);
@@ -134,6 +136,10 @@ public:
     LLVOWater *getWaterObj()                        { return mWaterObjp; }
 
     static void setTextureSize(const S32 texture_size);
+
+    // <FS:Trish> Bumped whenever patch data feeding patch visibility changes, so LLWorld can skip unchanged frames
+    static U32 sPatchVisibilityGeneration;
+    // </FS:Trish>
 
     friend class LLSurfacePatch;
     friend std::ostream& operator<<(std::ostream &s, const LLSurface &S);
@@ -216,8 +222,10 @@ private:
     LLTimer     mTimer; // timer to throttle initial requests until the mSTexture is fully fetched
 };
 
-extern template bool LLSurface::idleUpdate</*PBR=*/false>(F32 max_update_time);
-extern template bool LLSurface::idleUpdate</*PBR=*/true>(F32 max_update_time);
+// <FS:Trish>
+// extern template bool LLSurface::idleUpdate</*PBR=*/false>(F32 max_update_time);
+// extern template bool LLSurface::idleUpdate</*PBR=*/true>(F32 max_update_time);
+// </FS:Trish>
 
 
 
