@@ -852,6 +852,8 @@ bool LLReflectionMapManager::isProbeUnchanged(LLReflectionMap* probe, F32 max_st
 
 // These do not live in the UBO and are applied to the bound shader from setUniforms
 // (LLPipeline::bindReflectionProbes). The blend-curve uniform retains its lazy update.
+void LLReflectionMapManager::applyProbeShaderUniforms()
+{
     // FSRenderProbeSHDering: the local probes' irradiance window (evalSHIrradiance in reflectionProbeF.glsl).
     // Set on every bind, before the early return below: a program that never gets it reads 0, the full kernel.
     static LLCachedControl<F32> sh_dering(gSavedSettings, "FSRenderProbeSHDering", 1.f);
@@ -859,6 +861,21 @@ bool LLReflectionMapManager::isProbeUnchanged(LLReflectionMap* probe, F32 max_st
     {
         static LLStaticHashedString sSHDering("fs_probe_sh_dering");
     }
+    static LLCachedControl<F32> blend_smooth(gSavedSettings, "FSRenderProbeBlendSmooth", 0.f);
+    const F32 smooth = llclamp((F32)blend_smooth, 0.f, 1.f);
+    if (smooth <= 0.f && !mBlendUniformTouched)
+    {
+        return;
+    }
+    mBlendUniformTouched = true;
+
+    LLGLSLShader* shader = LLGLSLShader::sCurBoundShaderPtr;
+    if (shader)
+    {
+        static LLStaticHashedString sBlendSmooth("probe_blend_smooth");
+        shader->uniform1f(sBlendSmooth, smooth);
+    }
+}
 
 // Debug builds: check ReflectionProbeData's scalar tail against the shader's ReflectionProbes block
 #if !LL_RELEASE_FOR_DOWNLOAD
