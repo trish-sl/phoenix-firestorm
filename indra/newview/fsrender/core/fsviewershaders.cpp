@@ -1373,6 +1373,13 @@ void fsUpdateShaderUniforms(LLGLSLShader* shader)
 }
 
 // Specular occlusion and normal-map micro-shadow strengths for deferredUtil.glsl
+static void fs_upload_shading_occlusion(LLGLSLShader& shader)
+{
+    static LLCachedControl<bool> spec_occ(gSavedSettings, "FSRenderSpecularOcclusion", false);
+    static LLCachedControl<F32> spec_occ_strength(gSavedSettings, "FSRenderSpecularOcclusionStrength", 1.f);
+    static LLStaticHashedString sSpecularOcclusion("fs_specular_occlusion");
+
+    shader.uniform1f(sSpecularOcclusion, spec_occ ? llclamp((F32)spec_occ_strength, 0.f, 1.f) : 0.f);
     // Chan 2018 material models (deferredUtil.glsl, pbropaqueF.glsl): the multiple-scattering diffuse
 
     // Jimenez and Petersen 2023 (deferredUtil.glsl): the smooth terminator (strength, length) and the
@@ -1400,6 +1407,7 @@ void LLViewerShaderMgr::uploadValueUniforms(LLGLSLShader& shader)
 
     shader.uniform1f(sSpecularExponent, (F32)ll_round((F32)specular_exponent * 10.f) / 10.f);
     shader.uniform1f(sTriplanarFactor, (F32)ll_round((F32)triplanar_factor * 100.f) / 100.f);
+    fs_upload_shading_occlusion(shader);
 
 // The shadow, GPU-driven and other programs outside mShaderList only take the value
 
