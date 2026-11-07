@@ -3772,6 +3772,12 @@ Low ↔ Lwst
              name="contents_filter"
              height="23"
              width="275" />
+            <text
+             follows="left|top|right"
+             font="DejaVu"
+             font.size="LSmall"
+             height="14"
+             layout="topleft"
             <panel_inventory_object
              border="true"
              border_visible="true"
@@ -3783,6 +3789,21 @@ Low ↔ Lwst
              name="contents_inventory"
              top="70"
              width="275" />
+            <!-- <FS:Trish> Script summary -->
+            <string name="script_summary">Scripts: [TOTAL] - [RUNNING] running, [STOPPED] stopped</string>
+            <string name="script_summary_pending">([PENDING] checking)</string>
+            <string name="script_summary_none">No scripts</string>
+            <text
+             follows="left|top|right"
+             font="DejaVu"
+             font.size="LSmall"
+             height="14"
+             layout="topleft"
+             left="10"
+             name="contents_script_summary"
+             top="382"
+             width="275" />
+            <!-- </FS:Trish> -->
 		</panel>
         <!-- <FS:Trish> Selection cost, memory, detail level, identity and bounds -->
         <panel

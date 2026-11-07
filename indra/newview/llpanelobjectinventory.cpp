@@ -1739,7 +1739,8 @@ void LLPanelObjectInventory::inventoryChanged(LLViewerObject* object,
     }
 }
 
-void LLPanelObjectInventory::updateInventory()
+// Also remembers which VM the script runs on, for the Content tab summary
+void LLPanelObjectInventory::handleScriptRunningReply(const LLUUID& object_id, const LLUUID& item_id, bool running, S32 vm)
 {
     for (LLPanelObjectInventory* panel : sInstances)
     {
@@ -1747,30 +1748,51 @@ void LLPanelObjectInventory::updateInventory()
             continue;
         }
 
+        if (vm >= 0)
         {
             selected_item_ids.push_back(static_cast<LLFolderViewModelItemInventory*>(item->getViewModelItem())->getUUID());
         }
     }
+}
+// </FS:Trish>
 
     if (LLViewerObject* objectp = gObjectList.findObject(mTaskUUID))
+// <FS:Trish> Script counts for the Content tab
+{
+    if (!object || object->isInventoryPending())
     {
         LLInventoryObject* inventory_root = objectp->getInventoryRoot();
         LLInventoryObject::object_list_t contents;
         objectp->getInventoryContents(contents);
+    }
 
-        if (inventory_root)
     LLInventoryObject::object_list_t contents;
     object->getInventoryContents(contents);
+    for (const LLPointer<LLInventoryObject>& obj : contents)
+    {
+        if (!obj || obj->getType() != LLAssetType::AT_LSL_TEXT)
         {
-            reset();
-            mIsInventoryEmpty = false;
-            createFolderViews(inventory_root, contents);
-            mFolders->setEnabled(true);
+            continue;
         }
         else
+        ++summary.mTotal;
+
         {
+            ++(state->second ? summary.mRunning : summary.mStopped);
+        }
+
+        {
+            switch (vm->second)
+            {
+                case 0: ++summary.mLSL2; break;
+                case 1: ++summary.mMono; break;
+                case 2: ++summary.mLua; break;
+                default: break;
+            }
+        }
     }
 }
+// </FS:Trish>
 
 void LLPanelObjectInventory::doToSelected(const LLSD& userdata)
 {

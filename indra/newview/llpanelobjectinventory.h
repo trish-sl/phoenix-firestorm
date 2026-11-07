@@ -87,6 +87,21 @@ public:
     LLInventoryFilter& getFilter() { return mInventoryViewModel.getFilter(); }
     const LLInventoryFilter& getFilter() const { return mInventoryViewModel.getFilter(); }
 
+    // <FS:Trish> vm: -1 unknown, 0 LSL2, 1 Mono, 2 Lua (from the running state reply)
+    static void handleScriptRunningReply(const LLUUID& object_id, const LLUUID& item_id, bool running, S32 vm = -1);
+    // Counts for the scripts in this object's contents; state and VM are filled in as replies arrive
+    struct ScriptSummary
+    {
+        S32 mTotal = 0;
+        S32 mRunning = 0;
+        S32 mStopped = 0;
+        S32 mMono = 0;
+        S32 mLSL2 = 0;
+        S32 mLua = 0;
+    };
+    ScriptSummary getScriptSummary() const;
+    const LLUUID& getTaskUUID() const { return mTaskUUID; }
+    // </FS:Trish>
 
     virtual void draw();
     virtual void deleteAllChildren();
@@ -125,6 +140,7 @@ protected:
 
 private:
     std::unordered_map<LLUUID, LLFolderViewItem*> mItemMap;
+    std::map<LLUUID, S32> mScriptVM; // <FS:Trish/> -1 unknown, 0 LSL2, 1 Mono, 2 Lua
 
     // <FS:Trish> Script running state in object contents
     static std::set<LLPanelObjectInventory*> sInstances;

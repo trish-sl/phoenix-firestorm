@@ -3397,6 +3397,12 @@ Low ↔ Lwst
              name="contents_filter"
              height="23"
              width="275" />
+            <text
+             follows="left|top|right"
+             font="DejaVu"
+             font.size="LSmall"
+             height="14"
+             layout="topleft"
             <panel_inventory_object
              border="true"
              border_visible="true"
