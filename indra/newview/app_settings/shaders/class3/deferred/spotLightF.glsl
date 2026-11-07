@@ -196,6 +196,8 @@ void main()
             // skip the mipmapped cookie fetch then. The condition is uniform.
             if (proj_ambiance != 0.0)
             {
+                // Shadowed too, or a shadowed projector still lights the far side of walls (i-doll fork, Amalthea Skydancer)
+                amb_rgb = getProjectedLightAmbiance( amb_da, dist_atten, lit, nl, 1.0, proj_tc.xy ) * PUNCTUAL_LIGHT_SCALE * shadow;
 
                 final_color += diffuseColor.rgb * amb_rgb;
             }
@@ -230,8 +232,7 @@ void main()
 
                 final_color = dlit*lit*diffuse*shadow;
 
-                // unshadowed for consistency between forward and deferred?
-                amb_da += (nl*0.5+0.5) /* * (1.0-shadow) */ * proj_ambiance;
+                amb_da += (nl*0.5+0.5) * proj_ambiance;
             }
 
             amb_rgb = getProjectedLightAmbiance( amb_da, dist_atten, lit, nl, 1.0, proj_tc.xy );
@@ -240,6 +241,7 @@ void main()
             // exceeds 1 and the clamp goes negative, nl > 0 and the facing factor is zero).
             if (proj_ambiance != 0.0)
             {
+                amb_rgb = getProjectedLightAmbiance( amb_da, dist_atten, lit, nl, 1.0, proj_tc.xy ) * shadow; // shadowed, see the PBR branch
                 final_color += diffuse.rgb * amb_rgb * max(dot(-normalize(lv), n), 0.0);
             }
         }
