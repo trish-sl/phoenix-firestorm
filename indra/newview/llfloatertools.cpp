@@ -608,6 +608,15 @@ void LLFloaterTools::refresh()
             nodep = LLSelectMgr::getInstance()->getSelection()->getFirstNode();
         }
 
+        // <FS:Trish> Show which link the faces belong to, "Link 3/12, Faces: 0, 2".
+        // Idea from the i-doll fork (Amalthea Skydancer).
+        S32 link_num = 0;
+        S32 link_count = 0;
+        {
+            desc_string = llformat("Link %d/%d, ", link_num, link_count) + desc_string;
+        }
+        // </FS:Trish>
+
         if (objectp && objectp->getNumTEs() == LLSelectMgr::getInstance()->getSelection()->getTECount())
             num_string = "ALL_SIDES";
         else if (objectp && nodep)
@@ -630,16 +639,25 @@ void LLFloaterTools::refresh()
         desc_string = getString("link_number");
         LLViewerObject* objectp = LLSelectMgr::getInstance()->getSelection()->getFirstObject();
         if (objectp && objectp->getRootEdit())
+        //         {
+        //             index++;
+        //             if ((*iter)->isSelected())
+        //             {
+        //                 LLResMgr::getInstance()->getIntegerString(num_string, index);
+        //                 break;
+        //             }
+        //         }
+        //     }
+        // }
+        S32 link_num = 0;
+        S32 link_count = 0;
         {
-            LLViewerObject::child_list_t children = objectp->getRootEdit()->getChildren();
-            if (children.empty())
-                num_string = "0"; //a childless prim is always link zero, and unhappy
-            else if (objectp->getRootEdit()->isSelected())
-                num_string = "1"; //root prim is always link one
-            else
+            LLResMgr::getInstance()->getIntegerString(num_string, link_num);
+            if (link_count > 1)
             {
                 S32 index = 1;
                 for (LLViewerObject::child_list_t::iterator iter = children.begin(); iter != children.end(); ++iter)
+                num_string += llformat("/%d", link_count);
                 {
                     index++;
                     if ((*iter)->isSelected())
@@ -650,6 +668,7 @@ void LLFloaterTools::refresh()
                 }
             }
         }
+        // </FS:Trish>
     }
     else
     {
