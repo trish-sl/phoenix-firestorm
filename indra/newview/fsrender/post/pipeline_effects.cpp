@@ -38,6 +38,9 @@ void LLPipeline::releaseFSPostTargets()
     mUnderwaterRayMap.release(); // Underwater light rays
     mSpotVolumeMap.release();
     // FSRenderSpotVolumetricTemporal
+    mFSSpotVolumeHistory[0].release();
+    mFSSpotVolumeHistory[1].release();
+    mFSSpotVolumeHistoryFrame = 0;
     for (LLRenderTarget& level : mBloomLevels)
     {
         level.release();
@@ -437,15 +440,20 @@ void LLPipeline::renderSpotVolumetrics()
     static LLCachedControl<F32> anisotropy(gSavedSettings, "FSRenderSpotVolumetricAnisotropy", 0.3f);
     static LLCachedControl<bool> dust_motes(gSavedSettings, "FSRenderDustMotes", false); // Dust motes
     static LLCachedControl<bool> temporal_setting(gSavedSettings, "FSRenderSpotVolumetricTemporal", false);
+    static LLCachedControl<bool> spot_height_fog(gSavedSettings, "FSRenderSpotVolumetricUseHeightFog", true);
 
     if (!enabled && !fs_points)
     {
         mSpotVolumeMap.release();
         // FSRenderSpotVolumetricTemporal
+        mFSSpotVolumeHistory[0].release();
+        mFSSpotVolumeHistory[1].release();
+        mFSSpotVolumeHistoryFrame = 0;
         return;
     }
 
     // The projector cones only when their own settings ask for them (with the height
+        !gFSSpotVolumetricProgram.isComplete() || !gFSSpotVolumetricCompositeProgram.isComplete())
     {
         return;
     }
@@ -561,6 +569,10 @@ void LLPipeline::renderSpotVolumetrics()
     static LLStaticHashedString s_vol_anisotropy("vol_anisotropy");
     static LLStaticHashedString s_vol_strength("vol_strength");
     static LLStaticHashedString s_vol_frame_offset("vol_frame_offset");
+    const glm::mat4 modelview = get_current_modelview();
+    // FSRenderSpotVolumetricTemporal: half the steps, a start offset that moves every
+    // frame, and a resolve that blends with the last frames
+    const bool temporal = temporal_setting && gFSSpotVolumetricTemporalProgram.isComplete();
     const glm::mat4 trans(0.5f, 0.0f, 0.0f, 0.0f,
                           0.0f, 0.5f, 0.0f, 0.0f,
                           0.0f, 0.0f, 0.5f, 0.0f,
@@ -739,6 +751,12 @@ void LLPipeline::renderSpotVolumetrics()
     }
 
     // FSRenderSpotVolumetricTemporal: resolve against the history; the composite then
+    // filters the resolved light up instead of this frame's march
+    LLRenderTarget* fs_volume = &mSpotVolumeMap;
+    if (temporal)
+    {
+        const U32 frame = LLFrameTimer::getFrameCount();
+        // not across a teleport, region crossing, camera cut or resize, nor into or out of a snapshot (FSFrameData)
         for (LLRenderTarget& target : mFSSpotVolumeHistory)
         {
             if (!target.isComplete() || target.getWidth() != width || target.getHeight() != height)
@@ -772,6 +790,9 @@ void LLPipeline::renderSpotVolumetrics()
             resolve.uniformMatrix4fv(s_inv_proj, 1, GL_FALSE, glm::value_ptr(glm::inverse(proj)));
             resolve.uniformMatrix4fv(s_reproject, 1, GL_FALSE, glm::value_ptr(reproject));
             resolve.uniformMatrix4fv(s_to_prev_view, 1, GL_FALSE, glm::value_ptr(gGLInverseDeltaModelView));
+            resolve.uniform1f(s_history, history ? 0.85f : 0.f);
+            {
+                LLGLDisable blend(GL_BLEND);
                 fsDrawScreenTriangle(mScreenTriangleVB);
             }
             resolve.unbind();
@@ -806,6 +827,8 @@ void LLPipeline::renderSpotVolumetrics()
         {
         gFSSpotVolumetricCompositeProgram.bind();
         gFSSpotVolumetricCompositeProgram.bindTexture(LLShaderMgr::DEFERRED_DIFFUSE, fs_volume, false, LLTexUnit::TFO_POINT);
+        gFSSpotVolumetricCompositeProgram.bindTexture(LLShaderMgr::DEFERRED_DEPTH, &mRT->deferredScreen, true);
+        gFSSpotVolumetricCompositeProgram.uniform1f(s_vol_strength, fs_spots ? (F32)strength : 1.f); // the glow scales itself
         fsDrawScreenTriangle(mScreenTriangleVB);
         gFSSpotVolumetricCompositeProgram.unbind();
         }

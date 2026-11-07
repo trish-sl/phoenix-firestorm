@@ -227,6 +227,11 @@ public:
     // Sun rays, bloom, colour grading and lens effects
     LLRenderTarget          mSunRayMap;
     LLRenderTarget          mUnderwaterRayMap;  // Underwater light rays, as mSunRayMap
+    LLRenderTarget          mSpotVolumeMap;     // volumetric projector light: rgb light, a distance marched to
+    // FSRenderSpotVolumetricTemporal: this frame's resolved light and the last frame's, swapped each frame
+    LLRenderTarget          mFSSpotVolumeHistory[2];
+    U32                     mFSSpotVolumeHistoryIndex = 0;
+    U32                     mFSSpotVolumeHistoryFrame = 0; // frame the history was last written, 0 none
     static constexpr U32    FS_BLOOM_MAX_LEVELS = 8;
     static constexpr U32    FS_BLOOM_MAX_EXTRA = 3;     // levels above the screen's, for a scene larger than the screen
     LLRenderTarget          mBloomLevels[FS_BLOOM_MAX_LEVELS + FS_BLOOM_MAX_EXTRA];

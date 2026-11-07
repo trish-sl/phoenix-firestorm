@@ -3563,6 +3563,13 @@ void LLViewerLODTexture::processTextureStats()
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_TEXTURE;
     updateVirtualSize();
+    // <FS:Trish> The UUID may already have been created as an LOD texture.
+    if (fsNameTagNeedsFullResolution())
+    {
+        mDesiredDiscardLevel = 0;
+        return;
+    }
+    // </FS:Trish>
 
     bool did_downscale = false;
 

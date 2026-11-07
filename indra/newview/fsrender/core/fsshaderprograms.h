@@ -28,6 +28,8 @@ extern LLGLSLShader         gFSBatchedSpotLightProgram; // instanced unshadowed 
 extern LLGLSLShader         gFSSunRaysProgram;
 extern LLGLSLShader         gFSSunRaysCompositeProgram;
 extern LLGLSLShader         gFSUnderwaterRaysProgram; // Underwater light rays
+extern LLGLSLShader         gFSSpotVolumetricProgram;
+extern LLGLSLShader         gFSSpotVolumetricCompositeProgram;
 extern LLGLSLShader         gFSVolumetricCompositeProgram; // FSRenderMergePostPasses: rays and projector light in one pass
 extern LLGLSLShader         gFSSpotVolumetricTemporalProgram; // FSRenderSpotVolumetricTemporal
 extern LLGLSLShader         gFSDustMotesProgram; // Dust motes

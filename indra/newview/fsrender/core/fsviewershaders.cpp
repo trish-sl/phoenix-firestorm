@@ -83,6 +83,8 @@ LLGLSLShader            gFSDeferredSkinnedAlphaNoDiscardProgram; // FSRenderAlph
 LLGLSLShader            gFSSunRaysProgram;
 LLGLSLShader            gFSSunRaysCompositeProgram;
 LLGLSLShader            gFSUnderwaterRaysProgram; // Underwater light rays
+LLGLSLShader            gFSSpotVolumetricProgram;
+LLGLSLShader            gFSSpotVolumetricCompositeProgram;
 LLGLSLShader            gFSVolumetricCompositeProgram; // FSRenderMergePostPasses
 LLGLSLShader            gFSSpotVolumetricTemporalProgram; // FSRenderSpotVolumetricTemporal
 LLGLSLShader            gFSDustMotesProgram; // Dust motes

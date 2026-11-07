@@ -824,6 +824,12 @@ bool LLViewerFetchedTexture::fsNameTagNeedsFullResolution() const
 bool LLViewerFetchedTexture::fsProcessNameTagTextureStats()
 {
     // Ignore a shared texture's draw-size or residency bias while
+    // a nametag requests it, including 4096-pixel profile images.
+    if (fsNameTagNeedsFullResolution())
+    {
+        updateVirtualSize();
+        mDesiredDiscardLevel = 0;
+        if (getDiscardLevel() != 0) mFullyLoaded = false;
         return true;
     }
     return false;

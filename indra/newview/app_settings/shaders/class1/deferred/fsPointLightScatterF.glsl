@@ -22,3 +22,24 @@
  * $/LicenseInfo$
  */
 
+const float SKY_DIST = 65000.0;
+
+float getDepth(vec2 pos_screen);
+vec4 getPositionWithDepth(vec2 pos_screen, float depth);
+float phase(float cos_theta, float g)
+{
+    float g2 = g * g;
+    float denom = 1.0 + g2 - 2.0 * g * cos_theta;
+    // Capped: near g = 1 the peak grows without bound and blows out bloom
+    return min((1.0 - g2) / (denom * sqrt(denom)), 16.0);
+}
+
+void main()
+{
+    vec2 tc = vary_fragcoord.xy;
+    float depth = getDepth(tc);
+
+    vec3 pos = getPositionWithDepth(tc, sky ? 0.5 : depth).xyz;
+    vec3 view_dir = normalize(pos);
+    float scene_dist = sky ? SKY_DIST : min(length(pos), SKY_DIST);
+

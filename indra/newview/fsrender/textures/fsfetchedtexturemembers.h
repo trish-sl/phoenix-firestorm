@@ -42,6 +42,9 @@ public:
     // Texture thread uploads whose main thread half waits for a texture object the stream can hand out
     void updateSceneTextureStats(F32 virtual_size);
     // A visible nametag portrait needs the original texture, even
+    // when the shared texture was previously loaded for a smaller use.
+    void fsRequestNameTagFullResolution();
+    bool fsNameTagNeedsFullResolution() const;
     // FSTextureVisibleFirstMax: on screen at the last priority update, and listed for the visible-first pass
     bool mFSOnScreen = false;
     bool mFSInVisibleFirstList = false;
