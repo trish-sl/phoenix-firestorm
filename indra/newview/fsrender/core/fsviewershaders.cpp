@@ -239,8 +239,18 @@ void fs_add_skin_lighting(LLGLSLShader& shader, bool sun)
 {
 
 // Projector shadow slots past the first two (FSRenderSpotShadowCount above 2) are
+// sampled by the projector programs themselves, see fsSpotShadowExtraF.glsl. At the stock two the
+// programs are built exactly as before.
 void fs_add_spot_shadow_extra(LLGLSLShader& shader)
+{
+    static LLCachedControl<S32> spot_shadow_count(gSavedSettings, "FSRenderSpotShadowCount", 2);
     static LLCachedControl<bool> colored_shadows(gSavedSettings, "FSRenderColoredShadows", false);
+    if (spot_shadows && spot_shadow_count > 2)
+    {
+        shader.addPermutation("FS_SPOT_SHADOW_EXTRA", "1");
+        shader.mShaderFiles.push_back(make_pair("deferred/fsSpotShadowExtraF.glsl", GL_FRAGMENT_SHADER));
+    }
+}
 
 
 // Shadow maps of the local point lights (FSRenderLocalLightShadows): the local light

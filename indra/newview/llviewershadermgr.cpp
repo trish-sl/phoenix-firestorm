@@ -280,6 +280,7 @@ static void add_common_permutations(LLGLSLShader* shader)
 
 // <FS:Trish> For the fork's programs in fsviewershaders.cpp
 bool fs_make_rigged_variant(LLGLSLShader& shader, LLGLSLShader& riggedShader)
+{
     return make_rigged_variant(shader, riggedShader);
 void fs_add_common_permutations(LLGLSLShader* shader)
     add_common_permutations(shader);
@@ -1823,6 +1824,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         gDeferredSpotLightProgram.mShaderLevel = mShaderLevel[SHADER_DEFERRED];
 
         add_common_permutations(&gDeferredSpotLightProgram);
+        fs_add_spot_shadow_extra(gDeferredSpotLightProgram); // <FS:Trish/>
 
         success = gDeferredSpotLightProgram.createShader();
         llassert(success);
@@ -1844,6 +1846,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         gDeferredMultiSpotLightProgram.mShaderLevel = mShaderLevel[SHADER_DEFERRED];
 
         add_common_permutations(&gDeferredMultiSpotLightProgram);
+        fs_add_spot_shadow_extra(gDeferredMultiSpotLightProgram); // <FS:Trish/>
 
         success = gDeferredMultiSpotLightProgram.createShader();
         llassert(success);

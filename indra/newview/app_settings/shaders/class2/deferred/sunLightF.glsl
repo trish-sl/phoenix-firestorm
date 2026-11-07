@@ -73,6 +73,8 @@ void main()
     col.g = 1.0f;
     col.b = sampleSpotShadow(pos.xyz, norm.xyz, 0, pos_screen);
     col.a = sampleSpotShadow(pos.xyz, norm.xyz, 1, pos_screen);
+        //vec3 spot_pos = pos.xyz + norm.xyz * spot_shadow_offset;
+        vec3 spot_pos = pos.xyz; // sampleSpotShadow adds each projector's normal offset, sized to its texels
 
     frag_color = clamp(col, vec4(0), vec4(1));
 }

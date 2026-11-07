@@ -759,7 +759,11 @@ public:
     // currently used render target pack
     RenderTargetPack* mRT;
 
-    LLRenderTarget          mSpotShadow[2];
+    // <FS:Trish> Up to six projector shadows (FSRenderSpotShadowCount, 2 is stock)
+    //LLRenderTarget          mSpotShadow[2];
+    static constexpr U32    FS_MAX_SPOT_SHADOWS = 16;   // render-architecture: was 6, raised to measure how far shadowed projectors scale
+    LLRenderTarget          mSpotShadow[FS_MAX_SPOT_SHADOWS];
+    // </FS:Trish>
 
     LLRenderTarget          mPbrBrdfLut;
     LLRenderTarget          mWaterExclusionMask;
@@ -818,9 +822,14 @@ public:
     glm::mat4               mShadowProjection[6];
     glm::mat4               mReflectionModelView;
 
-    LLPointer<LLDrawable>   mShadowSpotLight[2];
-    F32                     mSpotLightFade[2];
-    LLPointer<LLDrawable>   mTargetShadowSpotLight[2];
+    // <FS:Trish> Up to six projector shadows
+    //LLPointer<LLDrawable>   mShadowSpotLight[2];
+    //F32                     mSpotLightFade[2];
+    //LLPointer<LLDrawable>   mTargetShadowSpotLight[2];
+    LLPointer<LLDrawable>   mShadowSpotLight[FS_MAX_SPOT_SHADOWS];
+    F32                     mSpotLightFade[FS_MAX_SPOT_SHADOWS];
+    LLPointer<LLDrawable>   mTargetShadowSpotLight[FS_MAX_SPOT_SHADOWS];
+    // </FS:Trish>
 
     LLVector4               mSunClipPlanes;
     LLVector4               mSunOrthoClipPlanes;
@@ -841,7 +850,9 @@ public:
     //noise map
     U32                 mNoiseMap;
     U32                 mTrueNoiseMap;
-    U32                 mLightFunc;
+    // <FS:Trish>
+    // U32                 mLightFunc;
+    // </FS:Trish>
 
     //smaa
     U32                 mSMAAAreaMap = 0;

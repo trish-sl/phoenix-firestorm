@@ -61,6 +61,8 @@ U32 LLPipeline::fsSpotShadowCount() const
     return (U32)llclamp((S32)spot_shadow_count, 2, (S32)FS_MAX_SPOT_SHADOWS);
 }
 
+void LLPipeline::fsUpdateSpotShadowSlots(F32 fade_amt, U32 count)
+{
     {
         {
         }
@@ -1226,6 +1228,8 @@ bool LLPipeline::fsSpotDynamicHeld(U32 slot, LLCamera& shadow_cam, const glm::ma
     return true;
 }
 
+{
+    static LLStaticHashedString s_spot_shadow_map("fs_spot_shadow_map");
 
     const S32 limit = llmin(gGLManager.mNumTextureImageUnits, (S32)LL_NUM_TEXTURE_LAYERS);
     for (LLGLSLShader* shader : { &gDeferredSpotLightProgram, &gDeferredMultiSpotLightProgram })
@@ -1244,6 +1248,9 @@ bool LLPipeline::fsSpotDynamicHeld(U32 slot, LLCamera& shadow_cam, const glm::ma
 // After binding a projector program: when it samples slots 2+ (FS_SPOT_SHADOW_EXTRA), give
 // fs_spot_shadow_map the first texture unit past the program's own, with a depth map bound so
 // the unit never holds a texture of the wrong kind for the draw's samplers.
+void LLPipeline::fsBeginExtraSpotShadows(LLGLSLShader& shader)
+{
+    static LLStaticHashedString s_spot_shadow_map("fs_spot_shadow_map");
     static LLStaticHashedString s_spot_colored_map("fs_spot_colored_map");
     static LLStaticHashedString s_spot_colored_valid("fs_spot_colored_valid");
 
@@ -1293,6 +1300,7 @@ bool LLPipeline::fsBindExtraSpotShadow(LLGLSLShader& shader, U32 slot)
     }
 
     gGL.getTexUnit(mFSSpotShadowUnit)->bind(&mSpotShadow[slot], true);
+    shader.uniformMatrix4fv(s_spot_shadow_matrix, 1, GL_FALSE, glm::value_ptr(mFSSpotShadowMatrix[slot]));
     // gives the first two slots theirs; a projector's matrix is a perspective one, invertible
     {
         static LLStaticHashedString s_spot_plane("fs_spot_shadow_plane_matrix");

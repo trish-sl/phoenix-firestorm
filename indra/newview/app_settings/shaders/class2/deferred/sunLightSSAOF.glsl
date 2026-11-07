@@ -84,6 +84,8 @@ void main()
     // Geometric normal, not the shading one. The occlusion test compares neighbouring depths
     // against this plane, and depth knows nothing about normal-mapped detail -- testing against a
     // perturbed normal makes a flat wall occlude itself wherever its map has texture.
+        //vec3 spot_pos = pos.xyz + norm.xyz * spot_shadow_offset;
+        vec3 spot_pos = pos.xyz; // sampleSpotShadow adds each projector's normal offset, sized to its texels
 
     frag_color = clamp(col, vec4(0), vec4(1));
 }

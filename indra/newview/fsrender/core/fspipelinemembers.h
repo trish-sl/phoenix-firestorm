@@ -345,6 +345,7 @@ public:
         bool                mHasDynamic = false;            // the slot's map holds dynamic casters drawn over it
         F32                 mSplitRetryTime = 0.f;          // static part wasn't cacheable: render whole until then
         U32                 mDynamicFrame = 0;              // mShadowFrame its casters were last drawn (FSRenderProjectorShadowAvatarInterval)
+    } mSpotShadowState[FS_MAX_SPOT_SHADOWS];
     bool                    fsSpotMasksUnchanged(const SpotShadowState& state) const;
     // FSPerfSpotShadowSplit (pipeline.cpp): a projector with avatars or moving objects in view keeps its
     // static casters' depth and only culls and draws the dynamic ones over a copy of it each frame
@@ -356,6 +357,19 @@ public:
     void                    fsReleaseSpotStatic(U32 slot);
 
     // Projector shadow slots past the first two. Slots 0 and 1 keep the stock path
+    // (shadow maps 4 and 5, sampled in the sun light pass); the others live here and are sampled
+    // by each projector's own draw (fsSpotShadowExtraF.glsl).
+    glm::mat4               mFSSpotShadowMatrix[FS_MAX_SPOT_SHADOWS];       // camera view space to the map, slots 2+
+    glm::mat4               mFSSpotShadowModelview[FS_MAX_SPOT_SHADOWS];
+    glm::mat4               mFSSpotShadowProjection[FS_MAX_SPOT_SHADOWS];
+    U32                     fsSpotShadowCount() const;                      // shadowed projectors wanted, 2 to FS_MAX_SPOT_SHADOWS
+    void                    fsUpdateSpotShadowSlots(F32 fade_amt, U32 count);
+    void                    fsRenderExtraSpotShadows(LLCamera& camera, const glm::mat4& saved_view, const glm::mat4& saved_proj, const glm::mat4& inv_view);
+    bool                    fsEnsureExtraSpotShadowTarget(U32 slot);
+    void                    fsBeginExtraSpotShadows(LLGLSLShader& shader);  // after binding a projector program
+    bool                    fsBindExtraSpotShadow(LLGLSLShader& shader, U32 slot);
+    void                    fsEndExtraSpotShadows();
+    S32                     mFSSpotShadowUnit = -1;                         // texture unit of fs_spot_shadow_map, -1 when unused
 
     // Coloured projector shadows (FSRenderColoredShadows and
 

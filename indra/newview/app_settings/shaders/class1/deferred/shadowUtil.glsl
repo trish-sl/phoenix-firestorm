@@ -133,17 +133,94 @@ float pcfSpotShadow(sampler2DShadow shadowMap, vec4 stc, float bias_scale, vec2 
 #endif
 }
 
+// <FS:Trish> Projector shadows in metres, not depth units. spot_shadow_bias was added to the depth
+// after the divide, where a perspective map's depth per metre falls with the square of the distance
+// over the near plane (set by the prim's size): a fraction of a millimetre at 1 m, several centimetres
+// at 10 m, and 25 cm at 10 m behind a 10 cm prim. Shadows of anything a few centimetres above a
+// surface vanished at a distance. Here the constant bias is FS_SPOT_BIAS_TEXELS of the map's texels
+// at the receiver, and each tap's reference follows the receiver's plane (as pcfShadow does), so the
+// normal offset only has to cover what the plane cannot: FS_SPOT_OFFSET_TEXELS texels, at most
+// spot_shadow_offset.
+#define FS_SPOT_BIAS_TEXELS   1.0
+#define FS_SPOT_OFFSET_TEXELS 1.5
+
+// metres across one texel of the projector's map at the receiver; stc: the receiver projected, not divided
+float fsSpotTexelMetres(mat4 m, vec4 stc, vec2 res)
+{
+    vec3 r0 = vec3(m[0][0], m[1][0], m[2][0]);
+    vec3 r1 = vec3(m[0][1], m[1][1], m[2][1]);
+    vec3 r3 = vec3(m[0][3], m[1][3], m[2][3]);
+    float w = max(stc.w, 1.0e-6);
+    vec2 uv = stc.xy / w;
+    // d(uv)/d(position) is (row - uv * row3) / w, across the ray
+    float g = min(length(r0 - uv.x * r3) * res.x, length(r1 - uv.y * r3) * res.y);
+    return w / max(g, 1.0e-12);
+}
+
+// depth (after the divide) per metre along the projector's axis at the receiver. The depth row of a
+// perspective map is a multiple a of its w row plus a constant, so z / w = a - b / w with b = a w - z.
+float fsSpotDepthPerMetre(mat4 m, vec4 stc)
+{
+    vec3 r2 = vec3(m[0][2], m[1][2], m[2][2]);
+    vec3 r3 = vec3(m[0][3], m[1][3], m[2][3]);
+    float a = dot(r2, r3) / max(dot(r3, r3), 1.0e-12);
+    float w = max(stc.w, 1.0e-6);
+    return abs(a * w - stc.z) / (w * w);
+}
+
+// the projector's normal offset in metres at view space position pos: FS_SPOT_OFFSET_TEXELS texels, at
+// most spot_shadow_offset
+float fsSpotNormalOffset(mat4 m, vec3 pos)
+{
+    vec4 stc = m * vec4(pos, 1.0);
+    if (stc.w <= 0.0)
+    {
+        return spot_shadow_offset;
+    }
+    return min(spot_shadow_offset, FS_SPOT_OFFSET_TEXELS * fsSpotTexelMetres(m, stc, proj_shadow_res));
+}
+
+// The projector PCF with the bias above. m: the map's matrix, pm: its plane matrix
+// (fs_shadow_plane_matrix), pos and norm: the receiver, view space.
+float pcfSpotShadow(sampler2DShadow shadowMap, mat4 m, mat4 pm, vec4 stc, vec3 pos, vec3 norm)
+{
+#if defined(SPOT_SHADOW)
     if (fsOutsideSpotMap(stc))
     {
         return 1.0;
     }
     float depth_per_metre = fsSpotDepthPerMetre(m, stc);
     float z_bias = FS_SPOT_BIAS_TEXELS * fsSpotTexelMetres(m, stc, proj_shadow_res) * depth_per_metre;
+    float depth_per_uv = fsSpotTexelMetres(m, stc, vec2(1.0)) * depth_per_metre; // metres across per uv
+    stc.xyz /= stc.w;
+    stc.z -= z_bias;
     if (cube_snapshot != 0)
     {
         return texture(shadowMap, stc.xyz);
     }
     vec2 texel = 1.0 / proj_shadow_res;
+    // each tap's reference lowered by how far the receiver's plane can rise toward the light across the
+    // tap's offset and its 2x2 footprint, either way: a normal map tilts the plane, and no side is trusted
+    vec2 slope = abs(fsReceiverDepthSlope(pm, pos, norm, depth_per_uv)) * texel;
+#define FS_SPOT_TAP(o) texture(shadowMap, vec3(stc.xy + (o) * texel, stc.z - min(dot(slope, abs(o) + 1.0), 1.0)))
+    // The 3x3 tent of the sun's smooth filter in four bilinear taps: its weights (1-f, 2-f, 1+f, f) on each axis in
+    // pairs. The five equal taps before it, up to two texels apart, drew the edge as steps.
+    vec2 f = fract(stc.xy * proj_shadow_res - 0.5);
+    vec2 lo = 3.0 - 2.0 * f;
+    vec2 hi = 1.0 + 2.0 * f;
+    vec2 a = -f - (1.0 - f) / lo;
+    vec2 b = 1.0 - f + f / hi;
+    float shadow = lo.x * lo.y * FS_SPOT_TAP(a) + hi.x * lo.y * FS_SPOT_TAP(vec2(b.x, a.y))
+                 + lo.x * hi.y * FS_SPOT_TAP(vec2(a.x, b.y)) + hi.x * hi.y * FS_SPOT_TAP(b);
+#undef FS_SPOT_TAP
+    return shadow * 0.0625;
+#else
+    return 1.0;
+#endif
+}
+// </FS:Trish>
+
+
 // Smooth fade (fsShadowFadeF.glsl): a fade at the far end of the range and dithered cascade
 // transitions. Without it the blend fractions pass through unchanged.
 #if defined(FS_SHADOW_EDGE_FADE)
@@ -341,3 +418,22 @@ float sampleSpotShadow(vec3 pos, vec3 norm, int index, vec2 pos_screen)
 #endif
 }
 
+    //vec4 spos = vec4(pos,1.0);
+    float lit = 1.0;
+    if (fade > 0.0) // past the fade the projector lights everything, no lookup needed
+    {
+        // the normal offset of this projector, which the callers no longer add (see fsSpotNormalOffset)
+        vec4 spos = vec4(pos + norm * fsSpotNormalOffset(shadow_matrix[index == 0 ? 4 : 5], pos), 1.0);
+        // The bias in metres and along the receiver's plane (pcfSpotShadow), which needs the matrices
+        //shadow = pcfSpotShadow(shadowMap4, lpos, 0.8, spos.xy);
+        //shadow = pcfSpotShadow(shadowMap5, lpos, 0.8, spos.xy);
+        lit = index == 0
+            ? pcfSpotShadow(shadowMap4, shadow_matrix[4], fs_shadow_plane_matrix[4], shadow_matrix[4] * spos, spos.xyz, norm)
+            : pcfSpotShadow(shadowMap5, shadow_matrix[5], fs_shadow_plane_matrix[5], shadow_matrix[5] * spos, spos.xyz, norm);
+    }
+    return 1.0 - fade * (1.0 - lit);
+// </FS:Trish>
+#else
+    return 1.0;
+#endif
+}

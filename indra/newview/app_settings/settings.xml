@@ -12408,7 +12408,7 @@ Change of this parameter will affect the layout of buttons in notification toast
   <key>RenderSpotShadowBias</key>
   <map>
     <key>Comment</key>
-    <string>Bias value for shadows (prevent shadow acne).</string>
+    <string>Depth bias of projector shadows seen in the air (light volumes, dust motes). Surfaces lit by a projector use a bias of one shadow map texel worked out for each pixel instead, so their shadows keep contact at any distance.</string>
     <key>Persist</key>
     <integer>1</integer>
     <key>Type</key>
@@ -12443,7 +12443,7 @@ Change of this parameter will affect the layout of buttons in notification toast
   <key>RenderSpotShadowOffset</key>
   <map>
     <key>Comment</key>
-    <string>Offset value for shadows (prevent shadow acne).</string>
+    <string>Offset value for shadows (prevent shadow acne). For projectors it is capped at 1.5 of the projector's shadow map texels, so close shadow edges don't move by the full offset.</string>
     <key>Persist</key>
     <integer>1</integer>
     <key>Type</key>
@@ -26664,6 +26664,17 @@ Change of this parameter will affect the layout of buttons in notification toast
       <string>F32</string>
       <key>Value</key>
       <real>0.2</real>
+    </map>
+    <key>FSRenderSpotShadowCount</key>
+    <map>
+      <key>Comment</key>
+      <string>Number of projectors that cast shadows, 2 to 16. 2 is the stock viewer. Each extra one renders its own shadow map (the size of the stock ones, see RenderSpotShadowMaxResolution) and is sampled in that projector's own lighting draw. Needs shadows from sun/moon and projectors (RenderShadowDetail 2). Changing it rebuilds the projector shaders.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>S32</string>
+      <key>Value</key>
+      <integer>2</integer>
     </map>
     <key>FSPerfTextureThreadUploadRate</key>
     <map>

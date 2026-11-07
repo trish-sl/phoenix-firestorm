@@ -80,6 +80,10 @@ vec4 texture2DLodSpecular(vec2 tc, float lod);
 
 vec4 getPosition(vec2 pos_screen);
 
+#if defined(FS_SPOT_SHADOW_EXTRA)
+float fsSampleSpotShadowExtra(vec3 pos, vec3 norm);
+#endif
+
 const float M_PI = 3.14159265;
 
 void pbrPunctual(vec3 diffuseColor, vec3 specularColor,
@@ -138,9 +142,13 @@ void main()
 
     float dist_atten = calcLegacyDistanceAttenuation(dist, falloff);
     if (dist_atten <= 0.0)
+#if defined(FS_SPOT_SHADOW_EXTRA)
+    // Shadow slots past the first two aren't in lightMap: sample this light's own map
+    if (proj_shadow_idx >= 2)
     {
-        discard;
+        shadow = clamp(fsSampleSpotShadowExtra(pos, n) + shadow_fade, 0.0, 1.0);
     }
+#endif
 
     lv = proj_origin-pos.xyz;
     vec3 v = -normalize(pos);
