@@ -128,6 +128,17 @@ void sampleReflectionProbesLegacy(inout vec3 ambenv, inout vec3 glossenv, inout 
 
 
 vec3 getPositionWithNDC(vec3 ndc);
+#ifdef FS_WATER_FOAM
+float fsWaterFoam(vec2 screen_tc, vec3 pos, vec3 up, vec2 view_offset);
+#endif
+
+// <FS:Trish> Detailed foam (fsWaterFoamF.glsl, linked for the shoreline or the breaking swells' foam)
+#if defined(FS_WATER_FOAM) || defined(FS_SHORE_SWELLS)
+#define FS_FOAM_DETAIL
+vec4 fsWaterFoamDetail(vec2 view_offset, float cover, vec2 flow, float footprint);
+#endif
+// </FS:Trish>
+
 
 void generateWaveNormals(out vec3 wave1, out vec3 wave2, out vec3 wave3)
 {
@@ -211,6 +222,15 @@ void main()
     vec2 distort = (refCoord.xy/refCoord.z) * 0.5 + 0.5;
 
     vec3 wavef = (wave1 + wave2 * 0.4 + wave3 * 0.6) * 0.5;
+
+    // <FS:Trish> Detailed foam: the pixel's size on the water, taken here before any early return
+    // since it is a derivative, and the tilt of the waves and ripples, which the foam rides
+#ifdef FS_FOAM_DETAIL
+    vec2 fs_foam_fw = fwidth(view.xy);
+    float fs_foam_footprint = max(fs_foam_fw.x, fs_foam_fw.y);
+    vec2 fs_foam_flow = wavef.xy * 0.05;
+#endif
+    // </FS:Trish>
 
     //distort2 = clamp(distort2, vec2(0), vec2(0.999));
     distort2 = clamp(vec2(1.0) - abs(vec2(1.0) - abs(distort2)), vec2(0), vec2(0.999));
@@ -376,8 +396,24 @@ void main()
 
     float spec = min(max(max(punctual.r, punctual.g), punctual.b), 0);
 
-    frag_color = min(vec4(1),max(vec4(color.rgb, spec * water_mask), vec4(0)));
-}
+    // Shoreline foam on top of everything else (fsWaterFoamF.glsl): rough and white, so it
+    // takes diffuse sun and sky light and hides the refraction and reflection beneath it
+    if (foam > 0.0)
+    {
+        vec3 foam_light = sunlit_linear * shadow * max(dot(up, normalize(light_dir)), 0.0) + amblit;
+        // <FS:Trish> Detailed foam: lace and bubbles from the coverage, see-through where thin
+#ifdef FS_FOAM_DETAIL
+        vec4 fs_foam = fsWaterFoamDetail(view.xy, foam, fs_foam_flow, fs_foam_footprint);
+        color = mix(color, foam_light * fs_foam.rgb, fs_foam.a);
+#else
+        color = mix(color, foam_light * 0.85, foam);
+#endif
+        // </FS:Trish>
+    }
+#endif
+
+    // <FS:Trish> min(x, 0) of a non-negative maximum is always 0: the alpha was 0 all along, and is
+    // written as that. (max() may have been meant, for glow, but that would change the look.)
     //float spec = min(max(max(punctual.r, punctual.g), punctual.b), 0);
 
     // Keep HDR highlights for the exposure/tone-map pass and bound half-float output.

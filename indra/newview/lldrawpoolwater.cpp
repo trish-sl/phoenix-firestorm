@@ -322,7 +322,9 @@ void LLDrawPoolWater::renderPostDeferred(S32 pass)
         shader->uniform1f(LLShaderMgr::WATER_REFSCALE, pwater->getScaleAbove());
     }
 
+    const S32 fs_foam_unit = fs_bind_water_foam(shader, water_dis); // <FS:Trish/>
     fs_bind_water_view_extras(shader); // <FS:Trish/> foam depth reset, sun glints, Snell's window
+
     LLGLDisable cullface(GL_CULL_FACE);
 
     // Only push the water planes once.

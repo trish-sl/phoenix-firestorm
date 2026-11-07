@@ -95,6 +95,7 @@ bool traceScreenRay(vec3 position, vec3 reflection, out vec4 hitColor, out float
 
     int i = 0;
     if (depth > depthRejectBias)
+
     {
         for (; i < iterationCount && !hit; i++)
         {

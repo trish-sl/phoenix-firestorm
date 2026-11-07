@@ -412,6 +412,8 @@ void fsLoadSkinObjectVariants(LLViewerShaderMgr& mgr, std::map<std::string, std:
 void fs_add_water_features(LLGLSLShader& shader, bool underwater)
 {
     // Shoreline foam needs the scene depth behind the water, so transparent water
+    static LLCachedControl<bool> water_foam_setting(gSavedSettings, "FSRenderWaterFoam", false);
+    const bool water_foam = water_foam_setting && LLPipeline::sRenderTransparentWater;
     static LLCachedControl<bool> water_glints(gSavedSettings, "FSRenderSunGlints", false); // Sun glints
     // Interactive ripples
     static LLCachedControl<bool> shore_swells(gSavedSettings, "FSRenderShoreSwells", false); // Shore swells

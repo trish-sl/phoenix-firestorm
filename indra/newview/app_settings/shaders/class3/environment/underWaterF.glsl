@@ -53,6 +53,18 @@ in vec4 refCoord;
 in vec4 littleWave;
 in vec4 view;
 in vec3 vary_position;
+in vec3 vary_tangent; // <FS:Trish/> world X in eye space (waterV.glsl), for Snell's window's wave frame
+
+#ifdef FS_WATER_FOAM
+in vec3 vary_normal;
+float fsWaterFoam(vec2 screen_tc, vec3 pos, vec3 up, vec2 view_offset);
+#endif
+
+#ifdef FS_WATER_FOAM
+#define FS_FOAM_DETAIL
+vec4 fsWaterFoamDetail(vec2 view_offset, float cover, vec2 flow, float footprint);
+#endif
+// </FS:Trish>
 
 vec4 applyWaterFogViewLinearNoClip(vec3 pos, vec4 color);
 void mirrorClip(vec3 position);
@@ -71,14 +83,38 @@ void main()
     vec3 wave3 = texture(bumpMap, littleWave.zw).xyz*2.0-1.0;
     vec3 wavef = normalize(wave1+wave2+wave3);
 
+    // <FS:Trish> Detailed foam: the pixel's size on the water (a derivative, so taken in uniform
+    // control flow) and the tilt of the waves and ripples, which the foam rides
+#ifdef FS_FOAM_DETAIL
+    vec2 fs_foam_fw = fwidth(view.xy);
+    float fs_foam_footprint = max(fs_foam_fw.x, fs_foam_fw.y);
+    vec2 fs_foam_flow = wavef.xy * 0.05;
+#endif
+    // </FS:Trish>
+
     //figure out distortion vector (ripply)
     vec2 distort = screen_tc;
     distort = mix(distort, distort+wavef.xy*refScale, water_mask);
+    distort = clamp(vec2(1.0) - abs(vec2(1.0) - abs(distort)), vec2(0.0), vec2(0.999)); // <FS:Trish/> folded back at the screen's edges, not smeared
 
 #ifdef TRANSPARENT_WATER
     vec4 fb = texture(screenTex, distort);
 #else
     vec4 fb = vec4(waterFogColorLinear, 0.0);
+#endif
+
+    // Shoreline foam seen from below (fsWaterFoamF.glsl): it scatters the light coming down
+    // through it, so it shows as a pale, washed out patch on the underside of the surface
+    if (foam > 0.0)
+    {
+        float luma = dot(fb.rgb, vec3(0.2126, 0.7152, 0.0722));
+        // <FS:Trish> Detailed foam: the lace's opacity in place of the plain coverage
+#ifdef FS_FOAM_DETAIL
+        foam = fsWaterFoamDetail(view.xy, foam, fs_foam_flow, fs_foam_footprint).a;
+#endif
+        // </FS:Trish>
+        fb.rgb = mix(fb.rgb, vec3(luma * 1.4 + 0.02), foam * 0.7);
+    }
 #endif
 
     fb = applyWaterFogViewLinearNoClip(vary_position, fb);
