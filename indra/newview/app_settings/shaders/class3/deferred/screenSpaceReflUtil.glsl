@@ -23,374 +23,695 @@
  * $/LicenseInfo$
  */
 
+// Based on https://imanolfotia.com/blog/1
+
 uniform sampler2D sceneMap;
 uniform sampler2D sceneDepth;
 
 uniform vec2 screen_res;
 uniform mat4 projection_matrix;
-//uniform float zNear;
-//uniform float zFar;
 uniform mat4 inv_proj;
-uniform mat4 modelview_delta;  // should be transform from last camera space to current camera space
+uniform mat4 modelview_delta;
 uniform mat4 inv_modelview_delta;
+
+uniform int iterationCount;
+uniform float maxThickness;
+uniform float maxZDepth;
+uniform float maxRoughness;
+uniform vec2 ssrJitterOffset;
+uniform int hizMipCount;
+// <FS:Trish> GCP hit tests: surface thickness as a fraction of view depth (FSRenderSSRThicknessFraction,
+// capped by maxThickness, which stays in metres), and how much a hit's pixels may be magnified in the
+// reflection before it fades (RenderScreenSpaceReflectionMaxStretch)
+uniform float thicknessFraction;
+uniform float maxStretch;
+// </FS:Trish>
 
 vec4 getPositionWithDepth(vec2 pos_screen, float depth);
 
-float random (vec2 uv)
+// <FS:Trish> The trace runs through the scene map, which last frame drew: its points are projected and unprojected
+// with last frame's projection (pipeline_lightingsupport.cpp: this frame's jitter and depth convention, as
+// projection_matrix has them). With this frame's, a zoom put every hit up to a couple of hundred pixels off.
+// A program never given them (the [2][3] term of a perspective matrix is never 0) keeps this frame's.
+uniform mat4 fs_ssr_prev_proj;
+uniform mat4 fs_ssr_prev_inv_proj;
 {
     return fract(sin(dot(uv, vec2(12.9898, 78.233))) * 43758.5453123); //simple random function
 }
 
 // Based off of https://github.com/RoundedGlint585/ScreenSpaceReflection/
 // A few tweaks here and there to suit our needs.
+    return vec4(p.xyz / p.w, 1.0);
+}
+// </FS:Trish>
 
-vec2 generateProjectedPosition(vec3 pos)
+// <FS:Trish> FSRenderReverseZ: the trace below works in the standard depth convention (0 near,
+// 1 far, as the care package's Hi-Z pyramid holds it). Under REVERSE_Z the depth buffers hold
+// 1 at the near plane and 0 at the far one, and hiZReduceF keeps the largest (nearest) depth;
+// 1 - d turns either into the standard convention and back again.
+float ssrStdDepth(float d)
 {
     vec4 samplePosition = projection_matrix * vec4(pos, 1.f);
     samplePosition.xy = (samplePosition.xy / samplePosition.w) * 0.5 + 0.5;
     return samplePosition.xy;
+    return 1.0 - d;
+    return d;
 }
+// </FS:Trish>
+
 
 bool isBinarySearchEnabled = true;
 bool isAdaptiveStepEnabled = true;
 bool isExponentialStepEnabled = true;
 bool debugDraw = false;
 
-uniform float iterationCount;
-uniform float rayStep;
-uniform float distanceBias;
-uniform float depthRejectBias;
-uniform float glossySampleCount;
-uniform float adaptiveStepMultiplier;
-uniform float noiseSine;
+float random(vec2 uv)
+{
+    return fract(sin(dot(uv, vec2(12.9898, 78.233))) * 43758.5453123);
+}
 
-float epsilon = 0.1;
+vec2 generateProjectedPosition(vec3 pos)
+{
+    //vec4 samplePosition = projection_matrix * vec4(pos, 1.0);
+    vec4 samplePosition = fsSSRProject(pos); // <FS:Trish/> last frame's projection
+    samplePosition.xy = (samplePosition.xy / samplePosition.w) * 0.5 + 0.5;
+    // Compensate for SMAA T2x jitter difference between current and previous frame.
+    // mSceneMap was rendered with the previous frame's jittered projection;
+    // offset the UV so depth/color lookups hit the correct texels.
+    samplePosition.xy += ssrJitterOffset;
+    return samplePosition.xy;
+}
 
 float getLinearDepth(vec2 tc)
 {
-    float depth = texture(sceneDepth, tc).r;
-
-    vec4 pos = getPositionWithDepth(tc, depth);
-
+    // Force LOD 0: sceneDepth now carries the Hi-Z mip chain,
+    // and reflected UVs have chaotic derivatives that could cause
+    // auto-LOD selection to sample coarse Hi-Z levels.
+    float depth = textureLod(sceneDepth, tc, 0).r;
+    vec4 pos = fsSSRScenePosition(tc, depth);
     return -pos.z;
 }
 
-bool traceScreenRay(vec3 position, vec3 reflection, out vec4 hitColor, out float hitDepth, float depth, sampler2D textureFrame)
+float projectDepth(vec3 viewPos)
 {
-    // transform position and reflection into same coordinate frame as the sceneMap and sceneDepth
-    reflection += position;
-    position = (inv_modelview_delta * vec4(position, 1)).xyz;
-    reflection = (inv_modelview_delta * vec4(reflection, 1)).xyz;
-    reflection -= position;
+    //vec4 clip = projection_matrix * vec4(viewPos, 1.0);
+    vec4 clip = fsSSRProject(viewPos); // <FS:Trish/> last frame's projection
+    // <FS:Trish> FSRenderReverseZ: projection_matrix then yields the stored depth itself
+    //return (clip.z / clip.w) * 0.5 + 0.5;
+#ifdef REVERSE_Z
+    return ssrStdDepth(clip.z / clip.w);
+#else
+    return (clip.z / clip.w) * 0.5 + 0.5;
+#endif
+    // </FS:Trish>
+}
 
-    depth = -position.z;
+// <FS:Trish> GCP: the thickness a surface is assumed to have at a view depth. A fixed thickness was too
+// thick close up, where rays passing just behind a pole or a railing hit it and drew a copy of it, and too
+// thin far away, where depth precision runs out. A fraction of the distance, capped by maxThickness.
+float ssrThickness(float viewZ)
+{
+    if (thicknessFraction <= 0.0)
+        return maxThickness;
+    return min(maxThickness, max(thicknessFraction * abs(viewZ), 1e-3));
+}
+// </FS:Trish>
 
-    vec3 step = rayStep * reflection;
-    vec3 marchingPosition = position + step;
-    float delta;
-    float depthFromScreen;
-    vec2 screenPosition;
-    bool hit = false;
-    hitColor = vec4(0);
+// <FS:Trish> Validate candidates while marching, so rejecting a foreground surface does not terminate
+// the entire reflection ray. Depth and normals belong to the scene map's camera space.
+// overshoot: how far behind the surface the ray went at the hit cell, in thickness allowances (GCP)
+// hitDepth, hitInfo: for an accepted candidate (a result above zero), the hit pixel's stored depth and,
+// in xyz, the surface normal from its four neighbours' central differences and, in w, the fringe weight,
+// both as the filtering stage in tapScreenSpaceReflection uses them, so it does not fetch and reconstruct
+// the same five pixels again. Meaningless when the candidate is rejected.
+float ssrHitConfidence(vec3 hit, vec3 viewRay, float overshoot, out float hitDepth, out vec4 hitInfo)
+{
+    hitDepth = 1.0;
+    hitInfo = vec4(0.0);
+    if (any(lessThan(hit.xy, vec2(0.0))) || any(greaterThanEqual(hit.xy, vec2(1.0))))
+        return 0.0;
 
-    int i = 0;
-    if (depth > depthRejectBias)
+    ivec2 maxPixel = ivec2(screen_res) - 1;
+    ivec2 px = clamp(ivec2(hit.xy * screen_res), ivec2(0), maxPixel);
+    float depth = texelFetch(sceneDepth, px, 0).r;
+    hitDepth = depth;
+    if (ssrStdDepth(depth) >= 1.0)
+        return 0.0;
 
+    vec3 surface = fsSSRScenePosition(hit.xy, depth).xyz;
+    if (-surface.z > maxZDepth)
+        return 0.0;
+    vec3 ray = fsSSRScenePosition(hit.xy, ssrStdDepth(hit.z)).xyz;
+    // GCP: the end depth error is ramped against the depth relative thickness and the overshoot
+    // fades the hit from one allowance to two, so near misses around silhouettes fade instead of dropping
+    // out in blocks
+    //float confidence = 1.0 - smoothstep(0.0, maxThickness, length(surface - ray));
+    //confidence *= confidence;
+    //if (confidence < 0.95)
+    //    return 0.0;
+    float endThickness = ssrThickness(surface.z);
+    float endError = length(surface - ray);
+    if (endError > endThickness)
+        return 0.0;
+    float confidence = (1.0 - smoothstep(0.1 * endThickness, endThickness, endError)) *
+                       (1.0 - smoothstep(1.0, 2.0, overshoot));
+    if (confidence < 0.01)
+        return 0.0;
+
+    // All five samples are at pixel centres. Using the subpixel ray hit as the centre
+    // skewed these derivatives as the ray crossed the pixel, especially at silhouettes.
+    vec3 centre = fsSSRScenePosition((vec2(px) + 0.5) / screen_res, depth).xyz;
+    ivec2 pR = min(px + ivec2(1, 0), maxPixel);
+    ivec2 pL = max(px - ivec2(1, 0), ivec2(0));
+    ivec2 pD = min(px + ivec2(0, 1), maxPixel);
+    ivec2 pU = max(px - ivec2(0, 1), ivec2(0));
+    vec3 posR = fsSSRScenePosition((vec2(pR) + 0.5) / screen_res, texelFetch(sceneDepth, pR, 0).r).xyz;
+    vec3 posL = fsSSRScenePosition((vec2(pL) + 0.5) / screen_res, texelFetch(sceneDepth, pL, 0).r).xyz;
+    vec3 normal = cross(dx, dy);
+    // Turned toward the eye, not toward +z: off the middle of the screen a surface the camera sees can
+    // face away from +z (seen at a slant toward the edge), and flipping it would reject valid hits on its front
+    if (dot(normal, centre) > 0.0) normal = -normal;
+    if (!(dot(viewRay, normal) < 0.0))
+        return 0.0;
+
+    // Accepted. The filtering stage's terms from the same reconstructions (its D and U neighbours are
+    // this function's U and D). The one-sided normal above stays separate: it takes the flatter side at
+    // silhouettes for the facing test, while the central one below feeds the skim and stretch fades.
+    // fringe: the second difference of 1/z is zero on any plane at any slope and rises where the pixel
+    // straddles an edge, whose colour is half the object and half what lies behind it
+    float edgeFraction = thicknessFraction > 0.0 ? thicknessFraction : 0.02;
+    float invC = 1.0 / max(-surface.z, 1e-4);
+    float bendX = abs(1.0 / max(-posL.z, 1e-4) + 1.0 / max(-posR.z, 1e-4) - 2.0 * invC);
+    float bendY = abs(1.0 / max(-posU.z, 1e-4) + 1.0 / max(-posD.z, 1e-4) - 2.0 * invC);
+    // ...but only where the depth also jumps to one side: an inside corner (a floor meeting a wall, the shore under
+    // water) bends without a jump, and is one surface on both sides. Faded there, the reflection of a wall's foot
+    // dropped out along the line where it meets the floor, and the probe's (often the sky's) showed through as a
+    // thin light streak between the reflection and the edge.
+    float jumpX = max(abs(1.0 / max(-posL.z, 1e-4) - invC), abs(1.0 / max(-posR.z, 1e-4) - invC));
+    float jumpY = max(abs(1.0 / max(-posU.z, 1e-4) - invC), abs(1.0 / max(-posD.z, 1e-4) - invC));
+    float silhouette = smoothstep(2.0 * edgeFraction, 4.0 * edgeFraction, max(jumpX, jumpY) / invC);
+    hitInfo.w = 1.0 - smoothstep(edgeFraction, 2.0 * edgeFraction, max(bendX, bendY) / invC) * silhouette;
+    hitInfo.xyz = normalize(cross(posR - posL, posD - posU));
+    return confidence;
+}
+// </FS:Trish>
+
+// Hi-Z hierarchical screen-space ray trace (Godot parametric-T approach).
+// origin/dir are in UV+depth space: (u, v, rawDepth) where depth is [0,1].
+// Returns hit position (uv + raw depth) or vec3(-1) on miss.
+//
+// Uses parametric T along the ray for all comparisons, avoiding the AMD
+// absolute-depth comparison that breaks for camera-facing rays (dir.z < 0).
+// Z is normalized so dir.z = +/-1, making depth_t = (cellDepth - origin.z) / dir.z
+// trivially comparable with the edge_t from cell boundary intersections.
+//
+// Our Hi-Z stores MIN depth (standard GL: 0=near, 1=far), so min = closest.
+// Godot uses reversed-Z with MAX depth, but the logic maps cleanly:
+//   Godot: max(a,b,c,d) with reversed-Z -> closest surface
+//   Ours:  min(a,b,c,d) with standard-Z -> closest surface
+// The comparison flips accordingly.
+//
+// References:
+//   Godot Engine SSR: screen_space_reflection.glsl (MIT license)
+//   Sugulee/GPU Pro 5: Hi-Z Screen-Space Cone-Traced Reflections
+// <FS:Trish> Candidates validated while marching (ssrHitConfidence)
+//// Returns vec4: xyz = hit position (UV + raw depth), w = 1.0 on hit.
+// Returns vec4: xyz = hit position (UV + raw depth), w = validated hit confidence.
+// </FS:Trish>
+// Returns vec4(-1) on miss (ray exits screen or runs out of iterations).
+// Thickness-rejected surfaces are skipped (mip-0 march) but don't kill the trace.
+// <FS:Trish> viewRay: the reflection direction in the scene map's camera space
+// hitDepth, hitInfo: the returned hit's data from ssrHitConfidence (only meaningful on a hit)
+//vec4 hiZTrace(vec3 origin, vec3 dir, int maxIterations)
+vec4 hiZTrace(vec3 origin, vec3 dir, vec3 viewRay, int maxIterations, out float hitDepth, out vec4 hitInfo)
+// </FS:Trish>
+{
+    int maxLevel = hizMipCount - 1;
+
+    if (abs(dir.z) < 1e-7)
+
+    // Normalize direction so |dir.z| = 1.
+    // This makes depth_t = (cellDepth - origin.z) * zDir directly comparable
+    // with edge_t values along the XY axes.
+    // Reference: https://hacksoflife.blogspot.com/2020/10/a-tip-for-hiz-ssr-parametric-t-tracing.html
+    vec3 rayDir = dir / abs(dir.z);
+
+    // Standard GL: 0=near, 1=far. Camera-facing rays move toward 0 (dir.z < 0).
+    // Godot (reversed-Z): facing_camera = rayDir.z >= 0 (toward near=1.0).
+    // For standard GL: facing_camera = dir.z < 0 (toward near=0.0).
+    bool facingCamera = dir.z < 0.0;
+    float zDir = rayDir.z;  // +/-1 after normalization
+
+    // Cell step direction: +1 or -1 per axis (matches Godot cell_step).
+    vec2 cellStep = vec2(rayDir.x < 0.0 ? -1.0 : 1.0,
+                         rayDir.y < 0.0 ? -1.0 : 1.0);
+
+    int curLevel = 0;
+    float t = 0.0;
+    // <FS:Trish> the hit's confidence, depth and normal (ssrHitConfidence)
+    float hitConfidence = 0.0;
+    hitDepth = 1.0;
+    hitInfo = vec4(0.0);
+    // </FS:Trish>
+
+    // Compute t_max: parametric T to the screen edge where we stop tracing.
+    float tMax = min(t2.x, t2.y);
+
+    // Initial advance: push past origin cell to avoid self-intersection.
+    // Matches Godot's initial advance exactly.
     {
-        for (; i < iterationCount && !hit; i++)
+        vec2 cellIndex = floor(origin.xy * screen_res);
+        vec2 newCellIndex = cellIndex + clamp(cellStep, vec2(0.0), vec2(1.0));
+        vec2 newCellPos = (newCellIndex / screen_res) + cellStep * 0.000001;
+        t = min(posT.x, posT.y);
+    }
+
+    // <FS:Trish> No hit beyond maxZDepth is accepted (ssrHitConfidence rejects it), and an accepted hit lies within the
+    // thickness allowance (at most maxThickness) of the ray: a ray going away from the camera that is past both can only
+    // miss. It stops there, instead of climbing and descending the pyramid all the way to the screen's edge, which most
+    // rays toward the sky did until they ran out of iterations. The same hits, in fewer iterations.
+    float fsFarZ = projectDepth(vec3(0.0, 0.0, -(maxZDepth + maxThickness)));
+    // </FS:Trish>
+    for (int i = 0; i < maxIterations && curLevel >= 0 && t < tMax; i++)
+    {
+        vec3 pos = origin + rayDir * t;
+        if (!facingCamera && pos.z > fsFarZ) break; // <FS:Trish/> past the farthest possible hit, see fsFarZ
+
+        // Cell lookup at current mip level.
+        vec2 cellCount = vec2(max(1, int(screen_res.x) >> curLevel),
+                              max(1, int(screen_res.y) >> curLevel));
+        ivec2 cellIndex = ivec2(floor(pos.xy * cellCount));
+        cellIndex = clamp(cellIndex, ivec2(0), ivec2(cellCount) - 1);
+
+        // Min depth in this cell (closest surface, standard GL).
+        // <FS:Trish> FSRenderReverseZ
+        //float cellDepth = texelFetch(sceneDepth, cellIndex, curLevel).r;
+        // </FS:Trish>
+
+        // Parametric T to the depth surface.
+        // Since rayDir.z = +/-1, this is (cellDepth - origin.z) * (+/-1).
+        float depthT = (cellDepth - origin.z) * zDir;
+
+        // Parametric T to the nearest cell boundary in XY.
+        vec2 newCellIndex = vec2(cellIndex) + clamp(cellStep, vec2(0.0), vec2(1.0));
+        vec2 newCellPos = (newCellIndex / cellCount) + cellStep * 0.000001;
+        float edgeT = min(posT.x, posT.y);
+
+        // Hit detection (matches Godot exactly):
+        // Forward rays: hit if depth surface is reached before cell boundary.
+        // Camera-facing rays: hit if ray hasn't traveled past the depth surface.
+        bool hit = facingCamera ? (t <= depthT) : (depthT <= edgeT);
+
+        int mipOffset = hit ? -1 : 1;
+
+        float overshoot = 0.0; // <FS:Trish/> GCP: behind the surface at this cell, in thickness allowances
+
+        // Thickness gate at mip 0 (matches Godot depth_tolerance check):
+        // Linearize depths and reject if surface is too far behind ray.
+        if (curLevel == 0 && hit)
         {
-            screenPosition = generateProjectedPosition(marchingPosition);
-            if (screenPosition.x > 1 || screenPosition.x < 0 ||
-                screenPosition.y > 1 || screenPosition.y < 0)
+            // <FS:Trish> FSRenderReverseZ: back to the stored convention
+            //float z0 = getPositionWithDepth(pos.xy, cellDepth).z;
+            //float z1 = getPositionWithDepth(pos.xy, pos.z).z;
+            float z0 = fsSSRScenePosition(pos.xy, ssrStdDepth(cellDepth)).z;
+            float z1 = fsSSRScenePosition(pos.xy, ssrStdDepth(pos.z)).z;
+            // </FS:Trish>
+            // <FS:Trish> GCP: a thickness that grows with view depth, and the overshoot the hit test fades by
+            //if ((z0 - z1) > maxThickness)
+            //{
+            //    hit = false;
+            //    mipOffset = 0;  // Stay at mip 0, march cell-by-cell.
+            //}
+            // GCP: the thickness grows with the view depth, and a grazing ray, which moves further in depth
+            // across one cell than the surface is thick, may have crossed it within that step. Full weight
+            // within one allowance, faded by two, passed behind it beyond that.
             {
                 hit = false;
                 break;
             }
-            depthFromScreen = getLinearDepth(screenPosition);
-            delta = abs(marchingPosition.z) - depthFromScreen;
-
-            if (depth < depthFromScreen + epsilon && depth > depthFromScreen - epsilon)
+            if (overshoot > 2.0)
             {
-                break;
+                hit = false;
+                mipOffset = 0;  // Stay at mip 0, march cell-by-cell.
             }
-
-            if (abs(delta) < distanceBias)
-            {
-                vec4 color = vec4(1);
-                if(debugDraw)
-                    color = vec4( 0.5+ sign(delta)/2,0.3,0.5- sign(delta)/2, 0);
-                hitColor = texture(sceneMap, screenPosition) * color;
-                hitDepth = depthFromScreen;
-                hit = true;
-                break;
-            }
-            if (isBinarySearchEnabled && delta > 0)
-            {
-                break;
-            }
-            if (isAdaptiveStepEnabled)
-            {
-                float directionSign = sign(abs(marchingPosition.z) - depthFromScreen);
-                //this is sort of adapting step, should prevent lining reflection by doing sort of iterative converging
-                //some implementation doing it by binary search, but I found this idea more cheaty and way easier to implement
-                step = step * (1.0 - rayStep * max(directionSign, 0.0));
-                marchingPosition += step * (-directionSign);
-            }
-            else
-            {
-                marchingPosition += step;
-            }
-
-            if (isExponentialStepEnabled)
-            {
-                step *= adaptiveStepMultiplier;
-            }
+            // </FS:Trish>
         }
-        if(isBinarySearchEnabled)
+
+        // <FS:Trish> candidates validated while marching (ssrHitConfidence)
+        if (curLevel == 0 && hit)
         {
-            for(; i < iterationCount && !hit; i++)
+            float candidateT = facingCamera ? t : max(t, depthT);
+            // An accepted candidate ends the march (the level drops below 0 with t at candidateT), so the
+            // last call's hitDepth and hitInfo belong to the returned hit
+            hitConfidence = ssrHitConfidence(origin + rayDir * candidateT, viewRay, overshoot, hitDepth, hitInfo);
+            if (hitConfidence <= 0.0)
             {
-                step *= 0.5;
-                marchingPosition = marchingPosition - step * sign(delta);
-
-                screenPosition = generateProjectedPosition(marchingPosition);
-                if (screenPosition.x > 1 || screenPosition.x < 0 ||
-                    screenPosition.y > 1 || screenPosition.y < 0)
-                {
-                    hit = false;
-                    break;
-                }
-                depthFromScreen = getLinearDepth(screenPosition);
-                delta = abs(marchingPosition.z) - depthFromScreen;
-
-                if (depth < depthFromScreen + epsilon && depth > depthFromScreen - epsilon)
-                {
-                    break;
-                }
-
-                if (abs(delta) < distanceBias && depthFromScreen != (depth - distanceBias))
-                {
-                    vec4 color = vec4(1);
-                    if(debugDraw)
-                        color = vec4( 0.5+ sign(delta)/2,0.3,0.5- sign(delta)/2, 0);
-                    hitColor = texture(sceneMap, screenPosition) * color;
-                    hitDepth = depthFromScreen;
-                    hit = true;
-                    break;
-                }
+                // The ray may pass behind a camera-visible foreground surface without
+                // intersecting its front. Keep searching instead of projecting its silhouette
+                // into the SSR miss mask. Reuse the same iteration budget; no unbounded retries.
+                hit = false;
+                mipOffset = 0;
             }
         }
+        // </FS:Trish>
+
+        // Advance parametric T (matches Godot exactly):
+        // Only advance to depthT for non-facing-camera hits.
+        // For facing-camera hits, descend without advancing.
+        if (hit)
+        {
+            if (!facingCamera)
+                t = max(t, depthT);
+        }
+        else
+        {
+            t = edgeT;
+        }
+
+        curLevel = min(curLevel + mipOffset, maxLevel);
     }
 
-    return hit;
+    vec3 hitPos = origin + rayDir * t;
+
+    // Final bounds check.
+    // <FS:Trish> Out of iterations before descending past mip 0 is a miss too: the position was
+    // only on a coarse cell's boundary, and returning it as a hit drew the reflection as blocks
+    // of that cell's size, with staircase edges, and picked up colours from the wrong surfaces
+    //if (hitPos.x < 0.0 || hitPos.x > 1.0 ||
+    //    hitPos.y < 0.0 || hitPos.y > 1.0 ||
+    //    t >= tMax)
+    if (curLevel >= 0 ||
+        hitPos.x < 0.0 || hitPos.x > 1.0 ||
+        hitPos.y < 0.0 || hitPos.y > 1.0 ||
+        t >= tMax)
+    // </FS:Trish>
+        return vec4(-1.0);
+
+    // <FS:Trish> the hit's confidence in w
+    //return vec4(hitPos, 1.0);
+    return vec4(hitPos, hitConfidence);
+    // </FS:Trish>
 }
 
-uniform vec3 POISSON3D_SAMPLES[128] = vec3[128](
-    vec3(0.5433144, 0.1122154, 0.2501391),
-    vec3(0.6575254, 0.721409, 0.16286),
-    vec3(0.02888453, 0.05170321, 0.7573566),
-    vec3(0.06635678, 0.8286457, 0.07157445),
-    vec3(0.8957489, 0.4005505, 0.7916042),
-    vec3(0.3423355, 0.5053263, 0.9193521),
-    vec3(0.9694794, 0.9461077, 0.5406441),
-    vec3(0.9975473, 0.02789414, 0.7320132),
-    vec3(0.07781899, 0.3862341, 0.918594),
-    vec3(0.4439073, 0.9686955, 0.4055861),
-    vec3(0.9657035, 0.6624081, 0.7082613),
-    vec3(0.7712346, 0.07273269, 0.3292839),
-    vec3(0.2489169, 0.2550394, 0.1950516),
-    vec3(0.7249326, 0.9328285, 0.3352458),
-    vec3(0.6028461, 0.4424961, 0.5393377),
-    vec3(0.2879795, 0.7427881, 0.6619173),
-    vec3(0.3193627, 0.0486145, 0.08109283),
-    vec3(0.1233155, 0.602641, 0.4378719),
-    vec3(0.9800708, 0.211729, 0.6771586),
-    vec3(0.4894537, 0.3319927, 0.8087631),
-    vec3(0.4802743, 0.6358885, 0.814935),
-    vec3(0.2692913, 0.9911493, 0.9934899),
-    vec3(0.5648789, 0.8553897, 0.7784553),
-    vec3(0.8497344, 0.7870212, 0.02065313),
-    vec3(0.7503014, 0.2826185, 0.05412734),
-    vec3(0.8045461, 0.6167251, 0.9532926),
-    vec3(0.04225039, 0.2141281, 0.8678675),
-    vec3(0.07116079, 0.9971236, 0.3396397),
-    vec3(0.464099, 0.480959, 0.2775862),
-    vec3(0.6346927, 0.31871, 0.6588384),
-    vec3(0.449012, 0.8189669, 0.2736875),
-    vec3(0.452929, 0.2119148, 0.672004),
-    vec3(0.01506042, 0.7102436, 0.9800494),
-    vec3(0.1970513, 0.4713539, 0.4644522),
-    vec3(0.13715, 0.7253224, 0.5056525),
-    vec3(0.9006432, 0.5335414, 0.02206874),
-    vec3(0.9960898, 0.7961011, 0.01468861),
-    vec3(0.3386469, 0.6337739, 0.9310676),
-    vec3(0.1745718, 0.9114985, 0.1728188),
-    vec3(0.6342545, 0.5721557, 0.4553517),
-    vec3(0.1347412, 0.1137158, 0.7793725),
-    vec3(0.3574478, 0.3448052, 0.08741581),
-    vec3(0.7283059, 0.4753885, 0.2240275),
-    vec3(0.8293507, 0.9971212, 0.2747005),
-    vec3(0.6501846, 0.000688076, 0.7795712),
-    vec3(0.01149416, 0.4930083, 0.792608),
-    vec3(0.666189, 0.1875442, 0.7256873),
-    vec3(0.8538797, 0.2107637, 0.1547532),
-    vec3(0.5826825, 0.9750752, 0.9105834),
-    vec3(0.8914346, 0.08266425, 0.5484225),
-    vec3(0.4374518, 0.02987111, 0.7810078),
-    vec3(0.2287418, 0.1443802, 0.1176908),
-    vec3(0.2671157, 0.8929081, 0.8989366),
-    vec3(0.5425819, 0.5524959, 0.6963879),
-    vec3(0.3515188, 0.8304397, 0.0502702),
-    vec3(0.3354864, 0.2130747, 0.141169),
-    vec3(0.9729427, 0.3509927, 0.6098799),
-    vec3(0.7585629, 0.7115368, 0.9099342),
-    vec3(0.0140543, 0.6072157, 0.9436461),
-    vec3(0.9190664, 0.8497264, 0.1643751),
-    vec3(0.1538157, 0.3219983, 0.2984214),
-    vec3(0.8854713, 0.2968667, 0.8511457),
-    vec3(0.1910622, 0.03047311, 0.3571215),
-    vec3(0.2456353, 0.5568692, 0.3530164),
-    vec3(0.6927255, 0.8073994, 0.5808484),
-    vec3(0.8089353, 0.8969175, 0.3427134),
-    vec3(0.194477, 0.7985603, 0.8712182),
-    vec3(0.7256182, 0.5653068, 0.3985921),
-    vec3(0.9889427, 0.4584851, 0.8363391),
-    vec3(0.5718582, 0.2127113, 0.2950557),
-    vec3(0.5480209, 0.0193435, 0.2992659),
-    vec3(0.6598953, 0.09478426, 0.92187),
-    vec3(0.1385615, 0.2193868, 0.205245),
-    vec3(0.7623423, 0.1790726, 0.1508465),
-    vec3(0.7569032, 0.3773386, 0.4393887),
-    vec3(0.5842971, 0.6538072, 0.5224424),
-    vec3(0.9954313, 0.5763943, 0.9169143),
-    vec3(0.001311183, 0.340363, 0.1488652),
-    vec3(0.8167927, 0.4947158, 0.4454727),
-    vec3(0.3978434, 0.7106082, 0.002727509),
-    vec3(0.5459411, 0.7473233, 0.7062873),
-    vec3(0.4151598, 0.5614617, 0.4748358),
-    vec3(0.4440694, 0.1195122, 0.9624678),
-    vec3(0.1081301, 0.4813806, 0.07047641),
-    vec3(0.2402785, 0.3633997, 0.3898734),
-    vec3(0.2317942, 0.6488295, 0.4221864),
-    vec3(0.01145542, 0.9304277, 0.4105759),
-    vec3(0.3563728, 0.9228861, 0.3282344),
-    vec3(0.855314, 0.6949819, 0.3175117),
-    vec3(0.730832, 0.01478493, 0.5728671),
-    vec3(0.9304829, 0.02653277, 0.712552),
-    vec3(0.4132186, 0.4127623, 0.6084146),
-    vec3(0.7517329, 0.9978395, 0.1330464),
-    vec3(0.5210338, 0.4318751, 0.9721575),
-    vec3(0.02953994, 0.1375937, 0.9458942),
-    vec3(0.1835506, 0.9896691, 0.7919457),
-    vec3(0.3857062, 0.2682322, 0.1264563),
-    vec3(0.6319699, 0.8735335, 0.04390657),
-    vec3(0.5630485, 0.3339024, 0.993995),
-    vec3(0.90701, 0.1512893, 0.8970422),
-    vec3(0.3027443, 0.1144253, 0.1488708),
-    vec3(0.9149003, 0.7382028, 0.7914025),
-    vec3(0.07979286, 0.6892691, 0.2866171),
-    vec3(0.7743186, 0.8046008, 0.4399814),
-    vec3(0.3128662, 0.4362317, 0.6030678),
-    vec3(0.1133721, 0.01605821, 0.391872),
-    vec3(0.5185481, 0.9210006, 0.7889017),
-    vec3(0.8217013, 0.325305, 0.1668191),
-    vec3(0.8358996, 0.1449739, 0.3668382),
-    vec3(0.1778213, 0.5599256, 0.1327691),
-    vec3(0.06690693, 0.5508637, 0.07212365),
-    vec3(0.9750564, 0.284066, 0.5727578),
-    vec3(0.4350255, 0.8949825, 0.03574753),
-    vec3(0.8931149, 0.9177974, 0.8123496),
-    vec3(0.9055127, 0.989903, 0.813235),
-    vec3(0.2897243, 0.3123978, 0.5083504),
-    vec3(0.1519223, 0.3958645, 0.2640327),
-    vec3(0.6840154, 0.6463035, 0.2346607),
-    vec3(0.986473, 0.8714055, 0.3960275),
-    vec3(0.6819352, 0.4169535, 0.8379834),
-    vec3(0.9147297, 0.6144146, 0.7313942),
-    vec3(0.6554981, 0.5014008, 0.9748477),
-    vec3(0.9805915, 0.1318207, 0.2371372),
-    vec3(0.5980836, 0.06796348, 0.9941338),
-    vec3(0.6836596, 0.9917196, 0.2319056),
-    vec3(0.5276511, 0.2745509, 0.5422578),
-    vec3(0.829482, 0.03758276, 0.1240466),
-    vec3(0.2698198, 0.0002266169, 0.3449324)
-);
-
-vec3 getPoissonSample(int i) {
-    return POISSON3D_SAMPLES[i] * 2 - 1;
+float calculateEdgeFade(vec2 screenPos)
 {
+    vec2 distFromCenter = abs(screenPos * 2.0 - 1.0);
+    vec2 fade = smoothstep(0.85, 1.0, distFromCenter);
+    return 1.0 - max(fade.x, fade.y);
 }
 
-float tapScreenSpaceReflection(int totalSamples, vec2 tc, vec3 viewPos, vec3 n, inout vec4 collectedColor, sampler2D source, float glossiness)
+float tapScreenSpaceReflection(
+    int totalSamples,
+    vec2 tc,
+    vec3 viewPos,
+    vec3 n,
+    inout vec4 collectedColor,
+    sampler2D source,
+    float glossiness)
 {
-#ifdef TRANSPARENT_SURFACE
-collectedColor = vec4(1, 0, 1, 1);
-    return 0.0;
-#endif
-    collectedColor = vec4(0);
+    float roughness = 1.0 - glossiness;
+
+    if (roughness >= maxRoughness)
+        return 0.0;
+
+    vec3 viewDir = normalize(viewPos);
+    vec3 normal = normalize(n);
+
+    float viewDotNormal = dot(-viewDir, normal);
+    if (viewDotNormal <= 0.0)
+    {
+        collectedColor = vec4(0.0);
+        return 0.0;
+    }
+
+    vec2 distFromCenter = abs(tc * 2.0 - 1.0);
+    float baseEdgeFade = 1.0 - smoothstep(0.85, 1.0, max(distFromCenter.x, distFromCenter.y));
+    // <FS:Trish> Alchemy's fade by how directly the camera looks at the reflecting surface. Seen head
+    // on, a surface reflects what stands between it and the camera, and the screen only holds that
+    // from the camera's side: glass showed the back of an avatar standing before it, dark where its
+    // front should be, and a copy of whatever stood there, sliding as the camera turned. Reflections
+    // fade out from about 70 degrees off the surface normal to 45, to the probes.
+    baseEdgeFade *= clamp((dot(viewDir, normal) * 0.5 + 0.5) * 5.5 - 0.8, 0.0, 1.0);
+    // </FS:Trish>
+    // <FS:Trish> The reflection fades out over the last quarter below the roughness limit. It stopped dead at the
+    // limit (0.35 in the presets), so a roughness map crossing it cut reflections into hard edged patches
+    baseEdgeFade *= 1.0 - smoothstep(0.75 * maxRoughness, maxRoughness, roughness); // amd-ok maxRoughness is above roughness here, so above 0
+    // </FS:Trish>
+    if (baseEdgeFade <= 0.001)
+    {
+        collectedColor = vec4(0.0);
+        return 0.0;
+    }
+
+    // <FS:Trish> GCP: the reflected ray starts on the surface itself; any offset along the normal shifted the
+    // whole reflection (5 cm and more here, a gap under everything standing on a reflecting floor). The
+    // self-hit test below and the trace's first cell skip keep it off its own surface.
+    //// Bias the ray origin along the normal, scaled by distance.
+    //// Prevents grazing-angle rays from scraping the originating surface
+    //// at distance where depth precision breaks down.
+    vec3 transformedPos = (inv_modelview_delta * vec4(viewPos, 1.0)).xyz;
+    // </FS:Trish>
+    float startDepth = -transformedPos.z;
+
+    if (startDepth > maxZDepth)
+    {
+        collectedColor = vec4(0.0);
+        return 0.0;
+    }
+
+    vec3 perfectReflDir = normalize(reflect(viewDir, normal));
+
+    // <FS:Trish> One ray along the mirror direction. The care package scatters its rays per pixel by
+    // roughness and lets its temporal anti-aliasing average the noise away; without it, neighbouring
+    // pixels hit and missed in turn and the reflection broke into speckled patches of the scene (with
+    // its shadows) and of the brighter probes, whose borders slid with the camera. The roughness blur
+    // comes from the SSR buffer's mips instead (filterSSRBuffer and the lighting pass's lookup).
+    const int numSamples = 1;
+    // </FS:Trish>
+    vec3 accumColor = vec3(0.0);
+    float accumFade = 0.0;
     int hits = 0;
 
-    float depth = -viewPos.z;
-
-    vec3 rayDirection = normalize(reflect(viewPos, normalize(n)));
-
-    vec2 uv2 = tc * screen_res;
-    float c = (uv2.x + uv2.y) * 0.125;
-    float jitter = mod( c, 1.0);
-
-    vec2 screenpos = 1 - abs(tc * 2 - 1);
-    float vignette = clamp((abs(screenpos.x) * abs(screenpos.y)) * 16,0, 1);
-    vignette *= clamp((dot(normalize(viewPos), n) * 0.5 + 0.5) * 5.5 - 0.8, 0, 1);
-
-    float zFar = 128.0;
-    vignette *= clamp(1.0+(viewPos.z/zFar), 0.0, 1.0);
-
-    vignette *= clamp(glossiness * 3 - 1.7, 0, 1);
-
-    vec4 hitpoint;
-
-    glossiness = 1 - glossiness;
-
-    totalSamples = int(max(glossySampleCount, glossySampleCount * glossiness * vignette));
-
-    totalSamples = max(totalSamples, 1);
-    if (glossiness < 0.35)
+    for (int s = 0; s < numSamples; s++)
     {
-        if (vignette > 0)
+        vec3 reflectDir = perfectReflDir;
+
+        // <FS:Trish> Transform a direction, not an endpoint relative to the biased origin. Subtracting
+        // transformedPos added normal * biasAmount to the ray, bending the reflection as the
+        // camera depth changed. Origin clearance must not change the mirror direction.
+        //vec3 reflTarget = viewPos + reflectDir;
+        //vec3 transformedTarget = (inv_modelview_delta * vec4(reflTarget, 1.0)).xyz;
+        //vec3 transformedReflDir = normalize(transformedTarget - transformedPos);
+        vec3 transformedReflDir = normalize(mat3(inv_modelview_delta) * reflectDir);
+        // </FS:Trish>
+
+        if (transformedReflDir.z >= 0.5)
+            continue;
+
+        // Fade rays pointing back toward camera to avoid sharp SSR boundary.
+        float cameraFacingFade = 1.0 - smoothstep(0.45, 0.5, transformedReflDir.z);
+
+        // <FS:Trish> GCP: only a nudge off the surface against reprojection noise, scaled with the depth and
+        // small enough to shift the reflection by about a pixel at most
+        //// Push ray origin along surface normal to prevent self-intersection.
+        //// Deterministic (not random) to avoid per-pixel noise.
+        //// Scales with distance to match depth-buffer precision degradation.
+        //float clearance = max(0.05, -viewPos.z * 0.002);
+        //vec3 clearedPos = biasedPos + normal * clearance;
+        //vec3 transformedClearedPos = (inv_modelview_delta * vec4(clearedPos, 1.0)).xyz;
+        float nudge = max(0.001, -viewPos.z * 0.001);
+        vec3 transformedClearedPos = (inv_modelview_delta * vec4(viewPos + normal * nudge, 1.0)).xyz;
+        // </FS:Trish>
+
+        // Project ray origin and a nearby point to screen space (UV + raw depth).
+        // Use a short step (fraction of distance-to-camera) to ensure the end
+        // point stays in front of the camera: projecting at maxZDepth can wrap
+        // behind the camera for reflections going toward the viewer.
+        vec3 ssOrigin = vec3(generateProjectedPosition(transformedClearedPos),
+                             projectDepth(transformedClearedPos));
+        float stepDist = max(0.1, -transformedClearedPos.z * 0.1);
+        vec3 transformedEnd = transformedClearedPos + transformedReflDir * stepDist;
+        vec3 ssFar = vec3(generateProjectedPosition(transformedEnd),
+                          projectDepth(transformedEnd));
+        vec3 ssDir = ssFar - ssOrigin;
+
+        // <FS:Trish> GCP: the trace reads the scene map's depth; under camera motion the reprojected start
+        // can land a hair behind that surface and read as an immediate self-hit, so its depth is pulled onto
+        // the surface (the direction is unchanged). Standard depth convention: smaller is nearer.
+        // Only a hair: where the scene map has something well in front of the start (the camera moved and
+        // last frame a pole or an avatar stood before this pixel), the start was hidden then, and pulled onto
+        // that object the ray hit it at once and drew its colour beside it on the floor, a trail that follows
+        // the camera's motion. Such a start keeps its depth: the ray passes behind the object and goes on.
+        ivec2 originPixel = clamp(ivec2(ssOrigin.xy * screen_res), ivec2(0), ivec2(screen_res) - 1);
+        //ssOrigin.z = min(ssOrigin.z, ssrStdDepth(texelFetch(sceneDepth, originPixel, 0).r));
+        float originSurfaceDepth = texelFetch(sceneDepth, originPixel, 0).r;
+        float originSurfaceZ = fsSSRScenePosition(ssOrigin.xy, originSurfaceDepth).z;
+        if (originSurfaceZ - transformedClearedPos.z < ssrThickness(transformedClearedPos.z))
         {
-            for (int i = 0; i < totalSamples; i++)
-            {
-                vec3 firstBasis = normalize(cross(getPoissonSample(i), rayDirection));
-                vec3 secondBasis = normalize(cross(rayDirection, firstBasis));
-                vec2 coeffs = vec2(random(tc + vec2(0, i)) + random(tc + vec2(i, 0)));
-                vec3 reflectionDirectionRandomized = rayDirection + ((firstBasis * coeffs.x + secondBasis * coeffs.y) * glossiness);
-
-                //float hitDepth;
-
-                bool hit = traceScreenRay(viewPos, normalize(reflectionDirectionRandomized), hitpoint, depth, depth, source);
-
-                hitpoint.a = 0;
-
-                if (hit)
-                {
-                    ++hits;
-                    collectedColor += hitpoint;
-                    collectedColor.a += 1;
-                }
-            }
-
-            if (hits > 0)
-            {
-                collectedColor /= hits;
-            }
-            else
-            {
-                collectedColor = vec4(0);
-            }
+            ssOrigin.z = min(ssOrigin.z, ssrStdDepth(originSurfaceDepth));
         }
+        // </FS:Trish>
+
+        // <FS:Trish> the reflection direction, and the hit's depth and normal for the filter
+        //vec4 result = hiZTrace(ssOrigin, ssDir, iterationCount);
+        float hitSurfaceDepth;
+        vec4 hitInfo;
+        vec4 result = hiZTrace(ssOrigin, ssDir, transformedReflDir, iterationCount, hitSurfaceDepth, hitInfo);
+        // </FS:Trish>
+
+        if (result.x < 0.0)
+            continue;
+
+        vec2 hitTC = result.xy;
+
+        // <FS:Trish> The trace's validation already fetched the hit pixel's depth (the same pixel: the
+        // returned position is the accepted candidate's)
+        //// Read actual surface depth at the hit pixel (mip 0, exact pixel).
+        //ivec2 hitPixel = ivec2(hitTC * screen_res);
+        //hitPixel = clamp(hitPixel, ivec2(0), ivec2(screen_res) - 1);
+        //float hitSurfaceDepth = texelFetch(sceneDepth, hitPixel, 0).r;
+        //
+        //// Reject sky / far-plane hits (forward-Z: 1.0 = far).
+        //float hitDepth = -getPositionWithDepth(hitTC, hitSurfaceDepth).z;
+        vec3 viewSpaceSurface = fsSSRScenePosition(hitTC, hitSurfaceDepth).xyz;
+        float hitDepth = -viewSpaceSurface.z;
+        // </FS:Trish>
+        if (hitDepth > maxZDepth)
+            continue;
+
+        // <FS:Trish> The march already validated depth, confidence and facing before accepting this hit
+        // (ssrHitConfidence), for every hit rather than only rays under 3 pixels
+        //// Confidence validation (matches Godot):
+        //// Compare the trace's final depth with the actual surface depth at that pixel.
+        //// No dead zone: smoothstep from 0 penalizes any mismatch.
+        //// Squared for strong near-hits with rapid falloff.
+        //vec3 viewSpaceSurface = getPositionWithDepth(hitTC, hitSurfaceDepth).xyz;
+        //vec3 viewSpaceHit = getPositionWithDepth(hitTC, ssrStdDepth(result.z)).xyz;
+        //float hitDistance = length(viewSpaceSurface - viewSpaceHit);
+        //float confidence = 1.0 - smoothstep(0.0, maxThickness, hitDistance);
+        //confidence *= confidence;
+        //
+        //if (confidence < 0.95)
+        //    continue;
+        //
+        //// Short-ray back-face check (Godot-style):
+        //// For rays that traveled < 3 pixels, compute a geometric normal at the
+        //// hit point from depth buffer cross-derivatives. Reject if the reflected
+        //// ray exits the surface (dot >= 0), which indicates self-intersection.
+        //float rayLen = length(result.xy - ssOrigin.xy);
+        //float rayPixelLen = rayLen * max(screen_res.x, screen_res.y);
+        //if (rayPixelLen < 3.0)
+        //{
+        //    float dR = texelFetch(sceneDepth, hitPixel + ivec2(1, 0), 0).r;
+        //    float dD = texelFetch(sceneDepth, hitPixel + ivec2(0, 1), 0).r;
+        //    vec3 posR = getPositionWithDepth((vec2(hitPixel) + vec2(1.5, 0.5)) / screen_res, dR).xyz;
+        //    vec3 posD = getPositionWithDepth((vec2(hitPixel) + vec2(0.5, 1.5)) / screen_res, dD).xyz;
+        //    vec3 hitGeomNormal = cross(posR - viewSpaceSurface, posD - viewSpaceSurface);
+        //    // Ensure normal faces toward camera (positive Z in view space).
+        //    if (hitGeomNormal.z < 0.0) hitGeomNormal = -hitGeomNormal;
+        //    hitGeomNormal = normalize(hitGeomNormal);
+        //
+        //    if (dot(reflectDir, hitGeomNormal) >= 0.0)
+        //        continue;
+        //}
+        float confidence = result.w;
+        float rayLen = length(result.xy - ssOrigin.xy);
+        // </FS:Trish>
+
+        // <FS:Trish> GCP hit tests, in the scene map's camera space
+        //vec3 viewSpaceSurface = getPositionWithDepth(hitTC, hitSurfaceDepth).xyz; // computed above
+
+        // self-hit: a hit lying in the origin surface's own plane is that surface finding itself (the ray no
+        // longer starts away from it)
+        vec3 originNormal = normalize(mat3(inv_modelview_delta) * normal);
+        if (dot(viewSpaceSurface - transformedPos, originNormal) < max(0.005, -transformedPos.z * 0.002))
+            continue;
+
+        // the hit pixel's four neighbours: the trace's validation of this hit (ssrHitConfidence) reconstructs
+        // the same pixels and hands back the fringe weight and the central difference normal from them
+        //ivec2 maxPixel = ivec2(screen_res) - 1;
+        //ivec2 pxL = clamp(hitPixel - ivec2(1, 0), ivec2(0), maxPixel);
+        //ivec2 pxR = clamp(hitPixel + ivec2(1, 0), ivec2(0), maxPixel);
+        //ivec2 pxD = clamp(hitPixel - ivec2(0, 1), ivec2(0), maxPixel);
+        //ivec2 pxU = clamp(hitPixel + ivec2(0, 1), ivec2(0), maxPixel);
+        //vec3 nbL = getPositionWithDepth((vec2(pxL) + 0.5) / screen_res, texelFetch(sceneDepth, pxL, 0).r).xyz;
+        //vec3 nbR = getPositionWithDepth((vec2(pxR) + 0.5) / screen_res, texelFetch(sceneDepth, pxR, 0).r).xyz;
+        //vec3 nbD = getPositionWithDepth((vec2(pxD) + 0.5) / screen_res, texelFetch(sceneDepth, pxD, 0).r).xyz;
+        //vec3 nbU = getPositionWithDepth((vec2(pxU) + 0.5) / screen_res, texelFetch(sceneDepth, pxU, 0).r).xyz;
+
+        // fringe: the second difference of 1/z is zero on any plane at any slope and rises where the pixel
+        // straddles an edge, whose colour is half the object and half what lies behind it
+        //float edgeFraction = thicknessFraction > 0.0 ? thicknessFraction : 0.02;
+        //float invC = 1.0 / max(-viewSpaceSurface.z, 1e-4);
+        //float bendX = abs(1.0 / max(-nbL.z, 1e-4) + 1.0 / max(-nbR.z, 1e-4) - 2.0 * invC);
+        //float bendY = abs(1.0 / max(-nbD.z, 1e-4) + 1.0 / max(-nbU.z, 1e-4) - 2.0 * invC);
+        //float fringe = 1.0 - smoothstep(edgeFraction, 2.0 * edgeFraction, max(bendX, bendY) / invC);
+        float fringe = hitInfo.w;
+
+        // skim: a ray meeting the surface near edge on reads a sliver of it
+        //vec3 hitSurfaceNormal = normalize(cross(nbR - nbL, nbU - nbD));
+        vec3 hitSurfaceNormal = hitInfo.xyz;
+        float skim = smoothstep(0.05, 0.2, abs(dot(transformedReflDir, hitSurfaceNormal)));
+
+        // stretch: the captured texel's footprint over the reflected ray cone's at the hit (same pixel angle).
+        // A face the camera barely sees, which the reflecting surface looks straight at, would smear a few
+        // pixels across the whole reflection.
+        float camDist = length(viewSpaceSurface);
+        float coneDist = length(transformedPos) + length(viewSpaceSurface - transformedPos);
+        float camFacing = max(abs(dot(viewSpaceSurface / max(camDist, 1e-4), hitSurfaceNormal)), 1e-3);
+        float stretch = (camDist * abs(dot(transformedReflDir, hitSurfaceNormal))) / max(coneDist * camFacing, 1e-4);
+        float stretchFade = maxStretch > 0.0 ? 1.0 - smoothstep(maxStretch, 2.0 * maxStretch, stretch) : 1.0;
+
+        confidence *= fringe * skim * stretchFade;
+        if (confidence <= 0.001)
+            continue;
+        // </FS:Trish>
+
+        float edgeFade = calculateEdgeFade(hitTC);
+
+        // <FS:Trish> GCP: hits that used most of the screen room in their direction fade gradually, so the
+        // coverage approaches the screen exit softly instead of stopping on a line
+        // </FS:Trish>
+
+        float zFadeStart = maxZDepth * 0.8;
+        float zFade = 1.0 - smoothstep(zFadeStart, maxZDepth, hitDepth);
+
+        vec4 sampledColor = textureLod(source, hitTC, 0.0);
+
+        // Tone map hit color (Reinhard on luminance) to compress brights
+        // before mip chain averaging: prevents fireflies.
+        float luma = dot(sampledColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+        sampledColor.rgb /= (1.0 + luma);
+
+        // Fade-in: suppress near-origin artifacts from self-intersection.
+        // <FS:Trish> Over the first 2 pixels, not the first 1 % of the screen's width (19 pixels at 1920, 38 at
+        // 3840): the self-hit test above and the trace's first cell skip keep a ray off its own surface, and the
+        // wide fade only dropped the reflection where something stands on a reflecting floor, a light band at
+        // every object's foot where the probe showed through. It also hid the trail the origin pull above drew
+        // under camera motion, which that pull no longer draws.
+        //float fadeIn = smoothstep(0.0, 0.01, rayLen);
+        float fadeIn = smoothstep(0.0, 2.0, length((result.xy - ssOrigin.xy) * screen_res));
+        // </FS:Trish>
+        float rayFade = 1.0 - smoothstep(0.6, 1.0, rayLen);
+
+        float sampleFade = edgeFade * zFade * fadeIn * rayFade * confidence * cameraFacingFade;
+
+        accumColor += sampledColor.rgb * sampleFade;
+        accumFade += sampleFade;
+        hits++;
     }
-    float hitAlpha = hits;
-    hitAlpha /= totalSamples;
-    collectedColor.a = hitAlpha * vignette;
-    return hits;
+
+    if (hits == 0)
+    {
+        collectedColor = vec4(0.0);
+        return 0.0;
+    }
+
+    accumColor /= float(numSamples);
+    accumFade /= float(numSamples);
+
+    float combinedFade = accumFade * baseEdgeFade;
+
+    collectedColor = vec4(accumColor * baseEdgeFade, combinedFade);
+    return 1.0;
 }

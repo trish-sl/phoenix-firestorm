@@ -189,12 +189,20 @@ public:
         DEFERRED_SHADOW_TARGET_WIDTH,       //  "shadow_target_width"
 
         DEFERRED_SSR_ITR_COUNT,             //  "iterationCount"
-        DEFERRED_SSR_RAY_STEP,              //  "rayStep"
-        DEFERRED_SSR_DIST_BIAS,             //  "distanceBias"
-        DEFERRED_SSR_REJECT_BIAS,           //  "depthRejectBias"
+        // <FS:Trish> GCP: the care package's screen-space reflection uniforms
+        //DEFERRED_SSR_RAY_STEP,              //  "rayStep"
+        //DEFERRED_SSR_DIST_BIAS,             //  "distanceBias"
+        //DEFERRED_SSR_REJECT_BIAS,           //  "depthRejectBias"
+        DEFERRED_SSR_MAX_THICKNESS,         //  "maxThickness"
+        DEFERRED_SSR_DEPTH_BIAS,            //  "depthBias"
+        // </FS:Trish>
         DEFERRED_SSR_GLOSSY_SAMPLES,        //  "glossySampleCount"
         DEFERRED_SSR_NOISE_SINE,            //  "noiseSine"
-        DEFERRED_SSR_ADAPTIVE_STEP_MULT,    //  "adaptiveStepMultiplier"
+        // <FS:Trish> GCP
+        //DEFERRED_SSR_ADAPTIVE_STEP_MULT,    //  "adaptiveStepMultiplier"
+        DEFERRED_SSR_MAX_Z,                 //  "maxZDepth"
+        DEFERRED_SSR_MAX_ROUGHNESS,         //  "maxRoughness"
+        // </FS:Trish>
 
         MODELVIEW_DELTA_MATRIX,             //  "modelview_delta"
         INVERSE_MODELVIEW_DELTA_MATRIX,     //  "inv_modelview_delta"

@@ -23,8 +23,14 @@
  */
 
 #include "fsrender/core/fsgpu.h"
+#include "fsrender/core/fstemporalfilter.h"
+#include "fstaajitter.h"
+    FSTemporalFilter sTemporal("Light caustics");   // FSRenderTemporalFilter: their history
+    bool sFiltered = false;                 // this frame's are in sTemporal
         for (FSGPUTexture& img : sImages)
             img.release();
+        FSTemporalFilter::unloadProgram();
+        sTemporal.release();
         if (sWidth == width && sHeight == height && sImages[0].isAllocated() && sTarget.isComplete())
         FSGPUTextureDesc desc;
         desc.mHeight = height;
@@ -34,13 +40,24 @@
         desc.mWrap = GL_REPEAT;     // the GL default these had
         for (FSGPUTexture& img : sImages)
             if (!img.allocate(desc))
+        sFiltered = false;
+        if (!setting() && sWidth)
+        {
+            // turned off: its images and history go (the programs stay, the temporal filter's is shared with SSR)
         for (const FSGPUTexture& img : sImages)
             glClearTexImage(img.name(), 0, GL_RED_INTEGER, GL_UNSIGNED_INT, &zero);
             glBindImageTexture(i, sImages[i].name(), 0, GL_FALSE, 0, GL_READ_WRITE, GL_R32UI);
         // the resolve samples the splats; the next frame's splat adds into them again
         FSGPU::barrier(FSGPU::IMAGE_WRITE, FSGPU::SAMPLED_READ | FSGPU::IMAGE_WRITE);
                 gGL.getTexUnit(unit + i)->bindManual(LLTexUnit::TT_TEXTURE, sImages[i].name());
+        // FSRenderTemporalFilter: the splats change with every frame's step offsets; their history smooths the grain
+        static LLCachedControl<F32> weight(gSavedSettings, "FSRenderTemporalFilterCaustics", 0.9f);
+        if (sRendered && weight > 0.f)
+        {
+            // A loose clamp (3): a focused streak lands a few texels from last frame's, so a tight one would drop
+        }
         else if (weight <= 0.f)
         {
             sTemporal.release(); // not filtered: its history goes
         }
+            gGL.getTexUnit(unit)->bindManual(LLTexUnit::TT_TEXTURE, sFiltered ? sTemporal.texture() : sTarget.getTexture());

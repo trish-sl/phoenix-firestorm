@@ -69,6 +69,7 @@ vec3 pbrBaseLight(vec3 diffuseColor,
                   float ao,
                   vec3 additive,
                   vec3 atten);
+uniform vec2 screen_res; // <FS:Trish/> dimensions of the current render target
 
 uniform sampler2D bumpMap;
 uniform sampler2D bumpMap2;
@@ -246,6 +247,9 @@ void main()
     float fade = 1;
 #ifdef TRANSPARENT_WATER
     float depth = texture(depthMap, distort).r;
+    float fs_front = smoothstep(0.05, 0.35, refPos.z - pos.z);
+    vec4 fb = fs_front > 0.0 ? mix(texture(screenTex, distort2), texture(screenTex, distort), fs_front) : texture(screenTex, distort2);
+    //distort2 = mix(distort2, distort, fs_front); // the probe lookups below, which read at distort now
 
     if (fade <= 0.0)
     {
@@ -294,17 +298,15 @@ void main()
 
     dist = max(dist, 5.0);
 
-    //figure out distortion vector (ripply)
-    vec2 distort2 = distort + waver.xy * refScale / max(dmod, 1.0) * 2;
-
-    distort2 = clamp(distort2, vec2(0), vec2(0.999));
-
     float shadow = 1.0f;
 
-    float water_mask = texture(exclusionTex, distort).r;
-
 #ifdef HAS_SUN_SHADOW
-    shadow = sampleDirectionalShadow(pos.xyz, norm.xyz, distort);
+    // <FS:Trish> 2026-12-21: Water receives shadows but is absent from the caster map.
+    // A ripple normal can bias entire PCF taps past a nearby blocker at grazing angles.
+    // Zero disables receiver-plane bias and keeps the light offset independent of waves.
+    //shadow = sampleDirectionalShadow(pos.xyz, norm.xyz, distort);
+    shadow = sampleDirectionalShadow(pos.xyz, vec3(0.0), distort);
+    // </FS:Trish>
 #endif
 
     vec3 sunlit_linear = sunlit;
@@ -349,11 +351,25 @@ void main()
     vec3 legacyenv = vec3(0);
 
     // TODO: Make this an option.
+    // <FS:Trish> The screen-space reflection is read from the SSR buffer at this coordinate (reflectionProbeF.glsl),
+    // where screenSpaceReflWaterF.glsl wrote this pixel's reflection, already bent by the waves. distort2, the
+    // refraction's coordinate, moved the lookup by the waves a second time, 6 to 20 pixels, and under a far shore
+    // it read the land above the water instead (whose buffer holds no water reflection): the shore's reflection
+    // broke into flickering gaps along the waterline, where the probes showed through.
+    //#ifdef WATER_MINIMAL
+    //    sampleReflectionProbesWater(irradiance, radiance, distort2, pos.xyz, wave_ibl.xyz, gloss, amblit);
+    //#elif WATER_MINIMAL_PLUS
+    //    sampleReflectionProbes(irradiance, radiance, distort2, pos.xyz, wave_ibl.xyz, gloss, false, amblit);
+    //#endif
+    // 2026-12-21: refCoord.z includes a near-plane adjustment for refraction.
+    // The SSR pass rasterized this exact pixel, even with camera jitter.
+    vec2 fs_reflection_tc = gl_FragCoord.xy / screen_res;
 #ifdef WATER_MINIMAL
-    sampleReflectionProbesWater(irradiance, radiance, distort2, pos.xyz, wave_ibl.xyz, gloss, amblit);
+    sampleReflectionProbesWater(irradiance, radiance, fs_reflection_tc, pos.xyz, wave_ibl.xyz, gloss, amblit);
 #elif WATER_MINIMAL_PLUS
-    sampleReflectionProbes(irradiance, radiance, distort2, pos.xyz, wave_ibl.xyz, gloss, false, amblit);
+    sampleReflectionProbes(irradiance, radiance, fs_reflection_tc, pos.xyz, wave_ibl.xyz, gloss, false, amblit);
 #endif
+    // </FS:Trish>
 
     vec3 diffuseColor = vec3(0);
     vec3 specularColor = vec3(0);

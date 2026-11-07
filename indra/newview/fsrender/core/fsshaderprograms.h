@@ -48,6 +48,9 @@ extern LLGLSLShader         gFSNISUpscaleProgram; // NVIDIA Image Scaling
 extern LLGLSLShader         gFSSkinSSSProgram;
 extern LLGLSLShader         gFSGTAOHalfProgram; // Half-resolution GTAO
 // GCP: screen-space reflections
+extern LLGLSLShader         gScreenSpaceReflTraceProgram;
+extern LLGLSLShader         gSSRWaterProgram;
+extern LLGLSLShader         gHiZReduceProgram;
 extern LLGLSLShader         gFSIndirectHalfProgram; // FSRenderBentNormals, FSRenderSSGI
 extern LLGLSLShader         gFSIndirectTemporalProgram;
 extern LLGLSLShader         gFSDeferredSkinnedAlphaNoDiscardProgram; // FSRenderAlphaRiggedNoDiscard

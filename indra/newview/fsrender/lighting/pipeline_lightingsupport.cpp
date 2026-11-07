@@ -595,6 +595,10 @@ void LLPipeline::bindReflectionProbes(LLGLSLShader& shader)
             // Pass mip scale for roughness -> mip level mapping
             static LLStaticHashedString sSsrMipScale("ssrMipScale");
             shader.uniform1f(sSsrMipScale, (float)(mSSRBuffer.getMipLevels() - 1));
+            // Past the trace's roughness limit the buffer's blurred levels hold only the neighbours' reflections
+            static LLStaticHashedString s_ssr_max_rough("fs_ssr_max_rough");
+            static LLCachedControl<F32> ssr_max_rough(gSavedSettings, "RenderScreenSpaceReflectionMaxRoughness", 1.f);
+            shader.uniform1f(s_ssr_max_rough, llmin(ssr_max_rough(), 0.7f));
         }
         else
         {
@@ -615,10 +619,23 @@ void LLPipeline::bindReflectionProbes(LLGLSLShader& shader)
             static LLCachedControl<F32> traceMaxDepth(gSavedSettings, "RenderScreenSpaceReflectionMaxDepth", 256.f);
             static LLCachedControl<F32> traceMaxRoughness(gSavedSettings, "RenderScreenSpaceReflectionMaxRoughness", 1.f);
 
+            shader.uniform1f(LLShaderMgr::DEFERRED_SSR_MAX_THICKNESS, traceMaxThickness);
 
             // Changed from GCP: hit tests: the surface thickness as a fraction of the view depth (capped by the
+            // thickness above, in metres), and the magnification at which hits start to fade
+            static LLCachedControl<F32> traceThicknessFraction(gSavedSettings, "FSRenderSSRThicknessFraction", 0.02f);
+            static LLCachedControl<F32> traceMaxStretch(gSavedSettings, "RenderScreenSpaceReflectionMaxStretch", 2.f);
+            static LLStaticHashedString sThicknessFraction("thicknessFraction");
+            static LLStaticHashedString sMaxStretch("maxStretch");
+            shader.uniform1f(sThicknessFraction, traceThicknessFraction);
+            shader.uniform1f(sMaxStretch, traceMaxStretch);
 
             // No glossy sample count and no noise seed: the trace takes one ray along the mirror direction
+            // (screenSpaceReflUtil.glsl). The care package advances its seed at every bind of the SSR trace programs, a new
+            // glossy ray pattern every frame for its temporal anti-aliasing to average out. This
+            // viewer's reflections are not accumulated over frames: a pattern that changes every
+            // frame only crawls, so it stays still (mPoissonOffset stays 0).
+            //bool isSSRTraceProgram = (&shader == &gScreenSpaceReflTraceProgram)
             //                      || (&shader == &gSSRWaterProgram);
             //if (isSSRTraceProgram)
             //{
@@ -634,6 +651,24 @@ void LLPipeline::bindReflectionProbes(LLGLSLShader& shader)
             // and this one.
             // Changed from GCP: FSRenderFSR: the trace projects with this frame's jittered projection while
             // the scene map was drawn last frame, with last frame's jitter. Off by the difference, a reflection moved by a new
+            // sub-pixel amount every frame, which a grazing angle stretches into visible dancing.
+            //static LLStaticHashedString sSSRJitterOffset("ssrJitterOffset");
+            //shader.uniform2f(sSSRJitterOffset, 0.f, 0.f);
+            static LLStaticHashedString sSSRJitterOffset("ssrJitterOffset");
+            F32 fs_jitter_u = 0.f;
+            F32 fs_jitter_v = 0.f;
+            const FSFrameData& fs_frame = FSFrameData::get();
+            if (FSTAAJitter::active())
+            {
+                fs_jitter_u -= fs_frame.mJitterX * 0.5f;    // NDC to texture coordinates
+                fs_jitter_v -= fs_frame.mJitterY * 0.5f;
+            }
+            // the scene map was staged in last frame's alpha pass (fsStageScreenSpaceReflections): last frame's jitter
+            // under FSR (0 when last frame had none)
+            // (none in a snapshot, whose frame before is one of its own)
+            if (fs_frame.mActive)
+            {
+                fs_jitter_u += fs_frame.mPrevJitterX * 0.5f;
                 fs_jitter_v += fs_frame.mPrevJitterY * 0.5f;
             }
             shader.uniform2f(sSSRJitterOffset, fs_jitter_u, fs_jitter_v);

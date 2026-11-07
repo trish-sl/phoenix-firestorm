@@ -99,7 +99,9 @@ void LLRenderTarget::resize(U32 resx, U32 resy)
         // <FS:Trish> FSRenderReverseZ, GCP: the format it was made with, and a depth mip chain for the screen-space
         // reflections' Hi-Z pyramid (fsrendertarget.cpp)
         //
+        //sBytesAllocated += pix_diff*4;
         fsResizeDepth(internal_type, pix_diff);
+        // </FS:Trish>
     }
 }
 
@@ -131,6 +133,12 @@ bool LLRenderTarget::allocate(U32 resx, U32 resy, U32 color_fmt, bool depth, LLT
         // Calculate the number of mip levels based upon resolution that we should have.
         mMipLevels = 1 + (U32)floor(log10((float)llmax(mResX, mResY)) / log10(2.0));
     }
+    // <FS:Trish> GCP: allocateDepth now reads it, and the constructor leaves it unset
+    else
+    {
+        mMipLevels = 1;
+    }
+    // </FS:Trish>
 
     if (depth)
     {
@@ -313,13 +321,13 @@ bool LLRenderTarget::allocateDepth()
     U32 internal_type = LLTexUnit::getInternalType(mUsage);
     stop_glerror();
     clear_glerror();
-    LLImageGL::setManualImage(internal_type, 0, GL_DEPTH_COMPONENT24, mResX, mResY, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, NULL, false);
-    gGL.getTexUnit(0)->setTextureFilteringOption(LLTexUnit::TFO_POINT);
-
-    sBytesAllocated += mResX*mResY*4;
     // <FS:Trish> FSRenderReverseZ, GCP: float depth under reverse-Z, 24 bit fixed point otherwise and for the shadow
     // maps, and a depth mip chain for the screen-space reflections' Hi-Z pyramid (fsrendertarget.cpp)
+    //gGL.getTexUnit(0)->setTextureFilteringOption(LLTexUnit::TFO_POINT);
+    //
+    //sBytesAllocated += mResX*mResY*4;
     fsAllocateDepthStorage(internal_type);
+    // </FS:Trish>
 
     if (glGetError() != GL_NO_ERROR)
     {

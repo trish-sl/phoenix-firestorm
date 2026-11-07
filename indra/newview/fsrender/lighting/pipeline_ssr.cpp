@@ -28,7 +28,21 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/core/pipeline_internal.h"
+#include "fsrender/core/fsrenderlifecycle.h"  // <FS:Trish/> FSRenderTemporalFilter
+#include "fsrender/core/fstemporalfilter.h"
 
+// <FS:Trish> FSRenderTemporalFilter: the SSR buffer's level 0 history (filterSSRBuffer)
+namespace
+{
+    FSTemporalFilter sFSSSRTemporal("SSR");
+    FSRenderLifecycle::Registration sFSSSRTemporalLife("FSTemporalFilterSSR", &FSTemporalFilter::unloadProgram,
+                                                       []() { sFSSSRTemporal.release(); });
+}
+// </FS:Trish>
+
+// <FS:Trish> The colour and depth the next frame's screen-space reflections read, taken before the
+// post-water alpha pass: the finished frame has glass blended into its colour but not its depth, so rays
+// would read the glass instead of the wall behind it. Transparent surfaces, sun rays, volumetrics, dust,
 // bloom and the HUD aren't reflected; probe and mirror captures don't stage (renderGeomPostDeferred).
 void LLPipeline::fsStageScreenSpaceReflections()
 {
@@ -185,6 +199,7 @@ void LLPipeline::renderSSRTrace()
     LLGLDepthTest depth(GL_FALSE, GL_FALSE);
     LLGLDisable blend(GL_BLEND);
 
+    bindDeferredShader(gScreenSpaceReflTraceProgram);
 
     mScreenTriangleVB->setBuffer();
     mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
@@ -350,17 +365,52 @@ static void fs_filter_ssr_dual(LLRenderTarget& ssr, std::vector<LLRenderTarget>&
     ssr.resetColorMipLevel(); // its level 0 attached again
 }
 
+// Changed from GCP: FSRenderTemporalFilter on the opaque surfaces' reflections, before the water draws its own into the
+// buffer. The filter finds a pixel's history by the depth behind it, which for water is the sea floor, while a mirrored
+// picture moves across the screen in its own way: the water's reflections trailed behind every quick camera move and
+// then settled. They are traced sharp and steady enough without a history.
+void LLPipeline::fsFilterSSRHistory()
 {
     if (!RenderScreenSpaceReflections || !sReflectionProbesEnabled)
     {
         sFSSSRTemporal.release();
         return;
     }
+    if (gCubeSnapshot || !mSSRBuffer.isComplete() || !gGaussianProgram.isComplete())
+    {
+        return;
+    }
 
     // Changed from GCP: FSRenderTemporalFilter: level 0 blended with its reprojected history before the blurred levels are
+    // made from it. A reflection is traced fresh every frame, so small or grazing ones flickered as the rays found
+    // a slightly different hit each frame; the blurred levels inherit the stability.
+    {
+        static LLCachedControl<F32> s_ssr_weight(gSavedSettings, "FSRenderTemporalFilterSSR", 0.85f);
+        const U32 w = mSSRBuffer.getWidth();
+        const U32 h = mSSRBuffer.getHeight();
+        // the copy back is OpenGL 4.3's glCopyImageSubData: without it the reflections stay unfiltered
+        const bool fs_can_copy = glCopyImageSubData != nullptr;
+        if (s_ssr_weight > 0.f && fs_can_copy &&
+            sFSSSRTemporal.apply(*this, mSSRBuffer.getTexture(), w, h, GL_RGBA16F, s_ssr_weight, 0.25f,
+                                  FSTemporalFilter::MODE_PREMULTIPLIED))
+        {
+            glCopyImageSubData(sFSSSRTemporal.texture(), GL_TEXTURE_2D, 0, 0, 0, 0,
+                               mSSRBuffer.getTexture(), GL_TEXTURE_2D, 0, 0, 0, 0, (GLsizei)w, (GLsizei)h, 1);
+            // The blurred levels are made from it in filterSSRBuffer. Where that can't run, the flush made them from the
+            // unfiltered level 0, which this replaced: made again, or the rough reflections showed the unfiltered
+            // picture and the sharp ones the filtered one
+            if (mSSRBuffer.getMipLevels() > 1 && !fs_ssr_mip_chain_ready(mSSRBuffer, mSSRMipTemp))
+            {
+                mSSRBuffer.bindTexture(0, 0, LLTexUnit::TFO_TRILINEAR);
+                glGenerateMipmap(GL_TEXTURE_2D);
+                gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
+            }
+        }
+        else if (s_ssr_weight <= 0.f || !fs_can_copy)
         {
             sFSSSRTemporal.release();
         }
+    }
 }
 
 void LLPipeline::filterSSRBuffer()
@@ -378,6 +428,13 @@ void LLPipeline::filterSSRBuffer()
     if (!gGaussianProgram.isComplete()) return;
 
     LL_PROFILE_GPU_ZONE("SSR mip chain");
+
+    U32 mipLevels = mSSRBuffer.getMipLevels();
+    if (mipLevels <= 1) return;
+    // Changed from GCP: Every level's target, each complete. Without them the flush made the levels automatically from the
+    // unfiltered level 0, which the copy above has since replaced: made again from it, or the rough reflections
+    // showed the unfiltered picture and the sharp ones the filtered one
+    //if (mSSRMipTemp.empty()) return;
     if (!fs_ssr_mip_chain_ready(mSSRBuffer, mSSRMipTemp))
     {
         return;

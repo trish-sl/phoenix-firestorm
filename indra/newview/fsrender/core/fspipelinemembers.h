@@ -108,6 +108,7 @@ public:
     void buildHiZBuffer();
     void renderSSRTrace();
     void renderSSRWater();
+    void fsFilterSSRHistory();
     void filterSSRBuffer();
 
     void getExposureRange(F32& exp_min, F32& exp_max);
@@ -194,6 +195,7 @@ public:
 
     void fsBindSunDepthValues(LLGLSLShader& shader, bool on); // fsSunDepthValues0/1: sun cascades 0 and 1 as stored depth (skin translucency)
 
+    bool mFSPassUniformsSet = false;    // bindReflectionProbes: skip the uniforms, bind the textures
 
 
     // Reflection probe faces share two sun cascades fitted around the probe instead of
@@ -224,9 +226,19 @@ public:
     static bool             isShadowCasterTooSmall(LLSpatialGroup* group, F32 min_size);
 
     // The scene before the post-water alpha pass, colour and depth together, for the
+    LLRenderTarget          mFSSSRStage;
+    U32                     mFSSSRStageFrame = 0;
+    U32                     mFSSceneMapFrame = 0;   // frame whose scene mSceneMap holds, 0 when not known (SSGI's bounce)
     void fsStageScreenSpaceReflections();
 
     // GCP: screen-space reflections, traced before the lighting pass. Opaque surfaces,
+    // then alpha and water over them, then blurred into its mips for rough surfaces; the lighting
+    // pass and the water read it back by roughness.
+    LLRenderTarget          mSSRBuffer;
+    std::vector<LLRenderTarget> mSSRMipTemp;
+    // The post-deferred pass of renderDeferredLighting: alpha shaders bound there trace their own
+    // screen-space reflections
+    bool                    mInForwardAlphaPass = false;
 
     // Sun rays, bloom, colour grading and lens effects
     LLRenderTarget          mSunRayMap;

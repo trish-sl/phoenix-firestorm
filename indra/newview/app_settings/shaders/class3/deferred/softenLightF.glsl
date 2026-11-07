@@ -91,6 +91,9 @@ uniform int cube_snapshot;
 
 uniform float sky_hdr_scale;
 
+#ifdef FS_INDIRECT
+        vec2 tc, vec3 pos, vec3 norm, vec3 amb_norm, float glossiness, vec3 amblit);
+        vec2 tc, vec3 pos, vec3 norm, vec3 amb_norm, float glossiness, float envIntensity, vec3 amblit);
 void calcHalfVectors(vec3 lv, vec3 n, vec3 v, out vec3 h, out vec3 l, out float nh, out float nl, out float nv, out float vh, out float lightDist);
 float blinnPhongLobe(float nh, float glossiness);
 void calcDiffuseSpecular(vec3 baseColor, float metallic, inout vec3 diffuseColor, inout vec3 specularColor);
@@ -109,7 +112,12 @@ vec3 pbrBaseLight(vec3 diffuseColor,
                   vec3 colorEmissive,
                   float ao,
                   vec3 additive,
-                  vec3 atten);
+                  vec3 atten,
+                  // <FS:Trish> The reflection's own visibility (deferredUtil.glsl pbrIbl)
+                  //float micro);
+                  float micro,
+                  float specAo);
+                  // </FS:Trish>
 
 GBufferInfo getGBuffer(vec2 screenpos);
 float horizonOcclusion(vec3 r, vec3 geometricNormal);
@@ -243,6 +251,8 @@ void main()
     vec3  radiance  = vec3(0);
 
     if (GET_GBUFFER_FLAG(gb.gbufferFlag, GBUFFER_FLAG_HAS_PBR))
+    // Firestorm inputs to the ambient and reflection terms below: the bent normal the
+    // irradiance lobe looks along, and the bounced light
     if (is_pbr)
     {
         vec3 orm = spec.rgb;
@@ -255,6 +265,7 @@ void main()
         // PBR IBL
         float gloss      = 1.0 - perceptualRoughness;
 
+        sampleReflectionProbesFS(irradiance, radiance, tc, pos.xyz, gb.normal, fs_amb_norm, gloss, amblit_linear);
         sampleReflectionProbes(irradiance, radiance, tc, pos.xyz, gb.normal, gloss, false, amblit_linear);
 
         // A normal map can aim the reflection below the surface it sits on, where the probe
@@ -278,6 +289,16 @@ void main()
 
         vec3 v = -normalize(pos.xyz);
         color = pbrBaseLight(diffuseColor, specularColor, metallic, v, gb.normal, perceptualRoughness, light_dir, sunlit_linear, scol, radiance, irradiance, colorEmissive, ao, additive, atten);
+        // Normal-map micro-shadows, 1 when off. The cone comes from the normal map's own
+        // occlusion; SSAO measures larger scale geometry, not the bumps the normal map draws.
+        float micro = fsMicroShadow(dot(gb.normal, light_dir), ao);
+        micro *= fsGeoHorizon(gb.geoNormal, normalize(light_dir)); // <FS:Trish/> the bumps of a surface facing away from the sun stay dark, also where the shadow map misses it
+        // <FS:Trish> The reflection takes the material's own occlusion alone: the screen-space and
+        // avatar terms are what the camera sees around this point, not what its reflection sees,
+        // and drew a shadow into reflections that moved with the camera
+        //color = pbrBaseLight(diffuseColor, specularColor, metallic, v, gb.normal, perceptualRoughness, light_dir, sunlit_linear, scol, radiance, irradiance, colorEmissive, visibility, additive, atten, micro);
+        color = pbrBaseLight(diffuseColor, specularColor, metallic, v, gb.normal, perceptualRoughness, light_dir, sunlit_linear, scol, radiance, irradiance, colorEmissive, visibility, additive, atten, micro, ao);
+        // </FS:Trish>
     }
     else if (GET_GBUFFER_FLAG(gb.gbufferFlag, GBUFFER_FLAG_HAS_HDRI))
     {
@@ -378,6 +399,7 @@ void main()
     float final_scale = 1;
     if (classic_mode > 0)
         final_scale = 1.1;
+
 
     frag_color.rgb = clampHDRRange(color.rgb * final_scale); //output linear since local lights will be added to this shader's results
     frag_color.a = 0.0;

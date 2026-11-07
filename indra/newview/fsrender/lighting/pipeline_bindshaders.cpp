@@ -28,6 +28,9 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/core/pipeline_internal.h"
+#include "fsrender/core/fstemporalfilter.h" // <FS:Trish/> FSRenderTemporalFilter
+#include "fsrender/gbuffer/fsmotionvectors.h"
+#include "fstaajitter.h"
 #include "fsrender/core/fsframedata.h"
 #include "fsrender/post/fsfsr.h" // FSRenderGTAOFromSSGI: whether FSR averages the walk's noise
 
@@ -1170,12 +1173,34 @@ LLRenderTarget* fs_render_indirect(LLRenderTarget* screen)
         shader.bindTexture(LLShaderMgr::FS_INDIRECT_GI_MAP, &raw, false, LLTexUnit::TFO_POINT, 0);
         shader.bindTexture(LLShaderMgr::FS_INDIRECT_BENT_MAP, &raw, false, LLTexUnit::TFO_POINT, 1);
         // read texel by texel (the shader's own depth-aware 2x2)
+        shader.uniform1i(s_fixed, !FSFSR::frameActive() ? 1 : 0);
+        // FSRenderTemporalFilter: the motion vectors, on the unit past the program's own
+        static LLStaticHashedString s_motion("fs_ind_motion");
+        static LLStaticHashedString s_use_motion("fs_ind_use_motion");
+        LLRenderTarget* fs_motion = FSTemporalFilter::enabled() ? FSMotionVectors::current() : nullptr;
+        const S32 fs_motion_unit = shader.mActiveTextureChannels;
+        const bool fs_motion_bound = fs_motion && fs_motion_unit < llmin(gGLManager.mNumTextureImageUnits, (S32)LL_NUM_TEXTURE_LAYERS);
+        if (fs_motion_bound)
+        {
+            gGL.getTexUnit(fs_motion_unit)->bindManual(LLTexUnit::TT_TEXTURE, fs_motion->getTexture());
+            shader.uniform1i(s_motion, fs_motion_unit);
+        }
+        shader.uniform1i(s_use_motion, fs_motion_bound ? 1 : 0);
+        static LLStaticHashedString s_prev_jitter("fs_ind_prev_jitter");
+        // the point at tc was put there by this frame's jittered projection, the unjittered one here puts it half this
+        // frame's jitter (NDC) further: both paths take that back off, and add last frame's (its grid)
+        {
+            const FSFrameData& fs_frame = FSFrameData::get();
             const bool fs_jittered = FSTAAJitter::active();
             shader.uniform2f(s_prev_jitter, (fs_frame.mPrevJitterX - (fs_jittered ? fs_frame.mJitterX : 0.f)) * 0.5f,
                              (fs_frame.mPrevJitterY - (fs_jittered ? fs_frame.mJitterY : 0.f)) * 0.5f);
         }
         gPipeline.mScreenTriangleVB->setBuffer();
         gPipeline.mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
+        if (fs_motion_bound)
+        {
+            gGL.getTexUnit(fs_motion_unit)->unbind(LLTexUnit::TT_TEXTURE);
+        }
         shader.unbind();
         next.flush();
     }

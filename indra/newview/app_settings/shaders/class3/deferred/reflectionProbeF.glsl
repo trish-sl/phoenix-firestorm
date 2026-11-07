@@ -26,7 +26,9 @@
 #define FLT_MAX 3.402823466e+38
 
 #if defined(SSR)
+// <FS:Trish> GCP: the care package's screen-space reflections
 float tapScreenSpaceReflection(int totalSamples, vec2 tc, vec3 viewPos, vec3 n, inout vec4 collectedColor, sampler2D source, float glossiness);
+// </FS:Trish>
 #endif
 
 uniform samplerCubeArray   reflectionProbes;
@@ -42,9 +44,18 @@ uniform int cube_snapshot;
 // <FS:Trish> 1 when this frame has no SSR buffer (it failed to allocate): sceneMap is then the plain scene, which
 // opaque surfaces would decode as reflections (a bright wash where its alpha isn't 0). Transparent ones still trace.
 uniform int fs_ssr_none;
+// </FS:Trish>
 uniform float max_probe_lod;
 
 uniform bool transparent_surface;
+
+// <FS:Trish> GCP: the SSR buffer's highest mip; sceneMap is the SSR buffer where it is read
+uniform float ssrMipScale;
+// Roughness from which the trace wrote no reflection (RenderScreenSpaceReflectionMaxRoughness, at most 0.7). The
+// blurred levels of the SSR buffer still hold the neighbours' there: a floor's reflection spread onto the rougher
+// surface beside it. An opaque read stops there too.
+uniform float fs_ssr_max_rough;
+// </FS:Trish>
 
 uniform int classic_mode;
 
@@ -101,6 +112,7 @@ bool isAbove(vec3 pos, vec4 plane)
 }
 
 bool sample_automatic = true;
+bool fs_water_read = false; // <FS:Trish/> water: its trace has its own roughness limit, so its read keeps the wide one
 
 // return true if probe at index i influences position pos
 bool shouldSampleProbe(int i, vec3 pos)
@@ -1043,6 +1055,7 @@ void tapHeroProbe(inout vec3 glossenv, vec3 pos, vec3 norm, float glossiness)
 
 void doProbeSample(inout vec3 ambenv, inout vec3 glossenv,
         vec2 tc, vec3 pos, vec3 norm, float glossiness, bool transparent, vec3 amblit)
+        vec2 tc, vec3 pos, vec3 norm, vec3 fs_amb_norm, float glossiness, bool transparent, vec3 amblit)
 {
     // TODO - don't hard code lods
     float reflection_lods = max_probe_lod;
@@ -1070,27 +1083,71 @@ void doProbeSample(inout vec3 ambenv, inout vec3 glossenv,
     }
 
 #if defined(SSR)
-    if (cube_snapshot != 1 && glossiness >= 0.9)
+    // <FS:Trish> GCP: opaque surfaces read the SSR buffer, traced before the lighting pass and
+    // blurred into mips by roughness; transparent ones trace here
+    //if (cube_snapshot != 1 && glossiness >= 0.9)
+    //{
+    //    vec4 ssr = vec4(0);
+    //    if (transparent)
+    //    {
+    //        tapScreenSpaceReflection(1, tc, pos, norm, ssr, sceneMap, 1);
+    //        ssr.a *= glossiness;
+    //    }
+    //    else
+    //    {
+    //        tapScreenSpaceReflection(1, tc, pos, norm, ssr, sceneMap, glossiness);
+    //    }
+    //
+    //
+    //    glossenv = mix(glossenv, ssr.rgb, ssr.a);
+    //}
+    if (cube_snapshot != 1 && (transparent || fs_ssr_none == 0)) // fs_ssr_none: no SSR buffer this frame
     {
-        vec4 ssr = vec4(0);
-        if (transparent)
+        float roughness = 1.0 - glossiness;
+        float ssr_limit = (transparent || fs_water_read) ? 0.7 : fs_ssr_max_rough;
+        if (roughness < ssr_limit)
         {
-            tapScreenSpaceReflection(1, tc, pos, norm, ssr, sceneMap, 1);
-            ssr.a *= glossiness;
-        }
-        else
-        {
-            tapScreenSpaceReflection(1, tc, pos, norm, ssr, sceneMap, glossiness);
-        }
+            vec4 ssr = vec4(0.0);
 
+            if (transparent)
+            {
+                tapScreenSpaceReflection(1, tc, pos.xyz, norm, ssr, sceneMap, glossiness);
+            }
+            else
+            {
+                ssr = textureLod(sceneMap, tc, roughness * ssrMipScale);
+            }
 
-        glossenv = mix(glossenv, ssr.rgb, ssr.a);
+            if (ssr.a > 0.001)
+            {
+                ssr.rgb /= ssr.a;
+
+                float l = dot(ssr.rgb, vec3(0.2126, 0.7152, 0.0722));
+                ssr.rgb /= max(1.0 - l, 0.001);
+
+                ssr.a *= 1.0 - smoothstep(ssr_limit * (6.0 / 7.0), ssr_limit, roughness); // 0.6 to 0.7 at the wide limit
+
+                if (transparent)
+                    ssr.a *= glossiness;
+
+                glossenv = mix(glossenv, ssr.rgb, ssr.a);
+            }
+        }
     }
+    // </FS:Trish>
 #endif
 
     tapHeroProbe(glossenv, pos, norm, glossiness);
 }
 
+void doProbeSample(inout vec3 ambenv, inout vec3 glossenv,
+        vec2 tc, vec3 pos, vec3 norm, float glossiness, bool transparent, vec3 amblit)
+{
+    fsDoProbeSample(ambenv, glossenv, tc, pos, norm, norm, glossiness, transparent, amblit);
+// sampleReflectionProbes for an opaque surface in the soften pass with the Firestorm input:
+// the irradiance lobe along amb_norm (the bent normal, FSRenderBentNormals)
+        vec2 tc, vec3 pos, vec3 norm, vec3 amb_norm, float glossiness, vec3 amblit)
+    fsDoProbeSample(ambenv, glossenv, tc, pos, norm, amb_norm, glossiness, false, amblit);
 void sampleReflectionProbes(inout vec3 ambenv, inout vec3 glossenv,
         vec2 tc, vec3 pos, vec3 norm, float glossiness, bool transparent, vec3 amblit)
 {
@@ -1114,6 +1171,7 @@ void sampleReflectionProbesWater(inout vec3 ambenv, inout vec3 glossenv,
         // </FS:Trish>
     }
 
+    fs_water_read = true; // <FS:Trish/>
     doProbeSample(ambenv, glossenv, tc, pos, norm, glossiness, false, amblit);
 }
 
@@ -1167,6 +1225,7 @@ vec4 sampleReflectionProbesDebug(vec3 pos)
 
 void sampleReflectionProbesLegacy(inout vec3 ambenv, inout vec3 glossenv, inout vec3 legacyenv,
         vec2 tc, vec3 pos, vec3 norm, float glossiness, float envIntensity, bool transparent, vec3 amblit)
+        vec2 tc, vec3 pos, vec3 norm, vec3 fs_amb_norm, float glossiness, float envIntensity, bool transparent, vec3 amblit)
 {
     float reflection_lods = max_probe_lod;
     preProbeSample(pos);
@@ -1210,28 +1269,102 @@ void sampleReflectionProbesLegacy(inout vec3 ambenv, inout vec3 glossenv, inout 
     }
 
 #if defined(SSR)
-    if (cube_snapshot != 1)
+    // <FS:Trish> GCP: as in fsDoProbeSample
+    //if (cube_snapshot != 1)
+    //{
+    //    vec4 ssr = vec4(0);
+    //
+    //    if (transparent)
+    //    {
+    //        tapScreenSpaceReflection(1, tc, pos, norm, ssr, sceneMap, 1);
+    //        ssr.a *= glossiness;
+    //    }
+    //    else
+    //    {
+    //        tapScreenSpaceReflection(1, tc, pos, norm, ssr, sceneMap, glossiness);
+    //    }
+    //
+    //    glossenv = mix(glossenv, ssr.rgb, ssr.a);
+    //    legacyenv = mix(legacyenv, ssr.rgb, ssr.a);
+    //}
+    if (cube_snapshot != 1 && (transparent || fs_ssr_none == 0)) // fs_ssr_none: no SSR buffer this frame
     {
-        vec4 ssr = vec4(0);
-
-        if (transparent)
+        float roughness = 1.0 - glossiness;
+        // GCP: the env reflection (legacyenv) is Blinn-Phong and ignores roughness: it takes the sharp SSR, and
+        // an env-shiny surface gets SSR however rough its specular is (the trace runs it as a mirror,
+        // screenSpaceReflTraceF). It used to take the roughness-blurred one, or none past roughness 0.7.
+        // A transparent surface traces once here, as a mirror when it is env-shiny: the trace is a single
+        // ray along the mirror direction whatever the roughness, so both reflections can share it.
+        bool env_shiny = envIntensity > 0.0;
+        vec4 ssr_traced = vec4(0.0);
+        if (transparent && (roughness < 0.7 || env_shiny))
         {
-            tapScreenSpaceReflection(1, tc, pos, norm, ssr, sceneMap, 1);
-            ssr.a *= glossiness;
+            tapScreenSpaceReflection(1, tc, pos.xyz, norm, ssr_traced, sceneMap, env_shiny ? 1.0 : glossiness);
         }
-        else
+
+        // an env-shiny surface was traced whatever its roughness, so its read keeps the wide limit
+        float ssr_limit = (transparent || env_shiny) ? 0.7 : fs_ssr_max_rough;
+        if (roughness < ssr_limit)
         {
-            tapScreenSpaceReflection(1, tc, pos, norm, ssr, sceneMap, glossiness);
+            vec4 ssr = vec4(0.0);
 
+            if (transparent)
+            {
+                //tapScreenSpaceReflection(1, tc, pos.xyz, norm, ssr, sceneMap, glossiness);
+                ssr = ssr_traced;
+            }
+            else
+            {
+                // the same level as fsDoProbeSample reads for this roughness: the probes take both kinds of
+                // material's roughness the same way (lod = roughness * reflection_lods). This took
+                // log2(1 + 4 r^2 scale): at 1920 pixels wide 2 to 2.6 levels sharper where the reflection fades
+                // out (roughness 0.6 to 0.7), a blur 4 to 6 times smaller, so a legacy material's reflection
+                // turned from a near-sharp copy into the probe's wide blur there.
+                //float ssrLod = clamp(log2(1.0 + roughness * roughness * ssrMipScale * 4.0), 0.0, ssrMipScale);
+                float ssrLod = roughness * ssrMipScale;
+                ssr = textureLod(sceneMap, tc, ssrLod);
+            }
+
+            if (ssr.a > 0.001)
+            {
+                ssr.rgb /= ssr.a;
+                float l = dot(ssr.rgb, vec3(0.2126, 0.7152, 0.0722));
+                ssr.rgb /= max(1.0 - l, 0.001);
+
+                ssr.a *= 1.0 - smoothstep(ssr_limit * (6.0 / 7.0), ssr_limit, roughness); // 0.6 to 0.7 at the wide limit
+
+                if (transparent)
+                    ssr.a *= glossiness;
+
+                glossenv = mix(glossenv, ssr.rgb, ssr.a);
+                //legacyenv = mix(legacyenv, ssr.rgb, ssr.a);
+            }
         }
 
-        glossenv = mix(glossenv, ssr.rgb, ssr.a);
-        legacyenv = mix(legacyenv, ssr.rgb, ssr.a);
+        if (env_shiny)
+        {
+            vec4 ssr_sharp = transparent ? ssr_traced : textureLod(sceneMap, tc, 0.0);
+
+            if (ssr_sharp.a > 0.001)
+            {
+                ssr_sharp.rgb /= ssr_sharp.a;
+                float l = dot(ssr_sharp.rgb, vec3(0.2126, 0.7152, 0.0722));
+                ssr_sharp.rgb /= max(1.0 - l, 0.02); // capped recovery: emissive hits blow out otherwise
+
+                legacyenv = mix(legacyenv, ssr_sharp.rgb, ssr_sharp.a);
+            }
+        }
     }
+    // </FS:Trish>
 #endif
 
     tapHeroProbe(glossenv, pos, norm, glossiness);
     tapHeroProbe(legacyenv, pos, norm, 1.0);
+        vec2 tc, vec3 pos, vec3 norm, float glossiness, float envIntensity, bool transparent, vec3 amblit)
+{
+    fsSampleReflectionProbesLegacy(ambenv, glossenv, legacyenv, tc, pos, norm, norm, glossiness, envIntensity, transparent, amblit);
+        vec2 tc, vec3 pos, vec3 norm, vec3 amb_norm, float glossiness, float envIntensity, vec3 amblit)
+    fsSampleReflectionProbesLegacy(ambenv, glossenv, legacyenv, tc, pos, norm, amb_norm, glossiness, envIntensity, false, amblit);
 
     glossenv = clamp(glossenv, vec3(0), vec3(10));
 }

@@ -24,10 +24,78 @@ void check_framebuffer_status(); // llrendertarget.cpp
 bool fs_alloc_failed(bool depth, const std::shared_ptr<std::atomic<bool>>& flag)
 
 // GCP: screen-space reflections
+void LLRenderTarget::bindDepthMipLevel(S32 level)
+{
+    llassert(mFBO);
+    llassert(mDepth);
+    llassert(level < (S32)mMipLevels);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, mFBO);
+    sCurFBO = mFBO;
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+        LLTexUnit::getInternalType(mUsage), mDepth, level);
+    glDrawBuffer(GL_NONE);
+
+    S32 w = llmax(1, (S32)(mResX >> level));
+    S32 h = llmax(1, (S32)(mResY >> level));
+    glViewport(0, 0, w, h);
+}
+
+void LLRenderTarget::resetDepthMipLevel()
+{
+    llassert(mFBO);
+    llassert(mDepth);
+
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+        LLTexUnit::getInternalType(mUsage), mDepth, 0);
+    glViewport(0, 0, mResX, mResY);
+
+    GLenum drawbuffers[] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1,
+                            GL_COLOR_ATTACHMENT2, GL_COLOR_ATTACHMENT3};
+    glDrawBuffers((GLsizei)mTex.size(), drawbuffers);
+}
+
+void LLRenderTarget::bindColorMipLevel(S32 level, U32 attachment)
+{
+    llassert(mFBO);
+    llassert(attachment < mTex.size());
+    llassert(level < (S32)mMipLevels);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, mFBO);
+    sCurFBO = mFBO;
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + attachment,
+        LLTexUnit::getInternalType(mUsage), mTex[attachment], level);
+
+    S32 w = llmax(1, (S32)(mResX >> level));
+    S32 h = llmax(1, (S32)(mResY >> level));
+    glViewport(0, 0, w, h);
+}
+
+void LLRenderTarget::resetColorMipLevel(U32 attachment)
+{
+    llassert(mFBO);
+    llassert(attachment < mTex.size());
+
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + attachment,
+        LLTexUnit::getInternalType(mUsage), mTex[attachment], 0);
+    glViewport(0, 0, mResX, mResY);
+}
 
 // GCP: screen-space reflections
+void LLRenderTarget::blitDepthFrom(LLRenderTarget& source)
+{
+    llassert(mFBO);
+    llassert(source.mFBO);
+    llassert(mDepth);       // this target must own its depth buffer
+    llassert(source.mDepth); // source must have depth
+
     glBindFramebuffer(GL_READ_FRAMEBUFFER, source.mFBO);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, mFBO);
+    glBlitFramebuffer(0, 0, source.mResX, source.mResY,
+                      0, 0, mResX, mResY,
+                      GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+    glBindFramebuffer(GL_FRAMEBUFFER, sCurFBO);
+}
 
 // copyContents and copyContentsToFramebuffer (fe85b9f7a70)
 void LLRenderTarget::copyContents(LLRenderTarget& source, S32 srcX0, S32 srcY0, S32 srcX1, S32 srcY1, S32 dstX0, S32 dstY0, S32 dstX1,
@@ -106,10 +174,20 @@ void LLRenderTarget::fsResizeDepth(U32 internal_type, S32 pix_diff)
     const U32 depth_type = depth_format == GL_DEPTH_COMPONENT32F ? GL_FLOAT : GL_UNSIGNED_INT;
 
     // GCP: a depth mip chain for the screen-space reflections' Hi-Z pyramid
+    if (mGenerateMipMaps != LLTexUnit::TMG_NONE && mMipLevels > 1)
+    {
         // Recalculate mip levels for new resolution
         mMipLevels = 1 + (U32)floor(log10((float)llmax(mResX, mResY)) / log10(2.0));
 
+        for (U32 level = 0; level < mMipLevels; level++)
+        {
+            U32 w = llmax(1U, mResX >> level);
+            U32 h = llmax(1U, mResY >> level);
             glTexImage2D(internal_type, level, depth_format, w, h, 0,
+                         GL_DEPTH_COMPONENT, depth_type, NULL);
+        }
+        glTexParameteri(internal_type, GL_TEXTURE_MAX_LEVEL, mMipLevels - 1);
+
         sBytesAllocated += (S32)(pix_diff * 4 * 1.33f);
     }
     else
@@ -123,12 +201,38 @@ void LLRenderTarget::fsResizeDepth(U32 internal_type, S32 pix_diff)
 void LLRenderTarget::fsAllocateDepthStorage(U32 internal_type)
 {
     // FSRenderReverseZ: float depth under reverse-Z (where its precision is spread evenly
+    const U32 depth_type = mFSDepthFormat == GL_DEPTH_COMPONENT32F ? GL_FLOAT : GL_UNSIGNED_INT;
+    // GCP: a depth mip chain for the screen-space reflections' Hi-Z pyramid
+    if (mGenerateMipMaps != LLTexUnit::TMG_NONE && mMipLevels > 1)
+    {
+        // Allocate depth mip chain for Hi-Z pyramid generation.
+        for (U32 level = 0; level < mMipLevels; level++)
+        {
+            U32 w = llmax(1U, mResX >> level);
+            U32 h = llmax(1U, mResY >> level);
+            glTexImage2D(internal_type, level, mFSDepthFormat, w, h, 0,
+                         GL_DEPTH_COMPONENT, depth_type, NULL);
+        }
+        glTexParameteri(internal_type, GL_TEXTURE_MAX_LEVEL, mMipLevels - 1);
+
+        // ~33% extra for mip chain
+        sBytesAllocated += (U32)(mResX * mResY * 4 * 1.33f);
+    }
+    else
+    {
+        LLImageGL::setManualImage(internal_type, 0, mFSDepthFormat, mResX, mResY, GL_DEPTH_COMPONENT, depth_type, NULL, false);
+        sBytesAllocated += mResX * mResY * 4;
+    }
+
+    gGL.getTexUnit(0)->setTextureFilteringOption(LLTexUnit::TFO_POINT);
 }
 
 // LLRenderTarget::release(): the depth texture's bytes, as allocateDepth() and resize() counted them
 void LLRenderTarget::fsReleaseDepthBytes()
 {
     // GCP: a depth mip chain was counted at 1.33x (allocateDepth, resize)
+    if (mGenerateMipMaps != LLTexUnit::TMG_NONE && mMipLevels > 1)
+    {
         sBytesAllocated -= (U32)(mResX * mResY * 4 * 1.33f);
     }
     else

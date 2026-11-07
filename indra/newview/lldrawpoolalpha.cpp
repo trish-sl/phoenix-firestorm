@@ -656,7 +656,10 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
 
     // <FS:Trish> Program switches: a program is fully bound once per pass, the switch back after a group's glow pass
     // waits for the next draw (fsBindProgram, fsdrawpoolalpha.cpp)
+    LLGLSLShader* fs_glow_return = nullptr;         // the program the glow pass interrupted
     auto fs_bind_program = [&](LLGLSLShader& shader) { fsBindProgram(shader, fs_pass_programs, fs_glow_return, fs_glow_rebind); };
+    // </FS:Trish>
+
                 {
                     static LLStaticHashedString fs_hair_pass("fs_hair_pass");
     LLCullResult::sg_iterator begin;
@@ -803,7 +806,10 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                     // shader must be bound before LLGLTFMaterial::bind
                     if (current_shader != target_shader)
                     {
-                        gPipeline.bindDeferredShaderFast(*target_shader);
+                        // <FS:Trish>
+                        //gPipeline.bindDeferredShaderFast(*target_shader);
+                        fs_bind_program(*target_shader); // <FS:Trish/>
+                        // </FS:Trish>
                     }
 
                     params.mGLTFMaterial->bind(params.mTexture);
@@ -861,7 +867,10 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                     if (current_shader != target_shader)
                     {// If we need shaders, and we're not ALREADY using the proper shader, then bind it
                     // (this way we won't rebind shaders unnecessarily).
-                        gPipeline.bindDeferredShaderFast(*target_shader);
+                        // <FS:Trish>
+                        //gPipeline.bindDeferredShaderFast(*target_shader);
+                        fs_bind_program(*target_shader); // <FS:Trish/>
+                        // </FS:Trish>
 
                         if (params.mFullbright)
                         { // make sure the bind the exposure map for fullbright shaders so they can cancel out exposure
@@ -1016,13 +1025,26 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                 gGL.blendFunc(mColorSFactor, mColorDFactor, mAlphaSFactor, mAlphaDFactor);
 
                 // <FS:Trish> At the next draw, if it wants this program (fs_bind_program, fsdrawpoolalpha.cpp)
+                //if (lastShader && rebind)
+                //{
+                //    lastShader->bind();
+                //}
                 if (lastShader && rebind)
                 {
                     fs_defer_glow_rebind(lastShader, emissives, fs_glow_return, fs_glow_rebind);
                 }
+                // </FS:Trish>
             }
         }
     }
+
+    // <FS:Trish> The pass ends with the program the stock loop would leave bound
+    if (fs_glow_return)
+    {
+        fs_glow_return->bind();
+        fs_glow_return = nullptr;
+    }
+    // </FS:Trish>
 
     gGL.setSceneBlendType(LLRender::BT_ALPHA);
 

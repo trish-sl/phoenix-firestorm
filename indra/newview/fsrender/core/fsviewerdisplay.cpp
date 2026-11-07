@@ -100,6 +100,7 @@ void FSViewerDisplay::renderSSR()
     // showed the glass's reflection (blurred to the wall's roughness, in the pane's dither
     // pattern) under the glass's own, a dark doubled copy that moved with the camera.
     // Transparent surfaces trace their own reflection in the forward alpha pass.
+    gPipeline.fsFilterSSRHistory(); // before the water: its reflections take no history
     gPipeline.renderSSRWater();
     gPipeline.filterSSRBuffer();
 }

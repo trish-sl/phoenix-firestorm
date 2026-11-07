@@ -973,6 +973,7 @@ set(viewer_FSRENDER_SOURCE_FILES
     fsrender/core/fsframehooks.cpp
     fsrender/core/fsgpu.cpp
     fsrender/core/fspipeline.cpp
+    fsrender/core/fstemporalfilter.cpp
     fsrender/core/fsrenderthread.cpp
     fsrender/core/fsshaderutil.cpp
     fsrender/core/fsviewerdisplay.cpp
@@ -1980,6 +1981,7 @@ set(viewer_FSRENDER_HEADER_FILES
     fsrender/core/fsgpu.h
     fsrender/core/fspipeline.h
     fsrender/core/fspipelinemembers.h
+    fsrender/core/fstemporalfilter.h
     fsrender/core/fsrendermath.h
     fsrender/core/fsrenderthread.h
     fsrender/core/fsshaderutil.h

@@ -320,7 +320,12 @@ public:
     // bind shadow maps
     // if setup is true, wil lset texture compare mode function and filtering options
     void bindShadowMaps(LLGLSLShader& shader);
-    void bindDeferredShaderFast(LLGLSLShader& shader);
+    // <FS:Trish> fs_uniforms_set: this program already got the pass's probe and SSR uniforms
+    // (they don't change within a pass); only its textures are bound again, other programs having
+    // put theirs on the same units meanwhile
+    //void bindDeferredShaderFast(LLGLSLShader& shader);
+    void bindDeferredShaderFast(LLGLSLShader& shader, bool fs_uniforms_set = false);
+    // </FS:Trish>
     void bindDeferredShader(LLGLSLShader& shader, LLRenderTarget* light_target = nullptr, LLRenderTarget* depth_target = nullptr);
     void setupSpotLight(LLGLSLShader& shader, LLDrawable* drawablep);
 
@@ -1186,10 +1191,12 @@ public:
     static F32 RenderAutoHideSurfaceAreaLimit;
     static bool RenderScreenSpaceReflections;
     static S32 RenderScreenSpaceReflectionIterations;
-    static F32 RenderScreenSpaceReflectionRayStep;
-    static F32 RenderScreenSpaceReflectionDistanceBias;
-    static F32 RenderScreenSpaceReflectionDepthRejectBias;
-    static F32 RenderScreenSpaceReflectionAdaptiveStepMultiplier;
+    // <FS:Trish> GCP
+    //static F32 RenderScreenSpaceReflectionRayStep;
+    //static F32 RenderScreenSpaceReflectionDistanceBias;
+    //static F32 RenderScreenSpaceReflectionDepthRejectBias;
+    //static F32 RenderScreenSpaceReflectionAdaptiveStepMultiplier;
+    // </FS:Trish>
     static S32 RenderScreenSpaceReflectionGlossySamples;
     static S32 RenderBufferVisualization;
     static bool RenderMirrors;

@@ -31,10 +31,28 @@
 
 public:
     // GCP: screen-space reflections
+    //blit depth from source render target into this target's depth buffer
+    //supports different resolutions (nearest-filter downsample/upsample)
+    //this target must have its own depth buffer allocated
+    void blitDepthFrom(LLRenderTarget& source);
 
     U32 getFSDepthFormat() const { return mFSDepthFormat; } // mDepth's internal format, 0 without one
     U32 getMipLevels() const { return mMipLevels; }
     // Whether flush() regenerates the colour mips (TMG_AUTO), for a target whose mips are filled another way
+
+    // Rebind FBO depth attachment at a specific mip level and set viewport.
+    // Used for Hi-Z pyramid generation. Caller must call resetDepthMipLevel() when done.
+    void bindDepthMipLevel(S32 level);
+
+    // Restore FBO depth attachment to mip level 0 and full viewport.
+    void resetDepthMipLevel();
+
+    // Rebind FBO color attachment at a specific mip level and set viewport.
+    // Used for per-mip SSR filter. Caller must call resetColorMipLevel() when done.
+    void bindColorMipLevel(S32 level, U32 attachment = 0);
+
+    // Restore FBO color attachment to mip level 0 and full viewport.
+    void resetColorMipLevel(U32 attachment = 0);
 
     // copyContents and copyContentsToFramebuffer (fe85b9f7a70)
     void copyContents(LLRenderTarget& source, S32 srcX0, S32 srcY0, S32 srcX1, S32 srcY1, S32 dstX0, S32 dstY0, S32 dstX1, S32 dstY1,

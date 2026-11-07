@@ -22,3 +22,20 @@
  * $/LicenseInfo$
  */
 
+// FSRenderTemporalFilter: the motion vectors (RG16F, last frame's UV - this frame's), where they were made
+// this frame: a moving avatar or vehicle finds its own history instead of what stood behind it
+uniform sampler2D fs_ind_motion;
+uniform int fs_ind_use_motion;
+uniform vec2 fs_ind_prev_jitter;            // last frame's jitter less this frame's, in texture coordinates (FSR)
+            // (the object moved on its own); its depth then isn't known, so this frame's stands in for the test below
+            float fs_prev_z = -prev_view.z;
+            if (fs_ind_use_motion != 0)
+            {
+                // nearest texel: a filtered read blends an edge's vector with the background's
+                ivec2 msize = textureSize(fs_ind_motion, 0);
+                {
+                    prev_tc = by_motion;
+                    fs_prev_z = z;
+                }
+            }
+            prev_tc += fs_ind_prev_jitter;  // this frame's jitter off, last frame's grid on

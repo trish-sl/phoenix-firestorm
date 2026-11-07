@@ -1511,12 +1511,20 @@ void LLShaderMgr::initAttribsAndUniforms()
     llassert(mReservedUniforms.size() == LLShaderMgr::DEFERRED_SHADOW_TARGET_WIDTH + 1);
 
     mReservedUniforms.push_back("iterationCount");
-    mReservedUniforms.push_back("rayStep");
-    mReservedUniforms.push_back("distanceBias");
-    mReservedUniforms.push_back("depthRejectBias");
+    // <FS:Trish> GCP
+    //mReservedUniforms.push_back("rayStep");
+    //mReservedUniforms.push_back("distanceBias");
+    //mReservedUniforms.push_back("depthRejectBias");
+    mReservedUniforms.push_back("maxThickness");
+    mReservedUniforms.push_back("depthBias");
+    // </FS:Trish>
     mReservedUniforms.push_back("glossySampleCount");
     mReservedUniforms.push_back("noiseSine");
-    mReservedUniforms.push_back("adaptiveStepMultiplier");
+    // <FS:Trish> GCP
+    //mReservedUniforms.push_back("adaptiveStepMultiplier");
+    mReservedUniforms.push_back("maxZDepth");
+    mReservedUniforms.push_back("maxRoughness");
+    // </FS:Trish>
 
     mReservedUniforms.push_back("modelview_delta");
     mReservedUniforms.push_back("inv_modelview_delta");

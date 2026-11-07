@@ -59,8 +59,10 @@ static bool fs_water_foam_enabled()
     return enabled && LLPipeline::sRenderTransparentWater;
 }
 
+// The opaque depth is wanted by the foam
 static bool fs_water_opaque_depth_wanted()
 {
+    return fs_water_foam_enabled();
 }
 
 // The opaque depth of this view when it was captured (main view), otherwise the water's own
@@ -75,7 +77,26 @@ static LLRenderTarget* fs_water_opaque_depth(LLRenderTarget& water_dis)
 }
 
 // The waves' scroll for waterV.glsl: direction times time, in double precision and
+// wrapped to the normal maps' repeat. Done there in floats from the raw session time, it
+// stuttered and broke up into blocks after a few hours. For the water and its screen-space
+// reflections (renderSSR), which must see the same waves.
 void fs_set_wave_scroll(LLGLSLShader& shader, const LLSettingsWater::ptr_t& pwater)
+{
+    static LLStaticHashedString s_wave_scroll("fs_wave_scroll");
+    static LLStaticHashedString s_wave_scroll2("fs_wave_scroll2");
+    const F64 wave_time = LLFrameTimer::getElapsedSeconds() * 0.5; // phase_time, unrounded
+    const LLVector2 dir1 = pwater->getWave1Dir();
+    const LLVector2 dir2 = pwater->getWave2Dir();
+    auto scroll = [wave_time](F32 dir, F64 rate)
+    {
+        const F64 v = (F64)dir * wave_time * rate;
+        return (F32)(v - floor(v));
+    };
+    shader.uniform4f(s_wave_scroll, scroll(dir1.mV[0], 0.055), scroll(dir1.mV[1], 0.055),
+                     scroll(dir2.mV[0], 0.13), scroll(dir2.mV[1], 0.13));
+    shader.uniform2f(s_wave_scroll2, scroll(dir1.mV[0], 0.1), scroll(dir1.mV[1], 0.1));
+}
+
 // static
 void LLDrawPoolWater::fsCaptureFoamDepth(LLRenderTarget& src)
 {
@@ -202,5 +223,71 @@ void fs_unbind_water_units(S32 fs_foam_unit, S32 fs_ripple_unit, S32 fs_swell_un
 }
 
 // GCP: the water's screen-space reflection, traced into the SSR buffer before the
+// lighting pass (LLPipeline::renderSSRWater); the water shader reads it back from there
+void LLDrawPoolWater::renderSSR()
+{
+    if (!gSSRWaterProgram.isComplete()) return;
+    if (mDrawFace.empty()) return;
+
+    LL_PROFILE_GPU_ZONE("SSR water");
+
+    LLEnvironment& environment = LLEnvironment::instance();
+    LLSettingsWater::ptr_t pwater = environment.getCurrentWater();
+    if (!pwater) return;
+
+
+    F32 phase_time = (F32)LLFrameTimer::getElapsedSeconds() * 0.5f;
+    F32 blend_factor = (F32)pwater->getBlendFactor();
+
+    gPipeline.bindDeferredShader(gSSRWaterProgram);
+
+    LLViewerTexture* tex_a = mWaterNormp[0];
+    LLViewerTexture* tex_b = mWaterNormp[1];
+
+    if (tex_a && (!tex_b || (tex_a == tex_b)))
+    {
+        gSSRWaterProgram.bindTexture(LLViewerShaderMgr::BUMP_MAP, tex_a);
+        tex_a->setFilteringOption(filter_mode);
+        blend_factor = 0;
+    }
+    else if (tex_b && !tex_a)
+    {
+        gSSRWaterProgram.bindTexture(LLViewerShaderMgr::BUMP_MAP, tex_b);
+        tex_b->setFilteringOption(filter_mode);
+        blend_factor = 0;
+    }
+    else if (tex_b != tex_a)
+    {
+        gSSRWaterProgram.bindTexture(LLViewerShaderMgr::BUMP_MAP, tex_a);
+        tex_a->setFilteringOption(filter_mode);
+        gSSRWaterProgram.bindTexture(LLViewerShaderMgr::BUMP_MAP2, tex_b);
+        tex_b->setFilteringOption(filter_mode);
+    }
+
+    gSSRWaterProgram.uniform1f(LLShaderMgr::BLEND_FACTOR, blend_factor);
+
+    F32 water_height = environment.getWaterHeight();
+    F32 camera_height = LLViewerCamera::getInstance()->getOrigin().mV[2];
+    gSSRWaterProgram.uniform1f(LLShaderMgr::WATER_WATERHEIGHT, camera_height - water_height);
+    gSSRWaterProgram.uniform1f(LLShaderMgr::WATER_TIME, phase_time);
+    gSSRWaterProgram.uniform3fv(LLShaderMgr::WATER_EYEVEC, 1, LLViewerCamera::getInstance()->getOrigin().mV);
+    gSSRWaterProgram.uniform2fv(LLShaderMgr::WATER_WAVE_DIR1, 1, pwater->getWave1Dir().mV);
+    gSSRWaterProgram.uniform2fv(LLShaderMgr::WATER_WAVE_DIR2, 1, pwater->getWave2Dir().mV);
+    fs_set_wave_scroll(gSSRWaterProgram, pwater); // this viewer's waterV.glsl scrolls the waves from these
+
+    LLVector3 light_dir = environment.getLightDirection();
+    light_dir.normalize();
+    gSSRWaterProgram.uniform3fv(LLShaderMgr::WATER_LIGHT_DIR, 1, light_dir.mV);
+    gSSRWaterProgram.uniform3fv(LLShaderMgr::WATER_NORM_SCALE, 1, pwater->getNormalScale().mV);
+    gSSRWaterProgram.uniform1f(LLShaderMgr::WATER_BLUR_MULTIPLIER, fmaxf(0, pwater->getBlurMultiplier()) * 2);
+
+    LLVector4 rotated_light_direction = LLEnvironment::instance().getClampedLightNorm();
+    gSSRWaterProgram.uniform3fv(LLViewerShaderMgr::LIGHTNORM, 1, rotated_light_direction.mV);
+    gSSRWaterProgram.uniform3fv(LLShaderMgr::WL_CAMPOSLOCAL, 1, LLViewerCamera::getInstance()->getOrigin().mV);
 
     LLGLDisable cullface(GL_CULL_FACE);
+
+    pushWaterPlanes(0);
+
+    gPipeline.unbindDeferredShader(gSSRWaterProgram);
+}

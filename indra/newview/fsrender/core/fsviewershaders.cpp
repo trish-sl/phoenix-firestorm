@@ -103,6 +103,9 @@ LLGLSLShader            gFSNISUpscaleProgram; // NVIDIA Image Scaling
 LLGLSLShader            gFSSkinSSSProgram;
 LLGLSLShader            gFSGTAOHalfProgram; // Half-resolution GTAO
 // GCP: screen-space reflections
+LLGLSLShader            gScreenSpaceReflTraceProgram;
+LLGLSLShader            gSSRWaterProgram;
+LLGLSLShader            gHiZReduceProgram;
 LLGLSLShader            gFSIndirectHalfProgram; // FSRenderBentNormals, FSRenderSSGI
 LLGLSLShader            gFSIndirectTemporalProgram;
 
@@ -643,6 +646,8 @@ void fsUnloadDeferredPrograms()
     gFSGTAOHalfProgram.unload(); // Half-resolution GTAO
     // GCP: screen-space reflections
     gScreenSpaceReflTraceProgram.unload();
+    gSSRWaterProgram.unload();
+    gHiZReduceProgram.unload();
     gFSIndirectHalfProgram.unload();
     gFSIndirectTemporalProgram.unload();
     gFSDeferredSkinnedAlphaNoDiscardProgram.unload();
@@ -1286,11 +1291,63 @@ void fsLoadSSRAndOnDemandPrograms(LLViewerShaderMgr& mgr, bool success)
     // on, which rebuilds the shaders when it changes. Not fatal: if one fails, the pipeline skips
     // the passes that need it and the reflection probes show alone.
     gScreenSpaceReflTraceProgram.unload();
+    gSSRWaterProgram.unload();
+    gHiZReduceProgram.unload();
+    if (success && gSavedSettings.getBOOL("RenderScreenSpaceReflections"))
+    {
+        bool ssr_ok = true;
+        {
+            gScreenSpaceReflTraceProgram.mName = "Screen Space Reflection Trace";
+            gScreenSpaceReflTraceProgram.mShaderFiles.clear();
+            gScreenSpaceReflTraceProgram.mShaderFiles.push_back(make_pair("deferred/screenSpaceReflPostV.glsl", GL_VERTEX_SHADER));
+            gScreenSpaceReflTraceProgram.mShaderFiles.push_back(make_pair("deferred/screenSpaceReflTraceF.glsl", GL_FRAGMENT_SHADER));
+            gScreenSpaceReflTraceProgram.mFeatures.hasScreenSpaceReflections = true;
+            gScreenSpaceReflTraceProgram.mFeatures.isDeferred                = true;
+            gScreenSpaceReflTraceProgram.mFeatures.hasFullGBuffer            = true;
+            gScreenSpaceReflTraceProgram.mShaderLevel = 3;
+            ssr_ok = gScreenSpaceReflTraceProgram.createShader();
+        }
+
+        if (ssr_ok)
+        {
+            gSSRWaterProgram.mName = "SSR Water";
+            gSSRWaterProgram.mShaderFiles.clear();
+            gSSRWaterProgram.mShaderFiles.push_back(make_pair("environment/waterV.glsl", GL_VERTEX_SHADER));
+            gSSRWaterProgram.mShaderFiles.push_back(make_pair("deferred/screenSpaceReflWaterF.glsl", GL_FRAGMENT_SHADER));
+            gSSRWaterProgram.mFeatures.calculatesAtmospherics  = true;
+            gSSRWaterProgram.mFeatures.hasAtmospherics         = true;
+            gSSRWaterProgram.mFeatures.hasScreenSpaceReflections = true;
+            gSSRWaterProgram.mFeatures.isDeferred              = true;
+            gSSRWaterProgram.mShaderLevel = 3;
+            gSSRWaterProgram.mShaderGroup = LLGLSLShader::SG_WATER;
+            ssr_ok = gSSRWaterProgram.createShader();
+        }
+
+        if (ssr_ok)
+        {
+            gHiZReduceProgram.mName = "Hi-Z Reduce Shader";
+            gHiZReduceProgram.mShaderFiles.clear();
+            gHiZReduceProgram.mShaderFiles.push_back(make_pair("interface/copyV.glsl", GL_VERTEX_SHADER));
+            gHiZReduceProgram.mShaderFiles.push_back(make_pair("deferred/hiZReduceF.glsl", GL_FRAGMENT_SHADER));
             gHiZReduceProgram.mShaderLevel = mgr.mShaderLevel[LLViewerShaderMgr::SHADER_INTERFACE];
+            ssr_ok = gHiZReduceProgram.createShader();
+        }
+
+        if (!ssr_ok)
+        {
+            LL_WARNS("ShaderLoading") << "Screen-space reflection programs failed to build; screen-space reflections are off" << LL_ENDL;
+            gScreenSpaceReflTraceProgram.unload();
+            gSSRWaterProgram.unload();
+            gHiZReduceProgram.unload();
+        }
+    }
 
     // Optional programs, built on first use
+    if (success)
+    {
         FSTiledSoften::loadShaders(); // built from the soften program (FSPerfTiledSoftenLight)
         FSTiledSoften::submitPrograms(); // with this load's programs, or else on first use
+    }
 }
 
 // ---- updateShaderUniforms ----

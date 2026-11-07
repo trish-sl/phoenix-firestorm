@@ -22,6 +22,11 @@
  * $/LicenseInfo$
  */
 
+// the probes when it is switched); irradiance: two 9 x 3 targets of its own. Only probes that already
+// frame anyway). The irradiance waits for the radiance and both start to blend together. One probe's
+// radiance blends at a time (two for irradiance): a refresh that completes while another blends ends
+// that blend at once. A blend is dropped, leaving the new maps, when the probe loses its slot, the cube
     // Temporarily expose the new irradiance while capturing the probe's radiance.
     static bool beginRadianceCapture(LLReflectionMapManager& mgr, LLReflectionMap* probe);
     static void endRadianceCapture(LLReflectionMapManager& mgr, LLReflectionMap* probe);
+    // frees the programs and the irradiance targets
