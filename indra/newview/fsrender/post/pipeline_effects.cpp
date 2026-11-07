@@ -45,6 +45,11 @@ void LLPipeline::releaseFSPostTargets()
     mBloomLevelCount = 0;
     // FSRenderAnamorphicStreaks: the streak pair, sized from a bloom level
     mBloomStreak[0].release();
+    mBloomStreak[1].release();
+    // FSRenderBloomLensDirt
+    mFSLensDirtMask.release();
+    mFSLensDirtMaskStrength = -1.f;
+    FSLensFlare::release(); // FSRenderLensFlareHQ
 }
 
 // (Re)allocate a post target when its size no longer matches; true when it is usable
@@ -1062,6 +1067,10 @@ void LLPipeline::renderDustMotes()
 // to the screen, so bright lights and the sun light up the grime on the lens. A blend of
 // (dst colour, one) does the multiply in place, without another target.
 // The mask depends only on the bloom's size and the strength, so it is drawn once into
+// mask (each half resolution pixel hashing 27 noise cells) and copied in on the frames after,
+// one texel read per pixel, until the size or the strength changes. mask_strength: the strength
+// mask holds, -1 for none.
+static void fs_apply_lens_dirt(LLRenderTarget& bloom, LLRenderTarget& mask, F32& mask_strength, LLVertexBuffer* vb)
 {
     static LLCachedControl<bool> enabled(gSavedSettings, "FSRenderBloomLensDirt", false);
     static LLCachedControl<F32> strength(gSavedSettings, "FSRenderBloomLensDirtStrength", 1.f);
@@ -1079,6 +1088,19 @@ void LLPipeline::renderDustMotes()
     LL_PROFILE_GPU_ZONE("lens dirt");
 
     // Draw the mask times the strength when the bloom's size or the strength changed. Its
+    // alpha is 0, as the shader writes it, so the blend below keeps the bloom's alpha as before.
+    const U32 width = bloom.getWidth();
+    const U32 height = bloom.getHeight();
+    if (cached && (!mask.isComplete() || mask.getWidth() != width || mask.getHeight() != height || mask_strength != dirt))
+    {
+        mask_strength = -1.f;
+        if (fs_ensure_target(mask, width, height, GL_RGBA16F))
+        {
+            LLGLDisable no_blend(GL_BLEND);
+            mask.bindTarget();
+            gFSLensDirtProgram.bind();
+            gFSLensDirtProgram.uniform2f(LLShaderMgr::DEFERRED_SCREEN_RES, (F32)width, (F32)height);
+            gFSLensDirtProgram.uniform1f(s_strength, dirt);
             fsDrawScreenTriangle(vb);
             gFSLensDirtProgram.unbind();
             mask.flush();
@@ -1094,6 +1116,10 @@ void LLPipeline::renderDustMotes()
     gGL.blendFunc(LLRender::BF_DEST_COLOR, LLRender::BF_ONE);
     bloom.bindTarget();
     // The cached mask, texel for texel; the procedural pass if it could not be kept
+    if (cached)
+    {
+        gCopyProgram.bind();
+        gCopyProgram.bindTexture(LLShaderMgr::DIFFUSE_MAP, &mask, false, LLTexUnit::TFO_POINT);
         fsDrawScreenTriangle(vb);
         gCopyProgram.unbindTexture(LLShaderMgr::DIFFUSE_MAP);
         gCopyProgram.unbind();
@@ -1132,6 +1158,8 @@ void LLPipeline::renderBloom()
         mBloomStreak[0].release();
         mBloomStreak[1].release();
         // FSRenderBloomLensDirt
+        mFSLensDirtMask.release();
+        mFSLensDirtMaskStrength = -1.f;
         return;
     }
     // the tonemap pass only reads bloom when it runs the post programs

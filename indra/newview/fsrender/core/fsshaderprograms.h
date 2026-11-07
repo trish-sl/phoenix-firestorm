@@ -37,6 +37,7 @@ extern LLGLSLShader         gFSBloomUpProgram;
 extern LLGLSLShader         gFSBloomStreakProgram; // Anamorphic streaks
 extern LLGLSLShader         gFSDualFilterDownProgram; // FSRenderDualFilterBlur
 extern LLGLSLShader         gFSDualFilterUpProgram; // FSRenderDualFilterBlur
+extern LLGLSLShader         gFSLensDirtProgram;
 extern LLGLSLShader         gFSLensEffectsProgram;
 extern LLGLSLShader         gFSAvatarMatteProgram;
 extern LLGLSLShader         gFSPointShadowAtlasProgram; // FSRenderLocalLightShadowDebug

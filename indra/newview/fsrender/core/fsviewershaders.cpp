@@ -92,6 +92,7 @@ LLGLSLShader            gFSBloomUpProgram;
 LLGLSLShader            gFSBloomStreakProgram; // Anamorphic streaks
 LLGLSLShader            gFSDualFilterDownProgram; // FSRenderDualFilterBlur
 LLGLSLShader            gFSDualFilterUpProgram; // FSRenderDualFilterBlur
+LLGLSLShader            gFSLensDirtProgram;
 LLGLSLShader            gFSLensEffectsProgram;
 LLGLSLShader            gFSAvatarMatteProgram;
 LLGLSLShader            gFSPointShadowAtlasProgram; // FSRenderLocalLightShadowDebug
@@ -918,6 +919,7 @@ void fsLoadPostPrograms(LLViewerShaderMgr& mgr, bool success, bool use_wboit)
             { &gFSBloomUpProgram,          "FS Bloom Upsample",     "deferred/fsBloomUpF.glsl",          false },
             { &gFSBloomStreakProgram,      "FS Bloom Streak",       "deferred/fsBloomStreakF.glsl",      false }, // Anamorphic streaks
             // FSRenderDualFilterBlur: the bloom chain and the SSR mip chain
+            { &gFSLensDirtProgram,         "FS Lens Dirt",          "deferred/fsLensDirtF.glsl",         false },
             { &gFSLensEffectsProgram,      "FS Lens Effects",       "deferred/fsLensEffectsF.glsl",      false },
             // FSRenderLensFlareHQ
             { &gFSAvatarMatteProgram,      "FS Avatar Matte",       "deferred/fsAvatarMatteF.glsl",      false },
