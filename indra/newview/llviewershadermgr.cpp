@@ -980,6 +980,12 @@ std::string LLViewerShaderMgr::loadBasicShaders()
     index_channels.push_back(-1);    shaders.push_back( make_pair( "deferred/gbufferUtil.glsl",                    1) );
     index_channels.push_back(-1);    shaders.push_back( make_pair( "deferred/globalF.glsl",                          1));
     index_channels.push_back(-1);    shaders.push_back( make_pair( "deferred/shadowUtil.glsl",                      1) );
+    // <FS:Trish> Smooth sun shadow fade, attached next to shadowUtil.glsl (LLShaderMgr::attachShaderFeatures)
+    if (attribs.count("FS_SHADOW_EDGE_FADE"))
+    {
+        index_channels.push_back(-1);    shaders.push_back( make_pair( "deferred/fsShadowFadeF.glsl",               1) );
+    }
+    // </FS:Trish>
     index_channels.push_back(-1);    shaders.push_back( make_pair( "deferred/aoUtil.glsl",                          1) );
     index_channels.push_back(-1);    shaders.push_back( make_pair( "deferred/pbrterrainUtilF.glsl",                 1) );
     index_channels.push_back(-1);    shaders.push_back( make_pair( "deferred/tonemapUtilF.glsl",                    1) );

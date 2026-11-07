@@ -144,6 +144,19 @@ float pcfSpotShadow(sampler2DShadow shadowMap, vec4 stc, float bias_scale, vec2 
         return texture(shadowMap, stc.xyz);
     }
     vec2 texel = 1.0 / proj_shadow_res;
+// Smooth fade (fsShadowFadeF.glsl): a fade at the far end of the range and dithered cascade
+// transitions. Without it the blend fractions pass through unchanged.
+#if defined(FS_SHADOW_EDGE_FADE)
+float fsCascadeFadeOut(float t);
+float fsCascadeFadeIn(float f);
+float fsShadowEdgeFade(float shadow, float z);
+#define FS_CASCADE_FADE_OUT(t) fsCascadeFadeOut(t)
+#define FS_CASCADE_FADE_IN(f) fsCascadeFadeIn(f)
+#else
+#define FS_CASCADE_FADE_OUT(t) (t)
+#define FS_CASCADE_FADE_IN(f) (f)
+#endif
+
 float sampleDirectionalShadow(vec3 pos, vec3 norm, vec2 pos_screen)
 {
 #if defined(SUN_SHADOW)
@@ -174,7 +187,7 @@ float sampleDirectionalShadow(vec3 pos, vec3 norm, vec2 pos_screen)
             lpos = shadow_matrix[3]*spos;
 
             float w = 1.0;
-            w -= max(spos.z-far_split.z, 0.0)/transition_domain.z;
+            w -= FS_CASCADE_FADE_IN(max(spos.z-far_split.z, 0.0)/transition_domain.z);
             //w = clamp(w, 0.0, 1.0);
             w = clamp(w, 0.0, 1.0); // <FS:Trish/> closely spaced splits overlap their bands and pushed w below 0, so the weights could sum to 0
             // <FS:Trish> Under the cascade dither one of the two overlapping cascades weighs exactly 0:
@@ -197,8 +210,8 @@ float sampleDirectionalShadow(vec3 pos, vec3 norm, vec2 pos_screen)
             lpos = shadow_matrix[2]*spos;
 
             float w = 1.0;
-            w -= max(spos.z-far_split.y, 0.0)/transition_domain.y;
-            w -= max(near_split.z-spos.z, 0.0)/transition_domain.z;
+            w -= FS_CASCADE_FADE_IN(max(spos.z-far_split.y, 0.0)/transition_domain.y);
+            w -= FS_CASCADE_FADE_OUT(max(near_split.z-spos.z, 0.0)/transition_domain.z);
             //w = clamp(w, 0.0, 1.0);
             w = clamp(w, 0.0, 1.0); // <FS:Trish/> closely spaced splits overlap their bands and pushed w below 0, so the weights could sum to 0
             // <FS:Trish> Under the cascade dither one of the two overlapping cascades weighs exactly 0:
@@ -221,8 +234,8 @@ float sampleDirectionalShadow(vec3 pos, vec3 norm, vec2 pos_screen)
             lpos = shadow_matrix[1]*spos;
 
             float w = 1.0;
-            w -= max(spos.z-far_split.x, 0.0)/transition_domain.x;
-            w -= max(near_split.y-spos.z, 0.0)/transition_domain.y;
+            w -= FS_CASCADE_FADE_IN(max(spos.z-far_split.x, 0.0)/transition_domain.x);
+            w -= FS_CASCADE_FADE_OUT(max(near_split.y-spos.z, 0.0)/transition_domain.y);
             //w = clamp(w, 0.0, 1.0);
             w = clamp(w, 0.0, 1.0); // <FS:Trish/> closely spaced splits overlap their bands and pushed w below 0, so the weights could sum to 0
             // <FS:Trish> Under the cascade dither one of the two overlapping cascades weighs exactly 0:
@@ -245,7 +258,7 @@ float sampleDirectionalShadow(vec3 pos, vec3 norm, vec2 pos_screen)
             lpos = shadow_matrix[0]*spos;
 
             float w = 1.0;
-            w -= max(near_split.x-spos.z, 0.0)/transition_domain.x;
+            w -= FS_CASCADE_FADE_OUT(max(near_split.x-spos.z, 0.0)/transition_domain.x);
             //w = clamp(w, 0.0, 1.0);
             w = clamp(w, 0.0, 1.0); // <FS:Trish/> closely spaced splits overlap their bands and pushed w below 0, so the weights could sum to 0
             // <FS:Trish> Under the cascade dither one of the two overlapping cascades weighs exactly 0:
@@ -263,7 +276,12 @@ float sampleDirectionalShadow(vec3 pos, vec3 norm, vec2 pos_screen)
             // </FS:Trish>
         }
 
-        shadow /= weight;
+        //shadow /= weight;
+        shadow = weight > 0.0 ? shadow / weight : 1.0; // <FS:Trish/> no NaN when no cascade weighed in
+#if defined(FS_SHADOW_EDGE_FADE)
+        // <FS:Trish> FSRenderShadowFitDepth: the fade is kept while the fit cuts the range, shortened to start
+        // past what is in view (fs_shadow_fade_length, FSShadowDepthFit::fadeLength). Skipped, a read back a
+#endif
     }
     else
     {
@@ -316,7 +334,8 @@ float sampleSpotShadow(vec3 pos, vec3 norm, int index, vec2 pos_screen)
     {
         shadow = 1.0f;
     }
-    return shadow;
+#if defined(FS_SHADOW_EDGE_FADE)
+    shadow = fsShadowEdgeFade(shadow, spos.z); // kept while the fit cuts the range, as there
 #else
     return 1.0;
 #endif
