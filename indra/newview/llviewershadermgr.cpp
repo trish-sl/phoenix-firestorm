@@ -554,8 +554,14 @@ void LLViewerShaderMgr::setShaders()
         return;
     }
 
+    // <FS:Trish> Parallel shader compile and load timing (one log line at the end)
+    static LLCachedControl<bool> fs_parallel_compile(gSavedSettings, "FSPerfParallelShaderCompile", false);
+    fsBeginLoadStats(fs_parallel_compile);
+    // </FS:Trish>
+
     {
         static LLCachedControl<bool> shader_cache_enabled(gSavedSettings, "RenderShaderCacheEnabled", true);
+        // <FS:Trish>
         // static LLUUID old_cache_version;
         // static LLUUID current_cache_version;
         // if (current_cache_version.isNull())
@@ -667,7 +673,11 @@ void LLViewerShaderMgr::setShaders()
     mShaderLevel[SHADER_WINDLIGHT] = wl_class;
     mShaderLevel[SHADER_DEFERRED] = deferred_class;
 
-    std::string shader_name = loadBasicShaders();
+    // <FS:Trish> Parallel shader compile: each load phase is one batch
+    //std::string shader_name = loadBasicShaders();
+    std::string shader_name;
+    fsRunBatched([&]() { shader_name = loadBasicShaders(); return shader_name.empty(); });
+    // </FS:Trish>
     if (shader_name.empty())
     {
         LL_INFOS("Shader") << "Loaded basic shaders." << LL_ENDL;
@@ -692,7 +702,10 @@ void LLViewerShaderMgr::setShaders()
     gPipeline.mShadersLoaded = true;
     // </FS:Trish>
 
-    bool loaded = loadShadersWater();
+    // <FS:Trish> Parallel shader compile
+    //bool loaded = loadShadersWater();
+    bool loaded = fsRunBatched([this]() { return loadShadersWater(); });
+    // </FS:Trish>
 
     if (loaded)
     {
@@ -710,7 +723,10 @@ void LLViewerShaderMgr::setShaders()
 
     if (loaded)
     {
-        loaded = loadShadersEffects();
+        // <FS:Trish> Parallel shader compile
+        //loaded = loadShadersEffects();
+        loaded = fsRunBatched([this]() { return loadShadersEffects(); });
+        // </FS:Trish>
         if (loaded)
         {
             LL_INFOS() << "Loaded effects shaders." << LL_ENDL;
@@ -728,7 +744,10 @@ void LLViewerShaderMgr::setShaders()
 
     if (loaded)
     {
-        loaded = loadShadersInterface();
+        // <FS:Trish> Parallel shader compile
+        //loaded = loadShadersInterface();
+        loaded = fsRunBatched([this]() { return loadShadersInterface(); });
+        // </FS:Trish>
         if (loaded)
         {
             LL_INFOS() << "Loaded interface shaders." << LL_ENDL;
@@ -750,7 +769,10 @@ void LLViewerShaderMgr::setShaders()
         mShaderLevel[SHADER_AVATAR] = 3;
         mMaxAvatarShaderLevel = 3;
 
-        if (loadShadersObject())
+        // <FS:Trish> Parallel shader compile
+        //if (loadShadersObject())
+        if (fsRunBatched([this]() { return loadShadersObject(); }))
+        // </FS:Trish>
         { //hardware skinning is enabled and rigged attachment shaders loaded correctly
             // cloth is a class3 shader
             constexpr S32 avatar_class = 1;
@@ -758,6 +780,11 @@ void LLViewerShaderMgr::setShaders()
             // Set the actual level
             mShaderLevel[SHADER_AVATAR] = avatar_class;
 
+            // <FS:Trish> Parallel shader compile
+            //loaded = loadShadersAvatar();
+            loaded = fsRunBatched([this]() { return loadShadersAvatar(); });
+            // </FS:Trish>
+            // <FS:Trish>
             if (!loaded)
             {
             // </FS:Trish>
@@ -782,6 +809,13 @@ void LLViewerShaderMgr::setShaders()
     }
 
     llassert(loaded);
+    // <FS:Trish> Parallel shader compile
+    //loaded = loaded && loadShadersDeferred();
+    // A failed batch runs the phase again: drop the material programs it listed the first time
+    const size_t fs_list_size = mShaderList.size();
+    loaded = loaded && fsRunBatched([this, fs_list_size]() { mShaderList.resize(fs_list_size); return fsFinishOptionalPrograms(*this, loadShadersDeferred()); });
+    // </FS:Trish>
+    // <FS:Trish>
     if (!loaded)
     {
     // </FS:Trish>
@@ -817,6 +851,9 @@ void LLViewerShaderMgr::setShaders()
     gPipeline.createGLBuffers();
 
     finalizeShaderList();
+
+    fsAfterShaderLoad(loaded); // <FS:Trish/> per-program setup now, not at each program's first draw
+    fsEndLoadStats(); // <FS:Trish/>
 
     reentrance = false;
 }
@@ -897,6 +934,15 @@ std::string LLViewerShaderMgr::loadBasicShaders()
         attribs["HAS_EMISSIVE"] = "1";
     }
 
+    // <FS:Trish> The Blinn-Phong exponent (RenderSpecularExponent) is the uniform
+    // specular_exponent, uploaded in uploadValueUniforms: as a global define every new value
+    // changed every program's cache key and recompiled all of them.
+    //// Blinn-Phong exponent at full glossiness, for deferredUtil's blinnPhongLobe. A define
+    //// rather than a uniform because it reaches a shared object -- this map is what compiles
+    //// those, and a program's own mShaderFiles never see it, which is fine: the lobe is
+    //// evaluated in deferredUtil and nowhere else.
+    //attribs["SPECULAR_EXPONENT"] = llformat("%.1f", gSavedSettings.getF32("RenderSpecularExponent"));
+    // </FS:Trish>
 
     bool ssr = gSavedSettings.getBOOL("RenderScreenSpaceReflections");
 
@@ -937,8 +983,11 @@ std::string LLViewerShaderMgr::loadBasicShaders()
     { // PBR terrain
         const S32 mapping = clamp_terrain_mapping(gSavedSettings.getS32("RenderTerrainPBRPlanarSampleCount"));
         attribs["TERRAIN_PLANAR_TEXTURE_SAMPLE_COUNT"] = llformat("%d", mapping);
-        const F32 triplanar_factor = gSavedSettings.getF32("RenderTerrainPBRTriplanarBlendFactor");
-        attribs["TERRAIN_TRIPLANAR_BLEND_FACTOR"] = llformat("%.2f", triplanar_factor);
+        // <FS:Trish> The triplanar blend factor is the uniform terrain_triplanar_blend_factor,
+        // uploaded in uploadValueUniforms, so changing it does not recompile every program
+        //const F32 triplanar_factor = gSavedSettings.getF32("RenderTerrainPBRTriplanarBlendFactor");
+        //attribs["TERRAIN_TRIPLANAR_BLEND_FACTOR"] = llformat("%.2f", triplanar_factor);
+        // </FS:Trish>
         S32 detail = gSavedSettings.getS32("RenderTerrainPBRDetail");
         detail = llclamp(detail, TERRAIN_PBR_DETAIL_MIN, TERRAIN_PBR_DETAIL_MAX);
         attribs["TERRAIN_PBR_DETAIL"] = llformat("%d", detail);

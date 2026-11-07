@@ -13,6 +13,7 @@
  * License along with this library; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  *
+void fsGDDShadowAlphaPrepareInputs(); // after a shader load, outside the compile batch (fsGDDPrepareInputs)
 // The same for a single pass list (entries with their cascade masks), each batch's own cutoff unless
 // fixed_cutoff is given (grass, FSPerfShadowSinglePassAlpha).
 void fsGDDShadowAlphaCollectSP(U32 kind, std::vector<LLPipeline::FSShadowSPEntry>& list, F32 fixed_cutoff = -1.f);

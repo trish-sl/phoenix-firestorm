@@ -62,6 +62,9 @@ bool hashShaderSources(HBXXH128& hash, const std::string& root, const std::strin
 bool fsRecoverFromShaderFailure(const char* phase);
 // true when the settings were reverted and setShaders ran again (the caller returns)
 bool fs_retry_after_failed_load(LLViewerShaderMgr& mgr, const char* phase, bool& reentrance);
+// The end of setShaders, after every compile batch: per-program setup that would otherwise wait for the render
+// thread at a program's first draw (fsGDDPrepareInputs)
+void fsAfterShaderLoad(bool loaded);
 
 // loadBasicShaders
 void fsAddSkinningDefines(std::map<std::string, std::string>& attribs);
@@ -89,6 +92,7 @@ void fs_add_haze_extras();
 void fsLoadFogPrograms(LLViewerShaderMgr& mgr, bool success);
 void fsLoadShadowCasterExtras(LLViewerShaderMgr& mgr, bool success, bool use_sun_shadow);
 void fsLoadPostPrograms(LLViewerShaderMgr& mgr, bool success, bool use_wboit);
+bool fsFinishOptionalPrograms(LLShaderMgr& mgr, bool success); // after loadShadersDeferred, inside its batch
 void fsLoadSSRAndOnDemandPrograms(LLViewerShaderMgr& mgr, bool success);
 
 // updateShaderUniforms: specular AA and LLViewerShaderMgr::uploadValueUniforms

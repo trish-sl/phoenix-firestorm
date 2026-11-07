@@ -18,3 +18,16 @@
 #include "fsrender/gpudriven/fsgddcommon.h"
 #include "fsrender/gpudriven/fsgpudrivenmaterials.h"
 #include "fsrender/geometry/fsskinpalettebuffer.h"
+// After a shader load (fsGDDPrepareInputs): find every built program's inputs now, while the load holds the GL
+// context. At the first draw they cost a wait for the render thread each, mid-frame, as programs came into use.
+void fsGDDPBRPrepareInputs()
+{
+    for (U32 which = 0; which < FS_GDD_PBR_PROGRAMS; ++which)
+    {
+        if (program(which).isComplete() && !sInputsReady[which])
+        {
+            bind_program(which);
+        }
+    }
+}
+

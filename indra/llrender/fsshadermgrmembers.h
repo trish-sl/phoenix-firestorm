@@ -31,7 +31,30 @@
 
 public:
     // Parallel shader compile (FSPerfParallelShaderCompile).
+    // fsRunBatched() runs one load phase with every compile and link submitted to the driver
+    // up front (GL_KHR_parallel_shader_compile), and reads the results once at the end.
+    // A program that fails in the batch is built again on its own the classic way (with its shader
+    // level fallback). Only if that fails too, or a shared object fails, are the phase's programs
+    // unloaded and the phase run again the classic way, so the fallback and error logging are the
+    // original ones.
+    bool fsRunBatched(const std::function<bool()>& load_phase);
+    bool fsIsBatching() const { return mFSBatching; }
+    // A program the phase can do without: fsCreateOptional() submits it to the open batch with the others (outside
+    // one it is built at once), fsFinishOptional() waits for it, near the end of the phase, and says whether it
+    // built. A failure is the caller's to handle and doesn't load the phase again.
+    bool fsCreateOptional(LLGLSLShader* shader);
+    bool fsFinishOptional(LLGLSLShader* shader);
+    // Called by LLGLSLShader while a batch is open
+    void fsAddPendingProgram(LLGLSLShader* shader);
+    void fsForgetPendingProgram(LLGLSLShader* shader);
+    bool fsResolvePendingProgram(LLGLSLShader* shader);
+    void fsNoteProgramCreated(LLGLSLShader* shader, bool from_cache);
+    bool fsCheckLinkStatus(GLuint program);
     bool fsBatchShaderObject(GLenum error, GLuint ret); // loadShaderFile(): true when the object joins the open batch
+    // Load timing: call fsBeginLoadStats() at the start of a full shader load and
+    // fsEndLoadStats() at the end; the end call writes one log line.
+    void fsBeginLoadStats(bool parallel_requested);
+    void fsEndLoadStats();
 
 
     // The binary cache's index (shaderdata.llsd) is written at the end of a shader load (persistShaderCacheMetadata).
@@ -42,3 +65,17 @@ public:
     F64 mFSCacheIndexDirtySince = 0.0;          // 0 clean, else when the last binary was saved
     void fsPersistCacheIndexIfDirty();
 
+    bool mFSParallelRequested = false;          // FSPerfParallelShaderCompile, set per load
+    bool mFSBatching = false;                   // a batch is open: compiles are not checked yet
+    bool mFSBatchFailed = false;
+    std::vector<GLuint> mFSPendingObjects;      // shared objects (loadBasicShaders) to check
+    std::vector<LLGLSLShader*> mFSPendingPrograms; // linked, not yet resolved
+    std::vector<LLGLSLShader*> mFSBatchPrograms;   // every program created in the batch
+    std::set<const LLGLSLShader*> mFSOptionalPrograms; // of those, the ones whose failure isn't the phase's
+    U32 mFSProgramsCompiled = 0;
+    U32 mFSProgramsCached = 0;
+    U32 mFSObjectsCompiled = 0;
+    U32 mFSBatchRetries = 0;
+    U32 mFSProgramRetries = 0;                  // programs that failed in a batch and were built again on their own
+    F64 mFSLoadStart = 0.0;
+    std::map<std::string, std::string> mFSLastGlobalDefines;

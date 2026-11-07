@@ -20,6 +20,7 @@
 #include "fsrender/environment/fsfoginterior.h"
 #include "fsrender/lighting/fsprobeblend.h" // FSProbeBlend::shCoeffs, for the column setup's sky ambient
     FSGPUTexture sVolume;
+    LLUUID sFroxelSubmittedFrom;    // gFSVolumetricFogInjectProgram's hash when it was submitted with the shader load
     FSGPUTexture sFar;              // R32F 2D, columns x rows: the farthest opaque view depth under each column
     FSGPUTexture sSurface;
         if (sSurface.isAllocated())
@@ -27,6 +28,62 @@
         sFar.release();
         sColumns.release();
         sVolume.release();
+        {
+            sDefineKnown = LLGLSLShader::sGlobalDefines.count("FS_VOLUMETRIC_FOG") ? 1 : 0;
+        }
+        return sDefineKnown != 0;
+    }
+
+    const char* const STAGE_NAMES[STAGE_COUNT] = { "the depth reduction", "the column setup", "the integration" };
+
+    // The whole source of a stage's program, empty when the file can't be read
+    std::string stage_source(U32 stage)
+    {
+            return body;
+        return head + "#define " + STAGE_DEFINES[stage] + " 1\n" + body;
+    void setup_froxel_program()
+    {
+    }
+
+        sFroxelSubmittedFrom.setNull();
+
+        // With the fog on, the split passes' programs compile with this load's rather than in the first world frame
+        LLShaderMgr* mgr = LLShaderMgr::instance();
+        if (!mgr->fsIsBatching() || !glDispatchCompute || !walk.isComplete() || walk.mShaderFiles.empty())
+        {
+            return;
+        }
+        for (U32 i = 0; i < STAGE_COUNT; ++i)
+        {
+            const std::string source = stage_source(i);
+            if (!source.empty())
+            {
+                FSShaderUtil::submitComputeProgram(source, "FSRenderVolumetricFog", STAGE_NAMES[i]);
+            }
+        }
+        setup_froxel_program();
+        mgr->fsCreateOptional(&sFroxelProgram); // whether it built is checked on first use (ensure_froxel_program)
+        sFroxelSubmittedFrom = walk.mShaderHash;
+            const std::string source = stage_source(i);
+            const GLuint id = source.empty() ? 0 :
+                FSShaderUtil::buildComputeProgram(source, "FSRenderVolumetricFog", STAGE_NAMES[i],
+                                                  "the single pass column walk is used");
+    // sFroxelProgram, from the shader load (forget_programs) or built here
+        bool ok = sFroxelSubmittedFrom == walk.mShaderHash;
+        if (ok)
+        {
+            ok = sFroxelProgram.isComplete(); // the shader load finished it
+        }
+        else
+        {
+            setup_froxel_program();
+            ok = sFroxelProgram.createShader();
+        }
+        sFroxelSubmittedFrom.setNull();
+        ok = ok && sFroxelProgram.mShaderLevel == walk.mShaderLevel;
+        // building binds the program and unbinds it (LLGLSLShader::unbind clears the bound shader's bookkeeping):
+        // the program and the bookkeeping go back to what was bound
+        glUseProgram(bound);
         if (sFar.isAllocated() && sColumns.isAllocated() && sAtlas.isComplete())
         // the farthest depth: stored and loaded by the column programs only
         FSGPUTextureDesc far_desc;

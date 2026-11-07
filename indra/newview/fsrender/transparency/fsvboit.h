@@ -13,3 +13,7 @@
  * License along with this library; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  *
+    // are ignored), then buildSplatPrograms, which submits the copies with the load's other programs, and at the end
+    // finishSplatPrograms, which waits for them. False from either: none was noted, or a copy failed to build; they
+    // are all unloaded and the pass stays plain WBOIT (gFSAlphaVBOITShaders).
+    bool finishSplatPrograms();

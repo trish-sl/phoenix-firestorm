@@ -941,6 +941,7 @@ GLuint LLShaderMgr::loadShaderFile(const std::string& filename, S32 & shader_lev
     //successfully loaded, save results
     if (ret)
     {
+        ++mFSObjectsCompiled; // <FS:Trish/>
         // Add shader file to map
         if (type == GL_VERTEX_SHADER) {
             mVertexShaderObjects[filename] = ret;
@@ -1302,6 +1303,27 @@ bool LLShaderMgr::saveCachedProgramBinary(LLGLSLShader* shader)
 }
 
 // <FS:Trish> Parallel shader compile (FSPerfParallelShaderCompile): the rest is in fsshadermgr.cpp; this one uses get_program_log
+bool LLShaderMgr::fsCheckLinkStatus(GLuint program)
+{
+    // Same test as linkProgramObject(), minus the logs: a failure builds the program again on
+    // its own the classic way (LLGLSLShader::fsResolveShader), which logs it.
+    GLint success = GL_FALSE;
+    glGetProgramiv(program, GL_LINK_STATUS, &success);
+    if (success != GL_TRUE)
+    {
+        return false;
+    }
+
+    std::string log = get_program_log(program);
+    LLStringUtil::toLower(log);
+    if (log.find("software") != std::string::npos)
+    {
+        return false;
+    }
+    return true;
+}
+// </FS:Trish>
+
 //virtual
 void LLShaderMgr::initAttribsAndUniforms()
 {

@@ -22,3 +22,7 @@
  * $/LicenseInfo$
  */
 
+    // The shader loader, in the deferred load's parallel compile batch, after loadShaders and with the sun light and
+    // clustered light programs submitted: submits the class programs too while the setting is on. Compiling them on
+    // first use froze the first frame in the world for seconds when the shader cache was empty.
+    void submitPrograms();

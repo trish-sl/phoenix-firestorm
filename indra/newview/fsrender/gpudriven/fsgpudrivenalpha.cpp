@@ -22,3 +22,10 @@
 #include "fsrender/gpudriven/fsgpudrivenpbr.h"
 #include "fsrender/geometry/fsskinpalettebuffer.h"
 #include "fsrender/transparency/fsvboit.h"
+// After a shader load (fsGDDPrepareInputs): every built program's inputs found now, not at its first draw
+void fsGDDAlphaPrepareInputs()
+        program_usable(slot, false);
+        program_usable(slot, true);
+    }
+}
+

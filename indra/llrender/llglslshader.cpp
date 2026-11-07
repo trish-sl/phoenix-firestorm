@@ -358,6 +358,15 @@ void LLGLSLShader::unloadInternal()
 {
     sInstances.erase(this);
 
+    // <FS:Trish> Parallel shader compile: drop a program still waiting in a batch
+    if (mFSPending)
+    {
+        mFSPending = false;
+        LLShaderMgr::instance()->fsForgetPendingProgram(this);
+    }
+    mFSLinked = false;
+    // </FS:Trish>
+
     stop_glerror();
     mAttribute.clear();
     mTexture.clear();
@@ -476,6 +485,13 @@ bool LLGLSLShader::createShader()
         unloadInternal();
         return false;
     }
+    // <FS:Trish> Parallel shader compile: the rest is shared with fsResolveShader()
+    return fsFinishCreateShader(success);
+}
+
+bool LLGLSLShader::fsFinishCreateShader(bool success)
+{
+    // </FS:Trish>
     // Map attributes and uniforms
     if (success)
     {
@@ -659,7 +675,10 @@ bool LLGLSLShader::mapAttributes()
     LL_PROFILE_ZONE_SCOPED_CATEGORY_SHADER;
 
     bool res = true;
-    if (!mUsingBinaryProgram)
+    // <FS:Trish> Parallel shader compile: a batched program was linked and checked already
+    //if (!mUsingBinaryProgram)
+    if (!mUsingBinaryProgram && !mFSLinked)
+    // </FS:Trish>
     {
         //before linking, make sure reserved attributes always have consistent locations
         for (U32 i = 0; i < LLShaderMgr::instance()->mReservedAttribs.size(); i++)

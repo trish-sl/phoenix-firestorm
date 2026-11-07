@@ -45,8 +45,111 @@ void fsBindUniformBlocks(GLuint program_object)
 }
 
 // Parallel shader compile (FSPerfParallelShaderCompile, LLShaderMgr::fsRunBatched)
+bool LLGLSLShader::fsSubmitShader()
+{
+    LL_PROFILE_ZONE_SCOPED_CATEGORY_SHADER;
+
+    LLShaderMgr* mgr = LLShaderMgr::instance();
+
+    // This program's own objects are covered by its link status; only shared objects
+    // (loadBasicShaders) stay on the manager's list to be checked one by one
+    const size_t first_object = mgr->mFSPendingObjects.size();
+    bool submitted = true;
+    bool fs_lookup_done = false; // diffuseLookup into the first fragment file only
     for (const auto& file : mShaderFiles)
     {
+        if (handle)
+        {
+            attachObject(handle);
+        }
+        else
+        {
+            submitted = false;
+        }
+    }
+    mgr->mFSPendingObjects.resize(first_object);
+
+    if (!submitted)
+    {
+        // Missing file or GL error before the compile even started: take the classic path,
+        // which has the shader level fallback
+        return fsCreateShaderSync();
+    }
+
+    if (!mgr->attachShaderFeatures(this))
+    {
+        unloadInternal();
+        return false;
+    }
+
+    // As mapAttributes(): reserved attributes get consistent locations before linking
+    for (U32 i = 0; i < mgr->mReservedAttribs.size(); i++)
+    {
+        glBindAttribLocation(mProgramObject, i, (const GLchar*)mgr->mReservedAttribs[i].c_str());
+    }
+    glLinkProgram(mProgramObject);
+
+    mFSPending = true;
+    mgr->fsAddPendingProgram(this);
+    return true;
+}
+
+bool LLGLSLShader::fsCreateShaderSync()
+{
+    LLShaderMgr* mgr = LLShaderMgr::instance();
+    const bool batching = mgr->mFSBatching;
+    mgr->mFSBatching = false;
+    const bool success = createShader();
+    mgr->mFSBatching = batching;
+    return success;
+}
+
+bool LLGLSLShader::fsResolveShader()
+{
+
+    mFSPending = false;
+
+    LLShaderMgr* mgr = LLShaderMgr::instance();
+    if (mProgramObject == 0 || !mgr->fsCheckLinkStatus(mProgramObject))
+    {
+        // Build just this program again the classic way, with its shader level fallback. Before, one failure
+        // here loaded the whole phase again one program at a time: the deferred phase took about 30 s.
+        // Only if it fails on its own as well is the phase loaded again (the caller sees false).
+        std::string info;
+        if (mProgramObject)
+        {
+            GLint len = 0;
+            glGetProgramiv(mProgramObject, GL_INFO_LOG_LENGTH, &len);
+            if (len > 1)
+            {
+                info.resize(len);
+                glGetProgramInfoLog(mProgramObject, len, nullptr, info.data());
+                info.resize(strnlen(info.c_str(), info.size()));
+                if (info.size() > 600)
+                {
+                    info.resize(600);
+                }
+            }
+        }
+        LL_WARNS("FSShaderLoad") << "Parallel shader compile: " << mName << " failed in the batch, building it on its own: "
+                                 << info << LL_ENDL;
+        ++mgr->mFSProgramRetries;
+        if (fsCreateShaderSync() && mProgramObject != 0)
+        {
+            return true;
+        }
+        LL_WARNS("FSShaderLoad") << "Parallel shader compile: " << mName << " failed on its own too" << LL_ENDL;
+        return false;
+    }
+
+    // As link()
+    mgr->saveCachedProgramBinary(this);
+
+    mFSLinked = true;
+    const bool success = fsFinishCreateShader(true);
+    mFSLinked = false;
+    return success && mProgramObject != 0;
+}
 
 // For the uniform*v calls of count 2 and more: true when the
 
@@ -56,6 +159,9 @@ void fsBindUniformBlocks(GLuint program_object)
 bool LLGLSLShader::fsSubmitIfBatching(bool& result)
 {
     // Parallel shader compile: inside a batch, submit and finish later
+    LLShaderMgr::instance()->fsNoteProgramCreated(this, mUsingBinaryProgram);
+    if (!mUsingBinaryProgram && LLShaderMgr::instance()->fsIsBatching())
+    {
         result = fsSubmitShader();
         return true;
     }
@@ -66,6 +172,8 @@ bool LLGLSLShader::fsSubmitIfBatching(bool& result)
 bool LLGLSLShader::fsSkipPendingBind()
 {
     // Parallel shader compile: finish a batched program before its first use. If it
+    // failed, its batch is loaded again the classic way, so skip this use rather than assert.
+    if (mFSPending && !LLShaderMgr::instance()->fsResolvePendingProgram(this) && mProgramObject == 0)
     {
         return true;
     }

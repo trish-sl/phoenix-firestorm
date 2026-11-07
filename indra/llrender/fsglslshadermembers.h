@@ -33,6 +33,9 @@ public:
     // While set, enableTexture leaves the active texture unit alone when the unit
 
     // Parallel shader compile (LLShaderMgr::fsRunBatched): createShader() inside a
+    // batch submits the compile and link and returns; fsResolveShader() finishes the program
+    // once the driver is done.
+    bool fsResolveShader();
 
     // Build serial (LLVOAvatar::MatrixPaletteCache::mFSBuildSerial) of the skinning palette
     U32 mFSPaletteSerial = 0;
@@ -42,5 +45,10 @@ public:
     // LLDrawPoolAlpha prepares its programs at their first bind in a pass: the pass number
 
 private:
+    bool fsSubmitShader();
+    bool fsCreateShaderSync();
+    bool fsFinishCreateShader(bool success);
     bool fsSubmitIfBatching(bool& result); // createShader(): true when submitted to a batch
     bool fsSkipPendingBind();   // bind(): true when a batched program can't be used yet
+    bool mFSPending = false;    // linked inside a batch, not resolved yet
+    bool mFSLinked = false;     // link already submitted and checked; mapAttributes must not relink

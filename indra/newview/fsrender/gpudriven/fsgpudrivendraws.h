@@ -13,3 +13,5 @@
  * License along with this library; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  *
+// After every shader load, outside the parallel compile batch: find every built program's inputs now, not mid-frame
+void fsGDDPrepareInputs();

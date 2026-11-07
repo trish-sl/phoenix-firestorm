@@ -29,6 +29,9 @@
 
 #include "llgl.h"
 #include "llglslshader.h"
+#include <functional> // <FS:Trish/>
+#include <set> // <FS:Trish/>
+
 
 class LLShaderMgr
 {

@@ -70,4 +70,15 @@
         FSGPU::barrier(FSGPU::IMAGE_WRITE, FSGPU::IMAGE_READ | FSGPU::IMAGE_WRITE);
         dispatch_integration(false);
         bind_untracked(FS_VBOIT_UNIT_TRANSMITTANCE, GL_TEXTURE_3D, sTransmittance.name());
+        // Submitted with the load's other programs and checked by finishSplatPrograms. Optional, so a failure leaves
+        // plain WBOIT instead of failing the whole deferred load
+            LLShaderMgr::instance()->fsCreateOptional(&sSplatPrograms[i]);
+        }
+        return true;
+    }
+
+    bool finishSplatPrograms()
+    {
+        bool success = sSplatCount != 0;
+            if (!LLShaderMgr::instance()->fsFinishOptional(&sSplatPrograms[i]))
         if (sExtinction.isAllocated() || sSplatTarget.isComplete())

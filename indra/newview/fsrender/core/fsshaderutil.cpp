@@ -64,8 +64,51 @@ namespace
         return true;
     }
 
+    // A compute program handed to the driver, its compile and link not checked yet; mShader 0: from the binary
+    // cache, linked already
+    struct Submitted
+    {
+        GLuint mProgram = 0;
+        GLuint mShader = 0;
+        bool mAged = false;     // a shader load went by since: the next one drops it
+    };
+    std::map<LLUUID, Submitted> sSubmitted;     // by the hash of the source, from submitComputeProgram, main thread
+
+    void delete_submitted(const Submitted& submitted)
+    {
+        if (submitted.mShader)
+        {
+            glDeleteShader(submitted.mShader);
+        }
+        glDeleteProgram(submitted.mProgram);
+    }
+
+    void release_gl()
+    {
+        for (const auto& entry : sSubmitted)
+        {
+            delete_submitted(entry.second);
+        }
+        sSubmitted.clear();
+    }
+
     void shaders_loaded()
     {
+        // those no one came for since the last load. This load's own may be here already, the modules' order isn't
+        // fixed.
+        for (auto it = sSubmitted.begin(); it != sSubmitted.end();)
+        {
+            if (it->second.mAged)
+            {
+                delete_submitted(it->second);
+                it = sSubmitted.erase(it);
+            }
+            else
+            {
+                it->second.mAged = true;
+                ++it;
+            }
+        }
         {
             std::lock_guard<std::mutex> lock(sTextMutex);
             sTexts.clear();
@@ -89,8 +132,59 @@ namespace
         });
     }
 
+    FSRenderLifecycle::Registration sLife("FSShaderUtil", &shaders_loaded, &release_gl);
+
+    // Compute shaders need OpenGL 4.3. A context that reports less (the Vulkan compatibility shell reports 4.1)
+    // may still compile one, but has no way to run it.
+    bool compute_supported()
+    {
+        return gGLManager.mGLVersion >= 4.3f && glDispatchCompute;
+    }
+
+    // Names cached for the viewer's shader binary cache, as its own programs use it: found by a hash of the whole
+    // source (the cache itself is dropped when the driver or the shader files change). A cached program loads in a
+    // fraction of a compile.
+    void name_program(LLGLSLShader& cached, const std::string& source, const char* feature, const std::string& what)
+    {
+        cached.mName = std::string(feature) + " " + what;
+        HBXXH128 hash_obj;
+        hash_obj.update(std::string("FSShaderUtil compute"));
+        hash_obj.update(source);
+        cached.mShaderHash = hash_obj.digest();
+    }
+
+    // Loads the program from the binary cache or hands its compile and link to the driver, without waiting for
+    // either. mProgram 0: no program or shader object to be had.
+    Submitted submit(LLGLSLShader& cached, const std::string& source)
+    {
+        Submitted result;
+        result.mProgram = glCreateProgram();
+        if (!result.mProgram)
+        {
+            return result;
+        }
+        cached.mProgramObject = result.mProgram;
         LLViewerShaderMgr* mgr = LLViewerShaderMgr::instance();
+        const bool loaded = mgr && mgr->loadCachedProgramBinary(&cached); // sets the binary retrievable hint before the link too
+        cached.mProgramObject = 0; // the caller owns it
+        if (loaded)
+        {
+            return result;
+        }
+        result.mShader = glCreateShader(GL_COMPUTE_SHADER);
+        if (!result.mShader)
+        {
+            glDeleteProgram(result.mProgram);
+            result.mProgram = 0;
+            return result;
+        }
         const GLchar* text = source.c_str();
+        glShaderSource(result.mShader, 1, &text, nullptr);
+        glCompileShader(result.mShader);
+        glAttachShader(result.mProgram, result.mShader);
+        glLinkProgram(result.mProgram);
+        return result;
+    }
 }
 
 namespace FSShaderUtil
@@ -120,13 +214,27 @@ namespace FSShaderUtil
     GLuint buildComputeProgram(const std::string& source, const char* feature, const std::string& what,
                                const char* fallback)
     {
+        if (!compute_supported())
         LLGLSLShader cached;
+        name_program(cached, source, feature, what);
+        Submitted submitted;
+        auto found = sSubmitted.find(cached.mShaderHash);
+        if (found != sSubmitted.end())
         {
+            submitted = found->second;
+            sSubmitted.erase(found);
         }
+        else
         {
+            submitted = submit(cached, source);
         }
+        const GLuint program = submitted.mProgram;
+        const GLuint shader = submitted.mShader;
+        if (!program || !shader)
         {
+            return program; // no object, or linked already
         }
+        GLint ok = GL_FALSE; // the status queries wait for the driver
             LL_WARNS("ShaderLoading") << feature << ": " << what << " failed to compile"
                                       << (fallback ? std::string(", ") + fallback : std::string()) << ": " << log << LL_ENDL;
             glDeleteShader(shader);
@@ -138,10 +246,34 @@ namespace FSShaderUtil
             glDeleteProgram(program);
             return 0;
         }
+        if (LLViewerShaderMgr* mgr = LLViewerShaderMgr::instance())
         {
+            cached.mProgramObject = program;
             mgr->saveCachedProgramBinary(&cached);
             cached.mProgramObject = 0; // the caller owns it
         }
         return program;
+    }
+
+    void submitComputeProgram(const std::string& source, const char* feature, const std::string& what)
+    {
+        LLViewerShaderMgr* mgr = LLViewerShaderMgr::instance();
+        if (!mgr || !mgr->fsIsBatching() || !compute_supported())
+        {
+            return;
+        }
+        LLGLSLShader cached;
+        name_program(cached, source, feature, what);
+        auto found = sSubmitted.find(cached.mShaderHash);
+        if (found != sSubmitted.end())
+        {
+            found->second.mAged = false; // from the load before, not used yet: keep it for this one
+            return;
+        }
+        const Submitted submitted = submit(cached, source);
+        if (submitted.mProgram)
+        {
+            sSubmitted[cached.mShaderHash] = submitted;
+        }
     }
 }

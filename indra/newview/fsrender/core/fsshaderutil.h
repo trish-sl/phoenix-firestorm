@@ -45,6 +45,11 @@ namespace FSShaderUtil
     // FSGLStream::DirectScope, as they did before.
     GLuint buildComputeProgram(const std::string& source, const char* feature, const std::string& what,
                                const char* fallback = nullptr);
+
+    // From a module's shadersLoaded (FSRenderLifecycle), for a program it will surely use: hands the compile to the
+    // driver's compiler threads with the rest of the shader load, and buildComputeProgram with the same source then
+    // finds it done instead of compiling in a world frame. Does nothing without parallel compile.
+    void submitComputeProgram(const std::string& source, const char* feature, const std::string& what);
 }
 
 #endif // FS_SHADERUTIL_H

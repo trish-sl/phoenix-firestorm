@@ -26,10 +26,31 @@
 #include "fsrender/core/fsgpu.h"
 #include "fsrender/core/fsshaderutil.h" // render-architecture: shared compute program build
 #include "fsrender/lighting/fsclusteredlights.h"
+    // The sun light program's hash when a set was submitted with the shader load (submitPrograms), null once the set
+    // was checked on its first use or dropped: the plain set, the clustered lights' set
+    LLUUID sSubmittedFrom[2];
     FSGPUBuffer sCommands;
     GLuint sLists = 0;          // raw: also a buffer texture's store, which FSGPUBuffer has no use for
     FSGPUBuffer sReadback;
         return FSShaderUtil::readShaderFile("deferred", file, "FSPerfTiledSoftenLight");
+        sSubmittedFrom[1].setNull();
+        sSubmittedFrom[0].setNull();
+        // a set the shader load built from the same sun light program only needs checking
+        const bool submit_set[2] = { plain && sSubmittedFrom[0] != gDeferredSoftenProgram.mShaderHash,
+                                     clustered && sSubmittedFrom[1] != gDeferredSoftenProgram.mShaderHash };
+        if (plain)
+        {
+            sSubmittedFrom[0].setNull();
+        }
+        if (clustered)
+        {
+            sSubmittedFrom[1].setNull();
+        }
+                if (!submit_set[set])
+        if (submit_set[0] || submit_set[1])
+        {
+            LLShaderMgr::instance()->fsRunBatched(submit);
+        }
         glBindBuffer(GL_DRAW_INDIRECT_BUFFER, sCommands.name());
         GLuint program = FSShaderUtil::buildComputeProgram(source, "FSPerfTiledSoftenLight", "the classify pass");
         if (!program)
@@ -49,6 +70,7 @@
                                 nullptr, GL_DYNAMIC_DRAW) ||
             !sReadback.allocate(sizeof(DrawCommand) * FS_LIST_COUNT, FSGPU::BUFFER_COPY_DST | FSGPU::BUFFER_READBACK,
                                 nullptr, GL_STREAM_READ))
+            if (sCommands.isAllocated() || sProgramsReady || sSubmittedFrom[0].notNull())
         sCommands.upload(0, sizeof(commands), commands);
         FSComputePass pass(sCompute);
         pass.texture(FS_TILE_UNIT, flags);
@@ -61,3 +83,24 @@
                  FSGPU::INDIRECT_READ | FSGPU::SAMPLED_READ | FSGPU::STORAGE_READ | FSGPU::BUFFER_TRANSFER);
             sReadback.copyFrom(sCommands, 0, 0, sizeof(DrawCommand) * FS_LIST_COUNT);
         if (!sActive || !sQuad || !sCommands.isAllocated() || screen.getWidth() != sWidth || screen.getHeight() != sHeight)
+    void submitPrograms()
+        LLShaderMgr* mgr = LLShaderMgr::instance();
+        if (!setting || !supported() || !mgr->fsIsBatching() || !soften.isComplete() || soften.mShaderFiles.empty())
+        {
+            return;
+        }
+        const bool with_clustered = FSClusteredLights::mergeWanted(soften);
+        for (U32 set = 0; set < (with_clustered ? 2u : 1u); ++set)
+        {
+            for (U32 c = 0; c < CLASS_COUNT; ++c)
+            {
+                LLGLSLShader& program = set ? sClusteredPrograms[c] : sPrograms[c];
+                if (setup_program(program, c, set == 1))
+                {
+                    mgr->fsCreateOptional(&program); // whether it built is checked on first use (build_sets)
+                }
+            }
+            sSubmittedFrom[set] = soften.mShaderHash;
+        }
+    }
+

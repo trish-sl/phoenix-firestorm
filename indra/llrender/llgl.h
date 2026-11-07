@@ -102,6 +102,7 @@ public:
     bool mHasDebugOutput = false;
     bool mHasTransformFeedback = false;
     bool mHasAnisotropic = false;
+    bool mHasParallelShaderCompile = false; // <FS:Trish/> GL_KHR/ARB_parallel_shader_compile
 
     // Vendor-specific extensions
     bool mHasAMDAssociations = false;
@@ -145,9 +146,12 @@ public:
     void getGLInfo(LLSD& info);
 
     void asLLSD(LLSD& info);
+    // <FS:Trish> Parallel shader compile: let the driver use all its compiler threads
+    void fsSetMaxShaderCompilerThreads();
     // Firestorm's part of initExtensions() (fsgl.cpp)
     void fsInitExtensions();
     void fsCheckDSAEntryPoints();
+    // </FS:Trish>
 
     // In ALL CAPS
     std::string mGLVendor;

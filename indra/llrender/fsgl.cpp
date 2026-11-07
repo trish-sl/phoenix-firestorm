@@ -41,6 +41,15 @@ S32 LLGLManager::getAvailableVRAMMegabytes() const
 // Parallel shader compile
 #if LL_GL_FUNC_POINTER
 PFNGLMAXSHADERCOMPILERTHREADSKHRPROC fs_glMaxShaderCompilerThreads = nullptr;
+#endif
+
+void LLGLManager::fsSetMaxShaderCompilerThreads()
+{
+#if LL_GL_FUNC_POINTER
+    if (mHasParallelShaderCompile && fs_glMaxShaderCompilerThreads)
+    {
+        // 0xFFFFFFFF asks for the implementation's maximum
+        // FSRenderThread: this pointer isn't proxied, run it where the context is
     }
 #endif
 }
@@ -54,6 +63,20 @@ void LLGLManager::fsInitExtensions()
     mHasDSA = mGLVersion >= 4.49f;
 
     // Parallel shader compile (FSPerfParallelShaderCompile). Loaded outside the
+    // version-ordered loader below, which returns early on older contexts.
+#if LL_GL_FUNC_POINTER
+    fs_glMaxShaderCompilerThreads = nullptr;
+    if (mGLExtensions.contains("GL_KHR_parallel_shader_compile"))
+    {
+        fs_glMaxShaderCompilerThreads = (PFNGLMAXSHADERCOMPILERTHREADSKHRPROC)LL_GET_PROC_ADDRESS("glMaxShaderCompilerThreadsKHR");
+    }
+    if (!fs_glMaxShaderCompilerThreads && mGLExtensions.contains("GL_ARB_parallel_shader_compile"))
+    {
+        fs_glMaxShaderCompilerThreads = (PFNGLMAXSHADERCOMPILERTHREADSKHRPROC)LL_GET_PROC_ADDRESS("glMaxShaderCompilerThreadsARB");
+    }
+    mHasParallelShaderCompile = fs_glMaxShaderCompilerThreads != nullptr;
+#endif
+    LL_INFOS("RenderInit") << "Parallel shader compile available: " << mHasParallelShaderCompile << LL_ENDL;
 
     // Representative fragment test for occlusion queries (FSPerfRepresentativeFragmentTest):
 

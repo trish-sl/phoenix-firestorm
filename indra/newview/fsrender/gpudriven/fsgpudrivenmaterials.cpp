@@ -4,6 +4,16 @@
 #include "fsrender/gpudriven/fsgpudrivenlegacy.h"
 #include "fsrender/gpudriven/fsgpudrivenpbr.h"
 #include "fsrender/geometry/fsskinpalettebuffer.h"
+// After a shader load (fsGDDPrepareInputs): every built program's inputs found now, not at its first draw
+void fsGDDMaterialsPrepareInputs()
+{
+        if (sPrograms[index].isComplete() && !sInputsReady[index])
+        {
+            bind_program(index);
+        }
+    }
+}
+
         if (params.mTextureMatrix)
         {
             gGL.getTexUnit(0)->activate();

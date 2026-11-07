@@ -255,6 +255,39 @@ void add_bicubic(LLGLSLShader* shader)
 void add_soft_particles(LLGLSLShader* shader)
 
 // FSRenderAlphaVBOIT (fsvboit.cpp): every program that gets FS_WBOIT gets FS_VBOIT and the transmittance
+
+// Programs the deferred load can do without in some way, submitted to its parallel compile batch with the others:
+// what to do with each once it is known whether it built (fsFinishOptionalPrograms), false when the load failed for
+// it. One at a time outside the batch, as they were built, each held up the submission of the rest for its compile.
+typedef std::function<bool(bool)> fs_optional_done_t;
+static std::vector<std::pair<LLGLSLShader*, fs_optional_done_t>> sFSOptionalPrograms;
+
+static bool fs_create_optional(LLShaderMgr& mgr, LLGLSLShader& shader, const fs_optional_done_t& done)
+{
+    const bool built = mgr.fsCreateOptional(&shader);
+    if (built && shader.fsIsPending())
+    {
+        sFSOptionalPrograms.emplace_back(&shader, done);
+        return true;
+    }
+    return done(built);
+}
+
+bool fsFinishOptionalPrograms(LLShaderMgr& mgr, bool success)
+{
+    std::vector<std::pair<LLGLSLShader*, fs_optional_done_t>> optional;
+    optional.swap(sFSOptionalPrograms);
+    for (const auto& entry : optional)
+    {
+        success = entry.second(mgr.fsFinishOptional(entry.first)) && success;
+    }
+    if (sFSVBOITSplatReady && !FSVBOIT::finishSplatPrograms())
+    {
+        sFSVBOITSplatReady = false;
+        gFSAlphaVBOITShaders = false;
+    }
+    return success;
+}
 void add_fs_vboit(LLGLSLShader& shader)
 
 // FS_HAIR goes on the rigged world alpha shaders, and the static shader keeps it too (make_rigged_variant copies
@@ -592,6 +625,7 @@ bool fsBeginDeferredShaders(bool use_sun_shadow)
         (gGLManager.mGLSLVersionMajor > 3 || (gGLManager.mGLSLVersionMajor == 3 && gGLManager.mGLSLVersionMinor >= 30));
     gFSAlphaWBOITShaders = false;
     gFSAlphaHybridOITShaders = use_wboit;
+    sFSOptionalPrograms.clear();
     // Coloured shadows, sun shadows only
     const bool use_colored_shadow = use_sun_shadow && gSavedSettings.getBOOL("FSRenderColoredShadows");
     gFSColoredShadowShaders = false;
@@ -664,13 +698,24 @@ void fsUnloadDeferredPrograms()
     fsUnloadShadowSinglePassShaders();
 }
 
+// FSRenderLocalLightShadows: when a local light program fails with the shadow map lookup, it is built again without
+// it, and its lights stay unshadowed instead of the deferred shaders failing.
 bool fs_create_light_program(LLShaderMgr& mgr, LLGLSLShader& shader)
 {
     if (!shader.mDefines.count("FS_POINT_SHADOW_MAP"))
     {
         return shader.createShader();
     }
+    return fs_create_optional(mgr, shader, [&shader](bool built)
     {
+        if (!built)
+        {
+            LL_WARNS("Shader") << shader.mName << " failed with the local light shadow maps, built without them" << LL_ENDL;
+            fs_remove_local_light_shadows(shader);
+            return shader.createShader(); // not optional this time
+        }
+        return true;
+    });
 }
 
 void fsLoadBatchedPointLights(LLViewerShaderMgr& mgr, bool success)
@@ -697,7 +742,19 @@ void fsLoadBatchedPointLights(LLViewerShaderMgr& mgr, bool success)
         add_common_permutations(&gFSBatchedPointLightProgram);
         fs_add_skin_lighting(gFSBatchedPointLightProgram, false);
 
+        fs_create_optional(mgr, gFSBatchedPointLightProgram, [](bool built)
         {
+            if (built)
+            {
+                FSPointLightBatch::setupProgram(gFSBatchedPointLightProgram); // needs the linked program
+            }
+            else
+            {
+                LL_WARNS("Shader") << "Batched point light shader failed, using per-light drawing" << LL_ENDL;
+                gFSBatchedPointLightProgram.unload();
+            }
+            return true;
+        });
     }
 }
 
@@ -725,7 +782,23 @@ void fsLoadClusteredLights(LLViewerShaderMgr& mgr, bool success)
         fs_add_skin_lighting(gFSClusteredLightProgram, false);
         fs_add_local_light_shadows(gFSClusteredLightProgram); // the local light shadow maps
 
+        fs_create_optional(mgr, gFSClusteredLightProgram, [&mgr](bool built)
         {
+            if (!built && gFSClusteredLightProgram.mDefines.count("FS_POINT_SHADOW_MAP"))
+            {
+                // as fs_create_light_program, but still optional
+                LL_WARNS("Shader") << "Clustered light shader failed with the local light shadow maps, built without them" << LL_ENDL;
+                fs_remove_local_light_shadows(gFSClusteredLightProgram);
+                mgr.fsCreateOptional(&gFSClusteredLightProgram);
+                built = mgr.fsFinishOptional(&gFSClusteredLightProgram);
+            }
+            if (!built)
+            {
+                LL_WARNS("Shader") << "Clustered light shader failed, using the stock point light passes" << LL_ENDL;
+                gFSClusteredLightProgram.unload();
+            }
+            return true;
+        });
     }
 }
 
@@ -752,7 +825,19 @@ void fsLoadBatchedSpotLights(LLViewerShaderMgr& mgr, bool success)
         add_common_permutations(&gFSBatchedSpotLightProgram);
         fs_add_skin_lighting(gFSBatchedSpotLightProgram, false);
 
+        fs_create_optional(mgr, gFSBatchedSpotLightProgram, [](bool built)
         {
+            if (built)
+            {
+                FSSpotLightBatch::setupProgram(gFSBatchedSpotLightProgram); // needs the linked program
+            }
+            else
+            {
+                LL_WARNS("Shader") << "Batched spotlight shader failed, using per-light drawing" << LL_ENDL;
+                gFSBatchedSpotLightProgram.unload();
+            }
+            return true;
+        });
     }
 }
 
@@ -1204,6 +1289,8 @@ void fsLoadSSRAndOnDemandPrograms(LLViewerShaderMgr& mgr, bool success)
             gHiZReduceProgram.mShaderLevel = mgr.mShaderLevel[LLViewerShaderMgr::SHADER_INTERFACE];
 
     // Optional programs, built on first use
+        FSTiledSoften::loadShaders(); // built from the soften program (FSPerfTiledSoftenLight)
+        FSTiledSoften::submitPrograms(); // with this load's programs, or else on first use
 }
 
 // ---- updateShaderUniforms ----
@@ -1240,6 +1327,22 @@ void fsUpdateShaderUniforms(LLGLSLShader* shader)
 // Exponential height fog (FSRenderHeightFog, fsHeightFogF.glsl). Every value is a
 
 // Setting values the shared shader objects read as uniforms rather than global
+// defines, so that changing one does not change every program's binary cache key. Called from
+// updateShaderUniforms, which reaches the listed programs and their rigged variants (materials,
+// PBR terrain) on the first bind of each frame, and from LLPipeline::bindDeferredShader for the
+// deferred light and soften programs, which are not listed. Programs without a uniform have no
+// location for it, which makes its upload a no-op; uniform1f skips unchanged values.
+// The values are rounded as the defines' text was (%.1f and %.2f), so rendering is unchanged.
+// static
+void LLViewerShaderMgr::uploadValueUniforms(LLGLSLShader& shader)
+{
+    static LLCachedControl<F32> specular_exponent(gSavedSettings, "RenderSpecularExponent", 368.f);
+    static LLCachedControl<F32> triplanar_factor(gSavedSettings, "RenderTerrainPBRTriplanarBlendFactor", 8.f);
+    static LLStaticHashedString sSpecularExponent("specular_exponent");
+    static LLStaticHashedString sTriplanarFactor("terrain_triplanar_blend_factor");
+
+    shader.uniform1f(sSpecularExponent, (F32)ll_round((F32)specular_exponent * 10.f) / 10.f);
+    shader.uniform1f(sTriplanarFactor, (F32)ll_round((F32)triplanar_factor * 100.f) / 100.f);
 
 // The shadow, GPU-driven and other programs outside mShaderList only take the value
 
@@ -1324,6 +1427,7 @@ bool fs_no_discard_program_failed(LLGLSLShader* shader, bool no_discard)
             return false;
 }
 
+
     // Programs built after a load (the tiled sun light's, at their first use) into the binary cache's index, so the
     // next launch loads them instead of compiling them (LLShaderMgr::fsPersistCacheIndexIfDirty). A second viewer
     // leaves the index alone, as setShaders does.
@@ -1340,3 +1444,10 @@ bool fs_no_discard_program_failed(LLGLSLShader* shader, bool no_discard)
     LLTrace::BlockTimerStatHandle FTM_FS_SHADER_CACHE_INDEX("FS Shader Cache Index");
     FSFrameHooks::Registration sCacheIndexHook(FSFramePoint::AfterPresent, 1000, "FS Shader Cache Index",
                                                FTM_FS_SHADER_CACHE_INDEX, &persist_cache_index, &cache_index_dirty);
+void fsAfterShaderLoad(bool loaded)
+{
+    // Binding applies LLEnvironment's uniforms, and initWindow's load runs before LLEnvironment exists:
+    {
+        fsGDDPrepareInputs();
+    }
+}

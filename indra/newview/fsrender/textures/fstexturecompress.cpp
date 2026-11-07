@@ -24,6 +24,27 @@
 
 #include "fsrender/core/fsgpu.h"
 #include "llviewertexture.h"
+    // The whole source of a mode's encoder, empty when the file can't be read
+    std::string program_source(U32 mode)
+    {
+            return body;
+        }
+        std::string source = "#version 430 core\n";
+        source += llformat("#define FS_BC_ALPHA %u\n#define FS_BC_RG %u\n#define FS_BC_BC7 %u\n", mode == MODE_BC3 ? 1u : 0u,
+                           mode == MODE_BC5 ? 1u : 0u, mode == MODE_BC7 ? 1u : 0u);
+        return source + body;
+    }
+
+        for (U32 i = 0; setting() && i < MODE_COUNT; ++i)
+        {
+            const std::string source = program_source(i);
+            if (!source.empty())
+            {
+                FSShaderUtil::submitComputeProgram(source, "FSRenderTextureCompress", MODE_NAMES[i]);
+            }
+        }
+            const std::string source = program_source(i);
+            if (source.empty())
             FSComputePass pass(prog.mProgram);
             pass.texture(SOURCE_UNIT, img->getTexName());
             glUniform1i(prog.mSRGB, srgb ? 1 : 0);
