@@ -10,3 +10,6 @@
  * $/LicenseInfo$
  */
 
+    // Counts the trail map's draws (near or far): a consumer that bakes from it (the deep snow nodes) bakes again when it changes
+    U32 drawSerial() const { return mDrawSerial; }
+    U32 mDrawSerial = 0; // see drawSerial()

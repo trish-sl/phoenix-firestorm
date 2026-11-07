@@ -92,6 +92,13 @@ void pbrPunctual(vec3 diffuseColor, vec3 specularColor,
                     out vec3 diff,
                     out vec3 spec);
 
+// <FS:Trish> FSRenderPhysicalLights (deferredUtil.glsl)
+#ifdef FS_PHYSICAL_LIGHTS
+void fsPbrPunctualSphere(vec3 diffuseColor, vec3 specularColor, float perceptualRoughness, float metallic,
+                    vec3 n, vec3 v, vec3 lv, float light_radius, out float nl, out vec3 diff, out vec3 spec);
+#endif
+// </FS:Trish>
+
 GBufferInfo getGBuffer(vec2 screenpos);
 
 void main()
@@ -174,6 +181,12 @@ void main()
 
             if (dot(n.xyz, lv) > 0.0)
             {
+                // <FS:Trish> A sphere light's highlight (FSRenderPhysicalLights), see fsPbrPunctualSphere in deferredUtil.glsl;
+                // from the projector origin, as the lobes are
+#ifdef FS_PHYSICAL_LIGHTS
+                fsPbrPunctualSphere(diffuseColor, specularColor, perceptualRoughness, metallic, n.xyz, v, proj_origin - pos.xyz, size, nl, diffPunc, specPunc);
+#else
+                // </FS:Trish>
                 pbrPunctual(diffuseColor, specularColor, perceptualRoughness, metallic, n.xyz, v, lv, nl, diffPunc, specPunc);
 #endif // <FS:Trish/> FS_PHYSICAL_LIGHTS
 

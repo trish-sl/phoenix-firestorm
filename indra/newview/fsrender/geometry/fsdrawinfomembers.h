@@ -31,3 +31,7 @@
 
 public:
     // Set by LLVolumeGeometryManager::registerFace when every face in this batch has a
+    // the index it went to there, so later cascades add their bit to that entry instead of a duplicate
+    U32 mFSShadowSPStamp = 0;
+    U32 mFSShadowSPIndex = 0;
+    const void* mFSShadowSPList = nullptr;

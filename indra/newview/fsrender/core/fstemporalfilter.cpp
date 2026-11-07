@@ -22,3 +22,9 @@
  * $/LicenseInfo$
  */
 
+    // FSRenderTemporalFilter off: the history targets go (they stayed allocated until the next buffer release)
+    if (!enabled())
+    {
+        release();
+        return false;
+    }

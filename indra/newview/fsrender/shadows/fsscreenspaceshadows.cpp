@@ -62,6 +62,11 @@
         // the filter samples it; the next frame's trace stores into it again
         pass.end(FSGPU::IMAGE_WRITE, FSGPU::SAMPLED_READ | FSGPU::IMAGE_WRITE);
             if (sImage.isAllocated() || sDist.isAllocated())
+            sTemporal.release();    // and the history's
         GLuint visibility = sImage.name();
+        else if (temporal_weight <= 0.f)
+        {
+            sTemporal.release();
+        }
                     gGL.getTexUnit(dist_channel)->bindManual(LLTexUnit::TT_TEXTURE, sDist.name());
             fsDrawScreenTriangle(screen_triangle);

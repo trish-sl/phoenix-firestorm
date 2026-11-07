@@ -869,6 +869,16 @@ bool LLPipeline::fsRenderSpotShadowSplit(U32 slot, LLDrawable* light, const glm:
     {
         ++sFSSpotStats.mLightMoved;
     }
+    if (!split || !mFSSpotCacheInUse || gCubeSnapshot || gFrameTimeSeconds < state.mSplitRetryTime ||
+        fs_light_moved ||
+        !target.getDepth() || !width || !height)
+    {
+        if (!gCubeSnapshot)
+        {   // the whole render below replaces whatever was drawn over the static part, and its
+            // fsSpotShadowRecord clears the change notes the kept static part was checked against
+            state.mHasDynamic = false;
+            state.mStaticCached = false;
+            state.mDynamicFrame = mShadowFrame; // FSRenderProjectorShadowAvatarInterval: the whole render draws them
             if (!split && cache.getDepth())
             {
                 fsReleaseSpotStatic(slot);
@@ -947,8 +957,12 @@ bool LLPipeline::fsRenderSpotShadowSplit(U32 slot, LLDrawable* light, const glm:
     // the dynamic casters over the static depth
     mFSShadowParts = FS_SHADOW_PARTS_DYNAMIC;
     fsBeginSpotAvatarPass(light, shadow_cam, proj, height); // FSPerfProjectorShadowAvatarCull
+    renderShadow(view, proj, shadow_cam, result, false);
+    fsEndSpotAvatarPass();
     mFSShadowParts = FS_SHADOW_PARTS_ALL;
     state.mDynamicFrame = mShadowFrame; // FSRenderProjectorShadowAvatarInterval
+    state.mHasDynamic = result.getVisibleGroupsSize() || result.getVisibleBridgeSize() || result.getVisibleListSize();
+    // fs_log_spot_shadow_stats
 
     RenderSpotLight = nullptr;
     target.flush();

@@ -25994,6 +25994,17 @@ Change of this parameter will affect the layout of buttons in notification toast
     </map>
     <!-- <FS:Zi> Do not allow "Restore To Last Position" for no-copy items -->
     <key>AllowNoCopyRezRestoreToWorld</key>
+    <key>FSPerfDeepSnowNodeRate</key>
+      <map>
+      <key>Comment</key>
+      <string>Deep snow: how many times a second the deep snow's shape is worked out again from the snow cover while nothing else changed (0 to 60, 0 every frame as before). It is still worked out again at once when you move far enough to shift it, when footprints or tracks change, or when the roof map is redrawn. Between those, only snow building up or melting (a few millimetres a second) shows up to a tenth of a second late at 10. Cost saved: most of the "deep snow nodes" GPU pass, about 0.3 to 0.4 ms a frame at 60 frames a second.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>10</real>
+      </map>
     <key>FSGroupChatCloseGracePeriod</key>
     <map>
       <key>Comment</key>
@@ -26456,6 +26467,127 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>0.1</real>
     </map>
+    <key>FSPerfShadowMergedBatches</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. Draw the opaque shadow casters of every shadow pass (sun cascades, projectors, reflection probes) from one list sorted by vertex buffer, sending neighbouring batches of the same object group as one draw call. Shadows are the same; only the number of draw calls changes.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSPerfShadowBatchStats</key>
+    <map>
+      <key>Comment</key>
+      <string>Debug. Every 10 seconds, write to the log how many opaque shadow batches were drawn in how many draw calls, and how often the far sun cascade static cache was reused or re-rendered. Works with the options on or off, to compare.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSPerfShadowStaticCache</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. Keep the shadows of static objects and terrain in the two far sun shadow maps in a cache, and only draw avatars, attachments, moving objects, rigged and alpha masked surfaces, trees and grass into them each update. The cache is redrawn when the camera moves the cascade by a shadow map texel, the sun moves (see FSPerfShadowStaticCacheSunAngle), or objects are added, removed, moved or change detail there. Needs FSRenderShadowTexelSnap; does nothing without it. Uses one extra depth buffer per far cascade.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSPerfShadowCachePartial</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSPerfShadowStaticCache, an object added, removed or rebuilt (a detail level switch) inside a far shadow map no longer makes the whole map draw again: only the area it covers is cleared and drawn again. Changes covering more than a quarter of the map still draw it in full. Shadows look the same. FSPerfShadowBatchStats logs how often.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSPerfShadowCacheScroll</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSPerfShadowStaticCache, when a far shadow map only slid across the world by whole texels (walking, flying, driving), its cached part is copied in shifted and only the strip it uncovered is drawn, instead of drawing the whole map again (Acton, CSM Scrolling, SIGGRAPH 2012 Advances). With FSPerfShadowStaticCacheStable the map then moves just far enough to keep fitting, so the strips stay thin. Shadows look the same. FSPerfShadowBatchStats logs how often it scrolled.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSPerfShadowStaticCacheGLTF</key>
+    <map>
+      <key>Comment</key>
+      <string>With FSPerfShadowStaticCache, objects with opaque PBR (GLTF) materials that don't move are kept in the far sun shadow cache like other static objects, instead of being drawn into the two far shadow maps at every update. Shadows look the same. Saves GPU and CPU time in scenes with many PBR objects. Off: they are drawn at every update, as before.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSPerfShadowStaticCacheStable</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSPerfShadowStaticCache, let the far shadow cache be reused in a busy view: a far shadow map keeps its place on the world texel grid while its part of the view still fits inside it (instead of following every small change of the shadow split distances), and rebuilds of objects that move no vertex (colour, texture and material changes, textures loading) no longer throw the cache away. Shadows look the same. FSPerfShadowBatchStats logs how often the cache is reused, and why it is re-rendered.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSPerfShadowStaticCacheFilter</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSPerfShadowStaticCache, ignore static geometry changes that can't change the cached far shadows: a moving object's spatial bridge entering or leaving a static octree group (its geometry is drawn with the dynamic casters), the re-batching of a group after objects joined or left it (those are noted on their own; ignored with FSPerfShadowStaticCacheStable), and groups smaller than the cascade's smallest caster (also when FSRenderMovingShadowCache is off). Shadows look the same.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSPerfShadowStaticCacheDemote</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSPerfShadowStaticCache, an object that keeps throwing the far shadow cache away (3 times in 10 seconds while the camera is still, from a minute after arriving in a region), or that spins (target omega) or is flexible, is made active as moving objects are: it is then drawn with the dynamic casters every update and no longer invalidates the cache. Once it has been still for a minute (doubling each time it is demoted again, up to 16 minutes) it is made static again. Turning this off makes the demoted objects static again. FSPerfShadowBatchStats logs demotions.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSPerfSpotShadowSplit</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. Needs FSPerfSpotShadowCache. A projector with avatars or moving objects in its cone keeps the depth of its static objects and terrain, under the same rules FSPerfSpotShadowCache keeps a whole map by, and each frame only culls and draws the avatars, attachments, animesh, moving objects, trees and grass over a copy of it. Uses one extra depth buffer per shadowed projector. Translucent casters on avatars stay grey in coloured projector shadows.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSPerfShadowStaticCacheSunAngle</key>
+    <map>
+      <key>Comment</key>
+      <string>With FSPerfShadowStaticCache, the far sun shadow maps follow the sun in steps of this many degrees, so a slowly moving sun doesn't redraw the cache every frame. 0 follows every movement. Up to 2.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>0.1</real>
+    </map>
     <key>FSPerfTextureThreadUploadRate</key>
     <map>
       <key>Comment</key>
@@ -26554,6 +26686,17 @@ Change of this parameter will affect the layout of buttons in notification toast
       <string>F32</string>
       <key>Value</key>
       <real>1.0</real>
+    </map>
+    <key>FSRenderPhysicalLights</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. Physically based local lights: point lights and spotlights fall off with the inverse square of the distance (bright and tight near the light, a natural fade) with a smooth cut-off at the light's radius, instead of Second Life's curve, scaled to match it at half the radius; and their highlights on shiny surfaces come from a small sphere instead of a point (Karis, Real Shading in Unreal Engine 4, SIGGRAPH 2013). Builds were lit with the stock curve, so rooms look brighter near lamps and darker at the edges. Changing it rebuilds the shaders.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
     </map>
     <key>FSPerfShadowSinglePassAlpha</key>
     <map>

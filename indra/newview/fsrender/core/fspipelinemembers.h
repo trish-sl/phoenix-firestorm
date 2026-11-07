@@ -116,6 +116,66 @@ public:
     std::vector<LLVector4a> mShadowReceiverBounds;  // per group: object bounds center, size, extents min, max
     bool mUseShadowReceiverBounds = false;
     // FSPerfShadowMergedBatches: the untextured opaque shadow batches of every pass type in one
+    // list, sorted by model matrix and vertex buffer, contiguous index ranges drawn with one call
+    bool fsRenderShadowOpaqueBatches(const U32* types, U32 type_count);
+    void fsCountShadowDraws(U32 batches, U32 draws);
+    // their own, copied into the cascade each update, with only the dynamic casters drawn on top
+    enum EFSShadowCasterFilter { FS_SHADOW_ALL = 0, FS_SHADOW_STATIC, FS_SHADOW_DYNAMIC };
+    struct FSShadowCache
+    {
+        LLRenderTarget  mTarget;
+        glm::mat4       mClip = glm::mat4(1.f);     // projection * view the target was rendered with
+        glm::mat4       mPendingClip = glm::mat4(1.f);
+        U64             mHash = 0;                  // static draw list it holds
+        U32             mTex = 0;                   // cascade depth texture it was rendered for
+        bool            mValid = false;
+        bool            mMatch = false;             // this update's projection matches the cached one
+        glm::mat4       mPrevPendingClip = glm::mat4(1.f);  // the last update's
+        bool            mStill = false;             // this update's projection matches the last update's
+        LLVector3       mLight;                     // light direction the cascade is built with
+        bool            mLightSet = false;
+        F32             mDepthNear = 0.f;           // world anchored, snapped light space depth range
+        F32             mDepthFar = 0.f;
+        bool            mDepthSet = false;
+        // FSPerfShadowStaticCacheStable: where the map window is on the world anchored texel grid, in texels
+        F64             mWindowX = 0.0;
+        F64             mWindowY = 0.0;
+        F32             mWindowTexelX = 0.f;        // texel size it was placed with
+        F32             mWindowTexelY = 0.f;
+        bool            mWindowSet = false;
+        // FSPerfShadowBatchStats: why the target can't be reused (miss reasons)
+        U32             mChanges = 0;               // projection steps since the target was stored
+        U32             mInvalidReason = 0;         // what dropped it, while not valid
+        U64             mItems = 0;                 // index count of the static casters it holds
+        // FSPerfShadowCacheScroll: the window the target was stored with, and this update's shift from it in
+        // whole texels when that is all that changed (mScroll)
+        F64             mStoredWindowX = 0.0;
+        F64             mStoredWindowY = 0.0;
+        bool            mStoredWindowSet = false;
+        bool            mScroll = false;
+        S32             mScrollX = 0;
+        S32             mScrollY = 0;
+    };
+    FSShadowCache           mFSShadowCache[2];      // sun cascades 2 and 3
+    std::vector<LLVector4a> mFSShadowDirty;         // agent space extents (min, max) of changed static geometry
+    std::vector<U8>         mFSShadowDirtyChurn;    // per extents pair: a rebuild that moved no vertex (colour, texture)
+    std::vector<const LLMatrix4*> mFSShadowStaticMatrices; // region render matrices: model matrix of static batches
+    bool                    mFSShadowDirtyAll = false;
+    bool                    mFSShadowCacheInUse = false;
+    S32                     mFSShadowCacheCascade = -1; // sun cascade being rendered with the cache, or -1
+    U32                     mFSShadowCasterFilter = FS_SHADOW_ALL;
+    void fsShadowCacheBeginFrame(bool texel_snap);
+    LLVector3 fsShadowCacheLightDir(S32 cascade, const LLVector3& light_dir);
+    void fsShadowCacheSnapDepth(S32 cascade, F32 grid_z, F32& znear, F32& zfar);
+    void fsShadowCacheSnapWindow(S32 cascade, const glm::vec3& center, F32 slice_radius, F32 texel_x, F32 texel_y,
+                                 const glm::vec3& grid_origin, F32& left, F32& bottom);
+    void fsShadowCacheBeginCascade(S32 cascade, const glm::mat4& proj, const glm::mat4& view);
+    void fsShadowCacheEndCascade();
+    void fsShadowCacheRenderStatic(LLCamera& shadow_cam, const U32* types, U32 type_count);
+    bool fsIsStaticShadowBatch(const LLDrawInfo* params) const;
+    bool fsShadowPoolAllowed(U32 pool_type) const;
+    void fsReleaseShadowCache();
+    // FSPerfShadowSinglePass (fsshadowsinglepass.cpp): the sun cascades record their opaque and
     // With FSPerfShadowSinglePassAlpha the grass (FS_SHADOW_SP_GRASS) and the GLTF alpha masked casters
     // (FS_SHADOW_SP_GLTF_MASK) are recorded too.
                            FS_SHADOW_SP_MATERIAL_MASK, FS_SHADOW_SP_GRASS, FS_SHADOW_SP_GLTF_MASK,
@@ -266,6 +326,21 @@ public:
         U32                 mTex = 0;
         U32                 mFrame = 0;
         bool                mValid = false;
+        // FSPerfSpotShadowSplit: the static casters' depth kept in mFSSpotStatic
+        bool                mStaticCached = false;          // mFSSpotStatic holds this slot's static depth
+        U32                 mStaticTex = 0;                 // the slot's depth texture it was copied from
+        bool                mHasDynamic = false;            // the slot's map holds dynamic casters drawn over it
+        F32                 mSplitRetryTime = 0.f;          // static part wasn't cacheable: render whole until then
+        U32                 mDynamicFrame = 0;              // mShadowFrame its casters were last drawn (FSRenderProjectorShadowAvatarInterval)
+    bool                    fsSpotMasksUnchanged(const SpotShadowState& state) const;
+    // FSPerfSpotShadowSplit (pipeline.cpp): a projector with avatars or moving objects in view keeps its
+    // static casters' depth and only culls and draws the dynamic ones over a copy of it each frame
+    enum EFSShadowPartitions { FS_SHADOW_PARTS_ALL = 0, FS_SHADOW_PARTS_STATIC, FS_SHADOW_PARTS_DYNAMIC };
+    U32                     mFSShadowParts = FS_SHADOW_PARTS_ALL; // which partitions a shadow cull walks
+    LLRenderTarget          mFSSpotStatic[FS_MAX_SPOT_SHADOWS];
+    bool                    fsRenderSpotShadowSplit(U32 slot, LLDrawable* light, const glm::mat4& view, const glm::mat4& proj,
+                                                    LLCamera& shadow_cam, LLCullResult& result, bool light_unchanged);
+    void                    fsReleaseSpotStatic(U32 slot);
 
     // Projector shadow slots past the first two. Slots 0 and 1 keep the stock path
 

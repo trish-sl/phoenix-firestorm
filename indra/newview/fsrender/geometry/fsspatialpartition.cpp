@@ -41,17 +41,81 @@
 #include <vector>
 
 // FSPerfShadowStaticCache: report static geometry changes (agent space extents) to the
+// no_depth_change: a rebuild that moved no vertex (FSPerfShadowStaticCacheStable, see fs_group_moves_vertices)
+// who, kind: what changed, for FSPerfShadowBatchStats and FSPerfShadowStaticCacheDemote (fsshadowcacheoffenders.h)
 void fs_note_static_shadow_change(LLSpatialGroup* group, const LLVector4a* extents, bool no_depth_change,
                                   bool lod_only, const LLDrawable* who, FSShadowCacheOffenders::EKind kind)
+{
+    {
+        return;
+    }
     LLSpatialPartition* part = group->getSpatialPartition();
+    if (!part || part->isBridge() ||
+        (part->mPartitionType != LLViewerRegion::PARTITION_VOLUME && part->mPartitionType != LLViewerRegion::PARTITION_TERRAIN))
+    {
+        return;
+    }
+    // FSPerfShadowStaticCacheFilter: a moving object's spatial bridge entering or leaving a static group changes
+    // nothing that is cached: its geometry is drawn with the dynamic casters. The object itself going active or
+    // static again is still noted, as its drawable leaves or joins the group.
+    if (who && who->isSpatialBridge() && FSShadowCacheOffenders::filterEnabled())
+    {
+        FSShadowCacheOffenders::noteBridgeSkipped();
+        return;
+    }
+    FSShadowCacheOffenders::setCulprit(who, kind);
+    FSShadowCacheOffenders::clearCulprit();
+}
+
+// The drawable a group rebuild is about, read before the rebuild clears the flags: the first one whose shape,
+// detail or vertices changed, else the first one rebuilt otherwise (colour, texture), else none: the group was
+// rebuilt only because drawables joined or left it (noted on their own as they did)
 const LLDrawable* fs_group_culprit(LLSpatialGroup* group, FSShadowCacheOffenders::EKind& kind)
+{
+    const LLDrawable* recoloured = nullptr;
+    for (LLSpatialGroup::element_iter i = group->getDataBegin(); i != group->getDataEnd(); ++i)
+    {
+        const LLDrawable* drawablep = (LLDrawable*)(*i)->getDrawable();
+        if (!drawablep || drawablep->isSpatialBridge())
+        {
+            kind = FSShadowCacheOffenders::KIND_REBUILT;
+            return drawablep;
+        }
+        if (!recoloured && drawablep->isState(LLDrawable::REBUILD_ALL))
+        {
+            recoloured = drawablep;
+        }
+    }
+    kind = recoloured ? FSShadowCacheOffenders::KIND_RECOLOURED : FSShadowCacheOffenders::KIND_REGROUPED;
+    return recoloured;
 bool fs_group_lod_only(LLSpatialGroup* group)
         return false;
     }
     bool any = false;
     bool all_lod = true;
 bool fs_extents_close(const LLVector4a* before, const LLVector4a* after)
+}
+
+// FSPerfShadowStaticCacheStable: whether a rebuild of the group can move vertices, read before the rebuild
+// clears the flags. Only a drawable whose volume (shape, detail, sculpt or mesh) or vertex positions changed
+// can; colour, texture coordinate and material changes rebuild the same triangles in the same places.
+// Faces that change pass (turning alpha) are seen by the far shadow cache's draw list hash instead.
 bool fs_group_moves_vertices(LLSpatialGroup* group)
+{
+    if (!gPipeline.mFSShadowCacheInUse)
+    {
+        return true; // nobody asks
+    }
+    for (LLSpatialGroup::element_iter i = group->getDataBegin(); i != group->getDataEnd(); ++i)
+    {
+        LLDrawable* drawablep = (LLDrawable*)(*i)->getDrawable();
+        if (!drawablep || drawablep->isState(LLDrawable::REBUILD_VOLUME | LLDrawable::REBUILD_POSITION))
+        {
+            return true;
+        }
+    }
+    return false;
+}
 
 FSGroupRebuildNote::FSGroupRebuildNote(LLSpatialGroup* group) : mGroup(group)
 {
@@ -96,6 +160,7 @@ void fs_note_mesh_rebuild(LLSpatialGroup* group)
 {
     if (group->hasState(LLSpatialGroup::MESH_DIRTY))
     {
+        FSShadowCacheOffenders::EKind fs_kind = FSShadowCacheOffenders::KIND_UNKNOWN;
         const LLDrawable* fs_who = gPipeline.mFSShadowCacheInUse ? fs_group_culprit(group, fs_kind) : nullptr;
         fs_note_static_shadow_change(group, group->getObjectExtents(), !fs_group_moves_vertices(group), false, fs_who, fs_kind); // FSPerfShadowStaticCacheStable
     }

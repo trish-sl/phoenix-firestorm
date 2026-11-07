@@ -323,6 +323,7 @@ bool LLSpatialGroup::addObject(LLDrawable *drawablep)
         return false;
     }
     {
+        fs_note_static_shadow_change(this, drawablep->getSpatialExtents(), false, false, drawablep, FSShadowCacheOffenders::KIND_ADDED); // <FS:Trish/>
         drawablep->setGroup(this);
         setState(static_cast<U32>(OBJECT_DIRTY) | static_cast<U32>(GEOM_DIRTY));
         setOcclusionState(LLSpatialGroup::DISCARD_QUERY, LLSpatialGroup::STATE_MODE_ALL_CAMERAS);
@@ -460,6 +461,7 @@ bool LLSpatialGroup::removeObject(LLDrawable *drawablep, bool from_octree)
         return false;
     }
 
+    fs_note_static_shadow_change(this, drawablep->getSpatialExtents(), false, false, drawablep, FSShadowCacheOffenders::KIND_REMOVED); // <FS:Trish/> FSPerfShadowStaticCache
     unbound();
     if (mOctreeNode && !from_octree)
     {

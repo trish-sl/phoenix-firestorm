@@ -28,6 +28,11 @@
                     out vec3 spec,
                     vec3 ms_comp);
 vec3 fsPbrMultiscatterComp(vec3 specularColor, float perceptualRoughness, vec3 n, vec3 v);
+#ifdef FS_PHYSICAL_LIGHTS
+void fsPbrPunctualSphere(vec3 diffuseColor, vec3 specularColor, float perceptualRoughness, float metallic,
+                    vec3 n, vec3 v, vec3 lv, float light_radius, out float nl, out vec3 diff, out vec3 spec,
+                    vec3 ms_comp);
+#endif
 // The surface's position and normal along the agent axes, taken once per pixel (fsPointShadowMapF.glsl)
 vec3 fsPointShadowPosAgent(vec3 pos);
 vec3 fsPointShadowDirAgent(vec3 v);
@@ -42,6 +47,11 @@ vec3 fsLocalShadow(int idx, vec3 pos_agent, vec3 n_agent, vec3 shading_light)
 #endif
         // Multiple-scattering factor (FSRenderMultiscatter), the same for every light of the pixel
         vec3 fs_ms_comp = fsPbrMultiscatterComp(specularColor, perceptualRoughness, n, v);
+#ifdef FS_PHYSICAL_LIGHTS
+                // A sphere light's highlight (FSRenderPhysicalLights), see fsPbrPunctualSphere in deferredUtil.glsl
+                fsPbrPunctualSphere(diffuseColor, specularColor, perceptualRoughness, metallic, n.xyz, v, light.xyz - pos, lightSize, nl, diff, specPunc, fs_ms_comp);
+#else
                 pbrPunctual(diffuseColor, specularColor, perceptualRoughness, metallic, n.xyz, v, lv, nl, diff, specPunc, fs_ms_comp);
+#endif
                 intensity *= fsLocalShadow(idx, fs_pos_agent, fs_n_agent, light.xyz);
                     final_color += clampRadiance(col) * fsLocalShadow(idx, fs_pos_agent, fs_n_agent, light.xyz);

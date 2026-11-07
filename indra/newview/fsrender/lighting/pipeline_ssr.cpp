@@ -351,13 +351,29 @@ static void fs_filter_ssr_dual(LLRenderTarget& ssr, std::vector<LLRenderTarget>&
 }
 
 {
+    if (!RenderScreenSpaceReflections || !sReflectionProbesEnabled)
+    {
+        sFSSSRTemporal.release();
+        return;
+    }
 
     // Changed from GCP: FSRenderTemporalFilter: level 0 blended with its reprojected history before the blurred levels are
+        {
+            sFSSSRTemporal.release();
+        }
 }
 
 void LLPipeline::filterSSRBuffer()
 {
     // Changed from GCP: Turned off: its temporal history goes too (two RGBA16F + R32F targets at the SSR size)
+    //if (!RenderScreenSpaceReflections || gCubeSnapshot) return;
+    //if (!sReflectionProbesEnabled) return;
+    if (!RenderScreenSpaceReflections || !sReflectionProbesEnabled)
+    {
+        sFSSSRTemporal.release();
+        return;
+    }
+    if (gCubeSnapshot) return;
     if (!mSSRBuffer.isComplete()) return;
     if (!gGaussianProgram.isComplete()) return;
 

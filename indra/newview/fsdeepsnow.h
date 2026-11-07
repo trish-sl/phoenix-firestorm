@@ -10,3 +10,11 @@
  * $/LicenseInfo$
  */
 
+    // FSPerfDeepSnowNodeRate: what the last bake was placed by (all bytes set: compared whole), and when it ran
+    struct NodeKey
+    {
+        F32 mGeom[16] {};
+        U32 mSerial[4] {};
+    };
+    NodeKey mNodesKey;
+    F64 mNodesBaked = 0.0;

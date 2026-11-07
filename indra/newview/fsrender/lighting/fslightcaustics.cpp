@@ -40,3 +40,7 @@
         // the resolve samples the splats; the next frame's splat adds into them again
         FSGPU::barrier(FSGPU::IMAGE_WRITE, FSGPU::SAMPLED_READ | FSGPU::IMAGE_WRITE);
                 gGL.getTexUnit(unit + i)->bindManual(LLTexUnit::TT_TEXTURE, sImages[i].name());
+        else if (weight <= 0.f)
+        {
+            sTemporal.release(); // not filtered: its history goes
+        }

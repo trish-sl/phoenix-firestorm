@@ -54,6 +54,64 @@ LLGLSLShader gFSShadowSPSkinnedGLTFAlphaMaskProgram;
         gFSShadowSPGLTFAlphaMaskProgram.unload();
         gFSShadowSPSkinnedGLTFAlphaMaskProgram.unload();
     }
+namespace
+{
+    // Which sun shadow update records now: a batch stamped with it is already in a list (LLDrawInfo::mFSShadowSPStamp)
+    U32 sFSShadowSPStamp = 0;
+
+    // A recorded batch with the keys the draw order sorts on, copied out of its LLDrawInfo once, so sorting
+    // doesn't chase a pointer per comparison
+    struct SortItem
+    {
+        U32 mMask;
+        uintptr_t mKeys[5];     // avatar, skin, texture (each 0 where they don't count), model matrix, buffer
+        U32 mOffset;
+        U32 mCountInv;          // ~count: longer first
+        LLPipeline::FSShadowSPEntry mEntry;
+
+        bool operator<(const SortItem& other) const
+        {
+            if (mMask != other.mMask)
+            {
+                return mMask < other.mMask;
+            }
+            for (U32 i = 0; i < 5; ++i)
+            {
+                if (mKeys[i] != other.mKeys[i])
+                {
+                    return mKeys[i] < other.mKeys[i];
+                }
+            }
+            if (mOffset != other.mOffset)
+            {
+                return mOffset < other.mOffset;
+            }
+            return mCountInv < other.mCountInv;
+        }
+    };
+    std::vector<SortItem> sFSShadowSPSort;  // main thread, reused
+
+    // Adds a cascade's bit to the batch's entry in list, or a new entry the first time this update
+    void record_entry(std::vector<LLPipeline::FSShadowSPEntry>& list, LLDrawInfo* params, U32 bit)
+    {
+        if (params->mFSShadowSPStamp == sFSShadowSPStamp && params->mFSShadowSPList == &list &&
+            params->mFSShadowSPIndex < list.size() && list[params->mFSShadowSPIndex].mParams == params)
+        {
+            list[params->mFSShadowSPIndex].mMask |= bit;
+            return;
+        }
+        params->mFSShadowSPStamp = sFSShadowSPStamp;
+        params->mFSShadowSPList = &list;
+        params->mFSShadowSPIndex = (U32)list.size();
+        list.push_back({ params, bit });
+    }
+}
+
+    // a new stamp, so nothing recorded by an earlier update counts as in a list (0 is never one)
+    if (++sFSShadowSPStamp == 0)
+    {
+        sFSShadowSPStamp = 1;
+    }
     static const U32 grass[] = { LLRenderPass::PASS_GRASS };
     static const U32 gltf_mask[] = { LLRenderPass::PASS_GLTF_PBR_ALPHA_MASK };
             case FS_SHADOW_SP_GRASS:            types = grass;           type_count = LL_ARRAY_SIZE(grass);           break;
@@ -67,10 +125,17 @@ LLGLSLShader gFSShadowSPSkinnedGLTFAlphaMaskProgram;
             return false;
         }
     }
+    // the map from the cache) or dynamic, the same split fsRenderShadowOpaqueBatches makes; the opaque GLTF
+    // ones too with FSPerfShadowStaticCacheGLTF (fsRenderShadowGLTFOpaque)
+    static LLCachedControl<bool> cache_gltf(gSavedSettings, "FSPerfShadowStaticCacheGLTF", true);
+    const bool cache_split = kind == FS_SHADOW_SP_OPAQUE || (kind == FS_SHADOW_SP_GLTF && cache_gltf);
+    const U32 filter = (cache_split && !rigged) ? mFSShadowCasterFilter : (U32)FS_SHADOW_ALL;
             if (rigged && fsShadowSkipsAvatar(params->mAvatar)) // FSRenderAvatarShadowCascades
             {
                 continue;
             }
+                record_entry(*double_sided, params, bit);
+            record_entry(list, params, bit);
     // for the stats line: cascade batches (one per cascade bit, as the per cascade passes would draw them) of the
     // rigged kinds, and of the alpha tested kinds with grass and GLTF alpha masked apart
     U32 rigged_batches = 0;
@@ -89,9 +154,23 @@ LLGLSLShader gFSShadowSPSkinnedGLTFAlphaMaskProgram;
                 grass_batches += kind == FS_SHADOW_SP_GRASS ? cascade_batches : 0;
                 gltf_mask_batches += kind == FS_SHADOW_SP_GLTF_MASK ? cascade_batches : 0;
             }
+            std::vector<SortItem>& items = sFSShadowSPSort;
+            items.resize(list.size());
+                const LLDrawInfo* params = list[i].mParams;
+                SortItem& item = items[i];
+                item.mMask = list[i].mMask;
+                item.mKeys[0] = rigged ? (uintptr_t)params->mAvatar.get() : 0;
+                item.mKeys[1] = rigged ? (uintptr_t)params->mSkinInfo.get() : 0;
                 // GLTF alpha masked: the material, whose bind sets the texture, transform and cutoff
                 item.mKeys[2] = opaque ? 0 : kind == FS_SHADOW_SP_GLTF_MASK ? (uintptr_t)params->mGLTFMaterial.get() :
                                 (uintptr_t)params->mTexture.get();
+                item.mKeys[3] = (uintptr_t)params->mModelMatrix;
+                item.mKeys[4] = (uintptr_t)params->mVertexBuffer.get();
+                item.mOffset = params->mOffset;
+                item.mCountInv = ~params->mCount;
+                item.mEntry = list[i];
+            }
+            }
 
     gGL.matrixMode(LLRender::MM_PROJECTION);
     gGL.pushMatrix();
