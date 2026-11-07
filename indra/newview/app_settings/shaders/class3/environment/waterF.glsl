@@ -140,6 +140,9 @@ vec4 fsWaterFoamDetail(vec2 view_offset, float cover, vec2 flow, float footprint
 #endif
 // </FS:Trish>
 
+#ifdef FS_WATER_GLINTS
+float fsWaterGlint(vec3 pos, vec3 n, vec3 up, vec3 v, vec3 l, vec2 view_offset);
+#endif
 
 void generateWaveNormals(out vec3 wave1, out vec3 wave2, out vec3 wave3)
 {
@@ -410,7 +413,11 @@ void main()
     fade = min(1, fade);
     color = mix(fb.rgb, color, fade);
 
-    float spec = min(max(max(punctual.r, punctual.g), punctual.b), 0);
+#ifdef FS_WATER_GLINTS
+    // Sun glints (fsWaterGlintF.glsl), added to the regular sun highlight above, lit and
+    // shadowed like it
+    color += fsWaterGlint(pos.xyz, wavef, up, v, normalize(light_dir), view.xy) * sunlit_linear * shadow * atten * fade;
+#endif
 
     // Shoreline foam on top of everything else (fsWaterFoamF.glsl): rough and white, so it
     // takes diffuse sun and sky light and hides the refraction and reflection beneath it

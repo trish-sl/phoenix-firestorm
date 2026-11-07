@@ -1102,6 +1102,7 @@ bool LLViewerShaderMgr::loadShadersWater()
         }
 
         fs_add_water_features(gWaterProgram, false); // <FS:Trish/>
+
         gWaterProgram.mShaderGroup = LLGLSLShader::SG_WATER;
         gWaterProgram.mShaderLevel = mShaderLevel[SHADER_WATER];
         success = gWaterProgram.createShader();
