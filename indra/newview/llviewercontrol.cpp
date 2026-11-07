@@ -1610,6 +1610,16 @@ void settings_setup_listeners()
     setting_setup_signal_listener(gSavedSettings, "SDL2IMEEnabled", handleSDL2IMEEnabledChanged);
 #endif
     // </FS:Zi>
+
+    // <FS:Trish> FSPasteNoCopyAsLink asks every time if off
+    setting_setup_signal_listener(gSavedSettings, "FSPasteNoCopyAsLink", [](const LLSD& newvalue)
+    {
+        if (!newvalue.asBoolean())
+        {
+            LLNotifications::instance().setIgnored("FSPasteNoCopyAsLinkPrompt", false);
+        }
+    });
+    // </FS:Trish>
 }
 
 #if TEST_CACHED_CONTROL
@@ -1649,4 +1659,3 @@ void test_cached_control()
 //There's no LLSD comparsion for LLCC yet. TEST_LLCC(LLSD, test_llsd);
 }
 #endif // TEST_CACHED_CONTROL
-
