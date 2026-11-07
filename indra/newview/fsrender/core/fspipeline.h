@@ -2,6 +2,11 @@
  * @file fspipeline.h
  * @brief Firestorm's steps in pipeline.cpp's set up and tear down: the render pass block timers, camera
  * motion, supersampling, and the release of the fork's targets and modules. Moved from pipeline.cpp.
+ *
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * Phoenix Firestorm Viewer Source Code
+ * Copyright (C) 2026, The Phoenix Firestorm Project, Inc.
+ *
  * Second Life Viewer Source Code
  * Copyright (C) 2010, Linden Research, Inc.
  *

@@ -2,6 +2,20 @@
  * @file fsimagegl.h
  * @brief Firestorm additions to LLImageGL that llimagegl.cpp calls (see fsimagegl.cpp). The LLImageGL
  * members fsimagegl.cpp defines are declared in llimagegl.h.
+ *
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * Phoenix Firestorm Viewer Source Code
+ * Copyright (C) 2026, The Phoenix Firestorm Project, Inc.
+ *
+ * Second Life Viewer Source Code
+ * Copyright (C) 2010, Linden Research, Inc.
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation;
+ * version 2.1 of the License only.
+ *
+ * This library is distributed in the hope that it will be useful,
 #ifndef FS_IMAGEGL_H
 #define FS_IMAGEGL_H
 

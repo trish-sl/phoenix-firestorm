@@ -2556,6 +2556,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
     }
 
     fsLoadShadowCasterExtras(*this, success, use_sun_shadow); // <FS:Trish/> single pass, GPU-driven and VBOIT splat casters
+
     if (success)
     {
         gDeferredAvatarShadowProgram.mName = "Deferred Avatar Shadow Shader";

@@ -6,6 +6,11 @@
  * the upload encode settings for worker threads and the texture memory breakdown. Split from
  * llviewertexturelist.cpp. The members are declared in
  * fsviewertexturelistmembers.h, inside the class.
+ *
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * Phoenix Firestorm Viewer Source Code
+ * Copyright (C) 2026, The Phoenix Firestorm Project, Inc.
+ *
  * Second Life Viewer Source Code
  * Copyright (C) 2010, Linden Research, Inc.
  *

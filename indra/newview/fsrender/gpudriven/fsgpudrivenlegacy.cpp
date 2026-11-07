@@ -1,4 +1,8 @@
  *
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * Phoenix Firestorm Viewer Source Code
+ * Copyright (C) 2026, The Phoenix Firestorm Project, Inc.
+ *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
  * License as published by the Free Software Foundation;
@@ -13,12 +17,19 @@
  * License along with this library; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  *
+ * The Phoenix Firestorm Project, Inc., 1831 Oakwood Drive, Fairmont, Minnesota 56031-3225 USA
+ * http://www.firestormviewer.org
+ * $/LicenseInfo$
+ */
+
 #include "fsrender/gpudriven/fsgpudrivenlegacy.h"
 #include "fsrender/gpudriven/fsgddarena.h"
 #include "fsrender/gpudriven/fsgddcommon.h"
 #include "fsrender/gpudriven/fsgpudrivenmaterials.h"
 #include "fsrender/gpudriven/fsgpudrivenpbr.h"
 #include "fsrender/geometry/fsskinpalettebuffer.h"
+#include "llvertexbuffer.h"
+#include "llviewercontrol.h"
 // After a shader load (fsGDDPrepareInputs): every built program's inputs found now, not at its first draw
 void fsGDDLegacyPrepareInputs()
 {

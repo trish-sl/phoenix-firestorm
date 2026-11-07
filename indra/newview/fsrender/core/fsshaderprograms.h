@@ -3,6 +3,10 @@
  * @brief The fork's programs and flags built by LLViewerShaderMgr (fsviewershaders.cpp). Included at the end of
  * llviewershadermgr.h, so every file that sees the stock programs sees these too.
  *
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * Phoenix Firestorm Viewer Source Code
+ * Copyright (C) 2026, The Phoenix Firestorm Project, Inc.
+ *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
  * License as published by the Free Software Foundation;
@@ -17,6 +21,11 @@
  * License along with this library; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  *
+ * The Phoenix Firestorm Project, Inc., 1831 Oakwood Drive, Fairmont, Minnesota 56031-3225 USA
+ * http://www.firestormviewer.org
+ * $/LicenseInfo$
+ */
+
 #ifndef FS_SHADERPROGRAMS_H
 #define FS_SHADERPROGRAMS_H
 

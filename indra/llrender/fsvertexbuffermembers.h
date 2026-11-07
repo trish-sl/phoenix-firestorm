@@ -37,6 +37,10 @@ public:
     // Changes whenever vertex data is written (the GPU-driven draws' arena copies);
     // it is drawn from one counter for all buffers, so a new buffer at a freed buffer's address
     // never repeats the old value.
+    U32 getFSContentSerial() const          { return mFSContentSerial; }
+    // Single pass sun shadow cascades (FSPerfShadowSinglePass): while non-zero, drawRange()
+    // draws this many instances, one per cascade the batch goes to. Zero everywhere else.
+    static U32 sFSInstanceCount;
 
 protected:
     // FSPerfGeometryStore: the slice (no chunk: a stock buffer), and the byte offset of index 0 in the

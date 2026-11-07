@@ -4,6 +4,12 @@
  * animation LOD skipped frames, deferred attachment moves, skin palette prebuild, reuse and sweep, hidden
  * update period, name tag throttling and pills, keep-self-loaded, animation repair and start order, seat
  * follow-cams, cloud and appearance recovery, profiling timers. Split from llvoavatar.cpp.
+ * The members are declared in fsvoavatarmembers.h, inside class LLVOAvatar.
+ *
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * Phoenix Firestorm Viewer Source Code
+ * Copyright (C) 2026, The Phoenix Firestorm Project, Inc.
+ *
  * Second Life Viewer Source Code
  * Copyright (C) 2010, Linden Research, Inc.
  *

@@ -2,6 +2,11 @@
  * @file fsviewertexturelist.h
  * @brief Firestorm additions to LLViewerTextureList used by llviewertexturelist.cpp (see fsviewertexturelist.cpp).
  * The class's fork members are declared in fsviewertexturelistmembers.h.
+ *
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * Phoenix Firestorm Viewer Source Code
+ * Copyright (C) 2026, The Phoenix Firestorm Project, Inc.
+ *
  * Second Life Viewer Source Code
  * Copyright (C) 2010, Linden Research, Inc.
  *

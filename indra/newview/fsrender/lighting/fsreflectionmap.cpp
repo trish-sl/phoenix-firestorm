@@ -4,6 +4,11 @@
  * the occlusion handling of doOcclusion (frustum skip, FSRenderThread query reads, cull hysteresis, stale result
  * discard). Split from llreflectionmap.cpp (2026-12-11), code moved unchanged. The members are declared in
  * fsreflectionmapmembers.h, inside class LLReflectionMap.
+ *
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * Phoenix Firestorm Viewer Source Code
+ * Copyright (C) 2026, The Phoenix Firestorm Project, Inc.
+ *
  * Second Life Viewer Source Code
  * Copyright (C) 2022, Linden Research, Inc.
  *

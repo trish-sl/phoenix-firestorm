@@ -270,6 +270,7 @@ static void fs_update_shadow_camera_motion(const LLCamera& camera)
 
 // How many times RenderShadowMinCasterTexels a caster must span to be drawn into a sun cascade.
 // Also used by FSPerfParallelShadowCull (fsparallelcull.cpp).
+    static LLCachedControl<F32> far_caster_scale(gSavedSettings, "FSRenderShadowFarCascadeMinCasterScale", 1.f);
     if (sFSShadowCameraMoving && cascade >= 1 && !gCubeSnapshot)
     {
         scale *= 4.f;
@@ -1012,11 +1013,15 @@ void LLPipeline::fsShadowSunCascades(FSSunShadowFrame& f)
 
         f.have_union_cull = have_union_cull;    // render-architecture 1c: for fsShadowCascade
         f.union_result = &sUnionShadowResult;
+        fsShadowSinglePassBegin(); // <FS:Trish/> FSPerfShadowSinglePass
+        fsParallelShadowCullBegin(have_union_cull); // <FS:Trish/> FSPerfParallelShadowCull
         //for (S32 j = 0; j < (gCubeSnapshot ? 2 : 4); j++)
         for (S32 j = 0; !probe_shadow_done && j < (gCubeSnapshot ? 2 : 4); j++) // <FS:Trish/>
         {
             fsShadowCascade(f, j);  // render-architecture 1c: the loop body, one cascade
         }
+        fsParallelShadowCullFlush(); // <FS:Trish/> FSPerfParallelShadowCull: cull and draw the deferred cascades
+        fsShadowSinglePassFinish(); // <FS:Trish/> FSPerfShadowSinglePass: the recorded casters, once for all cascades
         fsShadowSharedSortEnd(); // <FS:Trish/> FSPerfShadowSharedStateSort: its draw info list is for this loop only
         mColoredShadowCascade = -1; // <FS:Trish/> not for the projector shadows below
     }

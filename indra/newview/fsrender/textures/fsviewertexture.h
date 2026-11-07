@@ -1,6 +1,11 @@
 /**
  * @file fsviewertexture.h
  * @brief Firestorm additions to llviewertexture.cpp that the Linden file still calls or reads
+ *
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * Phoenix Firestorm Viewer Source Code
+ * Copyright (C) 2026, The Phoenix Firestorm Project, Inc.
+ *
  * Second Life Viewer Source Code
  * Copyright (C) 2010, Linden Research, Inc.
  *

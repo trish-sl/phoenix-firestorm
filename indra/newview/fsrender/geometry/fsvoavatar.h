@@ -2,6 +2,11 @@
  * @file fsvoavatar.h
  * @brief LLVOAvatar's Firestorm code (fsvoavatar.cpp), called from llvoavatar.cpp. The member declarations
  * are in fsvoavatarmembers.h, inside class LLVOAvatar.
+ *
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * Phoenix Firestorm Viewer Source Code
+ * Copyright (C) 2026, The Phoenix Firestorm Project, Inc.
+ *
  * Second Life Viewer Source Code
  * Copyright (C) 2010, Linden Research, Inc.
  *

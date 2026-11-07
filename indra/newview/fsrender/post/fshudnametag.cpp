@@ -3,6 +3,11 @@
  * @brief Firestorm additions to LLHUDNameTag: pill style name tags (FSNameTagPillStyle) with profile pictures
  * (FSNameTagProfilePictures) and the chat range dot (FSNameTagChatRangeRing). Split from llhudnametag.cpp
  * (2026-12-11), code moved unchanged. The members are declared in llhudnametag.h.
+ *
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * Phoenix Firestorm Viewer Source Code
+ * Copyright (C) 2026, The Phoenix Firestorm Project, Inc.
+ *
  * Second Life Viewer Source Code
  * Copyright (C) 2010, Linden Research, Inc.
  *

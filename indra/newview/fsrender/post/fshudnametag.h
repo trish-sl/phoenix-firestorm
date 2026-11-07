@@ -1,6 +1,11 @@
 /**
  * @file fshudnametag.h
  * @brief Helpers llhudnametag.cpp calls into fshudnametag.cpp. Split from llhudnametag.cpp (2026-12-11).
+ *
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * Phoenix Firestorm Viewer Source Code
+ * Copyright (C) 2026, The Phoenix Firestorm Project, Inc.
+ *
  * Second Life Viewer Source Code
  * Copyright (C) 2010, Linden Research, Inc.
  *

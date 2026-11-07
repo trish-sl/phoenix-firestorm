@@ -6,6 +6,11 @@
  * back-off, nametag full resolution, asynchronous readbacks and the LOD texture's shrink and deadband.
  * Split from llviewertexture.cpp. The members are declared in
  * fsviewertexturemembers.h, fsfetchedtexturemembers.h and llviewertexture.h.
+ *
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * Phoenix Firestorm Viewer Source Code
+ * Copyright (C) 2026, The Phoenix Firestorm Project, Inc.
+ *
  * Second Life Viewer Source Code
  * Copyright (C) 2010, Linden Research, Inc.
  *

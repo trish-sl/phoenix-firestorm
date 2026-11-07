@@ -1,6 +1,21 @@
 /**
  * @file fsvertexbuffer.cpp
  * @brief Firestorm additions to LLVertexBuffer: the worker-thread frees of the VBO pool, the vertex memory
+ * Split from llvertexbuffer.cpp (2026-12-11), code moved unchanged. The members are declared in llvertexbuffer.h.
+ *
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * Phoenix Firestorm Viewer Source Code
+ * Copyright (C) 2026, The Phoenix Firestorm Project, Inc.
+ *
+ * Second Life Viewer Source Code
+ * Copyright (C) 2010, Linden Research, Inc.
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation;
+ * version 2.1 of the License only.
+ *
+ * This library is distributed in the hope that it will be useful,
 #include "linden_common.h"
 
 #include "fsvertexbuffer.h"
@@ -651,6 +666,10 @@ bool LLVertexBuffer::fsFlushVBO(GLenum target, U32 start, U32 end, void* data, U
 bool LLVertexBuffer::fsDrawRange(U32 mode, U32 start, U32 end, U32 count, U32 indices_offset) const
 {
     // FSPerfShadowSinglePass: one instance per sun cascade
+    if (sFSInstanceCount)
+    {
+        glDrawElementsInstanced(sGLMode[mode], count, mIndicesType,
+            (GLvoid*) (indices_offset * (size_t) mIndicesStride + mFSIndexByteBase), sFSInstanceCount); // FSPerfGeometryStore: the slice's first index
         STOP_GLERROR;
         return true;
     }

@@ -1,6 +1,11 @@
 /**
  * @file fsfetchedtexturemembers.h
  * @brief The fork's LLViewerFetchedTexture member declarations, a fragment of the class body
+ *
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * Phoenix Firestorm Viewer Source Code
+ * Copyright (C) 2026, The Phoenix Firestorm Project, Inc.
+ *
  * Second Life Viewer Source Code
  * Copyright (C) 2010, Linden Research, Inc.
  *

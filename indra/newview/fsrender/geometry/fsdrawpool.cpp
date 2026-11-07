@@ -3,6 +3,9 @@
  * @brief LLRenderPass's Firestorm code (skin SSS uniforms, palette uploads once per program or
  * into the palette buffer), kept out of lldrawpool.cpp, and LLDrawPoolAvatar's (shadow pass detail, impostor
  * depth), kept out of lldrawpoolavatar.cpp.
+ *
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * Phoenix Firestorm Viewer Source Code
  * Copyright (C) 2010, Linden Research, Inc.
  * Copyright (C) 2026, The Phoenix Firestorm Project, Inc.
  *

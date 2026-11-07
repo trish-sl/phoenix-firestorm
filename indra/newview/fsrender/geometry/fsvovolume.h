@@ -1,6 +1,9 @@
 /**
  * @file fsvovolume.h
  * @brief LLVOVolume's and LLVolumeGeometryManager's Firestorm code (fsvovolume.cpp), called from llvovolume.cpp
+ *
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * Phoenix Firestorm Viewer Source Code
  * Copyright (C) 2010, Linden Research, Inc.
  *
  * This library is free software; you can redistribute it and/or

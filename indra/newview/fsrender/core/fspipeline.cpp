@@ -3,6 +3,11 @@
  * @brief Firestorm's steps in pipeline.cpp's set up and tear down: the fork's cached settings and static
  * members, the render pass block timers, camera motion, supersampling, the fork's target allocations and
  * the release of its targets and modules. Moved from pipeline.cpp.
+ *
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * Phoenix Firestorm Viewer Source Code
+ * Copyright (C) 2026, The Phoenix Firestorm Project, Inc.
+ *
  * Second Life Viewer Source Code
  * Copyright (C) 2010, Linden Research, Inc.
  *

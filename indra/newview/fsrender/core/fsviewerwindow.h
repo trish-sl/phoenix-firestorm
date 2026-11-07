@@ -2,6 +2,11 @@
  * @file fsviewerwindow.h
  * @brief Firestorm's steps in llviewerwindow.cpp: threaded texture upload choices, the avatars only and
  * photo shadow snapshot passes, and the planar mirror view of cube snapshots. Moved from llviewerwindow.cpp.
+ *
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * Phoenix Firestorm Viewer Source Code
+ * Copyright (C) 2026, The Phoenix Firestorm Project, Inc.
+ *
  * Second Life Viewer Source Code
  * Copyright (C) 2010, Linden Research, Inc.
  *

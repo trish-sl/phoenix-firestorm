@@ -2,6 +2,9 @@
  * @file fsvovolume.cpp
  * @brief LLVOVolume's and LLVolumeGeometryManager's Firestorm code (terse update resyncs, reflection probe
  * registration, mesh face swaps, media URL filter, skin bake batching), kept out of llvovolume.cpp
+ *
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * Phoenix Firestorm Viewer Source Code
  * Copyright (C) 2010, Linden Research, Inc.
  * Copyright (C) 2026, The Phoenix Firestorm Project, Inc.
  *

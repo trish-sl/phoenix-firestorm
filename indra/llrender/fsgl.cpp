@@ -84,6 +84,24 @@ void LLGLManager::fsInitExtensions()
     LL_INFOS("RenderInit") << "NV representative fragment test available: " << mHasNVRepresentativeFragmentTest << LL_ENDL;
 
     // Single pass sun shadow cascades (FSPerfShadowSinglePass): the vertex shader picks the
+    // viewport (gl_ViewportIndex). Needs viewport arrays (OpenGL 4.1, loaded below) and one of these.
+    mFSVertexViewportIndex = 0;
+    if (mGLVersion >= 4.09f)
+    {
+        if (mGLExtensions.contains("GL_ARB_shader_viewport_layer_array"))
+        {
+            mFSVertexViewportIndex = 1;
+        }
+        else if (mGLExtensions.contains("GL_NV_viewport_array2"))
+        {
+            mFSVertexViewportIndex = 2;
+        }
+        else if (mGLExtensions.contains("GL_AMD_vertex_shader_viewport_index"))
+        {
+            mFSVertexViewportIndex = 3;
+        }
+    }
+    LL_INFOS("RenderInit") << "Vertex shader viewport index: " << mFSVertexViewportIndex << LL_ENDL;
 
 
     // Reverse-Z depth (FSRenderReverseZ): glClipControl is core in OpenGL 4.5 (loaded with

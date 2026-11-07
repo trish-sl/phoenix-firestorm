@@ -5,6 +5,13 @@
  * skipping, irradiance reuse and probe sampling uniforms. Split from llreflectionmapmanager.cpp
  * (2026-12-11), code moved unchanged. The members are declared in llreflectionmapmanager.h.
  *
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * Phoenix Firestorm Viewer Source Code
+ * Copyright (C) 2026, The Phoenix Firestorm Project, Inc.
+ *
+ * Second Life Viewer Source Code
+ * Copyright (C) 2022, Linden Research, Inc.
+ *
  * Alchemy Viewer Source Code
  * Copyright © 2026, Rye <rye@alchemyviewer.org>
  *
@@ -44,6 +51,8 @@
 #include "llglslshader.h"
 #include "llrender.h"
 #include "llshadermgr.h"
+#include "llspatialpartition.h"
+#include "llvertexbuffer.h"
 #include "llviewerobject.h"
 #include "llviewerregion.h"
 #include "llviewershadermgr.h"

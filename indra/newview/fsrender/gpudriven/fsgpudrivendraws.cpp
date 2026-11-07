@@ -1,4 +1,8 @@
  *
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * Phoenix Firestorm Viewer Source Code
+ * Copyright (C) 2026, The Phoenix Firestorm Project, Inc.
+ *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
  * License as published by the Free Software Foundation;
@@ -13,6 +17,11 @@
  * License along with this library; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  *
+ * The Phoenix Firestorm Project, Inc., 1831 Oakwood Drive, Fairmont, Minnesota 56031-3225 USA
+ * http://www.firestormviewer.org
+ * $/LicenseInfo$
+ */
+
 #include "fsrender/gpudriven/fsgpudrivendraws.h"
 #include "fsrender/gpudriven/fsgddarena.h"
 #include "fsrender/gpudriven/fsgddcommon.h"
@@ -22,6 +31,20 @@
 #include "fsrender/gpudriven/fsgpudrivenpbr.h"
 #include "fsrender/gpudriven/fsgpudrivenshadowalpha.h"
 #include "fsrender/shadows/fsshadowsinglepass.h"
+#include "llgl.h"
+#include "llglslshader.h"
+#include "llrender.h"
+#include "llspatialpartition.h"
+#include "llvertexbuffer.h"
+#include "llviewercontrol.h"
+
+    const LLStaticHashedString sClip("fs_shadow_clip");
+    const LLStaticHashedString sCascade("fs_shadow_cascade");
+    {
+        shader.mName = name;
+        shader.mShaderFiles.clear();
+        shader.clearPermutations();
+        shader.mShaderLevel = shader_level;
 
 // After every shader load, outside the parallel compile batch (LLViewerShaderMgr::setShaders): find every built
 // GPU-driven program's storage blocks and draw record attribute now, while the load holds the GL context. Done at a
