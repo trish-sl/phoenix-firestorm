@@ -43,15 +43,32 @@
 #include "fsrender/geometry/fsskinpalettebuffer.h"
 
 // Skin SSS (FSRenderSkinSSS): which rigged batches don't mark their pixels as avatar skin. An
+    LLGLSLShader* shader = LLGLSLShader::sCurBoundShaderPtr;
 
+    LLGLSLShader* shader = LLGLSLShader::sCurBoundShaderPtr;
     const U32 frame = LLFrameTimer::getFrameCount();
     {
         return;
     }
     last_shader = shader;
+// records it as uploaded otherwise. Serials are unique per build and kept while the joints don't move.
+static inline bool fs_palette_uploaded(U32 serial)
+{
+    LLGLSLShader* shader = LLGLSLShader::sCurBoundShaderPtr;
+    if (serial != 0 && shader->mFSPaletteSerial == serial)
+    {
+        return true;
+    }
+    shader->mFSPaletteSerial = serial;
+    return false;
+}
 void fs_upload_palette(const LLVOAvatar::MatrixPaletteCache& mpc, U32 count, const LLVOAvatar* avatar,
                        const LLMeshSkinInfo* skin)
 {
+    if (!fs_palette_uploaded(mpc.mFSBuildSerial))
+    {
+        LLGLSLShader::sCurBoundShaderPtr->uniformMatrix3x4fv(LLViewerShaderMgr::AVATAR_MATRIX,
+            count,
             false,
             (GLfloat*)&(mpc.mGLMp[0]));
         LLGLSLShader::sCurBoundShaderPtr->uniform1i(LLViewerShaderMgr::AVATAR_MATRIX_SIZE, count);

@@ -973,6 +973,15 @@ public:
 
         // <FS:Trish> Changes whenever the palette is rebuilt (palettes already uploaded to a program are skipped)
         U32 mFSBuildSerial = 0;
+        // </FS:Trish>
+
+        // <FS:Trish> FSPerfParallelSkinPalettes: the skin this entry was last built for (set on the main
+        // thread; workers only read it through get()), and whether the avatar's worker built it this
+        // frame, so its first use checks no joint moved after that
+        LLConstPointer<LLMeshSkinInfo> mFSSkin;
+        bool mFSPrebuilt = false;
+        // </FS:Trish>
+
         MatrixPaletteCache() :
             // <FS:Trish>
             mFrame(gFrameCount - 1),

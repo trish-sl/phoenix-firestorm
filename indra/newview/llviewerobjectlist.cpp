@@ -1372,6 +1372,7 @@ void LLViewerObjectList::update(LLAgent &agent)
     {
         for (std::vector<LLViewerObject*>::iterator idle_iter = idle_list.begin();
             idle_iter != idle_end; idle_iter++)
+        FSParallelAvatar::beginIdle(); // <FS:Trish/> FSPerfParallelAvatarUpdate
         {
             objectp = *idle_iter;
             llassert(objectp->isActive());

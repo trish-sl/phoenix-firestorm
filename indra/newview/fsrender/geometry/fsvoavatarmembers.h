@@ -48,12 +48,25 @@ private:
 
 public:
     bool                mNameTagPosSkipped = false; // idleUpdate() skipped idleCalcNameTagPosition()
+    // FSPerfParallelAvatarUpdate: pose queued for evaluation on a worker, see fsparallelavatar.cpp
+    bool                mFSPosePending = false;
+    bool                mFSPoseWasSitGround = false;
+    // idleUpdateMisc() left the attachment moves to FSParallelAvatar::endIdle(), after the pose
+    bool                mFSAttachMovesPending = false;
+    bool                mFSAttachMovesVisible = false;
+    bool                mFSAttachMovesOnly = false;
+    bool                fsDeferAttachmentMoves(bool& visible);
+    void                fsMoveDeferredAttachments();
+    // FSPerfAnimationLOD: animation detail by on-screen size, see fsanimationlod.cpp
 
 private:
     S32         mHiddenUpdatePeriod = 1; // character update period while out of view, separate because mUpdatePeriod > 1 means impostor
 
 private:
     // Rank side of the full/impostor decision, with hysteresis (see shouldImpostor)
+    bool        mFSRankImpostor = false;
+    F64         mFSRankImpostorChanged = 0.0;
+    bool        mFSRankOutOfView = true; // the last rank sort found it out of view (its rank is only a placeholder)
 
 public:
     // Culling runs these checks once per attachment and render pass; the results only
@@ -78,6 +91,8 @@ protected:
 
 public:
     // FSPerfParallelSkinPalettes: on this avatar's pose worker, after its joints are posed,
+    // build the palettes it used last frame. Touches only this avatar and reads the skins.
+    void fsPrebuildMatrixPalettes();
 
 public:
     // Frame of the last sweep for entries unused for a while: each holds its skin, which the mesh

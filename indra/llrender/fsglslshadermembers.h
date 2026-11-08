@@ -38,6 +38,8 @@ public:
     bool fsResolveShader();
 
     // Build serial (LLVOAvatar::MatrixPaletteCache::mFSBuildSerial) of the skinning palette
+    // last uploaded to this program by LLRenderPass::uploadMatrixPalette, 0 = unknown. Shadow passes
+    // and cascades skip uploading a palette the program already holds.
     U32 mFSPaletteSerial = 0;
 
     // Last value of each single 3x3 or 4x4 matrix uniform (uniformMatrix3fv/4fv): model and texture

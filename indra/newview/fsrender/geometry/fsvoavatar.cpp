@@ -829,6 +829,13 @@ bool LLVOAvatar::fsShouldImpostorByRank(const F32 rank_factor)
     const bool wanted = mFSRankImpostor ? past_cut : well_past_cut;
     if (wanted != mFSRankImpostor)
     {
+        if (now - mFSRankImpostorChanged >= HOLD_SECONDS)
+        {
+            mFSRankImpostor = wanted;
+            mFSRankImpostorChanged = now;
+        }
+    }
+    return mFSRankImpostor;
 }
 
 // Impostor update budget. In a crowd, animated impostors are redrawn many times a second

@@ -353,6 +353,12 @@ public:
     // called to determine when a motion should be activated/deactivated based on avatar pixel coverage
     virtual F32 getMinPixelArea() { return MIN_REQUIRED_PIXEL_AREA_BODY_NOISE; }
 
+    // <FS:Trish> FSPerfParallelAvatarUpdate (see fsparallelavatar.cpp): writes only its own joint state; the
+    // noise tables it reads are built in onInitialize() on the main thread. Every avatar close enough runs
+    // it, and one motion that can't run on a worker keeps the whole avatar on the main thread.
+    bool canUpdateOffMainThread() const override { return true; }
+    // </FS:Trish>
+
     // run-time (post constructor) initialization,
     // called after parameters have been set
     // must return true to indicate success and be available for activation
@@ -366,6 +372,12 @@ public:
         mTorsoState->setUsage(LLJointState::ROT);
 
         addJointState( mTorsoState );
+
+        // <FS:Trish> noise2() builds its tables on the first call, unguarded: make that call here, on the
+        // main thread, before onUpdate() can run on a pose worker
+        F32 warm_up[2] = { 0.f, 0.f };
+        noise2(warm_up);
+        // </FS:Trish>
         return STATUS_SUCCESS;
     }
 
@@ -460,6 +472,8 @@ public:
 
     // called to determine when a motion should be activated/deactivated based on avatar pixel coverage
     virtual F32 getMinPixelArea() { return MIN_REQUIRED_PIXEL_AREA_BREATHE; }
+
+    bool canUpdateOffMainThread() const override { return true; } // <FS:Trish/> FSPerfParallelAvatarUpdate: own joint state only
 
     // run-time (post constructor) initialization,
     // called after parameters have been set
@@ -573,6 +587,8 @@ public:
 
     // called to determine when a motion should be activated/deactivated based on avatar pixel coverage
     virtual F32 getMinPixelArea() { return MIN_REQUIRED_PIXEL_AREA_PELVIS_FIX; }
+
+    bool canUpdateOffMainThread() const override { return true; } // <FS:Trish/> FSPerfParallelAvatarUpdate: own joint state only
 
     // run-time (post constructor) initialization,
     // called after parameters have been set
@@ -3528,7 +3544,11 @@ void LLVOAvatar::idleUpdateMisc(bool detailed_update)
     bool visible = isVisible() || mNeedsAnimUpdate;
 
     // update attachments positions
-    if (detailed_update)
+    // <FS:Trish> FSPerfParallelAvatarUpdate: a queued pose is not evaluated yet, the moves below
+    // would place the attachments on last frame's joints
+    //if (detailed_update)
+    // </FS:Trish>
+    // <FS:Trish>
     {
         U32 draw_order = 0;
         bool attachment_selected = LLSelectMgr::getInstance()->getSelection()->getObjectCount() > 0 && LLSelectMgr::getInstance()->getSelection()->isAttachment();
@@ -3621,7 +3641,13 @@ void LLVOAvatar::idleUpdateMisc(bool detailed_update)
                 }
             }
         }
+
+    // <FS:Trish> FSPerfParallelAvatarUpdate: only the deferred attachment moves
+    if (mFSAttachMovesOnly)
+    {
+        return;
     }
+    // </FS:Trish>
 
     mNeedsAnimUpdate = false;
 
@@ -5954,6 +5980,14 @@ bool LLVOAvatar::updateCharacter(LLAgent &agent)
     //-------------------------------------------------------------------------
     // store data relevant to motions
     mSpeed = speed;
+
+    // <FS:Trish> FSPerfParallelAvatarUpdate: evaluate the pose together with the other avatars on
+    // worker threads, FSParallelAvatar runs the rest of this function once that is done
+    if (visible && mSpecialRenderMode != 1 && FSParallelAvatar::isCollecting() && FSParallelAvatar::queuePose(this, was_sit_ground_constrained))
+    {
+        return visible;
+    }
+    // </FS:Trish>
 
     // update animations
     if (!visible && !isSelf()) // NOTE: never do a "hidden update" for self avatar as it interrupts controller processing
@@ -8417,6 +8451,14 @@ void LLVOAvatar::initAttachmentPoints(bool ignore_hud_joints)
 //-----------------------------------------------------------------------------
 void LLVOAvatar::updateVisualParams()
 {
+    // <FS:Trish> FSPerfParallelAvatarUpdate: the pose is being evaluated on a worker thread, apply
+    // the params afterwards on the main thread (LLCharacter::finishParallelMotionUpdate())
+    if (mDeferVisualParamUpdates)
+    {
+        mVisualParamUpdateDeferred = true;
+        return;
+    }
+    // </FS:Trish>
     ESex avatar_sex = (getVisualParamWeight("male") > 0.5f) ? SEX_MALE : SEX_FEMALE;
     if (getSex() != avatar_sex)
     {
@@ -11553,7 +11595,11 @@ const LLVOAvatar::MatrixPaletteCache& LLVOAvatar::updateSkinInfoMatrixPalette(co
 
     // <FS:Trish> FSPerfParallelSkinPalettes: take a palette the pose workers built this frame
     if (fsTakePrebuiltPalette(entry, skin, use_local_origin))
+    {
         return entry;
+    }
+    // </FS:Trish>
+
     // <FS:Trish> Rebuild only when a joint in the palette was recomputed since the last build
     static LLCachedControl<bool> rigged_palette_cache(gSavedSettings, "FSPerfRiggedPaletteCache", false);
     if (fsReuseUnchangedPalette(entry, skin, use_local_origin, reuse_palette))
@@ -11574,6 +11620,8 @@ const LLVOAvatar::MatrixPaletteCache& LLVOAvatar::updateSkinInfoMatrixPalette(co
         // </FS:Trish>
         entry.mJointSerials.clear(); // <FS:Trish/>
         // <FS:Trish> A new palette needs uploading again (see fs_palette_uploaded)
+        entry.mFSBuildSerial = fs_next_palette_build_serial(); // shared with the pose workers
+        // </FS:Trish>
 
         //build matrix palette
         U32 count = LLSkinningUtil::getMeshJointCount(skin);
@@ -12646,7 +12694,9 @@ bool LLVOAvatar::shouldImpostor(const F32 rank_factor)
     }
 // </FS:Beq>
     // <FS:Trish> The cut between fully drawn avatars and impostors, with hysteresis
+    //return sLimitNonImpostors && (mVisibilityRank > sMaxNonImpostors * rank_factor);
     return fsShouldImpostorByRank(rank_factor);
+    // </FS:Trish>
 }
 
 bool LLVOAvatar::needsImpostorUpdate() const
