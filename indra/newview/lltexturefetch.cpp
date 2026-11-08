@@ -3339,6 +3339,37 @@ LLTextureFetch::LLTextureFetch(LLTextureCache* cache, bool threaded, bool qa_mod
     mSelfHealEnabled = false; // <FS:Trish/>
 
     // <FS:Trish> A queued HTTP reply schedules one extra commonUpdate() at once, so texture replies and the next
+    // request on the freed slot don't wait for the next frame. It runs on the fetch thread, where update() must run;
+    // the notifier is called on the HTTP thread and only posts work, coalesced by the pending flag.
+    if (mThreaded)
+    {
+        auto pending = std::make_shared<std::atomic<bool>>(false);
+        mHttpRequest->setReplyNotifier([this, pending]()
+            {
+                if (isQuitting() || pending->exchange(true))
+                {
+                    // Shutting down, or an update is already queued
+                    return;
+                }
+                bool posted = mRequestQueue.tryPost([this, pending]()
+                    {
+                        pending->store(false);
+                        if (!isQuitting())
+                        {
+                            LL_PROFILE_ZONE_NAMED_CATEGORY_THREAD("tf - http reply");
+                            mIdleThread = false;
+                            commonUpdate();
+                            mIdleThread = true;
+                        }
+                    });
+                if (!posted)
+                {
+                    // Queue full or closed: the per-frame update picks it up
+                    pending->store(false);
+                }
+            });
+    }
+    // </FS:Trish>
 
     // If that test log has ben requested but not yet created, create it
     if (LLMetricPerformanceTesterBasic::isMetricLogRequested(sTesterName) && !LLMetricPerformanceTesterBasic::getTester(sTesterName))
@@ -3365,6 +3396,12 @@ LLTextureFetch::~LLTextureFetch()
 
     mHttpWaitResource.clear();
 
+    // <FS:Trish> Replies still in flight would otherwise post work for a deleted object
+    if (mHttpRequest)
+    {
+        mHttpRequest->setReplyNotifier(nullptr);
+    }
+    // </FS:Trish>
     delete mHttpRequest;
     mHttpRequest = NULL;
 

@@ -1925,6 +1925,13 @@ static void fs_enable_simulator(U64 handle, const LLHost& sim, U32 region_size_x
     msg->addUUIDFast(_PREHASH_ID, gAgent.getID());
     // A new circuit starts with a 1 s ping estimate, so the default ping-based retry waited about 4-5 s after a
     // lost packet. Use the login retry strategy instead.
+    msg->sendReliable(
+        sim,
+        gSavedSettings.getS32("UseCircuitCodeMaxRetries"),
+        false,
+        (F32Seconds)gSavedSettings.getF32("UseCircuitCodeTimeout"),
+        NULL,
+        NULL);
 }
 
 void LLWorld::fsDeferOffer(U64 handle, const LLHost& host, U32 size_x, U32 size_y)
@@ -2295,6 +2302,13 @@ void process_enable_simulator(LLMessageSystem *msg, void **user_data)
     //// give the simulator a message it can use to get ip and port
     //msg->newMessageFast(_PREHASH_UseCircuitCode);
     //...
+    //msg->sendReliable(sim);
+    // // <FS:CR> Aurora Sim
+    //     LLWorld::getInstance()->addRegion(handle, sim, region_size_x, region_size_y);
+    // // </FS:CR> Aurora Sim
+    //
+    //     // give the simulator a message it can use to get ip and port
+    //     LL_INFOS() << "simulator_enable() Enabling " << sim << " with code " << msg->getOurCircuitCode() << LL_ENDL;
     //     msg->newMessageFast(_PREHASH_UseCircuitCode);
     //     msg->nextBlockFast(_PREHASH_CircuitCode);
     //     msg->addU32Fast(_PREHASH_Code, msg->getOurCircuitCode());
@@ -2303,6 +2317,7 @@ void process_enable_simulator(LLMessageSystem *msg, void **user_data)
     //     msg->sendReliable(sim);
     LLWorld::getInstance()->fsDeferOfferClear(handle);
     fs_enable_simulator(handle, sim, region_size_x, region_size_y);
+    // </FS:Trish>
 }
 
 class LLEstablishAgentCommunication : public LLHTTPNode
