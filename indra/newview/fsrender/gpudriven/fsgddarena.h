@@ -101,6 +101,7 @@ public:
 
     U32 vertexMB() const;
     U32 indexMB() const;
+    // the video memory the arena's buffers hold, used or not; what the copies in it take
     U32 allocatedMB() const;
     U64 usedBytes() const;
     U32 entries() const         { return (U32)mEntries.size(); }
@@ -126,6 +127,7 @@ private:
     void dropGrowth();
     // Smooth growth (fsgddarena.cpp, with FSAutoSizeResources): grows before the arena is full, at the start of a frame
     void growEarly(U32 frame);
+    void setBufferBytes(U64& buffer_bytes, U64 bytes);
     void fail(U32 reason, U32* out);
     void noteFull(U32 frame);
     // Lets go of the copies of buffers destroyed since the last frame (fsgddarena.cpp)
@@ -136,6 +138,7 @@ private:
     std::string mName;
     std::vector<U32> mTypes;
     std::vector<GLuint> mVBs;       // one per type
+    // the size of each buffer, of the index buffer, and of all of them (counted as vertex memory)
     std::vector<U64> mVBBytes;
     U64 mIBBytes = 0;
     U64 mGLBytes = 0;

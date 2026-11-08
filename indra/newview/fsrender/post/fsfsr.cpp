@@ -25,6 +25,9 @@
 
 #include "fsrender/budget/fsdynamicresolution.h"
 #include "fsrender/core/fsgpu.h"
+#include "fsglstream_funcs.inl"
+#undef FSGL_FN
+#undef FSGL_WGL
         gGL.getTexUnit(0)->activate(); // the unit the pass puts back at its end, as before
         FSComputePass pass(sReactiveProgram);
         pass.texture(unit_media, use_media ? sMediaMask->getTexture() : prev->getTexture());

@@ -242,6 +242,13 @@ namespace LLProfiler
     // </FS:Ansariel>
 #endif // LL_PROFILER
 
+    // The innermost open zone of this thread, always kept: FSGLStream's stats count the GL
+    // calls recorded inside each zone
+    inline thread_local const char* tZone = nullptr;
+        const char* mOuter;
+        explicit Scope(const char* name) : mOn(sActive.load(std::memory_order_relaxed) && sBegin), mOuter(tZone)
+            tZone = name;
+            tZone = mOuter;
 #if LL_PROFILER_ENABLE_TRACY_OPENGL
 #define LL_PROFILE_GPU_ZONE(name)         TracyGpuZone(name);
 #define LL_PROFILE_GPU_ZONEC(name,color)  TracyGpuZoneC(name,color);

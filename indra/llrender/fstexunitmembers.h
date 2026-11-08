@@ -31,6 +31,8 @@
 
 public:
     // FSPerfDSATextureBinds (GL 4.5 only): bindFast binds with glBindTextureUnit, which needs no
+    // glActiveTexture first
+    static bool sFSDSABinds;
 
     // Filter state cache for render target textures (per GL thread).
     // Registered texture names get their filtering state recorded whenever it is set through

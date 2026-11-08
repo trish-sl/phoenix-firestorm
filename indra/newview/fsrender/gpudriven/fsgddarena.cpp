@@ -29,9 +29,11 @@
 
 #include "fsrender/gpudriven/fsgddarena.h"
 
+#include "llframetimer.h" // shrink interval
 #include "llgl.h"
 #include "fsglstream.h"
 #include "llviewercontrol.h"
+#include "llviewertexture.h" // sFreeVRAMMegabytes
 
 namespace
 {
@@ -168,6 +170,7 @@ FSGDDArena::FSGDDArena(const char* name, const std::vector<U32>& types, S32 limi
     // every arena should have a slot: raise FS_ARENA_SLOTS when adding one
     llassert(mSlot < LLVertexBuffer::FS_ARENA_SLOTS);
     mVBs.resize(mTypes.size(), 0);
+    mVBBytes.resize(mTypes.size(), 0);
     for (U32 type : mTypes)
     {
         if (!(optional_mask & (1u << type)))
@@ -452,6 +455,7 @@ void FSGDDArena::dropGrowth()
     mGrowBytes.clear();
 }
 
+// What the arenas hold counts as vertex memory (LLVertexBuffer::getBytesAllocated), so the
 // texture budget sees it: with FSTextureUseLiveVRAM it would otherwise pass for another program's memory,
 // measured only while there is room, and an arena growing while the GPU is full went unnoticed.
 void FSGDDArena::setBufferBytes(U64& buffer_bytes, U64 bytes)
@@ -527,6 +531,8 @@ bool FSGDDArena::allocate(U32 verts, U32 indices, U32 frame, U32& vertex_offset,
 
         if (attempt == 0)
                 evict(frame, staleEvictFrames()); // sooner at the cap (fs_trim_at_cap)
+            // and after a drop, straight back to the size it had in use (mRefillVerts)
+            // Growing allocates the bigger buffer beside the old one and copies into it, and
             // the arenas are not part of the texture budget. With video memory already at its target the
             // driver has to evict to make room: on Linux NVIDIA that blocked inside the allocation for
             // 10-30 s, once past the 60 s watchdog. Only grow into real headroom; what doesn't fit is
@@ -549,6 +555,7 @@ bool FSGDDArena::allocate(U32 verts, U32 indices, U32 frame, U32& vertex_offset,
                                         << (U32)(stale_bytes >> 20) << " MB of copies not drawn for " << staleEvictFrames()
             // A growth that has to wait for its check goes on drawing from the old buffers meanwhile; the
             // other one (vertices or indices) starts after it
+            if (grow_verts && room)
             {
                 startGrowth(true, want_verts);
             }
@@ -600,6 +607,7 @@ void FSGDDArena::beginFrame(U32 frame)
     {   // forget the copies of buffers that stopped being drawn (or were freed)
         mLastSweep = frame;
         evict(frame, FS_GDD_EVICT_AFTER);
+        // and give back what the arena grew to but no longer uses. Here, before this frame's first
         // lookup: no command of this frame refers to it yet, and the driver keeps the buffers the last
         // frame's commands read alive until they are drawn.
         if (now - mRecentPeakSince >= FS_GDD_RECENT_PEAK_SECONDS)
@@ -1111,6 +1119,7 @@ bool FSGDDArena::verifyEntry(const LLVertexBuffer* vb, FSGDDArenaEntry& entry)
 void FSGDDArena::releaseGL()
 {
     dropGrowth(); // a growth still waiting for its check goes too
+    // the buffers deleted, and no longer counted as vertex memory
     for (size_t i = 0; i < mVBs.size(); ++i)
     {
         if (mVBs[i])

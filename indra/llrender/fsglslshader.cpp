@@ -129,6 +129,8 @@ bool LLGLSLShader::fsCreateShaderSync()
 
 bool LLGLSLShader::fsResolveShader()
 {
+    LL_PROFILE_ZONE_SCOPED_CATEGORY_SHADER;
+    FSGLStream::DirectScope fs_direct_gl; // render thread: one hand-over of the context instead of a wait per call
 
     mFSPending = false;
 
@@ -175,8 +177,40 @@ bool LLGLSLShader::fsResolveShader()
 }
 
 // For the uniform*v calls of count 2 and more: true when the
+{
+    constexpr GLint MAX_CACHED_LOCATION = 4096;
 
 // True when the program already holds this single matrix at location (the call can be skipped);
+// otherwise remembers it. Arrays and transposed matrices aren't cached: they make what is known unknown.
+bool LLGLSLShader::fsMatrixUnchanged(GLint location, U32 count, GLboolean transpose, const GLfloat* v, U8 size)
+{
+    constexpr GLint MAX_CACHED_LOCATION = 4096;
+    if (location < 0 || location >= MAX_CACHED_LOCATION || !v)
+    {
+        return false;
+    }
+    if (count != 1 || transpose)
+    {
+        for (GLint loc = location; loc < location + (GLint)count && (size_t)loc < mFSMatValue.size(); ++loc)
+        {
+            mFSMatValue[loc].mSize = 0;
+        }
+        return false;
+    }
+    if ((size_t)location >= mFSMatValue.size())
+    {
+        mFSMatValue.resize((size_t)location + 1);
+    }
+    FSMatrixValue& held = mFSMatValue[location];
+    const size_t bytes = (size_t)size * sizeof(F32);
+    if (held.mSize == size && memcmp(held.mV, v, bytes) == 0)
+    {
+        return true;
+    }
+    memcpy(held.mV, v, bytes);
+    held.mSize = size;
+    return false;
+}
 
 // createShader(): inside a batch, true with the program submitted (result: fsSubmitShader()'s).
 bool LLGLSLShader::fsSubmitIfBatching(bool& result)

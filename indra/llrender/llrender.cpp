@@ -224,6 +224,16 @@ void LLTexUnit::bindFast(LLTexture* texture)
     //glBindTexture(sGLTextureType[gl_tex->getTarget()], mCurrTexture);
     if (mCurrTexture == 0 || mCurrTexture != mFastBoundTex || mCurrTexType != mFastBoundType || gGL.mDirty)
     {
+        // FSPerfDSATextureBinds: straight to this unit, whichever is active (a texture's target is its own)
+        if (sFSDSABinds && mCurrTexture != 0 && !gGL.mDirty)
+        {
+            glBindTextureUnit(mIndex, mCurrTexture);
+        }
+        else
+        {
+            activate_unit();
+            glBindTexture(sGLTextureType[gl_tex->getTarget()], mCurrTexture);
+        }
         // the missing texture path above may have rebound through bind(), so only trust a real name
         mFastBoundTex = (gl_tex->getTexName() != 0) ? mCurrTexture : 0;
         mFastBoundType = mCurrTexType;
@@ -1480,10 +1490,13 @@ bool LLRender::verifyTexUnitActive(U32 unitToVerify)
 
 void LLRender::clearErrors()
 {
-    while (glGetError())
-    {
-        //loop until no more error flags left
-    }
+    // <FS:Trish> Deferred on the render thread instead of waiting for it once per flag
+    //while (glGetError())
+    //{
+    //    //loop until no more error flags left
+    //}
+    FSGLStream::clearErrors();
+    // </FS:Trish>
 }
 
 void LLRender::beginList(std::list<LLVertexBufferData> *list)

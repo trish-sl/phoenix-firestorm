@@ -29,6 +29,7 @@
 #include "linden_common.h"
 
 #include "fstextureupload.h"
+#include "fsglstream.h"
 
 #include "llgl.h"
 #include "llthread.h"
@@ -446,7 +447,9 @@ namespace FSTextureUpload
         // A ring made with the render thread keeps its fences there, one made without it on the
         // main thread: start over when that changed
         if (sMapped.load(std::memory_order_acquire) && sStreamMode.load() != FSGLStream::isRecording())
+        {
             releaseGL();
+        }
         if (sEnabled && !enabled)
         {
             releaseGL();

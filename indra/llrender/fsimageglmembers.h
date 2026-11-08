@@ -58,6 +58,8 @@ public:
     // texture is locked and no fresh texture is ready for it to move to (one is requested; try a frame later)
     bool fsCanMoveNow() const;
     // Whether fsCommitPreparedUpload() could make its new texture now without waiting for the render
+    // thread: false when the stream's pool of texture objects is empty (a refill is requested; try a frame later)
+    bool fsCanCommitNow() const;
     // FSRenderThread: texture creation without the texture thread's GL context. On the texture thread,
     // fsPrepareUpload() does the CPU side of createGLTexture() (size, format, alpha analysis, pick mask) and
     // stages the pixels in the upload ring; false when this texture can't go that way (the caller then does
@@ -101,6 +103,13 @@ public:
     U8 mFSMoves = 0;                            // times it moved off a locked texture
 
     // readBackRaw (uncompressed) without the main thread waiting for the render thread: with
+    // FSRenderThread on, the level is copied into a pixel pack buffer in stream order and read by the render
+    // thread once a fence says the GPU is done. FS_READBACK_PENDING: ask again later, imageraw is untouched.
+    // Without the render thread (or for formats it doesn't handle) this is readBackRaw. Main thread.
+    enum EFSReadback { FS_READBACK_FAILED = 0, FS_READBACK_DONE, FS_READBACK_PENDING };
+    EFSReadback fsReadBackRawAsync(S32 discard_level, LLImageRaw* imageraw);
+    // a readback was asked for and its result not taken yet
+    bool fsHasReadback() const { return (bool)mFSReadback; }
 
 private:
     // Alpha analysis/pick mask precomputed by the decoder for the image being uploaded,
@@ -109,3 +118,6 @@ private:
     const LLImageBase::AlphaInfo* getUploadAlphaInfo(const void* data_in, S32 w, S32 h) const;
 
     // fsReadBackRawAsync: the request in flight or not taken yet, and the last one that failed
+    std::shared_ptr<FSImageReadback> mFSReadback;
+    U32 mFSReadbackFailedName = 0;
+    S32 mFSReadbackFailedDiscard = -1;

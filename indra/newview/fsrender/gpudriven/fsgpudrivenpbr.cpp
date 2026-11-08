@@ -56,6 +56,7 @@
 // texture or change its parameters they call LLImageGL::sFSTextureUnlock, which makes its handles non
 // resident and deletes its samplers, which deletes the handles and makes the texture mutable again (checked
 // once per GL context: if a driver keeps the texture immutable, bindless is not used). Handles are looked up
+// by the texture's current GL name every pass, so a reallocated texture (a new name) gets a new handle. Making
 // a handle needs the GL thread, so while FSRenderThread records, a missing handle is queued (the batch takes
 // bound textures this time, unless the image's previous texture still has a handle: see previous_handle), the
 // queued ones are made together on the render thread at the next frame's first lookup without waiting for it,
@@ -89,6 +90,8 @@
 
 #include "fsgeometrystore.h"
 #include "fsglretire.h"
+#include "fsglstream.h"
+
 #include "fsrender/gpudriven/fsgddarena.h"
 #include "fsrender/gpudriven/fsgddcommon.h"
 #include "fsrender/gpudriven/fsgpudrivenmaterials.h"
@@ -140,6 +143,7 @@ namespace
                                        LLVertexBuffer::MAP_TEXCOORD0 | LLVertexBuffer::MAP_COLOR;
     constexpr U32 FS_GDD_HANDLE_IDLE_FRAMES = 300;      // frames a handle may go unused before it is made non resident
     constexpr U32 FS_GDD_HANDLE_DROP_FRAMES = 1800;     // and before it is deleted
+    constexpr U32 FS_GDD_HANDLE_RETRY_FRAMES = 60;      // frames before a texture/sampler pair that got no handle is tried again
     constexpr U32 FS_GDD_HANDLE_REFRESH_FRAMES = 32;    // frames a texture's cached handle stands before the table is asked again
     // frames after a texture last had a handle of its own (asked again every FS_GDD_HANDLE_REFRESH_FRAMES) that its
     // previous texture's handle may stand in while the new one is made (a frame or two)
@@ -342,6 +346,37 @@ namespace
     PFNGLGETTEXTURESAMPLERHANDLEARBPROC sGetTextureSamplerHandle = nullptr;
     PFNGLMAKETEXTUREHANDLERESIDENTARBPROC sMakeResident = nullptr;
     PFNGLMAKETEXTUREHANDLENONRESIDENTARBPROC sMakeNonResident = nullptr;
+
+    // The bindless entry points are loaded here, not through llglheaders.h, so FSRenderThread's
+    // GL command stream doesn't proxy them: run them where the context is, in stream order
+    // (runSync and recordCall call them directly when the stream isn't recording). Residency
+    // changes return nothing, so they are recorded rather than waited for.
+    GLuint64 fsGetHandle(GLuint texture, GLuint sampler)
+    {
+        GLuint64 handle = 0;
+        FSGLStream::runSync([&]() { handle = sGetTextureSamplerHandle(texture, sampler); });
+        return handle;
+    }
+
+    void fsMakeResidentNow(U64 handle)
+    {
+        sMakeResident((GLuint64)handle);
+    }
+
+    void fsMakeNonResidentNow(U64 handle)
+    {
+        sMakeNonResident((GLuint64)handle);
+    }
+
+    void fsMakeResident(GLuint64 handle)
+    {
+        FSGLStream::recordCall(&fsMakeResidentNow, (U64)handle);
+    }
+
+    void fsMakeNonResident(GLuint64 handle)
+    {
+        FSGLStream::recordCall(&fsMakeNonResidentNow, (U64)handle);
+    }
 #endif
 
     struct SamplerState
@@ -361,13 +396,26 @@ namespace
     {
         SamplerState mState;
         GLuint mSampler = 0;
+        GLuint64 mHandle = 0;           // 0: the driver gave none at mLastFrame (no sampler then), tried again later
         bool mResident = false;
         U32 mLastFrame = 0;
         const LLImageGL* mOwner = nullptr;  // the image the handle was made for (compared, never used)
     };
 
+    // A handle wanted while the render thread records: made with the others at the next frame's first lookup
+    struct HandleRequest
+    {
+        LLPointer<LLViewerTexture> mTex;
+        U32 mName;
+        SamplerState mState;
+        GLuint mSampler;                // while being made
+    };
+
     std::mutex sHandleMutex;                                    // the hook may come from the texture thread
     std::unordered_map<U32, std::vector<HandleSlot>> sHandles;  // by texture GL name
+    std::atomic<U32> sHandleTextures{ 0 };                      // sHandles.size() + sHandleQueue.size(), for the hook's fast path
+    std::unordered_map<U32, std::vector<HandleRequest>> sHandleQueue;   // by texture GL name; changed on the main thread only
+    U32 sHandleQueueFrame = 0;                                  // the frame the queue was last worked off
 
     // Handles being made on the render thread (FSGLStream::recordCall, in stream order, no wait), taken in at
     // a later frame's first lookup. The main thread owns a batch; the render thread only fills mHandles and
@@ -465,6 +513,8 @@ namespace
         {
             return;
         }
+        auto it = sHandles.find(name);
+        if (it != sHandles.end())
         {
             for (const HandleSlot& slot : it->second)
             {
@@ -477,6 +527,9 @@ namespace
         LLImageGL::fsReleaseLock(name);
     }
 
+    // sHandleMutex held
+    void update_handle_count()
+    {
         sHandleTextures.store((U32)(sHandles.size() + sHandleQueue.size() + sHandlesInFlight.size()), std::memory_order_relaxed);
     }
 
@@ -545,6 +598,8 @@ namespace
             }
         }
 #endif
+    }
+
     // LLImageGL::sFSTextureUnlock: tex_name is about to be respecified or get new parameters.
     void unlock_texture(U32 tex_name)
     {
@@ -552,28 +607,49 @@ namespace
         {
             return;
         }
+        // Released after the lock: dropping the last reference to a texture deletes it, which comes back here
+        std::vector<HandleRequest> dropped;
         std::lock_guard<std::mutex> lock(sHandleMutex);
         auto it = sHandles.find(tex_name);
         if (!on_main_thread())
         {   // handles are only made for textures the main thread owns; the texture thread works on new names
+            // (and a queued request, which holds a texture reference, is checked again before its handle is made)
+            if (it != sHandles.end())
+            {
                 LL_WARNS_ONCE("Rendering") << "GPU-driven bindless textures: texture " << tex_name
+                                           << " with bindless handles changed off the main thread" << LL_ENDL;
+            }
+            return;
+        }
+        auto queued = sHandleQueue.find(tex_name);
+        if (queued != sHandleQueue.end())
+        {   // respecified or deleted before its handle was made
+            dropped.swap(queued->second);
+            sHandleQueue.erase(queued);
+            update_handle_count();
+        }
         if (sHandlesInFlight.count(tex_name))
         {   // respecified or deleted while its handle is being made
             cancel_in_flight(tex_name);
             update_handle_count();
         }
+        if (it == sHandles.end())
+        {
             return;
         }
         drop_slots(it->second);
         sHandles.erase(it);
+        update_handle_count();
         ++sStatUnlocks;
     }
 
     void release_handles()
     {
+        std::unordered_map<U32, std::vector<HandleRequest>> queue;  // released after the lock (unlock_texture)
         std::vector<std::unique_ptr<HandleBatch>> finished;         // as queue
         std::lock_guard<std::mutex> lock(sHandleMutex);
         ++sHandleEpoch;     // no texture's cached handle stands after this
+        queue.swap(sHandleQueue);
         cancel_in_flight(0);
         for (auto it = sHandleBatches.begin(); it != sHandleBatches.end(); )
         {   // a batch the render thread hasn't got to yet stays until it has
@@ -624,6 +700,8 @@ namespace
         GLuint sampler = 0;
         glGenSamplers(1, &sampler);
         glSamplerParameteri(sampler, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        const GLuint64 handle = fsGetHandle(tex, sampler);
+        // Which step failed, with its GL error, logged below where it isn't filtered out.
         // Textures stay immutable once they had a handle (LLImageGL moves to a copy before changing one),
         // so only making, using and releasing handles is tested.
         const char* failed_step = nullptr;
@@ -635,6 +713,8 @@ namespace
         }
         else
         {
+            fsMakeResident(handle);
+            fsMakeNonResident(handle);
             glDeleteSamplers(1, &sampler);
             sampler = 0;
             failed_error = glGetError();
@@ -672,22 +752,58 @@ namespace
 #endif
     }
 
+#if FS_GDD_BINDLESS_API
+    // A sampler set up as state; recorded, no wait
+    GLuint make_sampler(const SamplerState& state)
+    {
         GLuint sampler = 0;
         glGenSamplers(1, &sampler);
+        glSamplerParameteri(sampler, GL_TEXTURE_MAG_FILTER, state.mMag);
+        glSamplerParameteri(sampler, GL_TEXTURE_MIN_FILTER, state.mMin);
+        glSamplerParameteri(sampler, GL_TEXTURE_WRAP_S, state.mWrap);
+        glSamplerParameteri(sampler, GL_TEXTURE_WRAP_T, state.mWrap);
+        if (state.mAniso > 0.f)
+        {
+            glSamplerParameterf(sampler, GL_TEXTURE_MAX_ANISOTROPY, state.mAniso);
+        }
+        return sampler;
+    }
+
+    // Files a handle just made under name, or (handle 0) that the driver gave none, so the pair isn't asked
+    // for again every frame. sHandleMutex held, main thread.
     void add_slot(U32 name, const SamplerState& state, GLuint sampler, GLuint64 handle, U32 frame, const LLImageGL* owner)
+    {
         HandleSlot slot;
         slot.mState = state;
+        slot.mLastFrame = frame;
         slot.mOwner = owner;
+        if (!handle)
+        {
             glDeleteSamplers(1, &sampler);
+            ++sStatHandleFailures;
             sHandles[name].push_back(slot);
             release_unused_lock(name);
             return;
+        }
+        else
+        {
+            slot.mSampler = sampler;
+            slot.mHandle = handle;
+            fsMakeResident(handle);
+            slot.mResident = true;
+            ++sResident;
+            ++sStatHandlesMade;
+        }
+        sHandles[name].push_back(slot);
+    }
+
     // Render thread (directly when not recording), in stream order: makes the handles of a batch.
     void make_handles_gl(U64 ptr)
     {
         HandleBatch* batch = reinterpret_cast<HandleBatch*>((uintptr_t)ptr);
         for (size_t i = 0; i < batch->mRequests.size(); ++i)
         {
+            // 0 (and GL_INVALID_OPERATION) for a texture that isn't complete with this sampler
             batch->mHandles[i] = sGetTextureSamplerHandle(batch->mRequests[i].mName, batch->mRequests[i].mSampler);
             if (!batch->mHandles[i])
             {
@@ -741,20 +857,61 @@ namespace
         }
     }
 
+    // The handles asked for while the render thread recorded, of the textures still as they were then, all
     // made together on the render thread without waiting for it; they are filed at a later frame's first
     // lookup (the batch takes bound textures meanwhile). Once per frame, at its first lookup or sweep. Main
     // thread.
+    void make_queued_handles(U32 frame)
+    {
+        if (frame == sHandleQueueFrame)
+        {
+            return;
+        }
+        sHandleQueueFrame = frame;
+        // released after the lock: dropping the last reference to a texture deletes it, which calls unlock_texture
+        std::unordered_map<U32, std::vector<HandleRequest>> queue;
         std::vector<std::unique_ptr<HandleBatch>> finished;
         std::lock_guard<std::mutex> lock(sHandleMutex);
         take_made_handles(frame, finished);
+        if (sHandleQueue.empty())
+        {
             update_handle_count();
+            return;
+        }
+        queue.swap(sHandleQueue);
         HandleBatch* batch = new HandleBatch;
+        for (auto& texture : queue)
+        {
+            for (HandleRequest& request : texture.second)
+            {
+                LLImageGL* gl = request.mTex->getGLTexture();
                 // one and two channel textures too: their swizzle is texture state, which the handle keeps
                 if (!gl || gl->getTexName() != request.mName || gl->getFSTexOptionsDirty() ||
+                    gl->getTarget() != LLTexUnit::TT_TEXTURE || !(sampler_state(gl) == request.mState))
+                {   // changed since: asked for again if still wanted
+                    continue;
+                }
                 bool made = handle_in_flight(request.mName, request.mState);
+                auto it = sHandles.find(request.mName);
+                if (it != sHandles.end())
+                {
+                    for (const HandleSlot& slot : it->second)
+                    {
+                        made = made || slot.mState == request.mState;
+                    }
+                }
+                if (!made)
+                {
+                    LLImageGL::fsLockTexture(request.mName, gl); // immutable once the render thread makes the handle
+                    request.mSampler = make_sampler(request.mState);
                     sHandlesInFlight[request.mName].push_back(request.mState);
                     batch->mRequests.push_back(request);
+                }
+            }
+        }
+
         if (batch->mRequests.empty())
+        {
             delete batch;
         }
         else
@@ -765,6 +922,11 @@ namespace
             FSGLStream::recordCall(&make_handles_gl, (U64)(uintptr_t)batch);
             // made right away when the render thread isn't recording
             take_made_handles(frame, finished);
+        }
+        update_handle_count();
+    }
+#endif
+
     // While the image's new texture has no handle yet (asked for, made over the next frame or two), the handle
     // of its previous texture, if that one is still there (in LLImageGL's delete queue until the start of the
     // next frame, which then drops its handles; they and the texture are released once the GPU has finished
@@ -798,6 +960,7 @@ namespace
 #if FS_GDD_BINDLESS_API
                 if (!slot.mResident)
                 {
+                    fsMakeResident(slot.mHandle);
                     slot.mResident = true;
                     ++sResident;
                 }
@@ -810,6 +973,9 @@ namespace
         return 0;
     }
 
+    // The resident handle of tex as the stock path would sample it, or 0 if it can't have one. While the
+    // render thread records, a missing handle is queued (0 this time) and made at the next frame's first
+    // lookup together with the others: one wait for the render thread per frame, not one per texture.
     GLuint64 texture_handle(LLViewerTexture* tex, U32 frame)
     {
 #if FS_GDD_BINDLESS_API
@@ -845,15 +1011,38 @@ namespace
         // the sweep never takes a handle still in use as idle.
         if (frame - tex->mFSGDDCacheFrame < FS_GDD_HANDLE_REFRESH_FRAMES && tex->mFSGDDCacheEpoch == sHandleEpoch &&
             tex->mFSGDDCacheName == name && !memcmp(tex->mFSGDDCacheState, &state, sizeof(state)))
+        make_queued_handles(frame);
 
         std::lock_guard<std::mutex> lock(sHandleMutex);
+        auto it = sHandles.find(name);
+        if (it != sHandles.end())
         {
             std::vector<HandleSlot>& slots = it->second;
+            for (size_t i = 0; i < slots.size(); ++i)
             {
                 HandleSlot& slot = slots[i];
+                if (!(slot.mState == state))
+                {
+                    continue;
+                }
+                if (!slot.mHandle)
+                {   // the driver gave none
+                    if (frame - slot.mLastFrame < FS_GDD_HANDLE_RETRY_FRAMES)
+                    {
                         ++sStatNoHandle[NH_FAILED];
+                        return 0;
+                    }
+                    slots.erase(slots.begin() + i);
+                    if (slots.empty())
+                    {
+                        sHandles.erase(it);
+                        update_handle_count();
+                    }
+                    break;
+                }
                 if (!slot.mResident)
                 {
+                    fsMakeResident(slot.mHandle);
                     slot.mResident = true;
                     ++sResident;
                 }
@@ -861,13 +1050,27 @@ namespace
             }
         }
 
+        if (!FSGLStream::isRecording())
+        {   // GL is on this thread: made right away, nothing to wait for
+            LLImageGL::fsLockTexture(name, gl); // immutable from the handle on
+            const GLuint sampler = make_sampler(state);
+            // 0 (and GL_INVALID_OPERATION) for a texture that isn't complete with this sampler
+            const GLuint64 handle = sGetTextureSamplerHandle(name, sampler);
+            if (!handle)
             {
+                for (U32 i = 0; i < 4 && glGetError() != GL_NO_ERROR; ++i)
+                {
+                }
             }
             add_slot(name, state, sampler, handle, frame, gl);
+            update_handle_count();
             if (!handle)
             {
                 ++sStatNoHandle[NH_FAILED];
             }
+            return handle;
+        }
+
         bool asked = handle_in_flight(name, state);
         auto queued = sHandleQueue.find(name);
         if (!asked && queued != sHandleQueue.end())
@@ -896,6 +1099,9 @@ namespace
     // Every so often: handles not used for a while go non resident, and later away.
     void sweep_handles(U32 frame)
     {
+#if FS_GDD_BINDLESS_API
+        make_queued_handles(frame);
+#endif
         if (frame - sLastHandleSweep < 120)
         {
             return;
@@ -919,6 +1125,7 @@ namespace
                 }
                 if (idle >= FS_GDD_HANDLE_IDLE_FRAMES && slot.mResident)
                 {
+                    fsMakeNonResident(slot.mHandle);
                     slot.mResident = false;
                     --sResident;
                 }
@@ -926,6 +1133,7 @@ namespace
             }
             it = slots.empty() ? sHandles.erase(it) : std::next(it);
         }
+        update_handle_count();
 #endif
     }
 }

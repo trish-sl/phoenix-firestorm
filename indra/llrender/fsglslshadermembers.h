@@ -47,6 +47,14 @@ public:
     U32 mFSPaletteSerial = 0;
 
     // Last value of each single 3x3 or 4x4 matrix uniform (uniformMatrix3fv/4fv): model and texture
+    // matrices are set for every draw, mostly to what the program already holds
+    struct FSMatrixValue
+    {
+        F32 mV[16];
+        U8 mSize = 0;   // floats held, 0: not known
+    };
+    std::vector<FSMatrixValue> mFSMatValue;
+    bool fsMatrixUnchanged(GLint location, U32 count, GLboolean transpose, const GLfloat* v, U8 size);
 
     // LLDrawPoolAlpha prepares its programs at their first bind in a pass: the pass number
 

@@ -555,6 +555,11 @@ void LLViewerShaderMgr::setShaders()
         return;
     }
 
+    // <FS:Trish> With the render thread on, load with the GL context on this thread: nearly every
+    // call of a shader load returns a value, and each would wait for the render thread (~0.4 s a reload)
+    FSGLStream::DirectScope fs_direct_gl;
+    // </FS:Trish>
+
     // <FS:Trish> Parallel shader compile and load timing (one log line at the end)
     static LLCachedControl<bool> fs_parallel_compile(gSavedSettings, "FSPerfParallelShaderCompile", false);
     fsBeginLoadStats(fs_parallel_compile);

@@ -44,14 +44,39 @@ void check_framebuffer_status(); // llrendertarget.cpp
 // FSRenderThread: glGetError makes the main thread wait for the render thread to work
 // through everything queued, once per attachment (impostors as avatars switch, resizes, dynamic
 // resolution). While it records, the check runs on the render thread in stream order and only logs.
+// Once one such check has found a failure, video memory is short and more are likely: for the next 30 s
+// the check waits for its answer, so the callers see the failure and take their fallbacks. Each failure
+// found starts the 30 s again; after that the checks go back to the render thread (they stayed synchronous
+// for the rest of the session, a wait for every impostor and resolution change).
+static std::atomic<S64> sFSAllocFailedAtMs{ 0 }; // steady clock, 0 for never
+static constexpr S64 FS_ALLOC_FAILED_SYNC_MS = 30000;
+
+static S64 fs_alloc_now_ms()
+{
+    return (S64)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count() + 1;
+}
+
+static bool fs_alloc_failed_recently()
+{
+    const S64 at = sFSAllocFailedAtMs.load(std::memory_order_relaxed);
+    return at != 0 && fs_alloc_now_ms() - at < FS_ALLOC_FAILED_SYNC_MS;
+}
 {
         {
         }
+        sFSAllocFailedAtMs.store(fs_alloc_now_ms(), std::memory_order_relaxed);
     }
 
 bool fs_alloc_failed(bool depth, const std::shared_ptr<std::atomic<bool>>& flag)
+    if (FSGLStream::isRecording() && !fs_alloc_failed_recently())
     {
     }
+    const bool failed = glGetError() != GL_NO_ERROR;
+    if (failed)
+    {
+        sFSAllocFailedAtMs.store(fs_alloc_now_ms(), std::memory_order_relaxed);
+    }
+    return failed;
 }
 
 // GCP: screen-space reflections

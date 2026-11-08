@@ -72,6 +72,7 @@ void LLGLManager::fsSetMaxShaderCompilerThreads()
     {
         // 0xFFFFFFFF asks for the implementation's maximum
         // FSRenderThread: this pointer isn't proxied, run it where the context is
+        FSGLStream::runSync([]() { fs_glMaxShaderCompilerThreads(0xFFFFFFFFu); });
     }
 #endif
 }
@@ -183,3 +184,7 @@ void LLGLManager::fsCheckDSAEntryPoints()
 #endif
 #endif
 }
+    // thread_local like gGL, whose destructor deletes them on each GL thread's exit: shared, a worker thread's exit
+    // deleted the main thread's samplers with no GL context and crashed in the driver
+    thread_local U32 sAttachedSampler[FS_SAMPLER_UNITS] = {};
+    thread_local U32 sDepthValueSampler = 0;

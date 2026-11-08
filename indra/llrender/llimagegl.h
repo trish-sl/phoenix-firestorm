@@ -40,6 +40,7 @@
 #include "threadpool.h"
 #include "workqueue.h"
 #include <unordered_set>
+#include <memory> // <FS:Trish/>
 #include "fstextureupload.h" // <FS:Trish/> FSTextureUpload::Staged
 
 #define LL_IMAGEGL_THREAD_CHECK 0 //set to 1 to enable thread debugging for ImageGL
@@ -61,6 +62,8 @@ namespace LLImageGLMemory
     void free_tex_images(U32 count, const U32* texNames);
     void free_cur_tex_image();
 }
+
+struct FSImageReadback; // <FS:Trish/> see LLImageGL::fsReadBackRawAsync
 
 //============================================================================
 class LLImageGL : public LLRefCount

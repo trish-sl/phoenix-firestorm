@@ -1702,8 +1702,11 @@ void sendGameControlData()
 
 bool LLAppViewer::doFrame()
 {
+    FSRenderThread::frameStart(); // <FS:Trish/> FSRenderThread: start, check setting, stats
         LLVertexBuffer::fsSetVAOEnabled(vaos);
         const U32 geometry_store_mb = gGLManager.mVRAM >= 12288 ? 256 : gGLManager.mVRAM >= 8192 ? 128 : 64; // chunk size: smaller chunks leave less unused room on smaller cards
+        static LLCachedControl<bool> dsa_binds(gSavedSettings, "FSPerfDSATextureBinds", false);
+        LLTexUnit::sFSDSABinds = dsa_binds && gGLManager.mHasDSA && glBindTextureUnit != nullptr;
     resumeMainloopTimeout("Main:doFrameStart");
 #ifdef LL_DISCORD
     {
@@ -2139,6 +2142,8 @@ void LLAppViewer::flushLFSIO()
 
 bool LLAppViewer::cleanup()
 {
+    FSRenderThread::shutdown(); // <FS:Trish/> FSRenderThread: GL back to the main thread before any teardown
+    // <FS:Trish> Return experimental pop-outs before saving floater/tab settings.
     FSNativePopout::shutdown();
     // </FS:Trish>
 

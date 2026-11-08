@@ -2090,6 +2090,11 @@ void LLViewerFetchedTexture::scheduleCreateTexture()
                         {
 #endif
                         // <FS:Trish> FSRenderThread: record the upload this job's texture thread half staged
+                        // (the usual way here, if the ring dropped it in between). When the stream has no
+                        // texture object ready for it, it waits for a refill (a frame) rather than make one
+                        // synchronously, which waits for the render thread to replay everything queued.
+                        auto finish = [this, prepared]()
+                        {
                         if (prepared->mStaged.mSeq)
                         {
                             if (!mNeedsCreateTexture || mGLTexturep.isNull())
@@ -2105,6 +2110,22 @@ void LLViewerFetchedTexture::scheduleCreateTexture()
                         //finalize on main thread
                         postCreateTexture();
                         unref();
+                        // <FS:Trish>
+                        };
+                        auto ready = [this, prepared]()
+                        {
+                            return !prepared->mStaged.mSeq || !mNeedsCreateTexture || mGLTexturep.isNull() ||
+                                   mGLTexturep->fsCanCommitNow();
+                        };
+                        if (ready())
+                        {
+                            finish();
+                        }
+                        else
+                        {
+                            fs_defer_commit(std::move(ready), std::move(finish));
+                        }
+                        // </FS:Trish>
                     });
             }
             else
@@ -3448,7 +3469,10 @@ void LLViewerFetchedTexture::forceToSaveRawImage(S32 desired_discard, F32 kept_t
     }
 }
 
-void LLViewerFetchedTexture::readbackRawImage()
+// <FS:Trish> Asynchronous readback with the render thread: false while it is in flight
+//void LLViewerFetchedTexture::readbackRawImage() // <FS:Trish/>
+bool LLViewerFetchedTexture::readbackRawImage()
+// </FS:Trish>
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_TEXTURE;
 
@@ -3456,13 +3480,26 @@ void LLViewerFetchedTexture::readbackRawImage()
     if (mGLTexturep.notNull() && mGLTexturep->getTexName() != 0 &&
         (mRawImage.isNull() || mRawImage->getWidth() < mGLTexturep->getWidth() || mRawImage->getHeight() < mGLTexturep->getHeight() ))
     {
+        // <FS:Trish> With the render thread a synchronous readback waits for its whole queue: ask for it
+        // asynchronously, and leave the raw image as it is until it lands
+        LLPointer<LLImageRaw> raw = new LLImageRaw();
+        const LLImageGL::EFSReadback result = mGLTexturep->fsReadBackRawAsync(-1, raw);
+        if (result == LLImageGL::FS_READBACK_PENDING)
+        {
             fsQueueReadback();
+            return false;
+        }
+        // </FS:Trish>
         if (mRawImage.isNull())
         {
             sRawCount++;
         }
-        mRawImage = new LLImageRaw();
-        if (!mGLTexturep->readBackRaw(-1, mRawImage, false))
+        // <FS:Trish>
+        //mRawImage = new LLImageRaw();
+        //if (!mGLTexturep->readBackRaw(-1, mRawImage, false))
+        mRawImage = raw;
+        if (result != LLImageGL::FS_READBACK_DONE)
+        // </FS:Trish>
         {
             mRawImage = nullptr;
             mIsRawImageValid = false;
@@ -3475,6 +3512,7 @@ void LLViewerFetchedTexture::readbackRawImage()
             mRawDiscardLevel = mGLTexturep->getDiscardLevel();
         }
     }
+    return true; // <FS:Trish/>
 }
 
 void LLViewerFetchedTexture::destroySavedRawImage()

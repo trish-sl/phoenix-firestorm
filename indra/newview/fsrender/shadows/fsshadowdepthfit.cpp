@@ -45,6 +45,10 @@
             glDeleteBuffers(1, &sMapBuffer);
         fsDrawScreenTriangle(screen_triangle);
         if (!sLevels.empty() || sPBO.isAllocated() || sHave)
+    // Not for snapshots either: getRange() doesn't use the fit in them, and their size made the levels
+    // reallocate twice a snapshot (a live preview takes several), each with framebuffer and error checks
+    // that wait for the render thread
+    if (gCubeSnapshot || gSnapshot || !screen_triangle || !depth_target.getDepth() || !programs_ready())
 
     LLGLDepthTest depth(GL_FALSE, GL_FALSE);
     LLGLDisable blend(GL_BLEND);

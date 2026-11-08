@@ -2106,6 +2106,15 @@ void LLImageGL::destroyGLTexture()
 {
     checkActiveThread();
 
+    // <FS:Trish> a readback of the old texture must not be taken for one of a new texture with the same name
+    // (main thread only: that is where fsReadBackRawAsync reads them)
+    if (on_main_thread())
+    {
+        mFSReadback.reset();
+        mFSReadbackFailedName = 0;
+    }
+    // </FS:Trish>
+
     if (mTexName != 0)
     {
         if(mTextureMemory != S64Bytes(0))

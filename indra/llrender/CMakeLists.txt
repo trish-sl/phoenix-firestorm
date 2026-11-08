@@ -13,6 +13,7 @@ set(llrender_SOURCE_FILES
     fsgl.cpp # <FS:Trish/> the fork's llgl.cpp code
     fsglslshader.cpp # <FS:Trish/> the fork's llglslshader.cpp code
     fsglretire.cpp # <FS:Trish/> bindless handles released behind GPU fences
+    fsglstream.cpp # <FS:Trish/> FSRenderThread
     fsimagegl.cpp # <FS:Trish/> the fork's llimagegl.cpp code
     fsrender.cpp # <FS:Trish/> the fork's llrender.cpp code
     fsrendertarget.cpp # <FS:Trish/> the fork's llrendertarget.cpp code
@@ -49,11 +50,13 @@ set(llrender_HEADER_FILES
     fsgl.h # <FS:Trish/> the fork's llgl.cpp code
     fsglslshader.h # <FS:Trish/> the fork's llglslshader.cpp code
     fsglretire.h # <FS:Trish/> bindless handles released behind GPU fences
+    fsglstream.h # <FS:Trish/> FSRenderThread
     fsimagegl.h # <FS:Trish/> the fork's llimagegl.cpp code
     fsrender.h # <FS:Trish/> the fork's llrender.cpp code
     fsrendertarget.h # <FS:Trish/> the fork's llrendertarget.cpp code
     fsshadermgr.h # <FS:Trish/> the fork's llshadermgr.cpp code
     fstaajitter.h # <FS:Trish/> FSR camera jitter
+    fsglstream_funcs.inl # <FS:Trish/> FSRenderThread
     fstextureupload.h # <FS:Trish/> FSPerfTextureUploadPBO
     fsvertexbuffer.h # <FS:Trish/> the fork's llvertexbuffer.cpp code
     fsglslshadermembers.h # <FS:Trish/> the fork's LLGLSLShader members, included inside the class

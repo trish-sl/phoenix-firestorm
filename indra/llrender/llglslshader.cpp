@@ -418,6 +418,9 @@ void LLGLSLShader::unloadInternal()
 bool LLGLSLShader::createShader()
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_SHADER;
+    // <FS:Trish> Render thread: one hand-over of the context instead of a wait per call (nested: no-op)
+    FSGLStream::DirectScope fs_direct_gl;
+    // </FS:Trish>
 
     unloadInternal();
     mFSPaletteSerial = 0; // <FS:Trish/> a new program has none of the old uniforms
@@ -886,6 +889,7 @@ bool LLGLSLShader::mapUniforms()
     mUniformMap.clear();
     mTexture.clear();
     mValue.clear();
+    mFSMatValue.clear(); // <FS:Trish/>
     //initialize arrays
     mUniform.resize(LLShaderMgr::instance()->mReservedUniforms.size(), -1);
     mTexture.resize(LLShaderMgr::instance()->mReservedUniforms.size(), -1);
@@ -1694,6 +1698,12 @@ void LLGLSLShader::uniformMatrix3fv(U32 index, U32 count, GLboolean transpose, c
 
         if (mUniform[index] >= 0)
         {
+            // <FS:Trish> skip a matrix the program already holds
+            if (fsMatrixUnchanged(mUniform[index], count, transpose, v, 9))
+            {
+                return;
+            }
+            // </FS:Trish>
             glUniformMatrix3fv(mUniform[index], count, transpose, v);
         }
     }
@@ -1736,6 +1746,12 @@ void LLGLSLShader::uniformMatrix4fv(U32 index, U32 count, GLboolean transpose, c
 
         if (mUniform[index] >= 0)
         {
+            // <FS:Trish> skip a matrix the program already holds
+            if (fsMatrixUnchanged(mUniform[index], count, transpose, v, 16))
+            {
+                return;
+            }
+            // </FS:Trish>
             glUniformMatrix4fv(mUniform[index], count, transpose, v);
         }
     }
@@ -2033,6 +2049,12 @@ void LLGLSLShader::uniformMatrix4fv(const LLStaticHashedString& uniform, U32 cou
 
     if (location >= 0)
     {
+        // <FS:Trish> the same cache as by index: both name the same locations
+        if (fsMatrixUnchanged(location, count, transpose, v, 16))
+        {
+            return;
+        }
+        // </FS:Trish>
         stop_glerror();
         glUniformMatrix4fv(location, count, transpose, v);
         stop_glerror();

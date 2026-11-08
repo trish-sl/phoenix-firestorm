@@ -2478,8 +2478,11 @@ void assert_glerror()
 
 void clear_glerror()
 {
-    glGetError();
-    glGetError();
+    // <FS:Trish> Deferred on the render thread instead of waiting for it twice
+    //glGetError();
+    //glGetError();
+    FSGLStream::clearErrors();
+    // </FS:Trish>
 }
 
 ///////////////////////////////////////////////////////////////

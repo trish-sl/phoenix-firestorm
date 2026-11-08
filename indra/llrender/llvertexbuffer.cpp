@@ -502,6 +502,7 @@ public:
         const Time cutoff = now - std::chrono::duration_cast<std::chrono::steady_clock::duration>(
                                       std::chrono::duration<F32>(llmax(keep_seconds, 0.f)));
         const Time budget_end = now + std::chrono::microseconds(500);
+        FSFreeLater free_later; // freed on a worker thread once this returns
         Pool* pools[] = { &mVBOPool, &mIBOPool };
         for (Pool* pool : pools)
         {
@@ -515,6 +516,9 @@ public:
                         return freed;
                     }
                     Entry& entry = entries.back();
+                    free_later.mBlocks.push_back(entry.mData);
+                    delete_buffers(1, &entry.mGLName);
+                    llassert(mReserved >= iter->first);
                     mReserved -= iter->first;
                     freed_bytes += iter->first;
                     ++freed;
@@ -679,6 +683,8 @@ public:
         using namespace std::chrono_literals;
 
         Time cutoff = std::chrono::steady_clock::now() - 5s;
+        FSFreeLater free_later; // <FS:Trish/> freed on a worker thread once this returns
+
         // <FS:Trish> At most 0.5 ms per clean: objects leaving in a burst age out thousands of buffers
         // together, and freeing all of them (GL name and CPU copy each) in one frame took a few hundred
         // milliseconds. What is left is freed by the next cleans, which come sooner then.
@@ -710,7 +716,10 @@ public:
                     // </FS:Trish>
                     LL_PROFILE_ZONE_NAMED_CATEGORY_VERTEX("vbo cache timeout");
                     auto& entry = entries.back();
-                    ll_aligned_free_16(entry.mData);
+                    // <FS:Trish>
+                    //ll_aligned_free_16(entry.mData);
+                    free_later.mBlocks.push_back(entry.mData);
+                    // </FS:Trish>
                     delete_buffers(1, &entry.mGLName);
                     llassert(mReserved >= iter->first);
                     mReserved -= iter->first;
@@ -1700,6 +1709,10 @@ void LLVertexBuffer::flush_vbo(GLenum target, U32 start, U32 end, void* data, U8
     {
         // <FS:Trish> bound above when it matters (without DSA)
         //llassert(target == GL_ARRAY_BUFFER ? sGLRenderBuffer == mGLBuffer : sGLRenderIndices == mGLIndices);
+        // </FS:Trish>
+
+        // <FS:Trish> Vertex data changed, or indices: the GPU-driven arenas keep copies of both and
+        // compare this serial.
         mFSContentSerial = ++sFSNextContentSerial;
         // </FS:Trish>
 
@@ -1711,14 +1724,22 @@ void LLVertexBuffer::flush_vbo(GLenum target, U32 start, U32 end, void* data, U8
             LL_PROFILE_ZONE_NUM(end);
             LL_PROFILE_ZONE_NUM(end-start);
 
-            constexpr U32 block_size = 65536;
+            // <FS:Trish> 60 KB: a block and its GL stream record header fit one 64 KB record chunk (FSGLStream)
+            //constexpr U32 block_size = 65536;
+            constexpr U32 block_size = 60 * 1024;
+            // </FS:Trish>
 
             for (U32 i = start; i <= end; i += block_size)
             {
                 //LL_PROFILE_ZONE_NAMED_CATEGORY_VERTEX("glBufferSubData block");
                 //LL_PROFILE_GPU_ZONE("glBufferSubData");
-                U32 tend = llmin(i + block_size, end);
+                // <FS:Trish> blocks of exactly block_size bytes: i + block_size made each 65537 bytes, overlapping the next
+                // by one, and one byte over the GL stream's 64 KB record chunk (each block then took a 128 KB chunk)
+                //U32 tend = llmin(i + block_size, end);
+                U32 tend = llmin(i + block_size - 1, end);
+                // </FS:Trish>
                 U32 size = tend - i + 1;
+                // <FS:Trish> OpenGL DSA (fe85b9f7a70)
                 //glBufferSubData(target, i, size, (U8*) data + (i-start));
                 if (gGLManager.mHasDSA)
                 {

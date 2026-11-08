@@ -37,6 +37,9 @@ public:
     void blitDepthFrom(LLRenderTarget& source);
 
     U32 getFSDepthFormat() const { return mFSDepthFormat; } // mDepth's internal format, 0 without one
+    // Colour attachment index's internal format as allocated (unsized GL_RGBA as given), 0 without one
+    U32 getFSInternalFormat(U32 index) const { return index < mInternalFormat.size() ? mInternalFormat[index] : 0; }
+    // GCP: screen-space reflections
     U32 getMipLevels() const { return mMipLevels; }
     // Whether flush() regenerates the colour mips (TMG_AUTO), for a target whose mips are filled another way
 

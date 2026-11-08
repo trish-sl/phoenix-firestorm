@@ -847,6 +847,7 @@ void LLViewerTextureList::deleteImage(LLViewerFetchedTexture *image)
 void LLViewerTextureList::updateImages(F32 max_time)
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_TEXTURE;
+    LLViewerFetchedTexture::fsRunDeferredCommits(false); // <FS:Trish/> Uploads that waited for a texture object
     static bool cleared = false;
     if(gTeleportDisplay)
     {

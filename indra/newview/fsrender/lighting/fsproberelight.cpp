@@ -26,6 +26,7 @@
 
 #include "fsrender/lighting/fsproberelight.h"
 #include "fsrender/core/fsdrawutil.h" // render-architecture: fsDrawScreenTriangle
+#include "fsreversez.h"
     constexpr F32 SAME_REFRESH_MAX_AGE = 5.f;   // a refresh's radiance half reuses its irradiance half up to this age
     constexpr F32 HIT_RATE_WINDOW_MAX = 120.f;  // decided by now however few faces there were
         U32 mRefresh = 0;           // the refresh it was captured in (sRefreshSerial)
@@ -35,6 +36,21 @@
     // left, for the refresh under way
     U32 sRelitSameRefresh = 0;
         return (U32)llmin(budget / sLayout.mBytesPerProbe, paused() ? (U64)1 : (U64)256);
+        // The formats the render target allocated, not glGetTexLevelParameteriv: with the render thread on, each
+        // query (and the binding query around them) waited for it to replay everything queued, 300 ms and more
+        // with the GPU behind. Unsized formats get the sized format the driver picks for them.
+            GLint fmt = (GLint)(i < count ? gbuffer.getFSInternalFormat(i) : gbuffer.getFSDepthFormat());
+            if (fmt == GL_RGBA)
+            {
+                fmt = GL_RGBA8;
+            }
+            else if (fmt == GL_RGB)
+            {
+                fmt = GL_RGB8;
+            }
+        // FS_RELIGHT_SETUP_UNIT is this file's own unit: left unbound after, no binding to query and put back
+        // (a query that waited for the render thread)
+        glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
             LLSpatialGroup* group = (LLSpatialGroup*)node->getListener(0);
             if (!group || group->isDead())
             {
@@ -57,7 +73,12 @@
             for (U32 type : partitions)
             {
                 LLSpatialPartition* part = region->getSpatialPartition(type);
+        // Not glGetFloatv(GL_DEPTH_CLEAR_VALUE): the stream doesn't track it, so the read waited for the render
+        // thread to replay everything queued, once per face restored. FSReverseZ is the only code that sets it.
+        clear_depth = FSReverseZ::active() ? 0.f : 1.f;
+        glActiveTexture(GL_TEXTURE0 + FS_RELIGHT_SETUP_UNIT); // this file's own unit: no binding to query and put back
             fsDrawScreenTriangle(gPipeline.mScreenTriangleVB);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
     // Puts the stored face into the G-buffer, ready for the sky and the lighting. same_refresh: stored by the
     // irradiance half of the refresh under way, which says nothing about keeping probes between refreshes.
     bool relight_face(Slot& slot, LLRenderTarget& gbuffer, bool same_refresh)

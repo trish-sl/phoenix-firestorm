@@ -45,11 +45,16 @@ public:
     static U32 sFSThreadUploads;
     static U32 sFSThreadSkipped;
     // Texture thread uploads whose main thread half waits for a texture object the stream can hand out
+    // without a synchronous call. Main thread, once a frame; force runs them all (shutdown).
+    static void fsRunDeferredCommits(bool force);
+    // Scene demand measured from faces, see the members above
     void updateSceneTextureStats(F32 virtual_size);
     // A visible nametag portrait needs the original texture, even
     // when the shared texture was previously loaded for a smaller use.
     void fsRequestNameTagFullResolution();
     bool fsNameTagNeedsFullResolution() const;
+    // idle callback: takes the readbacks that landed
+    static void fsPollReadbacks(void*);
     // FSTextureVisibleFirstMax: on screen at the last priority update, and listed for the visible-first pass
     bool mFSOnScreen = false;
     bool mFSInVisibleFirstList = false;

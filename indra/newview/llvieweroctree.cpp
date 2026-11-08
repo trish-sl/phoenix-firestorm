@@ -33,6 +33,7 @@
 #include "llglslshader.h"
 #include "llviewershadermgr.h"
 #include "lldrawpoolwater.h"
+#include "fsglstream.h" // <FS:Trish/> FSRenderThread
 #include "fsrender/debug/fsgpuworkdiag.h" // <FS:Trish/> FSDiagnosticsGPUWork
 #include "fsrender/budget/fslighterwhilemoving.h" // <FS:Trish/> FSRenderAsyncOcclusionReadback
 
@@ -1132,6 +1133,25 @@ void LLOcclusionCullingGroup::checkOcclusion()
         else
         {
             GLuint available;
+            // is not kept) and asked again this frame, as when a result is late. With the option off, only queries the
+            // stream doesn't track are handled that way (below); the others are read as before, from what the render
+            // thread collected: FSRenderMotionStats counts the reads that wait.
+            // A query the stream doesn't track is dropped this way with the option off as well: it was issued before
+            // a shader reload or another DirectScope (which forget every query), or its result never came in and the
+            // render thread gave up on it. Reading such a query asks the driver, and a result that never comes (a
+            // query the driver lost) then waited in the driver for good, hanging the viewer until the watchdog
+            // ended it (Display:CullQueryResult) after a shader reload.
+            if (FSGLStream::isRecording())
+                else if (FSMoving::asyncOcclusion())
+                else if (FSMoving::statsEnabled())
+                {
+                    ++fs_stats.mOcclusionWaited;
+                }
+            // <FS:Trish> FSRenderThread: a read the driver refuses leaves it as it was, not available
+            //GLuint available;
+            GLuint available = GL_FALSE;
+            // </FS:Trish>
+            // <FS:Trish>
             {
                 LL_PROFILE_ZONE_NAMED_CATEGORY_OCTREE("co - query available");
                 glGetQueryObjectuiv(mOcclusionQuery[LLViewerCamera::sCurCameraID], GL_QUERY_RESULT_AVAILABLE, &available);
@@ -1151,10 +1171,25 @@ void LLOcclusionCullingGroup::checkOcclusion()
 
             static LLCachedControl<U32> occlusion_timeout(gSavedSettings, "RenderOcclusionTimeout", 4);
 
+            // <FS:Trish> FSRenderThread: a blocking GL_QUERY_RESULT read waits for everything the render thread
+            // has queued and for the GPU, often a frame or more. A query still not in after the timeout leaves
+            // the group visible instead, as a discarded query does; it is asked again next time.
+            if (!available && mOcclusionCheckCount[LLViewerCamera::sCurCameraID] > occlusion_timeout && FSGLStream::isRecording())
+            {
+                mOcclusionCheckCount[LLViewerCamera::sCurCameraID] = 0;
+                clearOcclusionState(LLOcclusionCullingGroup::OCCLUDED, LLOcclusionCullingGroup::STATE_MODE_DIFF);
+                clearOcclusionState(QUERY_PENDING);
+            }
+            else
+            // </FS:Trish>
             if (available || mOcclusionCheckCount[LLViewerCamera::sCurCameraID] > occlusion_timeout)
             {
                 mOcclusionCheckCount[LLViewerCamera::sCurCameraID] = 0;
-                GLuint query_result;    // Will be # samples drawn, or a boolean depending on mHasOcclusionQuery2 (both are type GLuint)
+                // <FS:Trish> FSRenderThread: a read that gives up (no result in time) or fails leaves the group visible
+                //GLuint query_result;    // Will be # samples drawn, or a boolean depending on mHasOcclusionQuery2 (both are type GLuint)
+                GLuint query_result = 1;    // Will be # samples drawn, or a boolean depending on mHasOcclusionQuery2 (both are type GLuint)
+                // </FS:Trish>
+                // <FS:Trish>
                 {
                     LL_PROFILE_ZONE_NAMED_CATEGORY_OCTREE("co - query result");
                     // Ping watchdog before a blocking GL_QUERY_RESULT GPU call

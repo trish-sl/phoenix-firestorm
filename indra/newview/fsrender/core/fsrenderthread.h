@@ -1,3 +1,6 @@
+/**
+ * @file fsrenderthread.h
+ * @brief Optional render thread (FSRenderThread): viewer side.
  *
  * $LicenseInfo:firstyear=2026&license=fsviewerlgpl$
  * Phoenix Firestorm Viewer Source Code
@@ -22,3 +25,22 @@
  * $/LicenseInfo$
  */
 
+#ifndef FS_RENDERTHREAD_H
+#define FS_RENDERTHREAD_H
+
+// With FSRenderThread on (read once, at the first frame; restart required),
+// a render thread owns the GL context and executes every GL call the main
+// thread makes, in order, while the main thread goes on with the frame and
+// the next one (see llrender/fsglstream.h). At most one frame is in flight.
+namespace FSRenderThread
+{
+    // Top of LLAppViewer::doFrame: starts the thread on the first frame,
+    // applies FSRenderThreadCheck, logs the stats lines every 60 s.
+    void frameStart();
+
+    // Start of LLAppViewer::cleanup, before any GL teardown: replays what is
+    // left and moves the context back to the main thread.
+    void shutdown();
+}
+
+#endif // FS_RENDERTHREAD_H

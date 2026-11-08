@@ -55,6 +55,9 @@
 // pool (the same redirect as there): the pairs stay matched across both files.
 
 // CPU copies the pool lets go of are freed on a worker thread. A pool entry's copy can be megabytes:
+// its free goes back to the OS through the process heap, whose lock the decode and mesh threads share, and
+// with the viewer's memory paged out the free touched cold pages (a 390 ms stall in LLDefaultVBOPool::clean).
+// Collected while the pool walks its lists, posted at the end of the walk; freed here when no worker can.
 FSFreeLater::~FSFreeLater()
 {
     if (mBlocks.empty())
@@ -514,6 +517,7 @@ void LLVertexBuffer::fsStoreFlush(U32 target, U32 start, U32 end, const void* da
     const FSGeomChunk* chunk = mFSStore.mChunk;
     auto upload = [](U32 buffer, U32 offset, U32 size, const U8* from)
     {
+        constexpr U32 block_size = 60 * 1024; // as flush_vbo: a block and its GL stream record header fit one 64 KB chunk
             upload(chunk->mVB[type], mFSStore.mVertex * sTypeSize[type] + (lo - region), hi - lo, src + (lo - start));
         }
     }
@@ -768,6 +772,18 @@ bool LLVertexBuffer::fsSetBufferVAO(U32 data_mask)
 bool fsGenBufferRecording(U32& ret)
 {
     // FSRenderThread: the stream serves names from its own pools, refilled ahead without waiting, in
+    // batches of up to 256. A batch of 4096 here could never come from them: every refill of this pool waited
+    // for the render thread to replay everything queued (and the AMD path below drained its pool about 8 times).
+    if (FSGLStream::isRecording())
+    {
+        if (gGLManager.mHasDSA)
+        {
+            glCreateBuffers(1, &ret);
+        }
+        else
+        {
+            glGenBuffers(1, &ret);
+        }
         return true;
     }
     return false;
