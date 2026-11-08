@@ -188,6 +188,11 @@ void fsAddReservedUniforms(std::vector<std::string>& mReservedUniforms)
     mReservedUniforms.push_back("coloredShadowMap0");
     mReservedUniforms.push_back("coloredShadowMap1");
     // Water fog variation
+    mReservedUniforms.push_back("fs_water_fog_noise");
+    mReservedUniforms.push_back("fs_water_fog_vtw0");
+    mReservedUniforms.push_back("fs_water_fog_vtw1");
+    mReservedUniforms.push_back("fs_water_fog_vtw2");
+    // Bent normals and screen-space indirect light
 }
 
 // Parallel shader compile (FSPerfParallelShaderCompile)

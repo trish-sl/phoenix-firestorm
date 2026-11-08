@@ -250,9 +250,22 @@ void main()
     float fade = 1;
 #ifdef TRANSPARENT_WATER
     float depth = texture(depthMap, distort).r;
+    // <FS:Trish> Where the distorted lookup lands on something in front of the water (an object
+    // standing in it), fall back to the undistorted one gradually over 30 cm instead of at once:
+    // the hard switch drew a seam along such objects' outlines and water lines
+    //if (pos.z < refPos.z - 0.05)
+    //{
+    //    distort2 = distort;
+    //}
+    // The two lookups' colours are blended, not their coordinates: a coordinate between them can land
+    // on the object's own outline above the water and draw it into the refraction
+    //distort2 = mix(distort2, distort, smoothstep(0.05, 0.35, refPos.z - pos.z));
     float fs_front = smoothstep(0.05, 0.35, refPos.z - pos.z);
     vec4 fb = fs_front > 0.0 ? mix(texture(screenTex, distort2), texture(screenTex, distort), fs_front) : texture(screenTex, distort2);
     //distort2 = mix(distort2, distort, fs_front); // the probe lookups below, which read at distort now
+    // </FS:Trish>
+
+    //vec4 fb = texture(screenTex, distort2);
 
     if (fade <= 0.0)
     {
@@ -313,37 +326,6 @@ void main()
 #endif
 
     vec3 sunlit_linear = sunlit;
-    float fade = 1;
-#ifdef TRANSPARENT_WATER
-    float depth = texture(depthMap, distort).r;
-
-    vec3 refPos = getPositionWithNDC(vec3(distort*2.0-vec2(1.0), depth*2.0-1.0));
-
-    // Calculate some distance fade in the water to better assist with refraction blending and reducing the refraction texture's "disconnect".
-#ifdef SHORELINE_FADE
-    fade = max(0,min(1, (pos.z - refPos.z) / 10));
-#else
-    fade = 1;
-#endif
-    fade *= water_mask;
-    distort2 = mix(distort, distort2, min(1, fade * 10));
-    depth = texture(depthMap, distort2).r;
-
-    refPos = getPositionWithNDC(vec3(distort2 * 2.0 - vec2(1.0), depth * 2.0 - 1.0));
-
-    if (pos.z < refPos.z - 0.05)
-    {
-        distort2 = distort;
-    }
-
-    vec4 fb = texture(screenTex, distort2);
-
-#else
-    vec4 fb = applyWaterFogViewLinear(viewVec*2048.0, vec4(1.0));
-
-    if (water_mask < 1)
-        discard;
-#endif
 
     float metallic = 1.0;
     float perceptualRoughness = blurMultiplier;
