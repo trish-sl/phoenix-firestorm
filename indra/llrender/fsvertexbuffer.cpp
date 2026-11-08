@@ -642,6 +642,21 @@ U8* LLVertexBuffer::fsRecordMap(S32 type, U32 index, S32 count)
 // With DSA nothing is bound, so whichever object is bound stays.
 void LLVertexBuffer::fsBindForUpload(GLenum target)
 {
+    if (!gGLManager.mHasDSA)
+    {
+        fsUseDefaultVAO();
+        if (target == GL_ARRAY_BUFFER && sGLRenderBuffer != mGLBuffer)
+        {
+            glBindBuffer(GL_ARRAY_BUFFER, mGLBuffer);
+            sGLRenderBuffer = 0;
+        }
+        else if (target == GL_ELEMENT_ARRAY_BUFFER && sGLRenderIndices != mGLIndices)
+        {
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mGLIndices);
+            sGLRenderIndices = mGLIndices;
+            sFSDefaultIndices = mGLIndices;
+        }
+    }
 }
 
 // FSPerfGeometryStore: setupVertexBuffer for a buffer in the store. The same formats, but each attribute
@@ -661,6 +676,87 @@ bool LLVertexBuffer::fsSetBufferVAO(U32 data_mask)
     // FSPerfVertexArrayObjects: the buffer's own object for this attribute mask
     fsDeleteDeadVAOs();
     if (sFSVAOEnabled && mGLBuffer)
+    {
+        if (mFSVAOGeneration != sFSVAOGenerationNow)
+        {   // made in an earlier context: the names are gone with it
+            for (FSVAO& v : mFSVAO)
+            {
+                v = FSVAO();
+            }
+            mFSVAOGeneration = sFSVAOGenerationNow;
+            mFSUses = 0;
+        }
+        if (mFSUses < 2 && mFSLastUseFrame != sFSFrame)
+        {   // drawn in another frame than before
+            ++mFSUses;
+            mFSLastUseFrame = sFSFrame;
+        }
+        if (mFSUses >= 2)
+        {
+            FSVAO* slot = nullptr;
+            FSVAO* oldest = &mFSVAO[0];   // an empty slot, or the least recently used one
+            for (FSVAO& v : mFSVAO)
+            {
+                if (v.mVAO && v.mMask == data_mask)
+                {
+                    slot = &v;
+                    break;
+                }
+                if (oldest->mVAO && (!v.mVAO || v.mLastUse < oldest->mLastUse))
+                {
+                    oldest = &v;
+                }
+            }
+            if (!slot)
+            {   // build it: the same calls as below, captured once
+                slot = oldest;
+                if (slot->mVAO)
+                {
+                    if (sFSBoundVAO == slot->mVAO)
+                    {
+                        fsBindDefaultVAO();
+                    }
+                    glDeleteVertexArrays(1, &slot->mVAO);
+                    slot->mVAO = 0;
+                }
+                if (sFSBoundVAO == sFSDefaultVAO)
+                {
+                    sFSDefaultIndices = sGLRenderIndices;
+                }
+                U32 vao = 0;
+                glGenVertexArrays(1, &vao);
+                glBindVertexArray(vao);
+                sFSBoundVAO = vao;
+                glBindBuffer(GL_ARRAY_BUFFER, mGLBuffer);
+                sGLRenderBuffer = mGLBuffer;
+                setupVertexBuffer();
+                for (U32 i = 0; i < TYPE_MAX; ++i)
+                {
+                    if (data_mask & (1 << i))
+                    {
+                        glEnableVertexAttribArray(i);
+                    }
+                }
+                if (mGLIndices)
+                {
+                    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mGLIndices);
+                }
+                slot->mVAO = vao;
+                slot->mMask = data_mask;
+            }
+            else if (sFSBoundVAO != slot->mVAO)
+            {
+                if (sFSBoundVAO == sFSDefaultVAO)
+                {
+                    sFSDefaultIndices = sGLRenderIndices;
+                }
+                glBindVertexArray(slot->mVAO);
+                sFSBoundVAO = slot->mVAO;
+            }
+            slot->mLastUse = ++sFSVAOClock;
+            sGLRenderIndices = mGLIndices;  // this object's index buffer
+            sGLRenderBuffer = mGLBuffer;    // as the draw checks expect; the layout is captured
+            STOP_GLERROR;
             return true;
         }
     }

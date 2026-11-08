@@ -181,6 +181,7 @@ private:
     U32 mEvictFrame = U32_MAX;      // frame an allocation last evicted, at most once per frame
     U32 mOldestUse = 0;             // no entry's mLastFrame is older (set by evict's walk; uses only make them newer)
     U32 mLimitsFrame = U32_MAX;     // frame mMaxVerts and mMaxIndices were worked out (limits)
+    U32 mSlot = U32_MAX;            // this arena's slot in LLVertexBuffer's entry cache
     U32 mEpoch = 1;                 // moves on when entries are evicted or released (buffers' cached entries go stale)
     U32 mMaxVerts = 0;
     U32 mMaxIndices = 0;

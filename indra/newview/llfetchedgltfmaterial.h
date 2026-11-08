@@ -74,10 +74,16 @@ public:
 
     // default material for when assets don't have one
     static LLFetchedGLTFMaterial sDefault;
+
     // <FS:Trish> The GPU-driven PBR pass (fsgpudrivenpbr.cpp): this material's record in the pass being
+    // built, valid while mFSGDDPass is that pass's number, so finding it needs no map
+    mutable U32 mFSGDDPass = 0;
+    mutable U32 mFSGDDIndex = 0;
+    mutable bool mFSGDDBindless = false;
     // and its record as made this frame (mFSGDDRecordSlot in the frame's list), shared by the frame's passes
     mutable U32 mFSGDDRecordFrame = 0;
     mutable U32 mFSGDDRecordSlot = 0;
+    // </FS:Trish>
 protected:
     // Lifetime management
 

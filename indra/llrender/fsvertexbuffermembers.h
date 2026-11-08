@@ -57,6 +57,27 @@ public:
     static void fsReplayMap(const FSMapRecord& record);
 
     // FSPerfVertexArrayObjects: a buffer drawn more than once keeps vertex array
+    // objects of its own, one per shader attribute mask (up to FS_VAOS_PER_BUFFER), holding its
+    // attribute layout, enabled arrays and index buffer. setBuffer() then binds one object
+    // instead of binding both buffers and setting every attribute pointer again; buffers drawn
+    // in only one frame (immediate mode batches, often drawn several times within it) keep the
+    // stock path, so no objects are made and thrown away every frame. Everything else, including code that
+    // sets attributes itself, works on the global object LLRender::init creates: it calls
+    // fsUseDefaultVAO() first, and so do unbind(), setupClientArrays() and every path that binds
+    // an index buffer for an upload. Main thread only.
+    static void fsSetVAOEnabled(bool enabled);
+    // LLRender::init: the global object, bound; a new context invalidates every buffer's objects
+    static void fsSetDefaultVAO(U32 vao);
+    // binds the global object if a buffer's own is bound
+    static void fsUseDefaultVAO()
+    {
+        if (sFSBoundVAO != sFSDefaultVAO)
+        {
+            fsBindDefaultVAO();
+        }
+    }
+    // a buffer name is about to be deleted: the binding trackers must not take it for bound
+    static void fsForgetDeletedBuffer(U32 name);
 
     // Changes whenever vertex data is written (the GPU-driven draws' arena copies);
     // it is drawn from one counter for all buffers, so a new buffer at a freed buffer's address
@@ -70,9 +91,23 @@ public:
     U32 getFSGLBuffer() const               { return mGLBuffer; }
     U32 getFSGLIndices() const              { return mGLIndices; }
     // The GPU-driven arenas (newview/fsgddarena.cpp) remember this buffer's entry here, so
+    // a lookup is a pointer read instead of a hash map search. The arena's epoch moves on whenever it
+    // drops entries, which makes every remembered one stale.
     // the shadow, PBR, legacy, legacy material, their three rigged ones, alpha tested shadow and alpha and rigged
     // alpha arenas: one slot each (FSGDDArena asserts it)
     static constexpr U32 FS_ARENA_SLOTS = 10;
+    void* getFSArenaEntry(U32 slot, U32 epoch) const
+    {
+        return slot < FS_ARENA_SLOTS && mFSArenaEpoch[slot] == epoch ? mFSArenaEntry[slot] : nullptr;
+    }
+    void setFSArenaEntry(U32 slot, void* entry, U32 epoch) const
+    {
+        if (slot < FS_ARENA_SLOTS)
+        {
+            mFSArenaEntry[slot] = entry;
+            mFSArenaEpoch[slot] = epoch;
+        }
+    }
     U32 getFSIndicesType() const            { return mIndicesType; }
     bool isFSMapped() const                 { return mMapped; }
     // FSPerfGeometryStore (fsgeometrystore.h). A buffer in the store has no GL buffers of its own: its
@@ -87,10 +122,32 @@ protected:
     mutable U32   mFSArenaEpoch[FS_ARENA_SLOTS] = {}; // see getFSArenaEntry()
 
     // FSPerfVertexArrayObjects
+    // six, replaced least recently used first: a buffer drawn with more attribute masks than it
+    // has objects would build one on every draw
+    static constexpr U32 FS_VAOS_PER_BUFFER = 6;
+    struct FSVAO
+    {
+        U32 mMask = 0;
+        U32 mVAO = 0;
+        U32 mLastUse = 0;   // sFSVAOClock when last bound
+    };
+    FSVAO   mFSVAO[FS_VAOS_PER_BUFFER];
+    U32     mFSVAOGeneration = 0;   // the context's generation the objects belong to
+    U8      mFSUses = 0;            // frames the buffer was drawn in, counted to 2
+    U32     mFSLastUseFrame = 0;    // sFSFrame of the last counted one
+    void    fsReleaseVAOs();
     void    fsNoteArenaDeath(); // the GPU-driven arenas' death notices, from the destructor
+    static void fsBindDefaultVAO();
     static void fsDeleteDeadVAOs();     // setBuffer(): the objects of buffers destroyed off the main thread
     void    fsBindForUpload(GLenum target); // flush_vbo() without DSA: never upload into a buffer's own object
     bool    fsSetBufferVAO(U32 data_mask); // setBuffer(): true when the buffer's own object is bound
+    static bool sFSVAOEnabled;
+    static U32  sFSDefaultVAO;
+    static U32  sFSBoundVAO;
+    static U32  sFSDefaultIndices;  // the global object's index buffer while another is bound
+    static U32  sFSVAOGenerationNow;
+    static U32  sFSFrame;           // advanced by fsSetVAOEnabled, once a frame
+    static U32  sFSVAOClock;        // advanced by every bind of a buffer's own object
 
 private:
     U8* fsRecordMap(S32 type, U32 index, S32 count); // see FSMapRecorder

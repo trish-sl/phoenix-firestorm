@@ -338,6 +338,15 @@ static void delete_buffers(S32 count, GLuint* buffers)
 
         if (!sFreeList[idx].empty())
         {
+            // <FS:Trish> the trackers must not take a deleted name for bound (see fsForgetDeletedBuffer)
+            if (on_main_thread())
+            {
+                for (GLuint name : sFreeList[idx])
+                {
+                    LLVertexBuffer::fsForgetDeletedBuffer(name);
+                }
+            }
+            // </FS:Trish>
             glDeleteBuffers((GLsizei)sFreeList[idx].size(), sFreeList[idx].data());
             sFreeList[idx].resize(0);
         }
@@ -578,6 +587,7 @@ public:
             }
             else
             {
+                LLVertexBuffer::fsUseDefaultVAO(); // <FS:Trish/>
                 glBindBuffer(type, name);
                 glBufferData(type, size, nullptr, GL_DYNAMIC_DRAW);
                 if (type == GL_ELEMENT_ARRAY_BUFFER)
@@ -950,6 +960,7 @@ const U32 LLVertexBuffer::sGLMode[LLRender::NUM_MODES] =
 //static
 void LLVertexBuffer::setupClientArrays(U32 data_mask)
 {
+    fsUseDefaultVAO(); // <FS:Trish/> the enabled arrays are the object's own
     if (sLastMask != data_mask)
     {
         for (U32 i = 0; i < TYPE_MAX; ++i)
@@ -1208,12 +1219,14 @@ void LLVertexBuffer::initClass(LLWindow* window)
 void LLVertexBuffer::unbind()
 {
     STOP_GLERROR;
+    fsUseDefaultVAO(); // <FS:Trish/>
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
     STOP_GLERROR;
     sGLRenderBuffer = 0;
     sGLRenderIndices = 0;
     invalidateAttributeSetup(); // </FS:Beq> Unbind invalidates the configured layout.
+    sFSDefaultIndices = 0; // <FS:Trish/>
 }
 
 // <FS:Beq> Invalidate cached attribute pointers without changing GL state.
@@ -1334,6 +1347,7 @@ LLVertexBuffer::~LLVertexBuffer()
 
     destroyGLBuffer();
     destroyGLIndices();
+    fsReleaseVAOs(); // <FS:Trish/>
     fsNoteArenaDeath(); // <FS:Trish/> lets the GPU-driven arenas drop this buffer's copies
 
     if (mMappedData)
@@ -1351,6 +1365,7 @@ LLVertexBuffer::~LLVertexBuffer()
 void LLVertexBuffer::genBuffer(U32 size)
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_VERTEX;
+    fsReleaseVAOs(); // <FS:Trish/> new buffer, new layout
     llassert(sVBOPool);
 
     if (sVBOPool)
@@ -1368,6 +1383,7 @@ void LLVertexBuffer::genBuffer(U32 size)
 void LLVertexBuffer::genIndices(U32 size)
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_VERTEX;
+    fsReleaseVAOs(); // <FS:Trish/> new index buffer
     llassert(sVBOPool);
 
     if (sVBOPool)
@@ -1682,7 +1698,10 @@ void LLVertexBuffer::flush_vbo(GLenum target, U32 start, U32 end, void* data, U8
     else
 #endif
     {
-        llassert(target == GL_ARRAY_BUFFER ? sGLRenderBuffer == mGLBuffer : sGLRenderIndices == mGLIndices);
+        // <FS:Trish> bound above when it matters (without DSA)
+        //llassert(target == GL_ARRAY_BUFFER ? sGLRenderBuffer == mGLBuffer : sGLRenderIndices == mGLIndices);
+        mFSContentSerial = ++sFSNextContentSerial;
+        // </FS:Trish>
 
         // skip mapped data and stream to GPU via glBufferSubData
         if (end != 0)
@@ -1737,6 +1756,9 @@ void LLVertexBuffer::_unmapBuffer()
     {
         return;
     }
+    fsUseDefaultVAO(); // <FS:Trish/> the upload binds the index buffer
+
+    mFSContentSerial = ++sFSNextContentSerial; // <FS:Trish/> vertex data may have changed
 
     struct SortMappedRegion
     {

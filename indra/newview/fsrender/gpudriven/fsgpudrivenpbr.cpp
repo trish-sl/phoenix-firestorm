@@ -312,6 +312,7 @@ namespace
         U32 mIndex;
         bool mBindless;
     };
+    U32 sMaterialPass = 1;  // the pass being built; materials remember their record by it (mFSGDDPass)
 
     // stats, every 10 seconds with FSPerfGPUDrivenPBRVerify or FSPerfGPUDrivenPBRStats
     U64 sStatBatches = 0;
@@ -1267,13 +1268,20 @@ namespace
         return bindless;
     }
 
+    MaterialInfo material_index(LLFetchedGLTFMaterial* mat, bool want_bindless, U32 frame)
     {
+        if (mat->mFSGDDPass == sMaterialPass)
         {
+            return { mat->mFSGDDIndex, mat->mFSGDDBindless };
         }
         const bool bindless = frame_material(mat, want_bindless, frame, record);
         const MaterialInfo info = { (U32)sMaterials.size(), bindless };
         sMaterials.push_back(record);
         sMaterialSources.push_back({ mat, mat->mDoubleSided, bindless });  // the build cache
+        mat->mFSGDDPass = sMaterialPass;
+        mat->mFSGDDIndex = info.mIndex;
+        mat->mFSGDDBindless = info.mBindless;
+        return info;
     }
 
     void count(U32 reason)
@@ -1534,6 +1542,10 @@ namespace
         sRecords.clear();
         sMaterials.clear();
         sCommandParams.clear();
+        if (++sMaterialPass == 0)
+        {
+            sMaterialPass = 1; // 0 is what a material starts with
+        }
 
         sMatrices.begin(proj, view, true);   // texture matrix 0: identity
 
@@ -1580,6 +1592,7 @@ namespace
             // the media override replaces the base colour and emissive textures (bind()), so such a batch binds
             // its textures even when its material has handles
             LLViewerTexture* media = w.mMedia;
+            const MaterialInfo info = material_index(mat, bindless, frame);
             EOpKind kind = OP_BOUND;
             if (info.mBindless && !media)
             {

@@ -686,6 +686,17 @@ void LLPipeline::renderSpotVolumetrics()
             }
 
             // Dust motes: the nearest lights also light the motes
+            if (dust_motes && mFSDustSpotCount < FS_DUST_MAX_SPOTS)
+            {
+                const bool shadowed = light.mSlot >= 0 && shadow_channel > -1;
+                FSDustSpot& dust = mFSDustSpots[mFSDustSpotCount++];
+                dust.mProj = screen_to_light;
+                dust.mShadowMatrix = shadowed ? (light.mSlot < 2 ? mSunShadowMatrix[4 + light.mSlot] : mFSSpotShadowMatrix[light.mSlot]) : glm::mat4(1.f);
+                dust.mCenter.set(center.x, center.y, center.z, s);
+                dust.mOrigin.set(screen_origin.x, screen_origin.y, screen_origin.z, volume->getLightFalloff(DEFERRED_LIGHT_FALLOFF));
+                dust.mColor.set(col.mV[0], col.mV[1], col.mV[2], shadowed ? 1.f - mSpotLightFade[light.mSlot] : -1.f);
+                dust.mSlot = shadowed ? light.mSlot : -1;
+            }
 
             // The first light also writes the distances into alpha, the others add colour only,
             // so the others only need the pixels their light's sphere covers: a scissor around
@@ -1070,6 +1081,15 @@ void LLPipeline::renderDustMotes()
         // headers leave it out, so its value from the GL 2.0 spec is given here.
 #ifndef GL_POINT_SPRITE
 #define GL_POINT_SPRITE 0x8861
+#endif
+        if (!LLRender::sGLCoreProfile)
+        {
+            glEnable(GL_POINT_SPRITE);
+        }
+        sFSDustPoints->setBuffer();
+        sFSDustPoints->drawArrays(LLRender::POINTS, 0, sFSDustPoints->getNumVerts());
+        if (!LLRender::sGLCoreProfile)
+        {
             glDisable(GL_POINT_SPRITE);
         }
         glDisable(GL_PROGRAM_POINT_SIZE);

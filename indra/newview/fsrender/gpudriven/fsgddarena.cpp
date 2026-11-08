@@ -163,6 +163,8 @@ FSGDDArena::FSGDDArena(const char* name, const std::vector<U32>& types, S32 limi
     , mLimitMB(limit_mb)
     , mIndexShare(llmax(index_share, 2u))
 {
+    static U32 s_next_slot = 0;
+    mSlot = s_next_slot++; // past LLVertexBuffer::FS_ARENA_SLOTS: no cache, the map alone
     // every arena should have a slot: raise FS_ARENA_SLOTS when adding one
     llassert(mSlot < LLVertexBuffer::FS_ARENA_SLOTS);
     mVBs.resize(mTypes.size(), 0);
@@ -483,6 +485,7 @@ void FSGDDArena::evict(U32 frame, U32 unused_frames)
         if (frame - it->second.mLastFrame >= unused_frames)
         {
             it = mEntries.erase(it);
+            ++mEpoch;
         }
         else
         {
@@ -860,9 +863,18 @@ void FSGDDArena::growEarly(U32 frame)
 
 FSGDDArenaEntry* FSGDDArena::peek(const LLVertexBuffer* vb)
 {
+    FSGDDArenaEntry* entry = static_cast<FSGDDArenaEntry*>(vb->getFSArenaEntry(mSlot, mEpoch));
+    if (!entry)
+    {
+        auto it = mEntries.find(vb);
+        entry = it != mEntries.end() ? &it->second : nullptr;
+    }
+    if (!entry || entry->mSerial != vb->getFSContentSerial() ||
+        entry->mNumVerts != vb->getNumVerts() || entry->mNumIndices != vb->getNumIndices())
     {
         return nullptr;
     }
+    return entry;
 }
 
 const FSGDDArenaEntry* FSGDDArena::findRemembered(const LLVertexBuffer* vb) const
@@ -936,6 +948,14 @@ FSGDDArenaEntry* FSGDDArena::find(LLVertexBuffer* vb, U32 frame, U32* reason)
     const U32 serial = vb->getFSContentSerial();
     // The entry the buffer remembers (map nodes don't move; evicting moves the epoch on, and dropping a
     // changed copy below clears the pointer of the one buffer that holds it)
+    if (FSGDDArenaEntry* cached = static_cast<FSGDDArenaEntry*>(vb->getFSArenaEntry(mSlot, mEpoch)))
+    {
+        if (cached->mSerial == serial && cached->mNumVerts == vb->getNumVerts() && cached->mNumIndices == vb->getNumIndices())
+        {
+            cached->mLastFrame = frame;
+            return cached;
+        }
+    }
     auto it = mEntries.find(vb);
     if (it != mEntries.end())
     {
@@ -943,6 +963,7 @@ FSGDDArenaEntry* FSGDDArena::find(LLVertexBuffer* vb, U32 frame, U32* reason)
         if (entry.mSerial == serial && entry.mNumVerts == vb->getNumVerts() && entry.mNumIndices == vb->getNumIndices())
         {
             entry.mLastFrame = frame;
+            vb->setFSArenaEntry(mSlot, &entry, mEpoch);
             return &entry;
         }
         // changed since it was copied (or another buffer at the same address). Only this buffer can
@@ -1005,10 +1026,15 @@ FSGDDArenaEntry* FSGDDArena::find(LLVertexBuffer* vb, U32 frame, U32* reason)
     }
     ++mCopies;
     ++mUploads;
+    FSGDDArenaEntry* stored = &(mEntries[vb] = entry);
+    vb->setFSArenaEntry(mSlot, stored, mEpoch);
+    return stored;
 }
 
 void FSGDDArena::bindForDraw(U32 attrib_mask)
 {
+    // the attributes and index buffer go into the global vertex array object, never a buffer's own
+    LLVertexBuffer::fsUseDefaultVAO();
     for (size_t i = 0; i < mTypes.size(); ++i)
     {
         const U32 type = mTypes[i];
@@ -1045,6 +1071,10 @@ void FSGDDArena::bindForDraw(U32 attrib_mask)
         }
     }
     const U32 serial = vb->getFSContentSerial();
+    FSGDDArenaEntry* entry = static_cast<FSGDDArenaEntry*>(vb->getFSArenaEntry(mSlot, mEpoch));
+    if (!entry)
+    {
+        auto it = mEntries.find(vb);
 }
 
 bool FSGDDArena::verifyEntry(const LLVertexBuffer* vb, FSGDDArenaEntry& entry)
@@ -1100,6 +1130,7 @@ void FSGDDArena::releaseGL()
     mIndices.reset();
     mEntries.clear();
     mHeld.clear();
+    ++mEpoch;
     mCopies = 0;
     mFullFrame = U32_MAX;
     mEvictFrame = U32_MAX;

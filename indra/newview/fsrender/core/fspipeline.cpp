@@ -260,7 +260,12 @@ void fs_cap_spot_shadow_width(U32& width)
 // Dust motes: one point per grid cell around the camera (renderDustMotes)
 LLPointer<LLVertexBuffer> sFSDustPoints;
 S32 sFSDustPointsRadius = -1;
+
 void fs_release_dust_points()
+{
+    sFSDustPoints = nullptr;
+    sFSDustPointsRadius = -1;
+}
 
 void fs_release_gl_resources()
 {
