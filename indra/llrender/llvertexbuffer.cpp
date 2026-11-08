@@ -1417,6 +1417,15 @@ bool expand_region(LLVertexBuffer::MappedRegion& region, U32 start, U32 end)
 U8* LLVertexBuffer::mapVertexBuffer(LLVertexBuffer::AttributeType type, U32 index, S32 count)
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_VERTEX;
+    // <FS:Trish> Parallel geometry: a recording worker must not touch the shared map state
+    if (sFSMapRecordingActive.load(std::memory_order_relaxed))
+    {
+        if (U8* ptr = fsRecordMap(type, index, count))
+        {
+            return ptr;
+        }
+    }
+    // </FS:Trish>
     _mapBuffer();
 
     if (count == -1)
@@ -1459,6 +1468,15 @@ U8* LLVertexBuffer::mapVertexBuffer(LLVertexBuffer::AttributeType type, U32 inde
 U8* LLVertexBuffer::mapIndexBuffer(U32 index, S32 count)
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_VERTEX;
+    // <FS:Trish> Parallel geometry: a recording worker must not touch the shared map state
+    if (sFSMapRecordingActive.load(std::memory_order_relaxed))
+    {
+        if (U8* ptr = fsRecordMap(-1, index, count))
+        {
+            return ptr;
+        }
+    }
+    // </FS:Trish>
     _mapBuffer();
 
     if (count == -1)
