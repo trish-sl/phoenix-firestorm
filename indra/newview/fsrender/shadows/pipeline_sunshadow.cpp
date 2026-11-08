@@ -30,6 +30,8 @@
 #include "fsrender/core/pipeline_internal.h"
 #include "fsrender/shadows/pipeline_shadows_internal.h"
 
+extern bool gFSParallelUnionShadowCull; // <FS:Trish/> fsparallelcull.cpp: the union cull on the cull workers
+
 // <FS:Trish> The union cull also takes the groups of every spatial bridge it reaches (moving linksets,
 // vehicles, attachments, animesh): LLSpatialBridge::setVisible marks their whole octree not culled. Those
 // groups keep their bounds in the bridge's own space, so testing them against the agent space cascade
@@ -990,7 +992,10 @@ void LLPipeline::fsShadowSunCascades(FSSunShadowFrame& f)
                 sUseOcclusion = 0;
                 // One octree walk for the whole sun shadow. No stateSort here: each
                 // cascade re-buckets these visible groups and sorts its own render map.
+                    // FSPerfParallelShadowCull: the walk on the cull workers, as a projector's
+                    gFSParallelUnionShadowCull = true;
                     updateCull(ucam, sUnionShadowResult);
+                    gFSParallelUnionShadowCull = false;
                     sShadowMinCasterSize = 0.f;
                 }
                 // </FS:Trish>

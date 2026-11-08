@@ -28,6 +28,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/core/pipeline_internal.h"
+#include "fsrender/geometry/fsparallelcull.h" // <FS:Trish/> fsDeferGroupDistance
 
 
 bool LLPipeline::visibleObjectsInFrustum(LLCamera& camera)
@@ -361,6 +362,13 @@ void LLPipeline::markNotCulled(LLSpatialGroup* group, LLCamera& camera)
 
     if (LLViewerCamera::sCurCameraID == LLViewerCamera::CAMERA_WORLD && !gCubeSnapshot)
     {
+        // <FS:Trish> FSPerfParallelMainCull: the commit hands groups without alpha to the cull workers afterwards
+        //group->updateDistance(camera);
+        if (!fsDeferGroupDistance(group))
+        {
+            group->updateDistance(camera);
+        }
+        // </FS:Trish>
     }
 
     assertInitialized();

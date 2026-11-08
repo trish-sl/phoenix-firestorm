@@ -231,6 +231,8 @@ public:
     void fsParallelShadowCullBegin(bool have_union_cull);
     bool fsParallelShadowCullDefer(S32 cascade, LLCamera& shadow_cam, F32 min_texel_size);
     void fsParallelShadowCullFlush();
+    // threads, their side effects committed afterwards in the serial order. False when the serial loop should run.
+    bool fsParallelMainCull(LLCamera& camera, LLCullResult& result, bool hud_attachments, bool avatars_only);
 
     bool postSortBuildRenderMapParallel(LLCamera& camera); // FSPerfParallelPostSort
 

@@ -810,6 +810,22 @@ bool LLPipeline::postSortBuildRenderMapParallel(LLCamera& camera)
     }
 
     LLSpatialGroup* const* groups = sFSPostSortGroups.data();
+    FSPostSortChunk* chunks = sFSPostSortChunks.data();
+    {
+        LL_PROFILE_ZONE_NAMED_CATEGORY_PIPELINE("fs postsort collect");
+        {
+            LL_PROFILE_ZONE_NAMED_CATEGORY_PIPELINE("fs postsort collect job");
+            FSPostSortChunk& chunk = chunks[c];
+            chunk.mInfos.clear();
+            U32 indices = 0;
+            const U32 begin = (U32)((U64)group_count * c / chunk_count);
+            const U32 end = (U32)((U64)group_count * (c + 1) / chunk_count);
+            for (U32 g = begin; g < end; ++g)
+            {
+                // references only: no LLPointer copies, their reference counts are not atomic
+                const LLSpatialGroup::draw_map_t& draw_map = groups[g]->mDrawMap;
+                for (LLSpatialGroup::draw_map_t::const_iterator j = draw_map.begin(); j != draw_map.end(); ++j)
+                {
                     {
                         continue;
                     }

@@ -1,5 +1,6 @@
 /**
  * @file fsparallelcull.h
+ * @brief Worker pool for the parallel octree culls (FSPerfParallelShadowCull, FSPerfParallelMainCull)
  *
  * $LicenseInfo:firstyear=2026&license=viewerlgpl$
  * Phoenix Firestorm Viewer Source Code
@@ -40,5 +41,10 @@ namespace FSParallelCull
     U32  workerCount();     // worker threads besides the caller, 0 before the first run or when none could start
     void shutdown();        // LLPipeline::cleanup: stop and join the workers
 }
+
+class LLSpatialGroup;
+
+// FSPerfParallelMainCull: markNotCulled leaves this group's updateDistance to the commit's worker pass (true)
+bool fsDeferGroupDistance(LLSpatialGroup* group);
 
 #endif // FS_PARALLELCULL_H
