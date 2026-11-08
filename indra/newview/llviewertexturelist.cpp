@@ -948,7 +948,11 @@ void LLViewerTextureList::clearFetchingRequests()
 
 extern bool gCubeSnapshot;
 
-void LLViewerTextureList::updateImageDecodePriority(LLViewerFetchedTexture* imagep, bool flush_images)
+// <FS:Trish> FSPerfParallelTexturePriority
+//void LLViewerTextureList::updateImageDecodePriority(LLViewerFetchedTexture* imagep, bool flush_images)
+void LLViewerTextureList::updateImageDecodePriority(LLViewerFetchedTexture* imagep, bool flush_images,
+                                                    const FSTexturePriorityFaces* fs_pre, FSTexturePriorityFaces* fs_out)
+// </FS:Trish>
 {
     llassert(!gCubeSnapshot);
 
@@ -967,6 +971,7 @@ void LLViewerTextureList::updateImageDecodePriority(LLViewerFetchedTexture* imag
         U32 max_faces_to_check = 1024;
 
         fs_take_precomputed_faces(fs_pre, max_vsize, on_screen, face_count); // <FS:Trish/> FSPerfParallelTexturePriority: face pass already done on workers
+
         // get adjusted bias based on image resolution
         LLImageGL* img = imagep->getGLTexture();
         F32 max_discard = F32(img ? img->getMaxDiscardLevel() : MAX_DISCARD_LEVEL);
@@ -981,7 +986,10 @@ void LLViewerTextureList::updateImageDecodePriority(LLViewerFetchedTexture* imag
 
 
         LL_PROFILE_ZONE_SCOPED_CATEGORY_TEXTURE;
-        for (U32 i = 0; i < LLRender::NUM_TEXTURE_CHANNELS; ++i)
+        // <FS:Trish> FSPerfParallelTexturePriority
+        //for (U32 i = 0; i < LLRender::NUM_TEXTURE_CHANNELS; ++i)
+        for (U32 i = 0; !fs_pre && i < LLRender::NUM_TEXTURE_CHANNELS; ++i)
+        // </FS:Trish>
         {
             face_count += imagep->getNumFaces(i);
             S32 faces_to_check = (face_count > max_faces_to_check) ? 0 : imagep->getNumFaces(i);
@@ -1060,6 +1068,7 @@ void LLViewerTextureList::updateImageDecodePriority(LLViewerFetchedTexture* imag
 
         fsNoteVisibleFirst(imagep, on_screen); // <FS:Trish/> FSTextureVisibleFirstMax
         fs_report_serial_faces(fs_out, max_vsize, on_screen, face_count, fs_only_occluded); // <FS:Trish/> FSPerfParallelTexturePriorityVerify
+
         if (face_count > max_faces_to_check)
         { // this texture is used in so many places we should just boost it and not bother checking its vsize
             // this is especially important because the above is not time sliced and can hit multiple ms for a single texture
@@ -1447,6 +1456,11 @@ F32 LLViewerTextureList::updateImagesFetchTextures(F32 max_time)
         }
     }
 
+    // <FS:Trish> The timer starts at the top of the function, ahead of the extra lanes
+    //LLTimer timer;
+    // </FS:Trish>
+    // <FS:Trish> FSPerfParallelTexturePriority: face pass of the whole sweep on workers
+    LL_PROFILE_ZONE_NAMED_CATEGORY_TEXTURE("vtluift - sweep");
     FS_RECORD_BLOCK_TIME(FTM_FS_TEX_SWEEP); // FSPerfProfileLogInterval
     // The loop below stops at max_time and the next sweep resumes at mLastUpdateKey, so entries it
     // won't reach are only wasted work for the face pass, which does all of them up front (under
@@ -1464,16 +1478,27 @@ F32 LLViewerTextureList::updateImagesFetchTextures(F32 max_time)
         }
     }
     s_fs_last_limited = false;
+    const bool fs_parallel = FSParallelTexture::prepare(entries, urgent_updates);
+    size_t fs_index = 0;
+    // </FS:Trish>
     for (auto& imagep : entries)
     {
         mLastUpdateKey = LLTextureKey(imagep->getID(), (ETexListType)imagep->getTextureListType());
 
-        if (imagep->getNumRefs() > 1) // make sure this image hasn't been deleted before attempting to update (may happen as a side effect of some other image updating)
+        // <FS:Trish> FSPerfParallelTexturePriority
+        const FSTexturePriorityFaces* fs_pre = fs_parallel ? FSParallelTexture::result(fs_index, imagep.get()) : nullptr;
+        ++fs_index;
+        // </FS:Trish>
+        // <FS:Trish> Textures the lanes above updated this frame are skipped
         //if (imagep->getNumRefs() > 1) // make sure this image hasn't been deleted before attempting to update (may happen as a side effect of some other image updating)
         if (imagep->getNumRefs() > 1 && !urgent_updates.count(imagep.get()))
         // </FS:Trish>
         {
+            // <FS:Trish> FSPerfParallelTexturePriority
+            //updateImageDecodePriority(imagep);
             fsUpdateSweptPriority(imagep, fs_pre);
+            // </FS:Trish>
+            // <FS:Trish> Pruning can remove the image
             //imagep->updateFetch();
             // Pruning can remove the image during the priority update.
             if (imagep->isInImageList())
@@ -1499,6 +1524,7 @@ F32 LLViewerTextureList::updateImagesFetchTextures(F32 max_time)
         mLastUpdateKey = fs_scan_end;
     }
     // </FS:Trish>
+    FSParallelTexture::finish(); // <FS:Trish/> FSPerfParallelTexturePriority
 
     return timer.getElapsedTimeF32();
 }
