@@ -158,6 +158,8 @@ void LLRenderTarget::copyContents(LLRenderTarget& source, S32 srcX0, S32 srcY0, 
                                   S32 dstY1, U32 mask, U32 filter)
 {
     // Tracy only, too frequent for FSRenderGPUTimings
+    //LL_PROFILE_GPU_ZONE("LLRenderTarget::copyContents");
+    LL_PROFILE_GPU_ZONE_FINE("LLRenderTarget::copyContents");
 
     GLboolean write_depth = mask & GL_DEPTH_BUFFER_BIT ? GL_TRUE : GL_FALSE;
 
@@ -203,6 +205,8 @@ void LLRenderTarget::copyContentsToFramebuffer(LLRenderTarget& source, S32 srcX0
 
     {
         // Tracy only, too frequent for FSRenderGPUTimings
+        //LL_PROFILE_GPU_ZONE("copyContentsToFramebuffer");
+        LL_PROFILE_GPU_ZONE_FINE("copyContentsToFramebuffer");
         GLboolean write_depth = mask & GL_DEPTH_BUFFER_BIT ? GL_TRUE : GL_FALSE;
 
         LLGLDepthTest depth(write_depth, write_depth);

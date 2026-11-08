@@ -214,6 +214,10 @@ void main()
 
     if (needs_atmos)
     {
+#ifdef FS_SKIP_ATMOS
+        sunlit = vec3(1.0); amblit = vec3(0.3); fs_amb_srgb = vec3(0.5); // FSDebugSoftenSkip: timing only, fixed light
+#else
+#endif
         if (classic_mode > 0)
             sunlit *= 1.35;
     }
@@ -263,11 +267,13 @@ void main()
     }
 #endif
 
+#if defined(FS_WEATHER) && !defined(FS_SKIP_WEATHER) // FSDebugSoftenSkip: timing only, no weather layer
     vec3  radiance  = vec3(0);
 
     if (GET_GBUFFER_FLAG(gb.gbufferFlag, GBUFFER_FLAG_HAS_PBR))
     // Firestorm inputs to the ambient and reflection terms below: the bent normal the
     // irradiance lobe looks along, and the bounced light
+#if defined(FS_INDIRECT) && !defined(FS_SKIP_GI) // <FS:Trish/> FSDebugSoftenSkip: timing only, no GI upsample
     if (is_pbr)
     {
         vec3 orm = spec.rgb;
@@ -285,6 +291,8 @@ void main()
         // PBR IBL
         float gloss      = 1.0 - perceptualRoughness;
 
+#ifdef FS_SKIP_PROBES // <FS:Trish/> FSDebugSoftenSkip: timing only, no probe walk
+#elif defined(FS_INDIRECT) // <FS:Trish/>
         sampleReflectionProbesFS(irradiance, radiance, tc, pos.xyz, gb.normal, fs_amb_norm, gloss, amblit_linear);
         sampleReflectionProbes(irradiance, radiance, tc, pos.xyz, gb.normal, gloss, false, amblit_linear);
 
@@ -353,6 +361,8 @@ void main()
         vec3 irradiance = amblit;
         vec3 glossenv = vec3(0);
         vec3 legacyenv = vec3(0);
+#ifdef FS_SKIP_PROBES // FSDebugSoftenSkip: timing only, no probe walk
+#elif defined(FS_INDIRECT)
 
         sampleReflectionProbesLegacy(irradiance, glossenv, legacyenv, tc, pos.xyz, gb.normal, spec.a, envIntensity, false, amblit_linear);
 
@@ -427,5 +437,6 @@ void main()
 
 
     frag_color.rgb = clampHDRRange(color.rgb * final_scale); //output linear since local lights will be added to this shader's results
+#if defined(FS_TILED_CLUSTERED) && !defined(FS_SKIP_CLUSTERED) // FSDebugSoftenSkip: timing only, no merged lights
     frag_color.a = 0.0;
 }

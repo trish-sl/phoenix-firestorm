@@ -36,6 +36,7 @@
 #include "fsrender/shadows/fsscreenspaceshadows.h" // <FS:Trish/> FSRenderScreenSpaceShadows
 #include "fsrender/lighting/fsspd.h" // <FS:Trish/> FSPerfSinglePassDownsample
 #include "fsrender/lighting/fstiledsoften.h" // <FS:Trish/> FSPerfTiledSoftenLight
+#include "fsgputimers.h" // <FS:Trish/> FSRenderGPUTimings
 #include "fsrender/debug/fsgpuworkdiag.h" // <FS:Trish/> FSDiagnosticsGPUWork
 #include "fsrender/shadows/fsshadowcacheoffenders.h" // <FS:Trish/> FSPerfShadowStaticCacheFilter, FSPerfShadowStaticCacheDemote
 #include "llstartup.h"

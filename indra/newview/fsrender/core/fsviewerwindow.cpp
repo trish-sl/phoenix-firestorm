@@ -64,6 +64,14 @@ LLWindowCallbacks::DragNDropResult LLViewerWindow::handleDropFiles(LLWindow *win
     return LLWindowCallbacks::DND_COPY;
 }
 
+F32 LLViewerWindow::getFSScreenEquivalentHeightRaw() const
+{
+    if (mFSSnapshotScreenHeight > 0.f) // only set while rawSnapshot renders at the image size
+    {
+        return mFSSnapshotScreenHeight;
+    }
+    return (F32)getWorldViewHeightRaw();
+}
 
 // ---- FSViewerWindow ----
 // Avatars only snapshot: raw holds the avatar colour (already un-premultiplied, RGB)

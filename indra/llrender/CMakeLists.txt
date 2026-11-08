@@ -14,6 +14,7 @@ set(llrender_SOURCE_FILES
     fsglslshader.cpp # <FS:Trish/> the fork's llglslshader.cpp code
     fsglretire.cpp # <FS:Trish/> bindless handles released behind GPU fences
     fsglstream.cpp # <FS:Trish/> FSRenderThread
+    fsgputimers.cpp # <FS:Trish/> FSRenderGPUTimings
     fsimagegl.cpp # <FS:Trish/> the fork's llimagegl.cpp code
     fsrender.cpp # <FS:Trish/> the fork's llrender.cpp code
     fsrendertarget.cpp # <FS:Trish/> the fork's llrendertarget.cpp code
@@ -51,6 +52,7 @@ set(llrender_HEADER_FILES
     fsglslshader.h # <FS:Trish/> the fork's llglslshader.cpp code
     fsglretire.h # <FS:Trish/> bindless handles released behind GPU fences
     fsglstream.h # <FS:Trish/> FSRenderThread
+    fsgputimers.h # <FS:Trish/> FSRenderGPUTimings
     fsimagegl.h # <FS:Trish/> the fork's llimagegl.cpp code
     fsrender.h # <FS:Trish/> the fork's llrender.cpp code
     fsrendertarget.h # <FS:Trish/> the fork's llrendertarget.cpp code

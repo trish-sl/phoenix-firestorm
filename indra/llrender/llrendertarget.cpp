@@ -448,7 +448,10 @@ void LLRenderTarget::release()
 
 void LLRenderTarget::bindTarget()
 {
-    LL_PROFILE_GPU_ZONE("bindTarget");
+    // <FS:Trish> Tracy only, too frequent for FSRenderGPUTimings
+    //LL_PROFILE_GPU_ZONE("bindTarget");
+    LL_PROFILE_GPU_ZONE_FINE("bindTarget");
+    // </FS:Trish>
     llassert(mFBO);
     llassert(!isBoundInStack());
 
@@ -483,7 +486,10 @@ void LLRenderTarget::bindTarget()
 
 void LLRenderTarget::clear(U32 mask_in)
 {
-    LL_PROFILE_GPU_ZONE("clear");
+    // <FS:Trish> Tracy only, too frequent for FSRenderGPUTimings
+    //LL_PROFILE_GPU_ZONE("clear");
+    LL_PROFILE_GPU_ZONE_FINE("clear");
+    // </FS:Trish>
     llassert(mFBO);
     U32 mask = GL_COLOR_BUFFER_BIT;
     if (mUseDepth)
@@ -539,7 +545,10 @@ void LLRenderTarget::bindTexture(U32 index, S32 channel, LLTexUnit::eTextureFilt
 
 void LLRenderTarget::flush()
 {
-    LL_PROFILE_GPU_ZONE("rt flush");
+    // <FS:Trish> Tracy only, too frequent for FSRenderGPUTimings
+    //LL_PROFILE_GPU_ZONE("rt flush");
+    LL_PROFILE_GPU_ZONE_FINE("rt flush");
+    // </FS:Trish>
     gGL.flush();
     llassert(mFBO);
     llassert(sCurFBO == mFBO);

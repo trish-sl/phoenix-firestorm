@@ -119,6 +119,7 @@
 #include <memory>
 #include <sstream>
 #include <mutex>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -1965,6 +1966,12 @@ namespace
     {
         LL_PROFILE_ZONE_NAMED_CATEGORY_DRAWPOOL("gdd pbr execute");
         LL_PROFILE_GPU_ZONE("gdd pbr");
+        // the rigged pass apart: zone "gbuffer rigged" of the FSGPUTimings log, inside the pass's zone
+        std::optional<LLFSGPUZone::Scope> rigged_zone;
+        if (sRiggedPass)
+        {
+            rigged_zone.emplace("gbuffer rigged");
+        }
 
         // a kept pass used again (the build cache) has its commands, records and materials up already
             sCurIndirect->upload(GL_DRAW_INDIRECT_BUFFER, sCur->mCommands.data(), sCur->mCommands.size() * sizeof(FSGDDDrawCommand));

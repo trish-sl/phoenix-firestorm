@@ -28,6 +28,7 @@
 
 #include "llappviewer.h"
 #include "fsrender/core/fsrenderthread.h" // <FS:Trish/> FSRenderThread
+#include "fsgputimers.h" // <FS:Trish/> FSRenderGPUTimings
 #include "fsrender/debug/fssettingstuner.h" // <FS:Trish/> Suggest settings
 #include "fsrender/budget/fslighterwhilemoving.h" // <FS:Trish/> FSRenderMovingRebuildBudget
 #include "fsrender/avatars/fsavatarcostlog.h" // <FS:Trish/> FSRenderGPUTimings
@@ -1703,10 +1704,16 @@ void sendGameControlData()
 bool LLAppViewer::doFrame()
 {
     FSRenderThread::frameStart(); // <FS:Trish/> FSRenderThread: start, check setting, stats
+    // <FS:Trish> FSRenderGPUTimings: GPU time per profiler zone, logged every few seconds
+    {
+        static LLCachedControl<bool> gpu_timings(gSavedSettings, "FSRenderGPUTimings", false);
+        static LLCachedControl<F32> gpu_timings_interval(gSavedSettings, "FSRenderGPUTimingsInterval", 10.f);
         LLVertexBuffer::fsSetVAOEnabled(vaos);
         const U32 geometry_store_mb = gGLManager.mVRAM >= 12288 ? 256 : gGLManager.mVRAM >= 8192 ? 128 : 64; // chunk size: smaller chunks leave less unused room on smaller cards
         static LLCachedControl<bool> dsa_binds(gSavedSettings, "FSPerfDSATextureBinds", false);
         LLTexUnit::sFSDSABinds = dsa_binds && gGLManager.mHasDSA && glBindTextureUnit != nullptr;
+    }
+    // </FS:Trish>
     resumeMainloopTimeout("Main:doFrameStart");
 #ifdef LL_DISCORD
     {

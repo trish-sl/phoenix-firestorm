@@ -67,6 +67,7 @@ LLTrace::BlockTimerStatHandle FTM_FS_RENDER_UPDATE_GEOM("FS Render Update Geom")
 LLTrace::BlockTimerStatHandle FTM_FS_RENDER_CULL("FS Render Cull");
 LLTrace::BlockTimerStatHandle FTM_FS_RENDER_SUN_SHADOW("FS Render Shadows");
 LLTrace::BlockTimerStatHandle FTM_FS_RENDER_IMPOSTORS("FS Render Impostors");
+LLTrace::BlockTimerStatHandle FTM_FS_RENDER_WEATHER_MAPS("FS Render Weather Maps");
 LLTrace::BlockTimerStatHandle FTM_FS_RENDER_UPDATE_IMAGES("FS Render Update Images");
 LLTrace::BlockTimerStatHandle FTM_FS_RENDER_STATESORT("FS Render StateSort");
 LLTrace::BlockTimerStatHandle FTM_FS_RENDER_SKY("FS Render Sky");
@@ -154,6 +155,8 @@ void FSViewerDisplay::beginFrame(bool for_snapshot)
     FSFrameHooks::run(FSFramePoint::BeforeShadows, gPipeline, FSFrameData::get().mActive); // render-architecture
 }
 
+    // FSPerfProfileLogInterval: the roof map has a timer of its own inside, the snow, trails and puddles counted as "FS Render"
+    FS_RECORD_BLOCK_TIME(FTM_FS_RENDER_WEATHER_MAPS);
 void FSViewerDisplay::updateImpostors()
 {
     // FSPerfProfileLogInterval
