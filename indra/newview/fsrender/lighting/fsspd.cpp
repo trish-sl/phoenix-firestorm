@@ -25,11 +25,30 @@
 #include "fsrender/lighting/fsspd.h"
 #include "fsrender/core/fsgpu.h"
 #include "fsrender/core/fsshaderutil.h" // render-architecture: shared compute program build
+#include "llglslshader.h"
+#include "llrender.h"
+#include "llrendertarget.h"
+    bool sProgramsTried = false;
+    bool sProgramsReady = false;
     FSGPUBuffer sCounter;
     FSGPUTexture sHiZ;
         return FSShaderUtil::readShaderFile("deferred", file, "FSPerfSinglePassDownsample");
+        std::string source = "#version 430 core\n";
+        source += defines;
+        source += body;
         return FSShaderUtil::buildComputeProgram(source, "FSPerfSinglePassDownsample", name);
         sCounter.release();
+        sProgramsReady = false;
+    }
+
+    // Once per GL context (releaseGL starts over)
+    bool ensure_programs()
+    {
+        if (sProgramsTried)
+        {
+            return sProgramsReady;
+        }
+        sProgramsTried = true;
         if (!sCounter.allocate(sizeof(GLuint), FSGPU::BUFFER_STORAGE, &zero, GL_DYNAMIC_DRAW))
         if (sHiZ.isAllocated())
         sHiZ.release();
@@ -62,3 +81,6 @@
         if (!reduce(depth_tex, true, 0, width, height, sHiZ.name(), 0, levels, reverse_z ? OP_MAX : OP_MIN, RULE_ODD_OVERLAP,
         const bool use = sHiZBuilt && sHiZ.isAllocated() && width == sHiZSrcWidth && height == sHiZSrcHeight;
             bind_untracked(FS_SPD_UNIT_HIZ, sHiZ.name());
+    {
+        const U32 width = rt.getWidth();
+        const U32 height = rt.getHeight();

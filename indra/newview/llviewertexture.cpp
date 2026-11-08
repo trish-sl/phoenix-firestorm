@@ -2640,7 +2640,11 @@ bool LLViewerFetchedTexture::updateFetch()
             // shows. Sharpening it took the memory something else was then shrunk for, and the two went
             // back and forth (3 GB a minute loaded to the GPU in a busy crowd). Not for boosted textures,
             // and a texture showing nothing still loads.
+            else if (sFSHoldSharpening && current_discard >= 0 && mBoostLevel < LLGLTexture::BOOST_HIGH &&
+                     sCurrentTime - mFSDownscaleTime < 30.f)
+            {
                 LL_PROFILE_ZONE_NAMED_CATEGORY_TEXTURE("vftuf - held while paging");
+            // </FS:Trish>
         }
     }
 
@@ -3706,7 +3710,9 @@ void LLViewerLODTexture::processTextureStats()
     }
 }
 
-extern LLGLSLShader gCopyProgram;
+// <FS:Trish> No longer used here
+//extern LLGLSLShader gCopyProgram;
+// </FS:Trish>
 
 bool LLViewerLODTexture::scaleDown()
 {
@@ -3720,6 +3726,7 @@ bool LLViewerLODTexture::scaleDown()
         mDownScalePending = true;
         gTextureList.mDownScaleQueue.push(this);
     }
+    mFSDownscaleTime = sCurrentTime; // <FS:Trish/> sFSHoldSharpening
 
     return true;
 }

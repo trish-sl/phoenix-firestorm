@@ -45,6 +45,13 @@ public:
     // LLTexUnit, or that deletes a texture which may be bound.
     void invalidateFastBind() { mFastBoundTex = 0; }
 
+    // True when enable(type) would change nothing: the unit already has this texture type and
+    // the GL state is known. LLGLSLShader::enableTexture then leaves the active unit alone while
+    // LLGLSLShader::sFSLazyTextureEnable is set, and the bind that follows activates the unit
+    // only if it really binds something.
+    bool isEnabledAs(eTextureType type) const;
+
+    // setTextureAddressModeFast() and setTextureFilteringOptionFast() (fsrender.cpp): bindless textures,
     // true when the texture took the parameters here; then the filter state cache records what was applied
     bool fsAddressModeWritable(eTextureAddressMode mode, eTextureType tex_type);
     bool fsFilteringOptionWritable(eTextureFilterOptions option, eTextureType tex_type);

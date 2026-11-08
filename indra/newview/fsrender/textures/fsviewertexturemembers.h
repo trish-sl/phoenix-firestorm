@@ -38,6 +38,13 @@
 // Groups are in their original order, comments as they were.
 
 public:
+    // The GPU-driven legacy passes: this texture's bindless handle in the pass being built (valid while
+    // mFSGDDPass is that pass's number), so a texture in many batches is looked up once per pass
+    mutable U32 mFSGDDPass = 0;
+    mutable U64 mFSGDDHandle = 0;
+    // Bindless textures: the handle the last table lookup found (mFSGDDCacheFrame: its frame), for the GL
+    // name and sampler state it was for, valid for a few frames while the handle table's epoch is unchanged
+    // (fsgpudrivenpbr.cpp texture_handle)
 
 protected:
     // Scene demand with a 2 s peak hold (LLViewerFetchedTexture::updateSceneTextureStats)
@@ -60,7 +67,13 @@ public:
     // Memory is short now (soft zone, over target, low system memory or backgrounded), as
     // opposed to the bias only being held up after it was
     static bool sFSVRAMTight;
+    // The bias is at its cap (FSTextureMaxDiscardBias): textures take any memory that frees up, so the
+    // GPU driven draw arenas keep theirs (FSGDDArena::beginFrame)
+    static bool sFSBiasAtCap;
     // While the GPU pages: a texture shrunk for memory doesn't sharpen again for a while
+    // (LLViewerFetchedTexture::updateFetch), or it was shrunk and loaded back over and over
+    static bool sFSHoldSharpening;
+    static S32 sSnapshotDiscardBoost; // Discard levels sharper than the screen needs, while a larger snapshot waits for textures
     // The other inputs of that calculation, kept for the pipeline diagnostics log
     static F32 sVRAMUsedMegabytes;
     static F32 sVRAMTargetMegabytes;

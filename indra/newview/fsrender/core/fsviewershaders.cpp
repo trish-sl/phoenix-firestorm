@@ -47,6 +47,7 @@
 #include "fsrender/post/fsjitter.h"
 #include "fsrender/post/fsfsr.h"
 #include "fsrender/core/fsrenderlifecycle.h"
+#include "fsrender/core/fsframehooks.h"
 #include "fsrender/lighting/fslightcaustics.h"
 #include "fsrender/environment/fsvolumetricfog.h"
 #include "fsrender/environment/fsaerialperspective.h"
@@ -417,6 +418,17 @@ bool fsRecoverFromShaderFailure(const char* phase)
 
 void fsAddSkinningDefines(std::map<std::string, std::string>& attribs)
 {
+    // With GPU-driven drawing on, rigged programs read their joint palette from the
+    // FSSkinPalette uniform block (the palette buffer, fsskinpalettebuffer.cpp)
+    {
+        const bool palette_buffer = FSSkinPaletteBuffer::wanted();
+        if (palette_buffer)
+        {
+            attribs["FS_SKIN_PALETTE_BUFFER"] = "1";
+        }
+        FSSkinPaletteBuffer::setShadersBuilt(palette_buffer);
+    }
+    // the programs are built again: the next setBuffer() sets every attribute up again
     LLVertexBuffer::invalidateAttributeSetup();
 
     const bool precise_skinning = gSavedSettings.getBOOL("RenderRiggedPreciseMath") &&
@@ -555,6 +567,15 @@ void fsAddGlobalDefines(std::map<std::string, std::string>& attribs)
 
 void fsLoadSkinObjectVariants(LLViewerShaderMgr& mgr, std::map<std::string, std::string>& attribs)
 {
+    // The GPU-driven rigged draws: objectSkinV.glsl once more with FS_GDD_RIGGED, for the multi-draw rigged
+    // programs (LLShaderFeatures::mFSGDDSkinning). loadShaderFile files every object under its file name, so the
+    // stock object is put back and this one filed under its own key. Optional: without it those programs fail to
+    // build and their passes stay stock.
+    if (fsGDDRiggedWanted())
+    {
+        std::map<std::string, std::string> gdd_attribs = attribs;
+        gdd_attribs["FS_GDD_RIGGED"] = "1";
+        S32 level = 1;
         const GLuint stock_skin = mgr.mVertexShaderObjects["avatar/objectSkinV.glsl"];
         const GLuint gdd_skin = mgr.loadShaderFile("avatar/objectSkinV.glsl", level, GL_VERTEX_SHADER, &gdd_attribs);
         mgr.mVertexShaderObjects["avatar/objectSkinV.glsl"] = stock_skin;
@@ -564,6 +585,7 @@ void fsLoadSkinObjectVariants(LLViewerShaderMgr& mgr, std::map<std::string, std:
         }
         else
         {
+            LL_WARNS("Shader") << "GPU-driven rigged: objectSkinV.glsl failed to build with FS_GDD_RIGGED; rigged "
                                << "meshes are drawn as before" << LL_ENDL;
         }
     }
@@ -701,6 +723,7 @@ void fsUnloadDeferredPrograms()
     FSLowResParticles::unloadShaders(); // FSRenderLowResParticles
     unload_fs_colored_shadow_casters();
     fsUnloadShadowSinglePassShaders();
+    fsGDDUnloadShaders(); // the GPU-driven passes
 }
 
 // FSRenderLocalLightShadows: when a local light program fails with the shadow map lookup, it is built again without
@@ -1098,6 +1121,11 @@ void fsLoadShadowCasterExtras(LLViewerShaderMgr& mgr, bool success, bool use_sun
     {
         fsLoadShadowSinglePassShaders(mgr.mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED], use_sun_shadow);
     }
+    // The GPU-driven shadow pass: multi-draw opaque shadow casters, after the single pass programs it pairs with.
+    // Optional, a failure leaves the casters on the stock path.
+    // fsGDDLoadShaders unloads first, so unload here only when it won't run
+    // FSRenderAlphaVBOIT: the splat programs first, as the GPU-driven alpha pass makes copies of them too. Optional: a
+    if (success)
     {
         fsGDDLoadShaders(mgr.mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED], use_sun_shadow);
     }
@@ -1548,6 +1576,28 @@ bool fs_no_discard_program_failed(LLGLSLShader* shader, bool no_discard)
             return false;
 }
 
+namespace
+{
+    // A load ran before LLEnvironment existed and left the GPU-driven inputs unprepared
+    bool sGDDInputsPending = false;
+
+    bool gdd_inputs_pending()
+    {
+        return sGDDInputsPending && LLEnvironment::instanceExists();
+    }
+
+    // Before the first world frame's draws: the inputs initWindow's load skipped, all in one go. Left to each
+    // program's first draw, every lookup waited for the render thread's backlog separately (a 900 ms frame
+    // after login, 32 waits). Here the first wait empties the queue and the rest are short round trips.
+    void gdd_prepare_pending(FSFrameHookContext&)
+    {
+        sGDDInputsPending = false;
+        fsGDDPrepareInputs();
+    }
+
+    LLTrace::BlockTimerStatHandle FTM_FS_GDD_PREPARE_INPUTS("FS GPU-Driven Prepare Inputs");
+    FSFrameHooks::Registration sGDDPrepareHook(FSFramePoint::BeforeShadows, -1000, "FS GPU-Driven Prepare Inputs",
+                                               FTM_FS_GDD_PREPARE_INPUTS, &gdd_prepare_pending, &gdd_inputs_pending);
 
     // Programs built after a load (the tiled sun light's, at their first use) into the binary cache's index, so the
     // next launch loads them instead of compiling them (LLShaderMgr::fsPersistCacheIndexIfDirty). A second viewer
@@ -1565,10 +1615,23 @@ bool fs_no_discard_program_failed(LLGLSLShader* shader, bool no_discard)
     LLTrace::BlockTimerStatHandle FTM_FS_SHADER_CACHE_INDEX("FS Shader Cache Index");
     FSFrameHooks::Registration sCacheIndexHook(FSFramePoint::AfterPresent, 1000, "FS Shader Cache Index",
                                                FTM_FS_SHADER_CACHE_INDEX, &persist_cache_index, &cache_index_dirty);
+}
+
 void fsAfterShaderLoad(bool loaded)
 {
     // Binding applies LLEnvironment's uniforms, and initWindow's load runs before LLEnvironment exists:
+    // that load leaves the inputs to the first world frame (gdd_prepare_pending)
+    if (!loaded)
     {
+        return;
+    }
+    if (LLEnvironment::instanceExists())
+    {
+        sGDDInputsPending = false;
         fsGDDPrepareInputs();
+    }
+    else
+    {
+        sGDDInputsPending = true;
     }
 }

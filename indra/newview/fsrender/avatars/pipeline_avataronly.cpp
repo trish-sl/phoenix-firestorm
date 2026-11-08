@@ -61,6 +61,8 @@ bool LLPipeline::isBeyondAvatarShadowDistance(const LLVOAvatar* avatar)
     {
         return false;
     }
+    // LLViewerCamera is the probe origin during probe captures; use the main camera, cached each frame
+    return dist_vec_squared(avatar->getPositionAgent(), sShadowDistanceOrigin) > max_dist * max_dist;
 }
 
 // FSRenderAvatarShadowCascades: other avatars and animesh, with their rigged attachments, cast only

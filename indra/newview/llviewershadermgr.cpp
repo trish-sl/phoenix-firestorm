@@ -861,6 +861,8 @@ void LLViewerShaderMgr::setShaders()
 
 void LLViewerShaderMgr::unloadShaders()
 {
+    fsGDDReleaseGL(); // <FS:Trish/> the GPU-driven passes' arenas and buffers
+    FSSkinPaletteBuffer::release(); // <FS:Trish/> the rigged palette buffer
     while (!LLGLSLShader::sInstances.empty())
     {
         LLGLSLShader* shader = *(LLGLSLShader::sInstances.begin());
@@ -1007,6 +1009,8 @@ std::string LLViewerShaderMgr::loadBasicShaders()
             return shaders[i].first;
         }
     }
+
+    fsLoadSkinObjectVariants(*this, attribs); // <FS:Trish/> the GPU-driven rigged draws
 
     // Load the Basic Fragment Shaders at the appropriate level.
     // (in order of shader function call depth for reference purposes, deepest level first)

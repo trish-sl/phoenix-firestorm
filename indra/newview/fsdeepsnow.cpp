@@ -11,6 +11,9 @@
  */
 
 #include "llframetimer.h"
+#include "llglslshader.h"
+#include "llglstates.h"
+#include "llrender.h"
                     && FSSnowTrails::instance().target() != nullptr;
 
     // FSPerfDeepSnowNodeRate: the nodes are baked again at most this many times a second while nothing they are placed

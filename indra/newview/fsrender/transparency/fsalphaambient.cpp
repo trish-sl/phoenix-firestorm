@@ -27,6 +27,9 @@
 
 #include "fsrender/core/pipeline_internal.h"
 
+#include "llframetimer.h"
+#include "llgl.h"
+#include "llglslshader.h"
         desc.mFormat = GL_RGBA16F;
         desc.mUsage = FSGPU::TEXTURE_STORAGE | FSGPU::TEXTURE_SAMPLED;
         if (!sVolume.allocate(desc))

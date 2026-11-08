@@ -1034,6 +1034,7 @@ bool LLGLSLShader::mapUniforms()
         "GLTFJoints",       // UB_GLTF_JOINTS
         "GLTFNodes",        // UB_GLTF_NODES
         "GLTFMaterials",    // UB_GLTF_MATERIALS
+        "FSSkinPalette",    // UB_FS_SKIN_PALETTE <FS:Trish/>
     };
 
     llassert(LL_ARRAY_SIZE(ubo_names) == NUM_UNIFORM_BLOCKS);
@@ -1262,7 +1263,12 @@ S32 LLGLSLShader::enableTexture(S32 uniform, LLTexUnit::eTextureType mode)
 
 
     S32 index = mTexture[uniform];
-    if (index != -1)
+    // <FS:Trish> Lazy enable: nothing to change on a unit that already has this texture type,
+    // and a glActiveTexture for each of a deferred shader's dozen samplers on every rebind adds
+    // up. The bind that follows activates the unit when it actually binds.
+    //if (index != -1)
+    if (index != -1 && !(sFSLazyTextureEnable && gGL.getTexUnit(index)->isEnabledAs(mode)))
+    // </FS:Trish>
     {
         gGL.getTexUnit(index)->activate();
         gGL.getTexUnit(index)->enable(mode);

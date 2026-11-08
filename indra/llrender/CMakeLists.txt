@@ -12,6 +12,7 @@ include(LLWindow)
 set(llrender_SOURCE_FILES
     fsgl.cpp # <FS:Trish/> the fork's llgl.cpp code
     fsglslshader.cpp # <FS:Trish/> the fork's llglslshader.cpp code
+    fsglretire.cpp # <FS:Trish/> bindless handles released behind GPU fences
     fsimagegl.cpp # <FS:Trish/> the fork's llimagegl.cpp code
     fsrender.cpp # <FS:Trish/> the fork's llrender.cpp code
     fsrendertarget.cpp # <FS:Trish/> the fork's llrendertarget.cpp code
@@ -47,6 +48,7 @@ set(llrender_SOURCE_FILES
 set(llrender_HEADER_FILES
     fsgl.h # <FS:Trish/> the fork's llgl.cpp code
     fsglslshader.h # <FS:Trish/> the fork's llglslshader.cpp code
+    fsglretire.h # <FS:Trish/> bindless handles released behind GPU fences
     fsimagegl.h # <FS:Trish/> the fork's llimagegl.cpp code
     fsrender.h # <FS:Trish/> the fork's llrender.cpp code
     fsrendertarget.h # <FS:Trish/> the fork's llrendertarget.cpp code

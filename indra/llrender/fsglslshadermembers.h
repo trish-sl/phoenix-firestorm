@@ -31,6 +31,10 @@
 
 public:
     // While set, enableTexture leaves the active texture unit alone when the unit
+    // already has the requested texture type: the LLTexUnit bind that follows makes the unit
+    // active itself if it binds anything. Only for code whose follow-up GL work all goes through
+    // LLTexUnit (bindDeferredShaderFast), never for raw GL calls on "the active unit".
+    static bool sFSLazyTextureEnable;
 
     // Parallel shader compile (LLShaderMgr::fsRunBatched): createShader() inside a
     // batch submits the compile and link and returns; fsResolveShader() finishes the program

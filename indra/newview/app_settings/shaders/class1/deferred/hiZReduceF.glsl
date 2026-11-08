@@ -59,14 +59,25 @@ void main()
     // Hi-Z guarantee (min of all covered texels) is maintained.
     // <FS:Trish> Every texel takes the extra column and row when the source is odd, as before: the pyramid is read in
     // normalized coordinates, where each of an odd source's halves overlaps the next texel's first column (5 texels
+    // to 2: 0-2 and 2-4), as fsSinglePassDownsampleC.glsl covers it. Taking them on the last texel only let a ray
+    // step past a thin thing standing in that shared column.
+    //if ((srcSize.x & 1) == 1)
+    bool fs_odd_x = (srcSize.x & 1) == 1;
+    bool fs_odd_y = (srcSize.y & 1) == 1;
+    // </FS:Trish>
+    if (fs_odd_x)
     {
         depth = HIZ_NEAREST(depth, texelFetch(depthMap, min(srcCoord + ivec2(2, 0), srcSize - 1), srcLevel).r);
         depth = HIZ_NEAREST(depth, texelFetch(depthMap, min(srcCoord + ivec2(2, 1), srcSize - 1), srcLevel).r);
     }
+    //if ((srcSize.y & 1) == 1)
+    if (fs_odd_y) // <FS:Trish/>
     {
         depth = HIZ_NEAREST(depth, texelFetch(depthMap, min(srcCoord + ivec2(0, 2), srcSize - 1), srcLevel).r);
         depth = HIZ_NEAREST(depth, texelFetch(depthMap, min(srcCoord + ivec2(1, 2), srcSize - 1), srcLevel).r);
     }
+    //if ((srcSize.x & 1) == 1 && (srcSize.y & 1) == 1)
+    if (fs_odd_x && fs_odd_y) // <FS:Trish/>
     {
         depth = HIZ_NEAREST(depth, texelFetch(depthMap, min(srcCoord + ivec2(2, 2), srcSize - 1), srcLevel).r);
     }

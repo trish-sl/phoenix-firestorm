@@ -19,3 +19,7 @@
  */
 
 #include "fsrender/avatars/fsavatarocclusion.h"
+#include "llglslshader.h"
+#include "llglstates.h"
+#include "llrender.h"
+    const LLRenderTarget& gbuffer = gPipeline.mRT->deferredScreen;

@@ -46,6 +46,11 @@
 #include "llviewershadermgr.h"
 #include "llviewerregion.h"
 #include "lldrawpoolwater.h"
+#include "llspatialpartition.h"
+#include "gltfscenemanager.h"
+
+#include "llenvironment.h"
+#include "fsrender/gpudriven/fsgpudrivenalpha.h" // The GPU-driven alpha pass
 #include "fsrender/transparency/fsvboit.h" // FSRenderAlphaVBOIT
 #include "fsrender/transparency/fslowresparticles.h" // FSRenderLowResParticles
 #include "fsreversez.h" // FSRenderAlphaCorePrepass: its depth offset
@@ -68,11 +73,13 @@ F32 sFSPrepWaterSign = 1.f;
 void fs_mark_for_prepare(LLGLSLShader* shader)
 void fs_prepare_on_bind(LLGLSLShader& shader, bool deferredEnvironment)
 
+// The GPU-driven alpha pass: its copies of the alpha programs renderPostDeferred marks, prepared the same way
 void fs_mark_gdd_alpha_programs_for_prepare()
 {
     static std::vector<LLGLSLShader*> fs_gdd_programs;
     fs_gdd_programs.clear();
     fsGDDAlphaPrograms(fs_gdd_programs);
+    // FSRenderAlphaVBOIT: the splat programs and the GPU-driven alpha pass's copies of them, the same way
     fsGDDAlphaSplatPrograms(fs_gdd_programs);
     FSVBOIT::splatPrograms(fs_gdd_programs);
     for (LLGLSLShader* shader : fs_gdd_programs)
@@ -101,6 +108,7 @@ static bool sFSGlassSplit = false;
     }
     // FSRenderAlphaVBOIT: the splat draws with the splat programs (FSVBOIT::splatProgram), which take
 
+    // FSRenderAlphaVBOIT: the GPU-driven alpha pass's copies, of the splat programs for the splat (the rigged ones
     }
 
     for (LLGLSLShader* stock : shaders)
@@ -142,6 +150,7 @@ static bool sFSGlassSplit = false;
         if (fs_two_buffers && LLRenderTarget::getCurrentBoundTarget() == &gPipeline.mWBOITTarget)
         {
             static const GLenum three_buffers[] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2 };
+// their splat programs and the GPU-driven alpha pass's copies of both. The rigged variants are never glass (HAS_SKIN).
     for (U32 i = 0; i < LLMaterial::SHADER_COUNT; ++i)
     {
         if ((i & 0x3) == LLMaterial::DIFFUSE_ALPHA_MODE_BLEND)
@@ -156,6 +165,7 @@ static bool sFSGlassSplit = false;
             }
         }
     }
+// The GPU-driven alpha multi-draws (the GPU-driven alpha pass) take their records from the same draw infos.
 // Only draws this pool will draw on screen count, since the answer costs a full screen copy with mips: inside the
 // hybrid OIT the near groups only (the far ones were drawn sorted already, without the copy), and for a region cell
 // a face that could be glass in the view (fs_glass_face_in_view).
@@ -281,6 +291,9 @@ static bool fs_glass_face_in_view(LLSpatialGroup* group, LLCamera& camera)
     mHairPass = pass;
 }
 
+// the hybrid OIT), their splat programs (FSRenderAlphaVBOIT, which the hybrid OIT's fringe splat draws with), and
+// the GPU-driven alpha pass's copies of all of these. Only those built with the split (an fs_hair_pass uniform).
+void LLDrawPoolAlpha::fsHairPrograms(std::vector<LLGLSLShader*>& out)
 {
     static LLStaticHashedString fs_hair_pass("fs_hair_pass");
     for (U32 i = 0; i < LLMaterial::SHADER_COUNT; ++i)
@@ -303,6 +316,10 @@ static bool fs_glass_face_in_view(LLSpatialGroup* group, LLCamera& camera)
     fsGDDAlphaPrograms(all);
 
     out.clear();
+}
+
+// The pass itself is set per draw in renderAlpha (the GPU-driven alpha pass: a run sets it at its program's bind). Here: the
+// threshold, and back to stock output.
 void LLDrawPoolAlpha::setHairUniforms(F32 threshold, bool reset)
 {
     static LLStaticHashedString fs_hair_pass("fs_hair_pass");
@@ -509,6 +526,7 @@ void fs_double_sided_cull(LLDrawInfo* draw, std::optional<LLGLDisable>& double_s
     }
 }
 
+// renderAlpha: which kind of GPU-driven alpha pass this is (FS_GDD_ALPHA_PASS_NONE: no multi-draws)
 EFSGDDAlphaPass LLDrawPoolAlpha::fsGDDAlphaPassKind(bool depth_only, EWBOITPhase wboit_phase)
 {
     return fs_gdd_kind;
@@ -530,6 +548,7 @@ void LLDrawPoolAlpha::fsDrawBlendFunc(LLDrawInfo& params, EWBOITPhase wboit_phas
 // The end of renderAlpha's loop over the groups
 void fs_end_alpha_pass(bool fs_gdd)
 {
+    // The GPU-driven alpha pass
     if (fs_gdd)
     {
         fsGDDAlphaEndPass();
@@ -586,6 +605,8 @@ void LLDrawPoolAlpha::fsBindProgram(LLGLSLShader& shader, std::vector<LLGLSLShad
 LLDrawPoolAlpha::FSGDDAlphaPassFlags LLDrawPoolAlpha::fsGDDAlphaPassFlags(bool depth_only, bool rigged, EWBOITPhase wboit_phase, bool fs_lrp_only,
                                                                           F32 MINIMUM_ALPHA)
 {
+    // The GPU-driven alpha pass: runs of consecutive draws of a group as multi-draws, in their place
+    // GPU-driven drawing: the VBOIT splat and accumulation of non-rigged draws too, the multi-draws blending as
     EFSGDDAlphaPass fs_gdd_kind = fsGDDAlphaPassKind(depth_only, wboit_phase); // (fsdrawpoolalpha.cpp)
     return { fs_no_discard, fs_accumulated_only, fs_gdd, fs_gdd_glow };
 }
@@ -632,6 +653,7 @@ bool fs_begin_particle_group(LLSpatialGroup* group, bool depth_only, std::option
 }
 
 // renderAlpha, before its loop over the groups
+    const U32 frame = LLFrameTimer::getFrameCount();
 // renderAlpha, per group
 bool fs_begin_attachment_group(LLSpatialGroup* group, bool rigged, bool fs_avatar_pass, const LLVOAvatar*& fs_group_avatar,
                                std::optional<LLFSGPUZone::Scope>& fs_attachment_zone)

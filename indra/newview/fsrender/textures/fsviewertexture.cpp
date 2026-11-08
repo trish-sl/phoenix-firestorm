@@ -125,6 +125,8 @@ F32 LLViewerTexture::sVRAMUsedMegabytes = 0.f;
 F32 LLViewerTexture::sVRAMTargetMegabytes = 0.f;
 bool LLViewerTexture::sSystemMemoryLow = false;
 bool LLViewerTexture::sFSVRAMTight = false;
+bool LLViewerTexture::sFSBiasAtCap = false;
+bool LLViewerTexture::sFSHoldSharpening = false;
 S32 LLViewerTexture::sVRAMLiveFreeMegabytes = -1;
 S32 LLViewerTexture::sVRAMSource = LLViewerTexture::VRAM_SOURCE_ESTIMATE; // FSTextureUseDXGIVRAM
 S32 LLViewerTexture::sVRAMLiveUsedMegabytes = -1;
@@ -479,6 +481,8 @@ void LLViewerTexture::fsClampDiscardBias(F32& max_bias)
     static LLCachedControl<F32> max_bias_setting(gSavedSettings, "FSTextureMaxDiscardBias", 4.f);
     max_bias = llclamp((F32)max_bias_setting, 4.f, 6.f);
     sDesiredDiscardBias = llclamp(sDesiredDiscardBias, 1.f, max_bias); // backgrounded (5) included
+    sFSBiasAtCap = sDesiredDiscardBias >= max_bias - 0.01f;
+    // While the GPU pages, a texture shrunk for memory in the last 30 s keeps what it shows (updateFetch)
     sFSHoldSharpening = fs_paging;
     // Every 30 s while the bias is up: where it is and how full video memory is
     {
@@ -488,8 +492,15 @@ void LLViewerTexture::fsClampDiscardBias(F32& max_bias)
             s_bias_log_timer.reset();
             LL_INFOS("FSTextureBias") << llformat("Texture discard bias %.2f (cap %.1f), video memory %.0f of %.0f MB used",
                                                   sDesiredDiscardBias, max_bias, sVRAMUsedMegabytes, sVRAMTargetMegabytes) << LL_ENDL;
+            // At the cap: what is holding the memory. Not only when over the target: held at the cap, usage
+            // sits just under it, and that is when it matters what the bias can't shrink.
+            if (sDesiredDiscardBias >= max_bias - 0.01f)
+                LL_INFOS("FSTextureBias") << (sVRAMUsedMegabytes > sVRAMTargetMegabytes ? "At the cap and over target: " : "At the cap: ")
+                                          << fs_texture_memory_breakdown() << LL_ENDL;
         }
     }
+    fsVertexMemoryTick(); // FSVertexMemory, FSVBOPoolTightKeepSeconds
+    FSVRAMPaging::tick(); // FSVRAMPagingRecovery, FSVRAMSupersampleGuard
 }
 
 //static

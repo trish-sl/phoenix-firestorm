@@ -238,17 +238,23 @@ namespace
                gPipeline.mRT == &gPipeline.mMainRT;
     }
 
+    // Reallocates the main view's screen targets at their logical size; scaleMainTarget() picks
+    // the scale (1 while a snapshot is in progress). The shadow maps are left alone:
+    // scaleMainTarget() keeps their base size at full resolution, so they early out.
+    void reallocate_main(const char* reason)
     {
         if (gPipeline.mRT != &gPipeline.mMainRT || gPipeline.mRT->width == 0 || gPipeline.mRT->height == 0)
         {
             return; // picked up by the next allocation
         }
 
+        const F32 old_applied = sAppliedScale;
         const U32 width = gPipeline.mRT->width;
         const U32 height = gPipeline.mRT->height;
         LLTimer timer;
         gPipeline.releaseScreenBuffers();
         gPipeline.allocateScreenBuffer(width, height);
+        LL_INFOS("DynamicResolution") << "Scene scale " << old_applied << " -> " << sAppliedScale << " (" << reason << "), "
                                       << gPipeline.mRT->screen.getWidth() << "x" << gPipeline.mRT->screen.getHeight()
                                       << ", reallocated in " << timer.getElapsedTimeF32() * 1000.f << " ms" << LL_ENDL;
     }
@@ -264,6 +270,9 @@ namespace
         sLastChange = now_seconds();
         ++sGeneration;
         reset_smoothing();
+        reallocate_main(reason);
+    }
+
     void run_controller(F64 now)
     {
         const F32 minimum = min_scale();
@@ -533,6 +542,12 @@ void FSDynamicResolution::beginScene(bool for_snapshot)
     sOpenSlot = -1;
     if (for_snapshot || gCubeSnapshot || sSuspended > 0)
     {
+        // A snapshot renders at full scale. A larger than window snapshot has already
+        // reallocated the targets (at 1, scaleMainTarget forces it while suspended); otherwise
+        // the targets at the reduced scale are reallocated once here, not for every snapshot.
+        {
+            reallocate_main("snapshot");
+        }
         return;
     }
 
@@ -541,8 +556,18 @@ void FSDynamicResolution::beginScene(bool for_snapshot)
         if (gPipeline.mRT == &gPipeline.mMainRT)
         {
             apply_scale(1.f, "off");
+            if (sAppliedScale != sScale)
+            {
+                reallocate_main("off");
+            }
         }
         return;
+    }
+
+    // A snapshot left the targets at full scale: go back to the scale from before it
+    if (sAppliedScale != sScale)
+    {
+        reallocate_main("snapshot done");
     }
 
     const F64 now = now_seconds();
@@ -637,7 +662,15 @@ bool FSDynamicResolution::upscalerReplacesCAS(const LLRenderTarget* src)
     // renderFinalize() asks before the present viewport is set, so compare with the world view
     // rectangle that viewport is made from
     const LLRect& rect = gViewerWindow->getWorldViewRectRaw();
+    if (nisPresents(src, rect.getWidth(), rect.getHeight()))
+    {
+        return true;
+    }
+    // The sharpened bilinear upscale (presentShader's second choice) sharpens too: CAS before
+    // it would sharpen twice
     static LLCachedControl<F32> sharpness(gSavedSettings, "FSRenderDynamicResolutionSharpness", 0.5f);
+    return sharpness > 0.f && sAppliedScale < 1.f && src && gFSDynResUpscaleProgram.isComplete() &&
+           ((S32)src->getWidth() < rect.getWidth() || (S32)src->getHeight() < rect.getHeight());
 }
 
 // static
@@ -679,8 +712,12 @@ F32 FSDynamicResolution::getScale()
 {
 }
 
+// Only marks the snapshot: sScale is kept so the scale before it comes back afterwards, and the
+// full scale targets are allocated by the snapshot's own allocateScreenBuffer or, failing that,
+// by beginScene, so a snapshot pays for at most one extra reallocation.
 FSDynamicResolution::SnapshotGuard::SnapshotGuard()
 {
+    ++sSuspended;
 }
 
 FSDynamicResolution::SnapshotGuard::~SnapshotGuard()

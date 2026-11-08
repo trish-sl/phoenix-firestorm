@@ -10,6 +10,10 @@
  * $/LicenseInfo$
  */
 
+#include "llviewercamera.h"
+#include "llviewercontrol.h"
+#include "llviewerobjectlist.h"
+#include "llviewerregion.h"
         {
     ++mDrawSerial;
     LLGLDepthTest depth(GL_FALSE, GL_FALSE);

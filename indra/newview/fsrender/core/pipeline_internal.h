@@ -145,6 +145,8 @@
 #include "fsrender/avatars/fsavatarocclusion.h" // <FS:Trish/> the avatar capsules the lying snow keeps off
 #include "fsrender/geometry/fsparallelcull.h" // <FS:Trish/> FSPerfParallelShadowCull
 #include "fsrender/shadows/fsshadowcasterculling.h" // <FS:Trish/> FSPerfShadowCasterCulling
+#include "fsrender/gpudriven/fsgpudrivendraws.h" // <FS:Trish/> the GPU-driven shadow pass
+#include "fsrender/gpudriven/fsgpudrivenshadowalpha.h" // <FS:Trish/> the GPU-driven alpha tested shadow pass
 #include "fsrender/budget/fslighterwhilemoving.h" // <FS:Trish/> FSRenderLighterWhileMoving
 #include "fsrender/post/fsjitter.h" // <FS:Trish/> FSRenderFSR's camera jitter
 #include "fsrender/core/fsframedata.h" // render-architecture: the main view's per-frame data

@@ -18,6 +18,19 @@
  * version 2.1 of the License only.
  *
  * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ *
+ * The Phoenix Firestorm Project, Inc., 1831 Oakwood Drive, Fairmont, Minnesota 56031-3225 USA
+ * http://www.firestormviewer.org
+ * $/LicenseInfo$
+ */
+
 #include "linden_common.h"
 
 #include "fsimagegl.h"
@@ -47,8 +60,237 @@ U32 wpo2(U32 i);
 
 using namespace LLImageGLMemory;
 
+LLImageGL::fs_texture_unlock_t LLImageGL::sFSTextureUnlock = nullptr; // Bindless textures
 LLImageGL::fs_new_texture_t LLImageGL::sFSNewTexture = nullptr; // FSRenderTextureCompress
 
+// Bindless textures: locked (immutable) GL textures, with the image holding each (null
+// once the image let go of it, until the name is actually deleted)
+namespace
+{
+    struct FSLocked
+    {
+        LLImageGL* mOwner;
+        // the parameters the texture had when it was locked (it is locked with its options applied)
+        S32 mAddressMode;
+        S32 mFilterOption;
+        bool mHasMipMaps;
+    };
+    LLMutex sFSLockedMutex;
+    std::unordered_map<U32, FSLocked> sFSLocked;
+    std::atomic<bool> sFSAnyLocked{ false };
+}
+
+//static
+void LLImageGL::fsLockTexture(U32 tex_name, LLImageGL* owner)
+{
+    if (!tex_name)
+    {
+        return;
+    }
+    LLMutexLock lock(&sFSLockedMutex);
+    FSLocked& entry = sFSLocked[tex_name];
+    entry.mOwner = owner;
+    entry.mAddressMode = owner ? (S32)owner->mAddressMode : -1;
+    entry.mFilterOption = owner ? (S32)owner->mFilterOption : -1;
+    entry.mHasMipMaps = owner && owner->mHasMipMaps;
+    sFSAnyLocked.store(true, std::memory_order_relaxed);
+}
+
+//static
+bool LLImageGL::fsIsTextureLocked(U32 tex_name)
+{
+    if (!tex_name || !sFSAnyLocked.load(std::memory_order_relaxed))
+    {
+        return false;
+    }
+    LLMutexLock lock(&sFSLockedMutex);
+    return sFSLocked.count(tex_name) != 0;
+}
+
+//static
+void LLImageGL::fsReleaseLock(U32 tex_name)
+{
+    if (!tex_name || !sFSAnyLocked.load(std::memory_order_relaxed))
+    {
+        return;
+    }
+    LLMutexLock lock(&sFSLockedMutex);
+    sFSLocked.erase(tex_name);
+    sFSAnyLocked.store(!sFSLocked.empty(), std::memory_order_relaxed);
+}
+
+namespace
+{
+    // The format setManualImage gives a one or two channel texture in a core profile (red or red/green with a
+    // swizzle, or expanded to RGB(A) before GL 3.3), so a texture made outside it matches one made through it:
+    // glCopyImageSubData needs the same format, and the swizzle is texture state a fresh texture doesn't have.
+    void fs_stored_format(S32& intformat, U32& pixformat, U32 pixtype, const GLint*& swizzle)
+    {
+        static const GLint alpha_mask[] = { GL_ZERO, GL_ZERO, GL_ZERO, GL_RED };
+        static const GLint luminance_mask[] = { GL_RED, GL_RED, GL_RED, GL_ONE };
+        static const GLint luminance_alpha_mask[] = { GL_RED, GL_RED, GL_RED, GL_GREEN };
+        swizzle = nullptr;
+        if (!LLRender::sGLCoreProfile)
+        {
+            return;
+        }
+        if (gGLManager.mGLVersion >= CONVERSION_SCRATCH_BUFFER_GL_VERSION)
+        {
+            if (pixformat == GL_ALPHA)
+            {
+                swizzle = alpha_mask;
+                pixformat = GL_RED;
+                intformat = GL_R8;
+            }
+            else if (pixformat == GL_LUMINANCE)
+            {
+                swizzle = luminance_mask;
+                pixformat = GL_RED;
+                intformat = GL_R8;
+            }
+            else if (pixformat == GL_LUMINANCE_ALPHA)
+            {
+                swizzle = luminance_alpha_mask;
+                pixformat = GL_RG;
+                intformat = GL_RG8;
+            }
+        }
+        else if (pixtype == GL_UNSIGNED_BYTE)
+        {
+            if (pixformat == GL_ALPHA || pixformat == GL_LUMINANCE_ALPHA)
+            {
+                pixformat = GL_RGBA;
+                intformat = GL_RGBA8;
+            }
+            else if (pixformat == GL_LUMINANCE)
+            {
+                pixformat = GL_RGBA;
+                intformat = GL_RGB8;
+            }
+        }
+    }
+}
+
+//static
+bool LLImageGL::fsMakeNameWritable(U32 tex_name, S32 bind_unit, S32 address_mode, S32 filter_option, bool has_mips)
+{
+    if (!tex_name || !sFSAnyLocked.load(std::memory_order_relaxed))
+    {
+        return false;
+    }
+    LLImageGL* owner = nullptr;
+    {
+        LLMutexLock lock(&sFSLockedMutex);
+        auto it = sFSLocked.find(tex_name);
+        if (it == sFSLocked.end())
+        {
+            return false;
+        }
+        const FSLocked& entry = it->second;
+        // The same value again (terrain sets its wrap mode every frame, binds reapply options) changes nothing
+        if ((address_mode < 0 || address_mode == entry.mAddressMode) &&
+        {
+            return true;
+        }
+        owner = entry.mOwner;
+    }
+    if (owner && owner->getTexName() == tex_name && owner->fsMakeWritable(true, bind_unit))
+    {
+        return false;
+    }
+    LL_WARNS_ONCE("Rendering") << "GPU-driven bindless textures: a locked texture without its image is being changed" << LL_ENDL;
+    return true; // it can't take the change
+}
+
+bool LLImageGL::fsMakeWritable(bool copy_contents, S32 bind_unit)
+{
+    if (!mTexName || !fsIsTextureLocked(mTexName) || !on_main_thread())
+    {
+        return false;
+    }
+    // Only moved when its levels can come along (below: GPU-compressed, or an uncompressed 2D texture). Any
+    const GLuint old_name = mTexName;
+    GLuint fresh = 0;
+    generateTextures(1, &fresh, mTarget);
+    gGL.getTexUnit(0)->bindManual(mBindTarget, fresh);
+
+    const S32 levels = (mHasMipMaps && mCurrentDiscardLevel >= 0) ? llmax(mMaxDiscardLevel - mCurrentDiscardLevel + 1, 1) : 1;
+    glTexParameteri(mTarget, GL_TEXTURE_BASE_LEVEL, 0);
+    glTexParameteri(mTarget, GL_TEXTURE_MAX_LEVEL, levels - 1);
+    // One and two channel textures: the format and swizzle setManualImage gave the locked one
+    S32 format_internal = mFormatInternal;
+    U32 format_primary = mFormatPrimary;
+    const GLint* swizzle = nullptr;
+    fs_stored_format(format_internal, format_primary, mFormatType, swizzle);
+    if (swizzle)
+    {
+        glTexParameteriv(mTarget, GL_TEXTURE_SWIZZLE_RGBA, swizzle);
+    }
+
+    // FSRenderTextureCompress: a texture encoded on the GPU moves with its blocks
+        const S32 width = getWidth(mCurrentDiscardLevel);
+        const S32 height = getHeight(mCurrentDiscardLevel);
+        {
+            const S32 w = llmax(width >> level, 1);
+            const S32 h = llmax(height >> level, 1);
+        {
+            const S32 w = llmax(width >> level, 1);
+            const S32 h = llmax(height >> level, 1);
+            glCopyImageSubData(old_name, mTarget, level, 0, 0, 0, fresh, mTarget, level, 0, 0, 0, w, h, 1);
+        }
+    if (copy_contents && mCurrentDiscardLevel >= 0 && mTarget == GL_TEXTURE_2D && !isCompressed())
+    {
+        // Same storage, then the levels copied on the GPU (in stream order, so after anything that used the
+        // old texture before now)
+        const S32 width = getWidth(mCurrentDiscardLevel);
+        const S32 height = getHeight(mCurrentDiscardLevel);
+        // Every level first: glCopyImageSubData fails (GL_INVALID_OPERATION) while a texture is incomplete, which
+        // the fresh one is until its last level exists. Allocating and copying level by level lost every level but
+        // the last, and those kept whatever the memory held: pieces of other textures.
+        for (S32 level = 0; level < levels; ++level)
+        {
+            glTexImage2D(mTarget, level, format_internal, llmax(width >> level, 1), llmax(height >> level, 1), 0,
+                         format_primary, mFormatType, nullptr);
+        }
+        for (S32 level = 0; level < levels; ++level)
+        {
+            const S32 w = llmax(width >> level, 1);
+            const S32 h = llmax(height >> level, 1);
+            glCopyImageSubData(old_name, mTarget, level, 0, 0, 0, fresh, mTarget, level, 0, 0, 0, w, h, 1);
+        }
+        alloc_tex_image(width, height, mFormatInternal, 1);
+        if (levels > 1)
+        {
+            alloc_tex_mips();
+        }
+    }
+
+    mTexName = fresh;
+    mTexOptionsDirty = true;    // filtering and wrapping go onto the new texture at its next bind
+    // No handle for 5 seconds, doubling each time it moves again up to 5 minutes: a partial update copies the
+    // levels at every move, so one that keeps changing is copied rarely. A move without a copy (the texture is
+    // respecified whole next: scaleDown, setImage) is only a new name, like a fresh upload, which may have a
+    // handle right away; holding it back left textures the texture bias rescales without handles for 5 seconds
+    // to 5 minutes.
+    {
+        constexpr F32 NO_BINDLESS_FIRST = 5.f;
+        constexpr F32 NO_BINDLESS_MAX = 300.f;
+        mFSNoBindlessUntil = sLastFrameTime + llmin(NO_BINDLESS_FIRST * (F32)(1u << llmin((U32)mFSMoves, 6u)), NO_BINDLESS_MAX);
+        mFSMoves = (U8)llmin((U32)mFSMoves + 1, 255u);
+    }
+    {
+        mFSNoBindlessUntil = 0.f;
+    }
+    // The delete queue holds a name for about a frame only; a locked one (it may have bindless
+    // handles the GPU still samples) is then retired behind a GPU fence (FSGLRetire, see updateClass)
+    //// The old texture is deleted after the usual delay, as anything recorded before now may still use it
+    deleteTextures(1, &old_name);
+    if (bind_unit > 0)
+    {
+        gGL.getTexUnit(bind_unit)->bindManual(mBindTarget, fresh);
+    }
+    return true;
+}
 
 bool LLImageGL::fsCanMoveNow() const
 {
@@ -302,6 +544,7 @@ const LLImageBase::AlphaInfo* LLImageGL::getUploadAlphaInfo(const void* data_in,
 // llimagegl.cpp, LLImageGL::updateClass(): the names leaving the delete queue this frame
 void fsRetireFreedTextures(std::vector<U32>& free_list)
 {
+    // Bindless textures: forget the handles of textures going away, their names get reused.
     // Their handles are retired (FSGLRetire: released once the GPU has finished the frames that may sample
     // them), and so are the locked textures themselves, after their handles: deleting one now freed memory
     // frames still in flight read through a handle (a GPU page fault).
@@ -338,6 +581,7 @@ void fsRetireFreedTextures(std::vector<U32>& free_list)
 // llimagegl.cpp, LLImageGL::deleteTextures(): names just queued for deletion
 void fsForgetTextureOwners(S32 numTextures, const U32* textures)
 {
+    // Bindless textures: no image holds these any more (still locked until deleted)
     if (sFSAnyLocked.load(std::memory_order_relaxed))
     {
         LLMutexLock lock(&sFSLockedMutex);
@@ -632,3 +876,46 @@ LLImageGL::EFSReadback LLImageGL::fsReadBackRawAsync(S32 discard_level, LLImageR
 }
 
 // FSRenderTextureCompress
+    }
+    const S32 levels = llmax(mFSCompressedLevels, 1);
+    const S32 width = getWidth(mCurrentDiscardLevel);
+    const S32 height = getHeight(mCurrentDiscardLevel);
+    const U64 bytes = (U64)width * height * 4;  // level 0 as RGBA8, the largest
+    const GLuint old_name = mTexName;
+    GLuint fresh = 0;
+    generateTextures(1, &fresh, mTarget);
+    if (!fresh)
+    {
+        return;
+    }
+    gGL.flush();
+    if (sScratchPBO == 0)
+    {
+        glGenBuffers(1, &sScratchPBO);
+        sScratchPBOSize = 0;
+    }
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, sScratchPBO);
+    if (bytes > sScratchPBOSize)
+    {
+        glBufferData(GL_PIXEL_PACK_BUFFER, bytes, nullptr, GL_STREAM_COPY);
+        sScratchPBOSize = (U32)bytes;
+    }
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    LLTexUnit* unit0 = gGL.getTexUnit(0);
+    for (S32 level = 0; level < levels; ++level)
+    {
+        const S32 w = llmax(width >> level, 1);
+        const S32 h = llmax(height >> level, 1);
+        // decoded by the driver into the buffer, then uploaded from it: nothing comes back to the CPU
+        unit0->bindManual(mBindTarget, old_name);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, sScratchPBO);
+        glGetTexImage(mTarget, level, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        if (mFSCompressedFormat == GL_COMPRESSED_RG_RGTC2)
+        {
+    mFSCompressedFormat = 0;
+    mFSCompressedLevels = 0;
+    mFSNoBindlessUntil = 0.f;
+    deleteTextures(1, &old_name);
+}
+    const GLuint old_name = mTexName;
+    gGL.getTexUnit(0)->bindManual(mBindTarget, fresh);

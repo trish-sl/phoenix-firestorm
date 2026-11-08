@@ -22,3 +22,11 @@
  * $/LicenseInfo$
  */
 
+//    vertex at the same index in each) and one 16 bit index buffer. Chunks are 256 MB (128 MB on cards
+//    under 12 GB, 64 MB under 8 GB) big and never resized or moved; a group grows by adding one. A buffer too big for a chunk gets a
+    FSGDDRangeAllocator mVerts;     // in vertices
+    FSGDDRangeAllocator mIndices;   // in indices
+    // Once a frame, main thread: FSPerfGeometryStore, the chunk size, FSPerfGeometryStoreVerify.
+    // Moves on with every release, and when chunks are sealed or all deleted: while it hasn't, every slice
+    // handed out is still its buffer's, where it was (the GPU-driven build cache relies on this)
+    U32 releases();

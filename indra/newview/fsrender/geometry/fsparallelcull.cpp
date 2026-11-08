@@ -285,6 +285,8 @@ namespace
         S32         mColoredCascade = -1;
     };
 
+    // a cache line each: workers push_back into neighbouring jobs' mGroups at the same time
+    struct alignas(64) FSCullJob
     {
         U32                 mDeferred = 0;      // index into sDeferred
         LLSpatialPartition* mPartition = nullptr;
@@ -630,8 +632,16 @@ void LLPipeline::fsParallelShadowCullFlush()
 
         virtual S32 frustumCheckObjects(const LLViewerOctreeGroup* group)
         {
+    // a cache line each, as FSCullJob
+    struct alignas(64) FSMainCullJob
         if (avatars_only && !LLPipeline::isAvatarOnlyPartition(i))
     LL_PROFILE_ZONE_SCOPED_CATEGORY_PIPELINE;
 
+        // read only occlusion (1): occluded groups are still skipped, as in the parallel cull, but neither
+        // checkOcclusion nor markOccluder changes them. A group marked ACTIVE_OCCLUSION here would be pushed into
+        // the verify result, which is cleared below, and so stay occluded for good
+        const S32 saved_occlusion = sUseOcclusion;
+        sUseOcclusion = llmin(sUseOcclusion, 1);
+        sUseOcclusion = saved_occlusion;
         const F64 now = LLTimer::getTotalSeconds();
                 << FSParallelCull::workerCount() << " workers)" << LL_ENDL;

@@ -1702,6 +1702,7 @@ void sendGameControlData()
 
 bool LLAppViewer::doFrame()
 {
+        const U32 geometry_store_mb = gGLManager.mVRAM >= 12288 ? 256 : gGLManager.mVRAM >= 8192 ? 128 : 64; // chunk size: smaller chunks leave less unused room on smaller cards
     resumeMainloopTimeout("Main:doFrameStart");
 #ifdef LL_DISCORD
     {

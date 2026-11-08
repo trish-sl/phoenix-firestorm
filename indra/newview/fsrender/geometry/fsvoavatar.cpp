@@ -60,6 +60,8 @@
 #include "llspatialpartition.h"
 #include "lluicolortable.h"
 #include "llviewercamera.h"
+#include "llviewercontrol.h"
+#include "llviewershadermgr.h"
 #include "pipeline.h"
 
 // The render time query of an avatar that was profiled (performance floater, avatar

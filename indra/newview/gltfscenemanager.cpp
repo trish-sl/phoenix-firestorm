@@ -689,6 +689,9 @@ void GLTFSceneManager::render(Asset& asset, U8 variant)
                 else
                 { // alpha shaders need all the shadow map setup etc
                     gPipeline.bindDeferredShader(gGLTFPBRMetallicRoughnessProgram.mGLTFVariants[variant]);
+                    // <FS:Trish> height fog kept out of the rooms around the main camera, as for other alpha
+                    FSFogInterior::uploadUniforms(gGLTFPBRMetallicRoughnessProgram.mGLTFVariants[variant]);
+                    // </FS:Trish>
                 }
 
                 if (!rigged)
@@ -790,6 +793,13 @@ void GLTFSceneManager::bindTexture(Asset& asset, TextureType texture_type, Textu
             if (tex)
             {
                 LL_PROFILE_ZONE_NAMED_CATEGORY_GLTF("gl bind texture");
+                // <FS:Trish> Bindless textures: its parameters are set below; a texture that had a bindless
+                // handle can't take them, its image moves to a copy first
+                if (LLImageGL* gl = tex->getGLTexture())
+                {
+                    gl->fsMakeWritable(true, channel);
+                }
+                // </FS:Trish>
                 glBindTexture(GL_TEXTURE_2D, tex->getTexName());
 
                 if (channel != -1 && texture.mSampler != -1)

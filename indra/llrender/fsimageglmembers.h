@@ -30,6 +30,28 @@
 // Included inside class LLImageGL (llimagegl.h), once, at the end of the class body: no include guard.
 
 public:
+    // Bindless textures (the GPU-driven passes, newview/fsgpudrivenpbr.cpp). Once a texture has
+    // had a bindless handle it is immutable for good (drivers don't make it mutable again when the handle goes):
+    // no glTexImage, no glTexParameter. Such a texture is "locked" from the moment its handle is asked for, and
+    // before LLImageGL or LLTexUnit would change it, the image moves to a fresh GL texture instead (copying its
+    // levels when the change keeps them), and the locked one goes to the delete queue, which drops its handles
+    // about a frame later; they and then the texture are released once the GPU has finished the frames that
+    // may sample them (FSGLRetire). A texture that moved gets no handle for a while (see getFSNoBindless).
+    // sFSTextureUnlock is called with a GL name when it leaves the delete queue, to retire its handles.
+    typedef void (*fs_texture_unlock_t)(U32 tex_name);
+    static fs_texture_unlock_t sFSTextureUnlock;
+    static void fsUnlockTexture(U32 tex_name)   { if (sFSTextureUnlock && tex_name) sFSTextureUnlock(tex_name); }
+    bool getFSHasMipMaps() const                { return mHasMipMaps; }
+    bool getFSTexOptionsDirty() const           { return mTexOptionsDirty; }
+    // Main thread. The bindless code locks a texture before it asks for its handle.
+    static void fsLockTexture(U32 tex_name, LLImageGL* owner);
+    static bool fsIsTextureLocked(U32 tex_name);
+    // Main thread. For a texture locked for a handle that never came (the driver gave none, or the request was
+    // dropped): it has no handle, so it can change in place again instead of moving at its next change.
+    static void fsReleaseLock(U32 tex_name);
+    // Before changing this image's texture in place: if it is locked, move to a fresh texture (a copy of the
+    // current levels when copy_contents), bound on unit 0 and then on bind_unit. True when it moved.
+    bool fsMakeWritable(bool copy_contents, S32 bind_unit = 0);
 
 
     // Whether a change in place could go ahead now without waiting for the render thread: false when this
@@ -66,6 +88,17 @@ public:
     bool fsCommitPreparedUpload(FSPreparedUpload& prepared);
     static void fsDropPreparedUpload(FSPreparedUpload& prepared);
     void fsBuildPickMask(S32 width, S32 height, const U8* data_in, FSPreparedUpload& out) const; // as updatePickMask, into out
+    // As fsMakeWritable for the image that owns tex_name (parameter changes through LLTexUnit only know the name),
+    // before setting address_mode or filter_option (-1 for the one not set). A locked texture that already has
+    // that value doesn't move: true then, and the caller skips setting it (the locked texture can't take it).
+    static bool fsMakeNameWritable(U32 tex_name, S32 bind_unit, S32 address_mode, S32 filter_option, bool has_mips);
+    // A texture that moved with its levels copied (a partial update) gets no handle for a while, longer each time
+    // it moves again (one that keeps changing is copied rarely), and again right away once it gets a fresh
+    // texture the usual way or is respecified whole (a move without a copy costs nothing to repeat)
+    bool getFSNoBindless() const                { return sLastFrameTime < mFSNoBindlessUntil; }
+    bool fsIsCompressed()                       { return isCompressed(); }
+    F32 mFSNoBindlessUntil = 0.f;               // sLastFrameTime until which it gets no handle
+    U8 mFSMoves = 0;                            // times it moved off a locked texture
 
     // readBackRaw (uncompressed) without the main thread waiting for the render thread: with
 

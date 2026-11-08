@@ -1228,6 +1228,8 @@ bool LLPipeline::fsSpotDynamicHeld(U32 slot, LLCamera& shadow_cam, const glm::ma
     return true;
 }
 
+// past its own, the same test fsBeginExtraSpotShadows makes at draw time.
+bool LLPipeline::fsExtraSpotShadowUnitsFree() const
 {
     static LLStaticHashedString s_spot_shadow_map("fs_spot_shadow_map");
 

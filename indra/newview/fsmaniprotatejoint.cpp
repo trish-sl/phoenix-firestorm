@@ -116,11 +116,15 @@ static void renderPulsingSphere(const LLVector3& joint_world_position,
     }
     gGL.popMatrix();
 
-    // Check for OpenGL errors
-    GLenum err;
-    while ((err = glGetError()) != GL_NO_ERROR)
+    // Check for OpenGL errors. Debug GL only: glGetError makes the main thread wait for
+    // FSRenderThread, and this runs for every joint marker every frame.
+    if (gDebugGL)
     {
-        LL_INFOS() << "OpenGL Error: " << err << LL_ENDL;
+        GLenum err;
+        while ((err = glGetError()) != GL_NO_ERROR)
+        {
+            LL_INFOS() << "OpenGL Error: " << err << LL_ENDL;
+        }
     }
 }
 
@@ -163,11 +167,15 @@ static void renderStaticSphere(const LLVector3& joint_world_position,
     }
     gGL.popMatrix();
 
-    // Check for OpenGL errors
-    GLenum err;
-    while ((err = glGetError()) != GL_NO_ERROR)
+    // Check for OpenGL errors. Debug GL only: glGetError makes the main thread wait for
+    // FSRenderThread, and this runs for every joint marker every frame.
+    if (gDebugGL)
     {
-        LL_INFOS() << "OpenGL Error: " << err << LL_ENDL;
+        GLenum err;
+        while ((err = glGetError()) != GL_NO_ERROR)
+        {
+            LL_INFOS() << "OpenGL Error: " << err << LL_ENDL;
+        }
     }
 }
 
@@ -993,7 +1001,7 @@ void FSManipRotateJoint::render()
     // Render a small static sphere for each joint other than the selected one, farthest first so
     // that nearer markers overlap farther ones. Nearer markers are also larger and brighter.
     // The highlighted joint is rendered as a pulsing sphere, last so that nothing covers it.
-    LLCachedControl<bool> show_joint_markers(gSavedSettings, "FSManipShowJointMarkers", true);
+    static LLCachedControl<bool> show_joint_markers(gSavedSettings, "FSManipShowJointMarkers", true);
     const std::vector<JointMarker> markers = getSortedJointMarkers();
 
     // The lines go first, so that every marker is drawn over them.

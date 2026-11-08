@@ -14,6 +14,51 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  *
 #include "fsrender/textures/fsparalleltexture.h"
+#include <emmintrin.h>
+                waitUntil([this, count] { return mDone.load() >= count; });
+            waitUntil([this] { return mActive.load() == 0; });
+                if (mDone.fetch_add(1) + 1 == mCount)
+                {
+                    signalDone();
+                }
+            }
+        }
+
+        // Spins briefly (the in-flight chunks are usually short), then blocks until a worker
+        // signals mDoneCV, rather than yielding a core away for the whole wait.
+        template <typename Pred> void waitUntil(Pred done)
+        {
+            for (U32 i = 0; i < 1024; ++i)
+            {
+                if (done())
+                {
+                    return;
+                }
+                _mm_pause();
+            std::unique_lock<std::mutex> lock(mDoneMutex);
+            mDoneCV.wait(lock, done);
+        }
+
+        // after the state waitUntil tests changed: taking the mutex orders this with a waiter
+        // between its test and its wait, so the wake isn't lost
+        void signalDone()
+        {
+            {
+                std::lock_guard<std::mutex> lock(mDoneMutex);
+            }
+            mDoneCV.notify_all();
+                if (mActive.fetch_sub(1) == 1)
+                {
+                    signalDone();
+                }
+        std::mutex mDoneMutex;
+        std::condition_variable mDoneCV;    // mDone reached mCount, or mActive reached 0
+    // a cache line each: workers push_back into neighbouring chunks at the same time
+    struct alignas(64) FSChunkFaces
+    {
+        std::vector<LLFace*> mFaces;
+    };
+    std::vector<FSChunkFaces> sChunkFaces;               // step 1 output, per texture chunk
     static LLCachedControl<F32> bias_distance_scale(gSavedSettings, "FSTextureBiasDistanceScale", 8.f);
     bias.mDistanceScale = bias_ramp ? llclamp((F32)bias_distance_scale, 0.f, 64.f) : 0.f;
 F32 FSTextureFaceBias::faceDivisor(bool in_view, F32 importance, F32 vsize_bias, F32 bias_level, F32 desired_bias, F32 distance,
@@ -31,3 +76,5 @@ F32 FSTextureFaceBias::faceDivisor(bool in_view, F32 importance, F32 vsize_bias,
     return divisor;
                 // FSTextureBiasRamp, FSTextureBiasDistanceScale: as in updateImageDecodePriority
                                                  face->getFSCameraDistance(), max_discard);
+            std::vector<LLFace*>& out = sChunkFaces[chunk].mFaces;
+            for (LLFace* face : sChunkFaces[chunk].mFaces)

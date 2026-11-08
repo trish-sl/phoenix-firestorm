@@ -3,6 +3,28 @@
  * @brief Firestorm's LLGLManager members and GL entry point pointers. Moved from llgl.cpp (2026-12-11), code unchanged.
  *
  * $LicenseInfo:firstyear=2026&license=fsviewerlgpl$
+ * Phoenix Firestorm Viewer Source Code
+ * Copyright (C) 2026, The Phoenix Firestorm Project, Inc.
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation;
+ * version 2.1 of the License only.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ *
+ * The Phoenix Firestorm Project, Inc., 1831 Oakwood Drive, Fairmont, Minnesota 56031-3225 USA
+ * http://www.firestormviewer.org
+ * $/LicenseInfo$
+ */
+
 #include "linden_common.h"
 
 #include "fsgl.h"
@@ -103,6 +125,36 @@ void LLGLManager::fsInitExtensions()
     }
     LL_INFOS("RenderInit") << "Vertex shader viewport index: " << mFSVertexViewportIndex << LL_ENDL;
 
+    // GPU-driven draws (FSPerfGPUDriven): glMultiDrawElementsIndirect with base instances and
+    // glCopyBufferSubData (OpenGL 4.3, loaded below), and a shader storage block the vertex shader can read.
+    mFSHasGPUDrivenDraws = false;
+    if (mGLVersion >= 4.29f && !mIsApple &&
+        mGLExtensions.contains("GL_ARB_shader_storage_buffer_object") &&
+        mGLExtensions.contains("GL_ARB_multi_draw_indirect"))
+    {
+        GLint vs_blocks = 0;
+        glGetIntegerv(GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS, &vs_blocks);
+        mFSHasGPUDrivenDraws = vs_blocks >= 1;
+    }
+    LL_INFOS("RenderInit") << "GPU-driven draws available: " << mFSHasGPUDrivenDraws << LL_ENDL;
+    // Bindless textures for the GPU-driven passes that use them (newview/fsgddcommon.h, fsGDDBindlessEnabled)
+    for (void*& proc : mFSBindlessProcs)
+    {
+        proc = nullptr;
+    }
+#if LL_WINDOWS || LL_SDL_WINDOW // LL_GET_PROC_ADDRESS is only defined for these
+    if (mFSHasGPUDrivenDraws && mGLExtensions.contains("GL_ARB_bindless_texture"))
+    {
+        mFSBindlessProcs[0] = (void*)LL_GET_PROC_ADDRESS("glGetTextureSamplerHandleARB");
+        mFSBindlessProcs[1] = (void*)LL_GET_PROC_ADDRESS("glMakeTextureHandleResidentARB");
+        mFSBindlessProcs[2] = (void*)LL_GET_PROC_ADDRESS("glMakeTextureHandleNonResidentARB");
+        if (!mFSBindlessProcs[0] || !mFSBindlessProcs[1] || !mFSBindlessProcs[2])
+        {
+            mFSBindlessProcs[0] = mFSBindlessProcs[1] = mFSBindlessProcs[2] = nullptr;
+        }
+    }
+#endif
+    LL_INFOS("RenderInit") << "Bindless textures available: " << (mFSBindlessProcs[0] != nullptr) << LL_ENDL;
 
     // Reverse-Z depth (FSRenderReverseZ): glClipControl is core in OpenGL 4.5 (loaded with
 }

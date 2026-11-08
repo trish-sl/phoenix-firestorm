@@ -280,6 +280,9 @@ static constexpr F32 SHADER_RELOAD_QUIET_SECONDS = 0.4f;
 static bool sShaderReloadPending = false;
 static bool sShaderReloadRunning = false;
 static LLTimer sShaderReloadTimer;
+// fs_revert_shader_settings_after_failure is putting settings back; setShaders, its caller, loads again
+// afterwards, so a control's change must not reload (or rebuild the bump cache) once per control
+static bool sShaderSettingsReverting = false;
 // A reload was asked for without a noted setting change (a commit callback, a handler that does more than
 // reload): it runs even when every noted setting is back to its loaded value
 static bool sShaderReloadUnnoted = false;
@@ -301,6 +304,10 @@ bool handleSetShaderChanged(const LLSD& newvalue)
 // </FS:Ansariel>
 {
     // <FS:Trish> Coalesced shader reloads
+    if (sShaderSettingsReverting)
+    {
+        return true;
+    }
     if (!sShaderReloadRunning && gPipeline.isInit() && gPipeline.mShadersLoaded &&
         LLViewerShaderMgr::sInitialized && !LLViewerShaderMgr::sSkipReload)
     {
@@ -665,6 +672,8 @@ static bool handleUploadBakedTexOldChanged(const LLSD& newvalue)
     LLPipeline::sForceOldBakedUpload = newvalue.asBoolean();
     return true;
 }
+
+// </FS:Trish>
 
 static bool handleRepartition(const LLSD&)
 {
@@ -1464,12 +1473,14 @@ bool fs_revert_shader_settings_after_failure(const char* phase)
         }
     }
     sFSRevertingShaderSettings = true;
+    sShaderSettingsReverting = true;
     for (auto& change : changes)
     {
         LL_WARNS("Shader") << "Failed to load " << phase << " shaders (see the preceding compile/link errors): setting "
                            << change.first->getName() << " back to " << change.second << " and loading again." << LL_ENDL;
         change.first->setValue(change.second);
     }
+    sShaderSettingsReverting = false;
     sFSRevertingShaderSettings = false;
     sFSPendingShaderChanges.clear();
     return true;
@@ -1618,6 +1629,7 @@ void settings_setup_listeners()
     setting_setup_signal_listener(gSavedSettings, "FSPerfBatchedLocalLights", handleSetShaderChanged); // <FS:Trish/>
     setting_setup_signal_listener(gSavedSettings, "FSRenderUpscaler", handleSetShaderChanged); // <FS:Trish/> builds the NIS program
     setting_setup_signal_listener(gSavedSettings, "FSPerfShadowSinglePass", handleSetShaderChanged); // <FS:Trish/>
+    setting_setup_signal_listener(gSavedSettings, "FSPerfGPUDriven", handleSetShaderChanged); // <FS:Trish/> builds the multi-draw programs, the rigged palette buffer's skinning and the multi-draw skinning object
     setting_setup_signal_listener(gSavedSettings, "RenderPerformanceTest", handleRenderPerfTestChanged);
     setting_setup_signal_listener(gSavedSettings, "RenderAvatarCloth", handleSetShaderChanged);
     setting_setup_signal_listener(gSavedSettings, "ChatConsoleFontSize", handleChatFontSizeChanged);

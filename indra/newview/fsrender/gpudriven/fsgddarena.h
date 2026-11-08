@@ -1,3 +1,6 @@
+/**
+ * @file fsgddarena.h
+ * @brief Vertex arenas for GPU-driven draws (FSPerfGPUDriven)
  *
  * $LicenseInfo:firstyear=2026&license=viewerlgpl$
  * Phoenix Firestorm Viewer Source Code
@@ -22,3 +25,179 @@
  * $/LicenseInfo$
  */
 
+#ifndef FS_GDDARENA_H
+#define FS_GDDARENA_H
+
+#include "llvertexbuffer.h"
+
+#include <map>
+#include <set>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+struct FSGDDArenaEntry
+{
+    U32 mSerial = 0;        // LLVertexBuffer::getFSContentSerial() of the copy
+    U32 mVertex = 0;        // first vertex of the copy in the vertex arena
+    U32 mNumVerts = 0;
+    U32 mIndex = 0;         // first index of the copy in the index arena
+    U32 mNumIndices = 0;
+    U32 mLastFrame = 0;
+    U32 mTypeMask = 0;      // the held types this copy has (1 << LLVertexBuffer::AttributeType)
+    bool mVerified = false; // a verify mode read it back already
+};
+
+// A copy, on the GPU, of some attributes and the 16 bit indices of LLVertexBuffers: one GL buffer per
+// attribute (laid out like the vertex buffer's own region of that attribute, so a vertex's attributes are at
+// the same index in every one) and one index buffer. A vertex buffer is copied in with glCopyBufferSubData
+// the first time a pass wants it, and again whenever its content serial (LLVertexBuffer::getFSContentSerial,
+// bumped on every upload) changes; entries no pass used for a while are dropped. Keyed by buffer address,
+// but only ever compared, never dereferenced: a buffer freed and another allocated at its address has a new
+// content serial, so its entry is copied again.
+class FSGDDArena
+{
+public:
+    enum EFail
+    {
+        FAIL_NO_BUFFER = 0, // no GL buffer, no vertices or indices
+        FAIL_INDEX32,       // 32 bit indices
+        FAIL_MAPPED,        // mapped, an upload pending
+        FAIL_ATTRIBUTES,    // lacks an attribute the arena holds
+        FAIL_COPY_BUDGET,   // the per frame copy budget is used up
+        FAIL_FULL,          // the arena is at its size limit
+        FAIL_COUNT
+    };
+    static const char* failName(U32 reason);
+
+    // types: the LLVertexBuffer::AttributeType values held. limit_mb: the size limit in MB on a card with 16 GB
+    // or more of video memory, less on smaller cards (limits); index_share: indices get 1 / index_share of it
+    // until the copies show the split (limits). optional_mask: held types (1 << type) a buffer may lack; they are
+    FSGDDArena(const char* name, const std::vector<U32>& types, S32 limit_mb, U32 index_share,
+
+    // The entry of vb, copied in now if needed and possible; nullptr (and why in reason) otherwise.
+    FSGDDArenaEntry* find(LLVertexBuffer* vb, U32 frame, U32* reason = nullptr);
+    // The entry of vb if it is there and current, without copying anything.
+    FSGDDArenaEntry* peek(const LLVertexBuffer* vb);
+    // The parallel walk (fsGDDParallelFor): what find() would answer for vb when that answer is the entry the buffer remembers,
+    // used as it is (nothing copied, dropped or looked up in the map); nullptr when find() would have to do more.
+    // Changes nothing, so the GPU-driven builders' workers may call it at once while the main thread waits for
+    // them and nothing else touches the arena or its buffers.
+    const FSGDDArenaEntry* findRemembered(const LLVertexBuffer* vb) const;
+    // Moves on whenever entries are dropped: an entry findRemembered gave is still there while it hasn't moved
+    U32 epoch() const           { return mEpoch; }
+    // The parallel walk, on the main thread: find() for a buffer findRemembered gave found for while the epoch
+    // was epoch. While it still is, the entry is marked used as find() would mark it, without the lookup again;
+    // otherwise (or for nullptr) this is find(). Called in the order find() would have been, it answers the same.
+    FSGDDArenaEntry* findAgain(LLVertexBuffer* vb, const FSGDDArenaEntry* found, U32 epoch, U32 frame, U32* reason = nullptr);
+    void beginFrame(U32 frame);
+    // Points the attribute locations of the held types (formats as LLVertexBuffer::setupVertexBuffer) at the
+    // arena and binds the index buffer. Only the types in attrib_mask (LLVertexBuffer::MAP_*) are set up.
+    // MAP_TEXTURE_INDEX reads the w of the held positions, as setupVertexBuffer does.
+    void bindForDraw(U32 attrib_mask);
+    // Reads back an entry and its source buffer and compares them. Stalls; verify modes only.
+    bool verifyEntry(const LLVertexBuffer* vb, FSGDDArenaEntry& entry);
+    void releaseGL();
+
+    U32 vertexMB() const;
+    U32 indexMB() const;
+    U32 allocatedMB() const;
+    U64 usedBytes() const;
+    U32 entries() const         { return (U32)mEntries.size(); }
+    U32 uploads() const         { return mUploads; }
+    U32 fallbacks() const       { return mFallbacks; }
+    void clearCounts();
+
+    // FSVertexMemory: every arena's name, allocated and used MB, as one list; their totals in bytes (growing: the
+    // buffers of growths still waiting for their check, held but not yet counted as vertex memory); and the copies
+    // let go because their buffer was freed (releaseFreed) since the last call, and their bytes
+    static std::string memorySummary(U64& allocated, U64& used, U64& growing, U32& freed_copies, U64& freed_bytes);
+
+private:
+    void limits(U32 frame, U32& max_verts, U32& max_indices);
+    bool allocate(U32 verts, U32 indices, U32 frame, U32& vertex_offset, U32& index_offset);
+    void evict(U32 frame, U32 unused_frames);
+    // A growth allocates the bigger buffers beside the old ones, which stay the ones drawn from until the
+    // driver is known to have given the new ones storage (commitGrowth); one growth at a time
+    bool startGrowth(bool verts, U32 want);
+    GLuint allocBuffer(U32 new_bytes, bool& checked);
+    bool resolveGrowth();           // true when no growth is waiting any more
+    void commitGrowth();
+    void dropGrowth();
+    // Smooth growth (fsgddarena.cpp, with FSAutoSizeResources): grows before the arena is full, at the start of a frame
+    void growEarly(U32 frame);
+    void fail(U32 reason, U32* out);
+    void noteFull(U32 frame);
+    // Lets go of the copies of buffers destroyed since the last frame (fsgddarena.cpp)
+    void releaseFreed(U32 frame);
+    // The frames a copy may go undrawn before a growth drops it, fewer at the texture bias cap (fsgddarena.cpp)
+    U32 staleEvictFrames() const;
+
+    std::string mName;
+    std::vector<U32> mTypes;
+    std::vector<GLuint> mVBs;       // one per type
+    std::vector<U64> mVBBytes;
+    U64 mIBBytes = 0;
+    U64 mGLBytes = 0;
+    F64 mLastShrink = -1.0e9;       // when it was last dropped to shrink (seconds, LLFrameTimer)
+    U32 mRefillVerts = 0;           // after a drop, the size it grows back to in one step (allocate)
+    U32 mRefillIndices = 0;
+    // The most it used over the last few minutes (vertices, indices), as seen at the sweeps, and since when:
+    // a drop to shrink goes by this, not by one sweep's use
+    U32 mRecentPeakVerts = 0;
+    U32 mRecentPeakIndices = 0;
+    F64 mRecentPeakSince = -1.0e9;
+    F64 mGrowBlockedUntil = -1.0;   // after a growth the driver gave no storage: no growing before then (seconds)
+    // The growth waiting for its check: the new vertex buffers (one per type) or index buffer, and the size
+    // they are for (vertices or indices). Its checks count up the arena slot's counters (fsgddarena.cpp).
+    std::vector<GLuint> mGrowBuffers;
+    std::vector<U64> mGrowBytes;
+    bool mGrowVerts = false;
+    U32 mGrowWant = 0;
+    U32 mGrowChecksAsked = 0;       // checks recorded for this arena's slot, ever
+    U32 mGrowFailedBefore = 0;      // the slot's failed checks when the waiting growth started
+    U32 mTypeMask = 0;              // the types a buffer must have
+    U32 mStride = 0;                // sum of the types' sizes
+    S32 mLimitMB = 256;             // the size limit on a 16 GB card
+    U32 mIndexShare = 4;
+    // releaseFreed: how far this arena read the destroyed buffers' notes (LLVertexBuffer::fsTakeArenaDeaths);
+    // the copies let go for them since memorySummary last read it, and their bytes
+    U64 mDeadRead = ~0ull;          // past the end: the first read starts at what the notes still hold
+    U32 mFreedCopies = 0;
+    U64 mFreedBytes = 0;
+
+    GLuint mIB = 0;
+    FSGDDRangeAllocator mVerts;     // in vertices
+    FSGDDRangeAllocator mIndices;   // in indices
+    std::unordered_map<const LLVertexBuffer*, FSGDDArenaEntry> mEntries;
+    // Ranges of entries dropped in the frame they were drawn (their buffer changed): vertex, vertices, index,
+    // indices. Given back at the next frame: commands of this frame still read them.
+    std::vector<U32> mHeld;
+    std::vector<LLVertexBuffer::FSDeadBuffer> mDead; // scratch for releaseFreed
+    U32 mFrame = 0;
+    U32 mCopies = 0;                // this frame
+    U32 mLastSweep = 0;
+    U32 mFullFrame = U32_MAX;       // frame an allocation found the arena full
+    U32 mEvictFrame = U32_MAX;      // frame an allocation last evicted, at most once per frame
+    U32 mOldestUse = 0;             // no entry's mLastFrame is older (set by evict's walk; uses only make them newer)
+    U32 mLimitsFrame = U32_MAX;     // frame mMaxVerts and mMaxIndices were worked out (limits)
+    U32 mEpoch = 1;                 // moves on when entries are evicted or released (buffers' cached entries go stale)
+    U32 mMaxVerts = 0;
+    U32 mMaxIndices = 0;
+    U32 mUploads = 0;               // since clearCounts
+    U32 mFallbacks = 0;
+    U32 mFails[FAIL_COUNT] = {};
+    // The arena-full warning (noteFull): full in a frame without a frame of room since, the last such frame,
+    // the times it turned full since the last warning, and when that was (seconds)
+    bool mInFull = false;
+    U32 mLastFullFrame = 0;
+    U32 mFullTimes = 0;
+    F64 mFullWarnedAt = -1.0e9;
+};
+
+// FSVertexMemory, FSVBOPoolTightKeepSeconds: once a frame (LLViewerTexture::updateClass). While textures are being
+// cut for video memory, trims the freed buffers the vertex buffer pool keeps for reuse; every 30 s logs what the
+// vertex memory the texture budget counts is made of.
+void fsVertexMemoryTick();
+
+#endif // FS_GDDARENA_H

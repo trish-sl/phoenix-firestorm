@@ -3,6 +3,28 @@
  * @brief Firestorm's LLRender and LLTexUnit members: filter state cache, sampler objects, premultiplied UI alpha, FSR jitter uniforms. Moved from llrender.cpp (2026-12-11), code unchanged.
  *
  * $LicenseInfo:firstyear=2026&license=fsviewerlgpl$
+ * Phoenix Firestorm Viewer Source Code
+ * Copyright (C) 2026, The Phoenix Firestorm Project, Inc.
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation;
+ * version 2.1 of the License only.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ *
+ * The Phoenix Firestorm Project, Inc., 1831 Oakwood Drive, Fairmont, Minnesota 56031-3225 USA
+ * http://www.firestormviewer.org
+ * $/LicenseInfo$
+ */
+
 #include "linden_common.h"
 
 #include "fsrender.h"
@@ -25,6 +47,10 @@ std::unordered_map<U32, U32>& filter_cache_state()
 }
 
 // See LLGLSLShader::sFSLazyTextureEnable
+bool LLTexUnit::isEnabledAs(eTextureType type) const
+{
+    return mIndex >= 0 && type != TT_NONE && mCurrTexType == type && !gGL.mDirty;
+}
 
 // Render target filter state cache
 //static
@@ -42,6 +68,10 @@ void LLTexUnit::unregisterFilterCacheTexture(U32 tex)
 
 bool LLTexUnit::isFilteringOptionCached(eTextureFilterOptions option) const
 {
+    // The state is the texture's, whichever unit is active. A caller that finds it not cached
+    // must make this unit active before setTextureFilteringOption, that's where the
+    // glTexParameter calls land.
+    if (mIndex < 0 || mCurrTexture == 0 || option == TFO_ANISOTROPIC || gGL.mDirty)
     {
         return false;
     }
@@ -88,6 +118,14 @@ void LLRender::invalidateFastBinds()
 // LLTexUnit::setTextureAddressModeFast(): true when the texture took the mode here.
 bool LLTexUnit::fsAddressModeWritable(eTextureAddressMode mode, eTextureType tex_type)
 {
+    // Bindless textures: a texture that had a bindless handle can't take new parameters,
+    // its image moves to a copy (bound here) first
+    // Only 2D textures get handles; one that is locked and already has this mode keeps it
+    if (tex_type == TT_TEXTURE)
+    {
+        const S32 unit = gGL.getCurrentTexUnitIndex();
+        if (LLImageGL::fsMakeNameWritable(gGL.getTexUnit(unit)->mCurrTexture, unit, (S32)mode, -1, false))
+        {
             return true;
         }
     }
@@ -97,6 +135,14 @@ bool LLTexUnit::fsAddressModeWritable(eTextureAddressMode mode, eTextureType tex
 // LLTexUnit::setTextureFilteringOptionFast(): true when the texture took the filtering here.
 bool LLTexUnit::fsFilteringOptionWritable(eTextureFilterOptions option, eTextureType tex_type)
 {
+    // Bindless textures: a texture that had a bindless handle can't take new parameters,
+    // its image moves to a copy (bound here) first
+    // Only 2D textures get handles; one that is locked and already has this filtering keeps it
+    if (tex_type == TT_TEXTURE)
+    {
+        const S32 unit = gGL.getCurrentTexUnitIndex();
+        if (LLImageGL::fsMakeNameWritable(gGL.getTexUnit(unit)->mCurrTexture, unit, -1, (S32)option, mHasMipMaps))
+        {
             return true;
         }
     }

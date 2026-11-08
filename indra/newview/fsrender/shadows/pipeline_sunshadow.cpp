@@ -755,6 +755,8 @@ void LLPipeline::generateSunShadow(LLCamera& camera)
             mFarCascadeEye = camera.getOrigin();
             mFarCascadeAt = camera.getAtAxis();
             mFarCascadeLight = lightDir;
+            mFarCascadeFov = camera.getView();
+            mFarCascadeAspect = camera.getAspect();
         }
         else
         {

@@ -25,6 +25,19 @@
 
 /*[EXTRA_CODE_HERE]*/
 
+#ifdef FS_GDD_LEGACY
+#extension GL_ARB_bindless_texture : require
+// The GPU-driven legacy passes (diffuseV.glsl, fullbrightV.glsl): the texture the stock diffuseLookup would pick,
+// as a bindless handle, and the batch's minimum_alpha
+flat in uvec2 fs_gdd_diffuse;
+flat in float fs_gdd_minimum_alpha;
+#define HAS_DIFFUSE_LOOKUP
+vec4 diffuseLookup(vec2 texcoord)
+{
+    return texture(sampler2D(fs_gdd_diffuse), texcoord);
+}
+#endif
+
 #ifdef FS_WBOIT
 // Weighted blended order-independent transparency (the hybrid OIT's fringe and FSRenderAlphaVBOIT, see fsWBOITCompositeF).
 // Same block in class2 alphaF, class1 fullbrightF, class3 materialF and class2 pbralphaF.
@@ -54,11 +67,20 @@ in vec3 vary_position;
 in vec4 vertex_color;
 in vec2 vary_texcoord0;
 
+// <FS:Trish> NaN and Inf tests that AMD keeps (it may compile isnan and isinf out)
+bool fsIsNaN(float v); bvec2 fsIsNaN(vec2 v); bvec3 fsIsNaN(vec3 v); bvec4 fsIsNaN(vec4 v); // globalF.glsl: isnan that AMD keeps
+bool fsIsInf(float v); bvec2 fsIsInf(vec2 v); bvec3 fsIsInf(vec3 v); bvec4 fsIsInf(vec4 v); // globalF.glsl: isinf that AMD keeps
+// </FS:Trish>
+
 vec3 srgb_to_linear(vec3 cs);
 vec3 linear_to_srgb(vec3 cl);
 
 #ifdef HAS_ALPHA_MASK
+#ifdef FS_GDD_LEGACY
+#define minimum_alpha fs_gdd_minimum_alpha
+#else
 uniform float minimum_alpha;
+#endif
 #endif
 
 #ifdef IS_ALPHA

@@ -532,6 +532,7 @@ namespace
         {
             cast(sState.mResumePos, range, strength);
         }
+        // Moving recasts sooner, but still no more often than half the cost-based interval
         else if (!sState.mHaveCast || sState.mSnap || since >= sState.mInterval ||
                  (moved > MOVE_RECAST && since >= llmax(0.1f, 0.5f * sState.mInterval)))
         {

@@ -37,7 +37,12 @@
 #include "lldrawpoolbump.h"
 
 #include "llappviewer.h" // gFrameTimeSeconds
+#include "llframetimer.h"
+#include "llgl.h"
+#include "llglslshader.h"
 #include "llspatialpartition.h" // LLDrawInfo
+#include "llviewercontrol.h"
+#include "llviewershadermgr.h"
 #include "llvoavatar.h"
 #include "pipeline.h"
 #include "fsrender/geometry/fsskinpalettebuffer.h"
@@ -62,9 +67,17 @@ static inline bool fs_palette_uploaded(U32 serial)
     shader->mFSPaletteSerial = serial;
     return false;
 }
+
+// Uploads a palette to the bound program unless it has this build already, or with
+// With GPU-driven drawing on it is written into this frame's palette buffer (once) and its range bound
 void fs_upload_palette(const LLVOAvatar::MatrixPaletteCache& mpc, U32 count, const LLVOAvatar* avatar,
                        const LLMeshSkinInfo* skin)
 {
+    if (FSSkinPaletteBuffer::active())
+    {
+        FSSkinPaletteBuffer::bind(mpc.mFSBuildSerial, mpc.mGLMp.data(), count, mpc.mSkinOrigin);
+        return;
+    }
     if (!fs_palette_uploaded(mpc.mFSBuildSerial))
     {
         LLGLSLShader::sCurBoundShaderPtr->uniformMatrix3x4fv(LLViewerShaderMgr::AVATAR_MATRIX,
@@ -73,6 +86,8 @@ void fs_upload_palette(const LLVOAvatar::MatrixPaletteCache& mpc, U32 count, con
             (GLfloat*)&(mpc.mGLMp[0]));
         LLGLSLShader::sCurBoundShaderPtr->uniform1i(LLViewerShaderMgr::AVATAR_MATRIX_SIZE, count);
         LLGLSLShader::sCurBoundShaderPtr->uniform3fv(LLViewerShaderMgr::SKIN_ORIGIN, 1, mpc.mSkinOrigin.mV);
+    }
+}
 
 // Skip setting up avatar shadow passes disabled by RenderAvatarShadowDetail.
 S32 fsAvatarShadowDetail()

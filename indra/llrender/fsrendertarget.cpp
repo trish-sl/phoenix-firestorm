@@ -5,6 +5,27 @@
  * $LicenseInfo:firstyear=2026&license=fsviewerlgpl$
  * Phoenix Firestorm Viewer Source Code
  * Copyright (C) 2010, Linden Research, Inc.
+ * Copyright (C) 2026, The Phoenix Firestorm Project, Inc.
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation;
+ * version 2.1 of the License only.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ *
+ * The Phoenix Firestorm Project, Inc., 1831 Oakwood Drive, Fairmont, Minnesota 56031-3225 USA
+ * http://www.firestormviewer.org
+ * $/LicenseInfo$
+ */
+
 #include "linden_common.h"
 
 #include "fsrendertarget.h"
@@ -21,7 +42,17 @@
 void check_framebuffer_status(); // llrendertarget.cpp
 
 // FSRenderThread: glGetError makes the main thread wait for the render thread to work
+// through everything queued, once per attachment (impostors as avatars switch, resizes, dynamic
+// resolution). While it records, the check runs on the render thread in stream order and only logs.
+{
+        {
+        }
+    }
+
 bool fs_alloc_failed(bool depth, const std::shared_ptr<std::atomic<bool>>& flag)
+    {
+    }
+}
 
 // GCP: screen-space reflections
 void LLRenderTarget::bindDepthMipLevel(S32 level)

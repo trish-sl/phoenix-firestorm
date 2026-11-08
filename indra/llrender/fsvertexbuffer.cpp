@@ -1,6 +1,8 @@
 /**
  * @file fsvertexbuffer.cpp
  * @brief Firestorm additions to LLVertexBuffer: the worker-thread frees of the VBO pool, the vertex memory
+ * accounting, the arena death notices (GPU-driven arenas), the buffers' own vertex array objects
+ * (FSPerfVertexArrayObjects), the geometry store (FSPerfGeometryStore) and the parallel geometry map recording.
  * Split from llvertexbuffer.cpp (2026-12-11), code moved unchanged. The members are declared in llvertexbuffer.h.
  *
  * $LicenseInfo:firstyear=2026&license=viewerlgpl$
@@ -16,6 +18,20 @@
  * version 2.1 of the License only.
  *
  * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ *
+ * Linden Research, Inc., 945 Battery Street, San Francisco, CA  94111  USA
+ * The Phoenix Firestorm Project, Inc., 1831 Oakwood Drive, Fairmont, Minnesota 56031-3225 USA
+ * http://www.firestormviewer.org
+ * $/LicenseInfo$
+ */
+
 #include "linden_common.h"
 
 #include "fsvertexbuffer.h"
@@ -64,6 +80,29 @@ FSFreeLater::~FSFreeLater()
 //static
 // fsAddExternalBytes
 std::atomic<S64> sFSExternalBytes{ 0 };
+
+//static
+void LLVertexBuffer::fsAddExternalBytes(S64 delta)
+{
+    sFSExternalBytes.fetch_add(delta, std::memory_order_relaxed);
+}
+
+//static
+U64 LLVertexBuffer::fsGetExternalBytes()
+{
+    return (U64)llmax(sFSExternalBytes.load(std::memory_order_relaxed), (S64)0);
+}
+
+// Buffers that had a GPU-driven arena copy, as they are destroyed (on any thread), for the arenas to let their
+// copies go at their next frame. A ring: an arena that reads too late just misses the oldest, and its sweep drops
+// those copies as it always did. A buffer without an arena copy (all of them with GPU-driven drawing off) notes
+// nothing.
+namespace
+{
+    constexpr U32 FS_DEAD_RING = 1u << 16;
+    std::mutex sFSDeadArenaMutex;
+    std::vector<LLVertexBuffer::FSDeadBuffer> sFSDeadArenaRing;
+    U64 sFSDeadArenaWritten = 0;
 }
 
 void LLVertexBuffer::fsNoteArenaDeath()
@@ -230,6 +269,7 @@ void LLVertexBuffer::fsDeleteDeadVAOs()
     }
 }
 // see getFSContentSerial(). Atomic: buffers are made and filled on worker threads too
+// (FSPerfThreadedGeometry, FSPerfParallelGeometry), and a plain ++ there could hand two buffers one serial.
 std::atomic<U32> sFSNextContentSerial{ 0 };
 U32 LLVertexBuffer::sFSInstanceCount = 0; // FSPerfShadowSinglePass
 

@@ -1,3 +1,6 @@
+/**
+ * @file fsgpudrivenlegacy.h
+ * @brief GPU-driven draws for the deferred legacy (non PBR) opaque passes (the GPU-driven legacy passes)
  *
  * $LicenseInfo:firstyear=2026&license=viewerlgpl$
  * Phoenix Firestorm Viewer Source Code
@@ -22,4 +25,54 @@
  * $/LicenseInfo$
  */
 
+#ifndef FS_GPUDRIVENLEGACY_H
+#define FS_GPUDRIVENLEGACY_H
+
+#include "stdtypes.h"
+
+#include <vector>
+
+class LLGLSLShader;
+class LLRenderPass;
+class LLViewerTexture;
+struct FSGDDTextureUse;
+
+// gDeferredDiffuseProgram, gDeferredDiffuseAlphaMaskProgram, gDeferredFullbrightProgram and
+// gDeferredFullbrightAlphaMaskProgram built with FS_GDD_LEGACY: matrices from a storage buffer, the diffuse
+// texture as a bindless handle. Built only while fsGDDBindlessEnabled holds, the driver has
+// gGLManager.mFSHasGPUDrivenDraws and bindless textures work (NVIDIA, fsGDDBindlessSetup). Their skinned
+// counterparts (from the stock skinned programs, for the rigged passes) are private to fsgpudrivenlegacy.cpp
+// and built only when fsGDDRiggedLoadable (fsgpudrivenmaterials.h) holds as well.
+extern LLGLSLShader gFSGDDDiffuseProgram;
+extern LLGLSLShader gFSGDDDiffuseAlphaMaskProgram;
+extern LLGLSLShader gFSGDDFullbrightProgram;
+extern LLGLSLShader gFSGDDFullbrightAlphaMaskProgram;
+
+// After the stock programs are set up (via fsGDDLoadShaders, after fsGDDPBRLoadShaders).
+void fsGDDLegacyLoadShaders();
 void fsGDDLegacyPrepareInputs();  // after a shader load, outside the compile batch (fsGDDPrepareInputs)
+void fsGDDLegacyUnloadShaders();
+// Frees the arena and the per draw buffers.
+void fsGDDLegacyReleaseGL();
+
+// In place of pushBatches(type, true, true) (PASS_SIMPLE, PASS_FULLBRIGHT) or pushMaskBatches(type, true, true)
+// (PASS_ALPHA_MASK, PASS_FULLBRIGHT_ALPHA_MASK) with the pass's stock program bound, or, for the
+// GPU-driven rigged draws, of pushRiggedBatches / pushRiggedMaskBatches for their rigged passes (PASS_*_RIGGED) with its skinned variant
+// bound. Draws the pass's batches in their order: runs that can come from the arena as multi-draws, the rest the
+// stock way (pool.pushBatch, after the batch's palette in a rigged pass).
+// False, with nothing drawn, when the feature is off or can't run here; the caller then draws the pass the
+// stock way. The stock program is bound again on return.
+bool fsGDDDrawLegacy(LLRenderPass& pool, U32 type);
+
+// The per pass handle cache of the bindless textures (LLViewerTexture::mFSGDDPass), shared by the passes that
+// look textures up per batch (also the GPU-driven legacy material passes, fsgpudrivenmaterials.cpp, and
+// the GPU-driven alpha tested shadow pass, fsgpudrivenshadowalpha.cpp, per shadow map). fsGDDBeginTexturePass
+// starts a pass; fsGDDPassTextureHandle is fsGDDTextureHandle looked up once per texture per pass, and sets a
+// texture with a handle active, as bindFast would.
+void fsGDDBeginTexturePass();
+U64 fsGDDPassTextureHandle(LLViewerTexture* tex, U32 frame);
+// The build cache: while uses isn't null, each texture's first lookup in a pass (and the handle it gave)
+// goes into it, in order (fsgddcommon.h). nullptr stops it.
+void fsGDDRecordTextureUses(std::vector<FSGDDTextureUse>* uses);
+
+#endif // FS_GPUDRIVENLEGACY_H

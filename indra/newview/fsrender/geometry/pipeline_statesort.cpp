@@ -351,6 +351,7 @@ void LLPipeline::postSort(LLCamera &camera)
 
     assertInitialized();
     sVolumeSAFrame = 0.f; //ZK LBG
+    fsGDDNewCull(); // <FS:Trish/> GPU-driven drawing: the rebuilds below may free matrices the shared matrix tables name
 
     LL_PUSH_CALLSTACKS();
 

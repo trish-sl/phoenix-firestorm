@@ -24,3 +24,101 @@
 
 #include "linden_common.h"
 
+
+void FSGDDRangeAllocator::reset()
+{
+    mFree.clear();
+    mFreeBySize.clear();
+    mCapacity = 0;
+    mUsed = 0;
+}
+
+void FSGDDRangeAllocator::grow(U32 capacity)
+{
+    if (capacity > mCapacity)
+    {
+        insertFree(mCapacity, capacity - mCapacity);
+        mCapacity = capacity;
+    }
+}
+
+// Best fit: the smallest free range that holds the request, lowest offset among equal sizes.
+// A first fit scan of mFree cost a few percent of the main thread once the arenas had
+// fragmented into thousands of small holes.
+bool FSGDDRangeAllocator::allocate(U32 size, U32& offset)
+{
+    auto fit = mFreeBySize.lower_bound(std::make_pair(size, 0u));
+    if (fit == mFreeBySize.end())
+    {
+        return false;
+    }
+    offset = fit->second;
+    const U32 rest = fit->first - size;
+    removeFree(mFree.find(offset));
+    if (rest)
+    {
+        addFree(offset + size, rest);
+    }
+    mUsed += size;
+    return true;
+}
+
+void FSGDDRangeAllocator::addFree(U32 offset, U32 size)
+{
+    mFree.emplace(offset, size);
+    mFreeBySize.emplace(size, offset);
+}
+
+void FSGDDRangeAllocator::removeFree(std::map<U32, U32>::iterator it)
+{
+    mFreeBySize.erase(std::make_pair(it->second, it->first));
+    mFree.erase(it);
+}
+
+void FSGDDRangeAllocator::release(U32 offset, U32 size)
+{
+    if (size)
+    {
+        mUsed -= size;
+        insertFree(offset, size);
+    }
+}
+
+void FSGDDRangeAllocator::insertFree(U32 offset, U32 size)
+{
+    auto next = mFree.lower_bound(offset);
+    if (next != mFree.begin())
+    {
+        auto prev = std::prev(next);
+        if (prev->first + prev->second == offset)
+        {
+            offset = prev->first;
+            size += prev->second;
+            removeFree(prev);
+        }
+    }
+    if (next != mFree.end() && offset + size == next->first)
+    {
+        size += next->second;
+        removeFree(next);
+    }
+    addFree(offset, size);
+}
+
+//-----------------------------------------------------------------------------
+    // FSGeometryStore::releases: moves on with every slice let go of, and when chunks are sealed or all deleted
+    std::atomic<U32> sReleases{ 0 };
+        // Both allocators' largest free range first: a chunk with room for the vertices but not the indices
+        // allocated and released the vertex range for nothing, in each such chunk the search passed
+        if (chunk->mVerts.largestFree() < verts || chunk->mIndices.largestFree() < indices)
+        {
+            return false;
+        }
+    sReleases.fetch_add(1, std::memory_order_relaxed);
+U32 FSGeometryStore::releases()
+{
+    return sReleases.load(std::memory_order_relaxed);
+}
+
+    sReleases.fetch_add(1, std::memory_order_relaxed);
+    sReleases.fetch_add(1, std::memory_order_relaxed);

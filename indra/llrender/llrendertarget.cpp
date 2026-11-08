@@ -250,7 +250,9 @@ bool LLRenderTarget::addColorAttachment(U32 color_fmt)
     {
         clear_glerror();
         LLImageGL::setManualImage(LLTexUnit::getInternalType(mUsage), 0, color_fmt, mResX, mResY, GL_RGBA, GL_UNSIGNED_BYTE, NULL, false);
-        if (glGetError() != GL_NO_ERROR)
+        // <FS:Trish> FSRenderThread
+        //if (glGetError() != GL_NO_ERROR)
+        // </FS:Trish>
         {
             LL_WARNS() << "Could not allocate color buffer for render target." << LL_ENDL;
             return false;
@@ -329,7 +331,9 @@ bool LLRenderTarget::allocateDepth()
     fsAllocateDepthStorage(internal_type);
     // </FS:Trish>
 
-    if (glGetError() != GL_NO_ERROR)
+    // <FS:Trish> FSRenderThread
+    //if (glGetError() != GL_NO_ERROR)
+    // </FS:Trish>
     {
         LL_WARNS() << "Unable to allocate depth buffer for render target." << LL_ENDL;
         return false;
@@ -527,6 +531,7 @@ void LLRenderTarget::bindTexture(U32 index, S32 channel, LLTexUnit::eTextureFilt
     LLTexUnit* unit = gGL.getTexUnit(channel);
     if (!unit->isFilteringOptionCached(filter_options))
     {
+        unit->activate(); // the unit may not be active when bindManual had nothing to bind
         unit->setTextureFilteringOption(filter_options);
     }
     // </FS:Trish>

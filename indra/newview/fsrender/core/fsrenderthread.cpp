@@ -23,6 +23,13 @@
  */
 
 #include "fsrender/core/fsrenderthread.h"
+        // away (their calls bypass the stream), while the main thread's GL
+        // runs later on the render thread. They stay threaded: a worker never
+        // touches a texture the main thread made, it uploads into a new name
+        // of its own (LLImageGL::createGLTexture off the main thread, also
+        // for media updates), waits for the upload (NVIDIA) or has the main
+        // thread record a glWaitSync (others), and only then posts the name
+        // swap to the main thread, so everything the main thread records with
         // the new name runs after the upload. Each thread has its own gGL.
         // With the PBO upload ring (FSPerfTextureUploadPBO) the texture worker
         // doesn't use its context for most textures: it stages the pixels in
@@ -31,3 +38,9 @@
         // is no longer held by uploads while the render thread waits for it.
         // Without the workers, every upload is copied into the stream (or the
         // ring) inside the frame.
+        static LLCachedControl<bool> threaded_textures(gSavedSettings, "FSRenderThreadTextureThread", true);
+        if (!threaded_textures)
+        {
+            LLImageGLThread::sEnabledTextures = false;
+            LLImageGLThread::sEnabledMedia = false;
+        }

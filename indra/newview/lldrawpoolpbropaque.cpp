@@ -31,6 +31,7 @@
 #include "llviewershadermgr.h"
 #include "pipeline.h"
 #include "gltfscenemanager.h"
+#include "fsrender/gpudriven/fsgpudrivenpbr.h" // <FS:Trish/> the GPU-driven PBR pass
 
 LLDrawPoolGLTFPBR::LLDrawPoolGLTFPBR(U32 type) :
     LLRenderPass(type)
@@ -60,12 +61,24 @@ void LLDrawPoolGLTFPBR::renderDeferred(S32 pass)
     }
 
     gDeferredPBROpaqueProgram.bind();
-    pushGLTFBatches(mRenderType);
+    // <FS:Trish> The GPU-driven PBR pass: the batches as multi-draws out of a vertex arena, grouped by material
+    //pushGLTFBatches(mRenderType);
+    if (!fsGDDDrawPBR(mRenderType))
+    {
+        pushGLTFBatches(mRenderType);
+    }
+    // </FS:Trish>
 
     LL::GLTFSceneManager::instance().render(true, true);
 
     gDeferredPBROpaqueProgram.bind(true);
-    pushRiggedGLTFBatches(mRenderType + 1);
+    // <FS:Trish> The GPU-driven rigged draws: the rigged batches as multi-draws too
+    //pushRiggedGLTFBatches(mRenderType + 1);
+    if (!fsGDDDrawRiggedPBR(mRenderType + 1))
+    {
+        pushRiggedGLTFBatches(mRenderType + 1);
+    }
+    // </FS:Trish>
 }
 
 S32 LLDrawPoolGLTFPBR::getNumPostDeferredPasses()

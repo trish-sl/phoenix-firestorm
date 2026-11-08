@@ -53,6 +53,8 @@
 #include "llshadermgr.h"
 #include "llspatialpartition.h"
 #include "llvertexbuffer.h"
+#include "llviewercamera.h"
+#include "llviewercontrol.h"
 #include "llviewerobject.h"
 #include "llviewerregion.h"
 #include "llviewershadermgr.h"

@@ -65,6 +65,17 @@ public:
     // Single pass sun shadow cascades (FSPerfShadowSinglePass): while non-zero, drawRange()
     // draws this many instances, one per cascade the batch goes to. Zero everywhere else.
     static U32 sFSInstanceCount;
+    // GPU-driven draws (the GPU-driven shadow pass, newview/fsgpudrivendraws.cpp) copy the positions and
+    // indices of this buffer into shared arenas on the GPU.
+    U32 getFSGLBuffer() const               { return mGLBuffer; }
+    U32 getFSGLIndices() const              { return mGLIndices; }
+    // The GPU-driven arenas (newview/fsgddarena.cpp) remember this buffer's entry here, so
+    // the shadow, PBR, legacy, legacy material, their three rigged ones, alpha tested shadow and alpha and rigged
+    // alpha arenas: one slot each (FSGDDArena asserts it)
+    static constexpr U32 FS_ARENA_SLOTS = 10;
+    U32 getFSIndicesType() const            { return mIndicesType; }
+    bool isFSMapped() const                 { return mMapped; }
+    // FSPerfGeometryStore (fsgeometrystore.h). A buffer in the store has no GL buffers of its own: its
 
 protected:
     // FSPerfGeometryStore: the slice (no chunk: a stock buffer), and the byte offset of index 0 in the
@@ -76,6 +87,7 @@ protected:
     mutable U32   mFSArenaEpoch[FS_ARENA_SLOTS] = {}; // see getFSArenaEntry()
 
     // FSPerfVertexArrayObjects
+    void    fsNoteArenaDeath(); // the GPU-driven arenas' death notices, from the destructor
     static void fsDeleteDeadVAOs();     // setBuffer(): the objects of buffers destroyed off the main thread
     void    fsBindForUpload(GLenum target); // flush_vbo() without DSA: never upload into a buffer's own object
     bool    fsSetBufferVAO(U32 data_mask); // setBuffer(): true when the buffer's own object is bound
@@ -85,3 +97,19 @@ private:
 
 public:
     // Vertex memory held outside the pool (the GPU-driven draw arenas, fsgddarena.cpp):
+    // counted in getBytesAllocated, so the texture budget sees it
+    static void fsAddExternalBytes(S64 delta);
+    // The vertex memory breakdown (FSVertexMemory, newview/fsgddarena.cpp): the bytes added above; the
+    // pool's buffers as asked for, as held (rounded up to the pool's sizes) and freed ones kept for reuse
+    static U64 fsGetExternalBytes();
+    static void fsGetPoolStats(U64& asked, U64& held, U64& cached);
+    // FSVBOPoolTightKeepSeconds: frees the freed buffers the pool kept for longer than keep_seconds (main thread)
+    static U32 fsTrimPool(F32 keep_seconds, U64& freed_bytes);
+    // A buffer that had a GPU-driven arena copy notes its address and content serial as it is
+    // destroyed, and each arena reads the notes since its last read (read: its position) at its next frame
+    struct FSDeadBuffer
+    {
+        const LLVertexBuffer* mBuffer;  // only compared, never followed
+        U32 mSerial;
+    };
+    static void fsTakeArenaDeaths(U64& read, std::vector<FSDeadBuffer>& out);

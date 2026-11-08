@@ -10,6 +10,9 @@
  * $/LicenseInfo$
  */
 
+#include "llglslshader.h"
+#include "llglstates.h"
+#include "llrender.h"
 #include <cmath>
         gPipeline.mScreenTriangleVB->setBuffer();
         gPipeline.mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);

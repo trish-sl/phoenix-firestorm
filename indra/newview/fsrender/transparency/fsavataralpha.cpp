@@ -26,3 +26,14 @@
 
 #include "fsrender/transparency/fsavataralpha.h"
 #include "fsrender/transparency/fsparticlerender.h"
+    // The in-world alpha stats are gathered on one frame in SCENE_SAMPLE_FRAMES only: they read every alpha group of
+    // the frame (its draws, its screen area, its object), about 0.2 ms a frame, for a line logged every few seconds
+    constexpr U32 SCENE_SAMPLE_FRAMES = 8;
+    bool sSceneSample = false;                  // this frame gathers them
+    U32 sSceneFrames = 0;                       // the frames that did, over the interval
+        const F64 per_scene_frame = sSceneFrames ? 1.0 / (F64)sSceneFrames : 0.0;
+        LL_INFOS("FSAvatarAlpha") << "In-world alpha (not avatars or particles) per frame over " << sSceneFrames << " sampled frames: "
+                                  << llformat("%.1f draws (%.1f cheap); ", (F64)sSceneDraws * per_scene_frame, (F64)sSceneCheapDraws * per_scene_frame)
+        sSceneFrames += sSceneSample ? 1 : 0;
+    sSceneSample = LLFrameTimer::getFrameCount() % SCENE_SAMPLE_FRAMES == 0;
+        sSceneFrames = 0;

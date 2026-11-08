@@ -41,6 +41,8 @@ vec3 fsPointShadowMapAgent(int slot, vec3 pos_agent, vec3 n_agent, vec3 shading_
 // the pixel's position and normal along the agent axes
 vec3 fsLocalShadow(int idx, vec3 pos_agent, vec3 n_agent, vec3 shading_light)
         return fsPointShadowMapAgent(fs_lls_index[idx], pos_agent, n_agent, shading_light);
+    // a cluster lists each light at most once: a broken list can't loop for long (a GPU timeout)
+    count = min(count, textureSize(fs_cl_lights) / 2);
     // Along the agent axes once, not once per shadowed light
     vec3 fs_pos_agent = fsPointShadowPosAgent(pos);
     vec3 fs_n_agent = fsPointShadowDirAgent(n);

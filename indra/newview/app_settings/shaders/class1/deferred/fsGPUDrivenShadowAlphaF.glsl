@@ -1,3 +1,6 @@
+/**
+ * @file fsGPUDrivenShadowAlphaF.glsl
+ * @brief Alpha tested shadow casters drawn with glMultiDrawElementsIndirect (the GPU-driven alpha tested shadow pass)
  *
  * $LicenseInfo:firstyear=2026&license=viewerlgpl$
  * Phoenix Firestorm Viewer Source Code
@@ -22,3 +25,66 @@
  * $/LicenseInfo$
  */
 
+#extension GL_ARB_bindless_texture : require
+
+/*[EXTRA_CODE_HERE]*/
+
+// The alpha test of the stock shadow program each draw stands in for (fsGPUDrivenShadowAlphaV.glsl), on the
+// texture the stock diffuseLookup or diffuseMap would sample, as a bindless handle:
+//  mode 0: shadowAlphaMaskF.glsl
+//  mode 1: shadowAlphaMaskF.glsl with IS_FULLBRIGHT (no vertex alpha)
+//  mode 2: treeShadowF.glsl
+//  mode 3: pbrShadowAlphaMaskF.glsl
+
+out vec4 frag_color;
+
+in vec4 post_pos;
+in float target_pos_x;
+in vec4 vertex_color;
+in vec2 vary_texcoord0;
+flat in uvec2 fs_gdd_diffuse;
+flat in float fs_gdd_minimum_alpha;
+flat in uint fs_gdd_mode;
+
+void main()
+{
+    float alpha = texture(sampler2D(fs_gdd_diffuse), vary_texcoord0.xy).a;
+
+    if (fs_gdd_mode == 3u)
+    {
+        alpha *= vertex_color.a;
+
+        {
+            discard;
+        }
+    }
+    else
+    {
+        {
+            discard;
+        }
+
+        if (fs_gdd_mode != 2u)
+        {
+            if (fs_gdd_mode == 0u)
+            {
+                alpha *= vertex_color.a;
+            }
+
+            if (alpha < 0.05) // treat as totally transparent
+            {
+                discard;
+            }
+
+            if (alpha < 0.88) // treat as semi-transparent
+            {
+                if (fract(0.5*floor(target_pos_x / post_pos.w )) < 0.25)
+                {
+                    discard;
+                }
+            }
+        }
+    }
+
+    frag_color = vec4(1,1,1,1);
+}

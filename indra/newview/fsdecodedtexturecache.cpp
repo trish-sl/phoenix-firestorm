@@ -1046,6 +1046,9 @@ public:
     }
 
 private:
+        // GPU-driven drawing (FSPerfGPUDriven) runs the parts that need bindless textures only where they work;
+        // without them it still draws the rest, so only the lack of multi-draw greys it out
+        static const std::string gdd_settings[] = { "FSPerfGPUDriven", "FSPerfGPUDrivenDrawsVerify" };
         // DXGI reads it on any Windows card (FSTextureUseDXGIVRAM); elsewhere only the NVIDIA and AMD extensions do
 #if !LL_WINDOWS
 #endif

@@ -1828,6 +1828,7 @@ void LLEnvironment::update(const LLViewerCamera * cam)
             variant.mUniformsDirty = true;
         }
     }
+    fsGDDAlphaMarkUniformsDirty(); // <FS:Trish/> the GPU-driven alpha pass: its copies of the alpha programs
 }
 
 void LLEnvironment::updateCloudScroll()

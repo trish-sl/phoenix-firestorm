@@ -10,6 +10,9 @@
  * $/LicenseInfo$
  */
 
+#include "llglslshader.h"
+#include "llglstates.h"
+#include "llrender.h"
 #include "llviewershadermgr.h"
 #include "pipeline.h"
 

@@ -37,6 +37,7 @@
 #include "llviewershadermgr.h"
 #include "llrender.h"
 #include "gltfscenemanager.h"
+#include "fsrender/gpudriven/fsgpudrivenlegacy.h" // <FS:Trish/> the GPU-driven legacy passes
 #include "fsrender/transparency/fssoftparticles.h" // <FS:Trish/> FSRenderSoftParticles
 #include "fsrender/geometry/fsdrawpool.h" // <FS:Trish/> fork helpers
 
@@ -106,11 +107,23 @@ void LLDrawPoolSimple::renderDeferred(S32 pass)
 
     //render static
     gDeferredDiffuseProgram.bind();
-    pushBatches(LLRenderPass::PASS_SIMPLE, true, true);
+    // <FS:Trish> The GPU-driven legacy passes: the batches as multi-draws out of a vertex arena, in the same order
+    //pushBatches(LLRenderPass::PASS_SIMPLE, true, true);
+    if (!fsGDDDrawLegacy(*this, LLRenderPass::PASS_SIMPLE))
+    {
+        pushBatches(LLRenderPass::PASS_SIMPLE, true, true);
+    }
+    // </FS:Trish>
 
     //render rigged
     gDeferredDiffuseProgram.bind(true);
-    pushRiggedBatches(LLRenderPass::PASS_SIMPLE_RIGGED, true, true);
+    // <FS:Trish> The GPU-driven rigged draws: the rigged batches as multi-draws too
+    //pushRiggedBatches(LLRenderPass::PASS_SIMPLE_RIGGED, true, true);
+    if (!fsGDDDrawLegacy(*this, LLRenderPass::PASS_SIMPLE_RIGGED))
+    {
+        pushRiggedBatches(LLRenderPass::PASS_SIMPLE_RIGGED, true, true);
+    }
+    // </FS:Trish>
 }
 
 static LLTrace::BlockTimerStatHandle FTM_RENDER_ALPHA_MASK_DEFERRED("Deferred Alpha Mask");
@@ -123,11 +136,23 @@ void LLDrawPoolAlphaMask::renderDeferred(S32 pass)
 
     //render static
     shader->bind();
-    pushMaskBatches(LLRenderPass::PASS_ALPHA_MASK, true, true);
+    // <FS:Trish> The GPU-driven legacy passes
+    //pushMaskBatches(LLRenderPass::PASS_ALPHA_MASK, true, true);
+    if (!fsGDDDrawLegacy(*this, LLRenderPass::PASS_ALPHA_MASK))
+    {
+        pushMaskBatches(LLRenderPass::PASS_ALPHA_MASK, true, true);
+    }
+    // </FS:Trish>
 
     //render rigged
     shader->bind(true);
-    pushRiggedMaskBatches(LLRenderPass::PASS_ALPHA_MASK_RIGGED, true, true);
+    // <FS:Trish> The GPU-driven rigged draws
+    //pushRiggedMaskBatches(LLRenderPass::PASS_ALPHA_MASK_RIGGED, true, true);
+    if (!fsGDDDrawLegacy(*this, LLRenderPass::PASS_ALPHA_MASK_RIGGED))
+    {
+        pushRiggedMaskBatches(LLRenderPass::PASS_ALPHA_MASK_RIGGED, true, true);
+    }
+    // </FS:Trish>
 }
 
 // grass drawpool
@@ -174,13 +199,25 @@ void LLDrawPoolFullbright::renderPostDeferred(S32 pass)
 
     // render static
     shader->bind();
-    pushBatches(LLRenderPass::PASS_FULLBRIGHT, true, true);
+    // <FS:Trish> The GPU-driven legacy passes (not for the HUD program, it checks the bound one)
+    //pushBatches(LLRenderPass::PASS_FULLBRIGHT, true, true);
+    if (!fsGDDDrawLegacy(*this, LLRenderPass::PASS_FULLBRIGHT))
+    {
+        pushBatches(LLRenderPass::PASS_FULLBRIGHT, true, true);
+    }
+    // </FS:Trish>
 
     if (!LLPipeline::sRenderingHUDs)
     {
         // render rigged
         shader->bind(true);
-        pushRiggedBatches(LLRenderPass::PASS_FULLBRIGHT_RIGGED, true, true);
+        // <FS:Trish> The GPU-driven rigged draws
+        //pushRiggedBatches(LLRenderPass::PASS_FULLBRIGHT_RIGGED, true, true);
+        if (!fsGDDDrawLegacy(*this, LLRenderPass::PASS_FULLBRIGHT_RIGGED))
+        {
+            pushRiggedBatches(LLRenderPass::PASS_FULLBRIGHT_RIGGED, true, true);
+        }
+        // </FS:Trish>
     }
 }
 
@@ -206,13 +243,25 @@ void LLDrawPoolFullbrightAlphaMask::renderPostDeferred(S32 pass)
 
     // render static
     shader->bind();
-    pushMaskBatches(LLRenderPass::PASS_FULLBRIGHT_ALPHA_MASK, true, true);
+    // <FS:Trish> The GPU-driven legacy passes (not for the HUD program, it checks the bound one)
+    //pushMaskBatches(LLRenderPass::PASS_FULLBRIGHT_ALPHA_MASK, true, true);
+    if (!fsGDDDrawLegacy(*this, LLRenderPass::PASS_FULLBRIGHT_ALPHA_MASK))
+    {
+        pushMaskBatches(LLRenderPass::PASS_FULLBRIGHT_ALPHA_MASK, true, true);
+    }
+    // </FS:Trish>
 
     if (!LLPipeline::sRenderingHUDs)
     {
         // render rigged
         shader->bind(true);
-        pushRiggedMaskBatches(LLRenderPass::PASS_FULLBRIGHT_ALPHA_MASK_RIGGED, true, true);
+        // <FS:Trish> The GPU-driven rigged draws
+        //pushRiggedMaskBatches(LLRenderPass::PASS_FULLBRIGHT_ALPHA_MASK_RIGGED, true, true);
+        if (!fsGDDDrawLegacy(*this, LLRenderPass::PASS_FULLBRIGHT_ALPHA_MASK_RIGGED))
+        {
+            pushRiggedMaskBatches(LLRenderPass::PASS_FULLBRIGHT_ALPHA_MASK_RIGGED, true, true);
+        }
+        // </FS:Trish>
     }
 }
 

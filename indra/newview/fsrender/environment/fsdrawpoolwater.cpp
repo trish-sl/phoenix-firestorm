@@ -104,11 +104,35 @@ void fs_set_wave_scroll(LLGLSLShader& shader, const LLSettingsWater::ptr_t& pwat
     shader.uniform2f(s_wave_scroll2, scroll(dir1.mV[0], 0.1), scroll(dir1.mV[1], 0.1));
 }
 
+// Whether this view will draw any water: the water pass runs and has faces queued
+static bool fs_water_will_draw()
+{
+    LLDrawPool* pool = gPipeline.findPool(LLDrawPool::POOL_WATER);
+    return pool && gPipeline.hasRenderType(LLPipeline::RENDER_TYPE_WATER) &&
+           !static_cast<LLFacePool*>(pool)->mDrawFace.empty() &&
+           pool->getNumPostDeferredPasses() > 0;
+}
+
 // static
 void LLDrawPoolWater::fsCaptureFoamDepth(LLRenderTarget& src)
 {
     sFSFoamDepthValid = false;
     sFSFoamDepthShared = false;
+    if (!fs_water_opaque_depth_wanted())
+    {
+        if (sFSFoamDepth && sFSFoamDepth->isComplete())
+        {
+            fsReleaseFoamDepth(); // nothing reads it any more
+        }
+        return;
+    }
+    if (gCubeSnapshot || LLPipeline::sRenderingHUDs || !src.isComplete() || !fs_water_will_draw())
+    {
+        return;
+    }
+    // The same depth at the same point of the frame was just taken for the pre-alpha snapshot (name tags, soft
+    // particles, the reactive mask): read that one, and let this copy go
+    LLRenderTarget& snapshot = gPipeline.mFSTagDepth;
     if (sFSTagDepthHazeFrame == LLFrameTimer::getFrameCount() && snapshot.isComplete() &&
         snapshot.getWidth() == src.getWidth() && snapshot.getHeight() == src.getHeight())
     {
@@ -130,6 +154,8 @@ void LLDrawPoolWater::fsCaptureFoamDepth(LLRenderTarget& src)
     if (!sFSFoamDepth->isComplete() || sFSFoamDepth->getWidth() != width || sFSFoamDepth->getHeight() != height)
     {
         sFSFoamDepth->release();
+        // depth only: nothing reads a colour attachment (the shadow maps are allocated the same way)
+        if (!sFSFoamDepth->allocate(width, height, 0, true))
         {
             sFSFoamDepth->release();
             return;
@@ -192,6 +218,7 @@ S32 fs_bind_water_foam(LLGLSLShader* shader, LLRenderTarget& water_dis)
     const S32 unit = shader->mActiveTextureChannels;
     if (shader->getUniformLocation(s_foam_depth) < 0 || unit >= llmin(gGLManager.mNumTextureImageUnits, (S32)LL_NUM_TEXTURE_LAYERS))
     {
+        // no depth to find the shore with: strength 0, or the foam would read whatever the unit holds
         shader->uniform4f(s_params, 0.f, llclamp((F32)width, 0.05f, 5.f), phase, detail);
         return -1;
     }

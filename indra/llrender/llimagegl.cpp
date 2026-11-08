@@ -331,6 +331,7 @@ void LLImageGL::cleanupClass()
     LL_PROFILE_ZONE_SCOPED_CATEGORY_TEXTURE;
     LLImageGLThread::deleteSingleton();
     FSTextureUpload::releaseGL(); // <FS:Trish/> FSPerfTextureUploadPBO
+    FSGLRetire::finish(); // <FS:Trish/> retired bindless handles and textures, while the GL is still there
     if (sScratchPBO != 0)
     {
         glDeleteBuffers(1, &sScratchPBO);
@@ -464,6 +465,7 @@ void LLImageGL::updateStats(F32 current_time)
 void LLImageGL::destroyGL()
 {
     FSTextureUpload::releaseGL(); // <FS:Trish/> FSPerfTextureUploadPBO: the ring dies with the context
+    FSGLRetire::finish(); // <FS:Trish/> retired bindless handles and textures, before the context goes
     for (S32 stage = 0; stage < gGLManager.mNumTextureImageUnits; stage++)
     {
         gGL.getTexUnit(stage)->unbind(LLTexUnit::TT_TEXTURE);
@@ -797,6 +799,12 @@ void LLImageGL::setImage(const LLImageRaw* imageraw)
 bool LLImageGL::setImage(const U8* data_in, bool data_hasmips /* = false */, S32 usename /* = 0 */)
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_TEXTURE;
+    // <FS:Trish> Bindless textures: respecified below, so a locked texture moves to a fresh one
+    if (!usename)
+    {
+        fsMakeWritable(false);
+    }
+    // </FS:Trish>
     FSTextureUpload::UploadScope pbo_upload_scope; // <FS:Trish/> FSPerfTextureUploadPBO: levels below may stream through the upload ring
 
     const bool is_compressed = isCompressed();
@@ -1195,6 +1203,13 @@ void sub_image_lines(U32 target, LLGLuint texname, S32 miplevel, S32 x_offset, S
 
 bool LLImageGL::setSubImage(const U8* datap, S32 data_width, S32 data_height, S32 x_pos, S32 y_pos, S32 width, S32 height, bool force_fast_update /* = false */, LLGLuint use_name)
 {
+    // <FS:Trish> Bindless textures: changes part of it and may rebuild mipmaps, so a locked texture
+    // moves to a copy first
+    if (!use_name)
+    {
+        fsMakeWritable(true);
+    }
+    // </FS:Trish>
     LL_PROFILE_ZONE_SCOPED_CATEGORY_TEXTURE;
     if (!width || !height)
     {
@@ -1391,10 +1406,16 @@ void LLImageGL::updateClass()
 
     // wait a few frames before actually deleting the textures to avoid
     // synchronization issues with the GPU
+    // <FS:Trish> In fact (sFrameCount+3) % 4 is (sFrameCount-1) % 4, the list deleteTextures filled during
+    // the frame that just ended: a name is deleted at the start of the next frame, about one frame later.
+    // GL keeps a deleted texture alive for the draws that bound it, so that is enough for them; a texture
+    // with bindless handles is retired behind a GPU fence instead (below).
+    // </FS:Trish>
     U32 idx = (sFrameCount+DELETE_DELAY) % (DELETE_DELAY+1);
 
     if (!sFreeList[idx].empty())
     {
+        fsRetireFreedTextures(sFreeList[idx]); // <FS:Trish/> bindless textures
         free_tex_images((GLsizei) sFreeList[idx].size(), sFreeList[idx].data());
         glDeleteTextures((GLsizei)sFreeList[idx].size(), sFreeList[idx].data());
         // <FS:Trish> Deleting a bound texture silently unbinds it and its name can be reused,
@@ -1403,6 +1424,7 @@ void LLImageGL::updateClass()
         // </FS:Trish>
         sFreeList[idx].resize(0);
     }
+    FSGLRetire::frame(); // <FS:Trish/> a fence after what was retired, and the release of what earlier fences cleared
 }
 
 // static
@@ -1416,6 +1438,7 @@ void LLImageGL::deleteTextures(S32 numTextures, const U32 *textures)
         {
             sFreeList[idx].push_back(textures[i]);
         }
+        fsForgetTextureOwners(numTextures, textures); // <FS:Trish/> bindless textures
     }
 }
 
@@ -1861,6 +1884,12 @@ bool LLImageGL::createGLTexture(S32 discard_level, const U8* data_in, bool data_
                 LLImageGL::deleteTextures(1, &old_texname);
             }
             mTexName = new_texname;
+            // <FS:Trish> Bindless textures: a fresh texture made the usual way can have a handle again
+            if (new_texname != old_texname)
+            {
+                mFSNoBindlessUntil = 0.f;
+            }
+            // </FS:Trish>
         }
     }
 
@@ -1936,6 +1965,7 @@ void LLImageGL::syncTexName(LLGLuint texname)
         if (mTexName != 0 && mTexName != texname)
         {
             LLImageGL::deleteTextures(1, &mTexName);
+            mFSNoBindlessUntil = 0.f; // <FS:Trish/> bindless textures: a fresh texture can have a handle again
         }
         mTexName = texname;
     }
@@ -2733,6 +2763,7 @@ bool LLImageGL::scaleDown(S32 desired_discard)
             glFlush();
 #endif
 
+            fsMakeWritable(false); // <FS:Trish/> drawn into the target above; the copy below goes to a fresh texture if locked
             free_tex_image(mTexName);
             glTexImage2D(mTarget, 0, mFormatInternal, desired_width, desired_height, 0, mFormatPrimary, mFormatType, nullptr);
             glCopyTexSubImage2D(mTarget, 0, 0, 0, 0, 0, desired_width, desired_height);
@@ -2777,6 +2808,7 @@ bool LLImageGL::scaleDown(S32 desired_discard)
 
         glGetTexImage(mTarget, mip, mFormatPrimary, mFormatType, nullptr);
 
+        fsMakeWritable(false); // <FS:Trish/> read into the buffer above; respecified below on a fresh texture if locked
         free_tex_image(mTexName);
 
         glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);

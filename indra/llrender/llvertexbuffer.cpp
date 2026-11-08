@@ -355,6 +355,12 @@ class LLVBOPool
     virtual void allocate(GLenum type, U32 size, GLuint& name, U8*& data) = 0;
     virtual void free(GLenum type, U32 size, GLuint name, U8* data) = 0;
     virtual U64 getVramBytesUsed() = 0;
+    // <FS:Trish> FSVertexMemory log: what the buffers asked for, what they hold (rounded up to the pool's
+    // sizes), and what freed buffers kept for reuse hold. FSVBOPoolTightKeepSeconds: frees the kept buffers
+    // older than keep_seconds; how many, and their bytes in freed_bytes.
+    virtual void fsGetStats(U64& asked, U64& held, U64& cached) = 0;
+    virtual U32 fsTrim(F32 keep_seconds, U64& freed_bytes) { freed_bytes = 0; return 0; }
+    // </FS:Trish>
 };
 
 // VBO Pool for Apple GPUs (as in M1/M2 etc, not Intel macs)
@@ -368,6 +374,15 @@ public:
     {
         return mAllocated;
     }
+
+    // <FS:Trish> FSVertexMemory: no pooling here
+    void fsGetStats(U64& asked, U64& held, U64& cached) override
+    {
+        asked = mAllocated;
+        held = mAllocated;
+        cached = 0;
+    }
+    // </FS:Trish>
 
     void allocate(GLenum type, U32 size, GLuint& name, U8*& data) override
     {
@@ -420,7 +435,16 @@ public:
         U8* mData;
         GLuint mGLName;
         Time mAge;
+        U32 mFrame; // <FS:Trish/> LLImageGL::sFrameCount when it was freed
     };
+
+    // <FS:Trish> A buffer freed this frame may still be read by draws queued earlier in the frame.
+    // Handed out again at once, its new owner overwrites it (glBufferSubData) while those draws
+    // are pending. GL requires the driver to keep them ordered, but some don't (UI corruption on
+    // NVIDIA Linux drivers before 620): a freed buffer is reused only after as many frames as
+    // deleted buffers wait (delete_buffers).
+    static constexpr U32 REUSE_DELAY_FRAMES = 3;
+    // </FS:Trish>
 
     ~LLDefaultVBOPool() override
     {
@@ -444,6 +468,62 @@ public:
     {
         return mAllocated + mReserved;
     }
+
+    // <FS:Trish> FSVertexMemory
+    void fsGetStats(U64& asked, U64& held, U64& cached) override
+    {
+        asked = mDistributed;
+        held = mAllocated;
+        cached = mReserved;
+    }
+
+    // FSVBOPoolTightKeepSeconds: while textures are being cut for video memory, freed buffers are kept for
+    // reuse this long instead of the 5 s clean() keeps them. The oldest of each size go first, at most 0.5 ms a
+    // call, as in clean(). Only buffers nothing uses: the pool hands out another (or a new one) for them later.
+    U32 fsTrim(F32 keep_seconds, U64& freed_bytes) override
+    {
+        LL_PROFILE_ZONE_SCOPED_CATEGORY_VERTEX;
+        freed_bytes = 0;
+        U32 freed = 0;
+        if (!mReserved)
+        {
+            return 0;
+        }
+        const Time now = std::chrono::steady_clock::now();
+        const Time cutoff = now - std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                                      std::chrono::duration<F32>(llmax(keep_seconds, 0.f)));
+        const Time budget_end = now + std::chrono::microseconds(500);
+        Pool* pools[] = { &mVBOPool, &mIBOPool };
+        for (Pool* pool : pools)
+        {
+            for (Pool::iterator iter = pool->begin(); iter != pool->end(); )
+            {
+                auto& entries = iter->second;
+                while (!entries.empty() && entries.back().mAge < cutoff)
+                {
+                    if ((freed & 7) == 7 && std::chrono::steady_clock::now() > budget_end)
+                    {
+                        return freed;
+                    }
+                    Entry& entry = entries.back();
+                    mReserved -= iter->first;
+                    freed_bytes += iter->first;
+                    ++freed;
+                    entries.pop_back();
+                }
+                if (entries.empty())
+                {
+                    iter = pool->erase(iter);
+                }
+                else
+                {
+                    ++iter;
+                }
+            }
+        }
+        return freed;
+    }
+    // </FS:Trish>
 
     // increase the size to some common value (e.g. a power of two) to increase hit rate
     void adjustSize(U32& size)
@@ -471,13 +551,19 @@ public:
         auto& pool = type == GL_ELEMENT_ARRAY_BUFFER ? mIBOPool : mVBOPool;
 
         Pool::iterator iter = pool.find(size);
-        if (iter == pool.end())
+        // <FS:Trish> the oldest entry is at the back: if it is too recent, so are the others
+        //if (iter == pool.end())
+        if (iter == pool.end() || LLImageGL::sFrameCount - iter->second.back().mFrame < REUSE_DELAY_FRAMES)
+        // </FS:Trish>
         { // cache miss, allocate a new buffer
             LL_PROFILE_ZONE_NAMED_CATEGORY_VERTEX("vbo pool miss");
             LL_PROFILE_GPU_ZONE("vbo alloc");
 
             mMisses++;
             name = gen_buffer();
+            // <FS:Trish> OpenGL DSA (fe85b9f7a70)
+            //glBindBuffer(type, name);
+            //glBufferData(type, size, nullptr, GL_DYNAMIC_DRAW);
             //if (type == GL_ELEMENT_ARRAY_BUFFER)
             //{
                 //LLVertexBuffer::sGLRenderIndices = name;
@@ -549,16 +635,20 @@ public:
 
         Pool::iterator iter = pool.find(size);
 
+        // <FS:Trish> also the frame it was freed in
         if (iter == pool.end())
         {
             std::list<Entry> newlist;
-            newlist.push_front({ data, name, std::chrono::steady_clock::now() });
+            //newlist.push_front({ data, name, std::chrono::steady_clock::now() });
+            newlist.push_front({ data, name, std::chrono::steady_clock::now(), LLImageGL::sFrameCount });
             pool[size] = newlist;
         }
         else
         {
-            iter->second.push_front({ data, name, std::chrono::steady_clock::now() });
+            //iter->second.push_front({ data, name, std::chrono::steady_clock::now() });
+            iter->second.push_front({ data, name, std::chrono::steady_clock::now(), LLImageGL::sFrameCount });
         }
+        // </FS:Trish>
 
     }
 
@@ -579,15 +669,35 @@ public:
         using namespace std::chrono_literals;
 
         Time cutoff = std::chrono::steady_clock::now() - 5s;
+        // <FS:Trish> At most 0.5 ms per clean: objects leaving in a burst age out thousands of buffers
+        // together, and freeing all of them (GL name and CPU copy each) in one frame took a few hundred
+        // milliseconds. What is left is freed by the next cleans, which come sooner then.
+        const Time budget_end = std::chrono::steady_clock::now() + 500us;
+        U32 freed = 0;
+        bool out_of_time = false;
+        // </FS:Trish>
 
         for (auto* pool : pools)
         {
+            // <FS:Trish>
+            if (out_of_time)
+            {
+                break;
+            }
+            // </FS:Trish>
             for (Pool::iterator iter = pool->begin(); iter != pool->end(); )
             {
                 auto& entries = iter->second;
 
                 while (!entries.empty() && entries.back().mAge < cutoff)
                 {
+                    // <FS:Trish>
+                    if ((++freed & 7) == 0 && std::chrono::steady_clock::now() > budget_end)
+                    {
+                        out_of_time = true;
+                        break;
+                    }
+                    // </FS:Trish>
                     LL_PROFILE_ZONE_NAMED_CATEGORY_VERTEX("vbo cache timeout");
                     auto& entry = entries.back();
                     ll_aligned_free_16(entry.mData);
@@ -606,8 +716,21 @@ public:
                 {
                     ++iter;
                 }
+                // <FS:Trish>
+                if (out_of_time)
+                {
+                    break;
+                }
+                // </FS:Trish>
             }
         }
+
+        // <FS:Trish> Continue after a few more touches instead of another 1024
+        if (out_of_time)
+        {
+            mTouchCount = 1024 - 32;
+        }
+        // </FS:Trish>
 
 #if 0
         LL_INFOS() << llformat("(%d/%d)/%d MB (distributed/allocated)/total in VBO Pool. Overhead: %d percent. Hit rate: %d percent",
@@ -713,9 +836,31 @@ void LLVertexBufferData::draw()
 
 // <FS:Trish> FSVertexMemory, FSVBOPoolTightKeepSeconds: these two read the pool (the rest is in fsvertexbuffer.cpp)
 //static
+void LLVertexBuffer::fsGetPoolStats(U64& asked, U64& held, U64& cached)
+{
+    asked = held = cached = 0;
+    if (sVBOPool)
+    {
+        sVBOPool->fsGetStats(asked, held, cached);
+    }
+}
+
+//static
+U32 LLVertexBuffer::fsTrimPool(F32 keep_seconds, U64& freed_bytes)
+{
+    freed_bytes = 0;
+    return sVBOPool ? sVBOPool->fsTrim(keep_seconds, freed_bytes) : 0;
+}
+// </FS:Trish>
+
+//static
 U64 LLVertexBuffer::getBytesAllocated()
 {
-    return sVBOPool ? sVBOPool->getVramBytesUsed() : 0;
+    //return sVBOPool ? sVBOPool->getVramBytesUsed() : 0;
+    // <FS:Trish> plus the arenas
+    const S64 external = llmax(sFSExternalBytes.load(std::memory_order_relaxed), (S64)0);
+    return (sVBOPool ? sVBOPool->getVramBytesUsed() : 0) + (U64)external;
+    // </FS:Trish>
 }
 
 //============================================================================
@@ -1189,6 +1334,7 @@ LLVertexBuffer::~LLVertexBuffer()
 
     destroyGLBuffer();
     destroyGLIndices();
+    fsNoteArenaDeath(); // <FS:Trish/> lets the GPU-driven arenas drop this buffer's copies
 
     if (mMappedData)
     {

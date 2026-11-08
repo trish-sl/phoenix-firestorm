@@ -10,3 +10,6 @@
  * $/LicenseInfo$
  */
 
+#include "llviewercamera.h"
+#include "llviewercontrol.h"
+#include "llviewerobjectlist.h"

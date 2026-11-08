@@ -25,6 +25,18 @@
 
 /*[EXTRA_CODE_HERE]*/
 
+#ifdef FS_GDD_LEGACY
+#extension GL_ARB_bindless_texture : require
+// The GPU-driven legacy passes (diffuseV.glsl, fullbrightV.glsl): the texture the stock diffuseLookup would pick,
+// as a bindless handle
+flat in uvec2 fs_gdd_diffuse;
+#define HAS_DIFFUSE_LOOKUP
+vec4 diffuseLookup(vec2 texcoord)
+{
+    return texture(sampler2D(fs_gdd_diffuse), texcoord);
+}
+#endif
+
 out vec4 frag_data[4];
 
 in vec3 vary_normal;

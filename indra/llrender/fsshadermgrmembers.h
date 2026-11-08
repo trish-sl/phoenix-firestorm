@@ -56,6 +56,9 @@ public:
     void fsBeginLoadStats(bool parallel_requested);
     void fsEndLoadStats();
 
+    // The GPU-driven rigged draws: the key in mVertexShaderObjects of avatar/objectSkinV.glsl compiled with
+    // FS_GDD_RIGGED (LLViewerShaderMgr::loadBasicShaders), attached instead of it for LLShaderFeatures::mFSGDDSkinning
+    static constexpr const char* FS_GDD_SKIN_OBJECT = "avatar/objectSkinV.glsl#FS_GDD_RIGGED";
 
     // The binary cache's index (shaderdata.llsd) is written at the end of a shader load (persistShaderCacheMetadata).
     // A program built after that (the tiled sun light's class programs, built at their first use) saved its binary

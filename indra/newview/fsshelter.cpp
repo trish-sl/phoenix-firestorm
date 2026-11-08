@@ -10,6 +10,13 @@
  * $/LicenseInfo$
  */
 
+#include "llglslshader.h"
+#include "llglstates.h"
+#include "llrender.h"
+#include "llvertexbuffer.h"
+#include "llviewercamera.h"
+#include "llviewercontrol.h"
+#include "llviewerobjectlist.h"
     LLGLDepthTest depth(GL_FALSE, GL_FALSE);
     LLGLDisable blend(GL_BLEND);
     LLGLDepthTest depth(GL_FALSE, GL_FALSE);

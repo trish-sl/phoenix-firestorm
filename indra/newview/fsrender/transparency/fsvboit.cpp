@@ -26,6 +26,12 @@
 #include "fsrender/core/fsgpu.h"
 #include "fsrender/core/fsshaderutil.h" // render-architecture: shared compute program build
 #include "fsrender/environment/fsvolumetricfog.h"
+#include "fsrender/gpudriven/fsgddcommon.h"
+#include "llframetimer.h"
+#include "llgl.h"
+#include "llglslshader.h"
+#include "llviewercontrol.h"
+#include "llviewershadermgr.h"
     FSGPUTexture sExtinction;
     FSGPUTexture sOverflow;
     FSGPUTexture sTransmittance;
@@ -89,6 +95,9 @@
                 closest.setMin(closest, ext[1]);
                 LLVector4a delta;
             if (sExtinction.isAllocated())
+            FSVolumetricFog::noteSurfaceWanted(); // hidden alpha takes the cheap tier, which reads the froxel grid
+        }
+        sGPUDriven = fsGDDEnabled();
         glBindImageTexture(FS_VBOIT_IMAGE_EXTINCTION, sExtinction.name(), 0, GL_TRUE, 0, GL_READ_WRITE, GL_R32UI);
         glBindImageTexture(FS_VBOIT_IMAGE_OVERFLOW, sOverflow.name(), 0, GL_FALSE, 0, GL_READ_WRITE, GL_R32UI);
         FSGPU::barrier(FSGPU::IMAGE_WRITE, FSGPU::IMAGE_READ | FSGPU::IMAGE_WRITE);

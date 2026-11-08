@@ -1,3 +1,6 @@
+/**
+ * @file fsskinpalettebuffer.cpp
+ * @brief Rigged mesh joint palettes written once per frame into one uniform buffer (with GPU-driven drawing on)
  *
  * $LicenseInfo:firstyear=2026&license=viewerlgpl$
  * Phoenix Firestorm Viewer Source Code
@@ -22,23 +25,262 @@
  * $/LicenseInfo$
  */
 
+#include "llviewerprecompiledheaders.h"
+
 #include "fsrender/geometry/fsskinpalettebuffer.h"
 #include "fsrender/core/fsgpu.h"
+#include "fsrender/gpudriven/fsgddcommon.h"
+
+#include "llframetimer.h"
+#include "llglslshader.h"
+#include "llrender.h"
+#include "llskinningutil.h"
+#include "llspatialpartition.h"
+#include "llviewercontrol.h"
+#include "llvoavatar.h"
+#include "v3math.h"
+
+#include <unordered_map>
+#include <vector>
+
+namespace
+{
+    // Block layout (std140, objectSkinV.glsl): vec4 header (skin origin, palette size), then the
+    // palette, 48 bytes a matrix. Every range bound is the block's full size, so no shader read can
+    // fall outside it whatever the palette's own size.
+    constexpr U32 HEADER_BYTES = 16;
+    constexpr U32 MATRIX_BYTES = 48;
+    constexpr U32 INITIAL_BYTES = 1024 * 1024;
+
+    bool sBuilt = false;
+    // bound as a uniform block range, and read as storage through glName (the GPU-driven passes)
     FSGPUBuffer sBuffer;
     constexpr U32 BUFFER_USAGE = FSGPU::BUFFER_UNIFORM | FSGPU::BUFFER_STORAGE | FSGPU::BUFFER_UPLOAD | FSGPU::BUFFER_COPY_DST;
+    U32 sCapacity = 0;
+    U32 sUsed = 0;
+    U32 sFrame = U32_MAX;
+    U32 sAlign = 0;
+    U32 sBlockBytes = 0;
+    U32 sBoundOffset = U32_MAX;
+    U32 sGeneration = 0;                    // storages so far (FSSkinPaletteBuffer::generation)
+    std::unordered_map<U32, U32> sOffsets;  // build serial -> offset, this frame
+    std::vector<F32> sScratch;
+    U32 sWindowPeak = 0;                    // most bytes any frame used in the current window
+    U32 sWindowFrames = 0;
+
     // Gives the buffer new storage of sCapacity bytes; ranges already drawn with keep the old one. False only when
     // there was no buffer and none could be made.
     bool orphan()
+    {
         if (!sBuffer.allocate(sCapacity, BUFFER_USAGE, nullptr, GL_STREAM_DRAW))
         {
             return false;
         }
+        sUsed = 0;
+        sOffsets.clear();
+        sBoundOffset = U32_MAX;
+        ++sGeneration;
         return true;
+    }
+
+    // The first write of a frame starts new storage (and now and then a smaller one)
+    void begin_write()
+    {
+        const U32 frame = LLFrameTimer::getFrameCount();
+        if (frame != sFrame)
+        {
+            sFrame = frame;
+            // The storage only grew: one crowded moment kept it at its largest for the session. When no frame of the
+            // last ~600 used a quarter of it, it halves (the busiest of them still fits in half its new size).
+            sWindowPeak = llmax(sWindowPeak, sUsed);
+            if (++sWindowFrames >= 600)
+            {
+                if (sCapacity > INITIAL_BYTES && sWindowPeak < sCapacity / 4)
+                {
+                    sCapacity = llmax(INITIAL_BYTES, sCapacity / 2);
+                }
+                sWindowPeak = 0;
+                sWindowFrames = 0;
+            }
+            orphan();
+        }
+    }
+
+    bool ensureBuffer()
+    {
         if (sBuffer.isAllocated())
+        {
+            return true;
+        }
+        if (!sAlign)
+        {
+            GLint align = 256;
+            glGetIntegerv(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, &align);
+            // a multiple of 16 too: the storage buffer view counts offsets in vec4s
+            sAlign = ((U32)llclamp(align, 16, 1024) + 15) & ~15u;
+            sBlockBytes = HEADER_BYTES + MATRIX_BYTES * LLSkinningUtil::getMaxJointCount();
+        }
+        sCapacity = INITIAL_BYTES;
         if (!orphan())
+        {
             sCapacity = 0;
+            return false;
+        }
+        return true;
+    }
+}
+
+bool FSSkinPaletteBuffer::wanted()
+{
+    return fsGDDEnabled();
+}
+
+void FSSkinPaletteBuffer::setShadersBuilt(bool built)
+{
+    sBuilt = built;
+    if (!built)
+    {
+        release();
+    }
+}
+
+bool FSSkinPaletteBuffer::active()
+{
+    return sBuilt;
+}
+
+U32 FSSkinPaletteBuffer::offsetOf(U32 serial, const F32* matrices, U32 count, const LLVector3& skin_origin)
+{
+    if (!ensureBuffer())
+    {
+        return U32_MAX;
+    }
+    begin_write();
+
+    if (serial != 0)
+    {
+        auto it = sOffsets.find(serial);
+        if (it != sOffsets.end())
+        {
+            return it->second;
+        }
+    }
+
+    count = llmin(count, LLSkinningUtil::getMaxJointCount());
+    const U32 bytes = HEADER_BYTES + MATRIX_BYTES * count;
+    U32 offset = (sUsed + sAlign - 1) / sAlign * sAlign;
+    if (offset + sBlockBytes > sCapacity)
+    {
+        // Full: start over in storage twice the size (draws already recorded keep theirs)
+        sCapacity = llmax(sCapacity * 2, sBlockBytes + sAlign);
+        orphan();
+        offset = 0;
+    }
+
+    sScratch.resize(bytes / sizeof(F32));
+    sScratch[0] = skin_origin.mV[VX];
+    sScratch[1] = skin_origin.mV[VY];
+    sScratch[2] = skin_origin.mV[VZ];
+    sScratch[3] = (F32)count;
+    memcpy(sScratch.data() + 4, matrices, MATRIX_BYTES * count);
+
     sBuffer.upload(offset, bytes, sScratch.data());
+    sUsed = offset + bytes;
+    if (serial != 0)
+    {
+        sOffsets[serial] = offset;
+    }
+    return offset;
+}
+
+void FSSkinPaletteBuffer::bind(U32 serial, const F32* matrices, U32 count, const LLVector3& skin_origin)
+{
+    const U32 offset = offsetOf(serial, matrices, count, skin_origin);
+    if (offset == U32_MAX)
+    {
+        return;
+    }
+    if (offset != sBoundOffset)
+    {
         glBindBufferRange(GL_UNIFORM_BUFFER, LLGLSLShader::UB_FS_SKIN_PALETTE, sBuffer.name(), offset, sBlockBytes);
+        sBoundOffset = offset;
+    }
+}
+
+U32 FSSkinPaletteBuffer::generation()
+{
+    return sGeneration;
+}
+
+U32 FSSkinPaletteBuffer::glName()
+{
     return sBuffer.name();
+}
+
+bool FSSkinPaletteBuffer::drawable(LLDrawInfo& params)
+{
+    if (params.mAvatar.isNull() || params.mSkinInfo.isNull())
+    {
+        return false;
+    }
+    return !params.mAvatar->updateSkinInfoMatrixPalette(params.mSkinInfo.get()).mMatrixPalette.empty();
+}
+
+bool FSSkinPaletteBuffer::place(const std::vector<LLDrawInfo*>& drawn, const std::vector<LLDrawInfo*>& stock,
+                                std::vector<U32>& offsets, U32& generation)
+{
+    // the palettes once (the entries stay put: unordered_map nodes, built at most once a frame)
+    static std::vector<const LLVOAvatar::MatrixPaletteCache*> palettes;
+    palettes.clear();
+    for (LLDrawInfo* params : drawn)
+    {
+        if (!params || !drawable(*params))
+        {   // the caller only gives drawable ones
+            return false;
+        }
+        palettes.push_back(&params->mAvatar->updateSkinInfoMatrixPalette(params->mSkinInfo.get()));
+    }
+    const size_t drawn_count = palettes.size();
+    for (LLDrawInfo* params : stock)
+    {
+        if (params && drawable(*params))
+        {
+            palettes.push_back(&params->mAvatar->updateSkinInfoMatrixPalette(params->mSkinInfo.get()));
+        }
+    }
+
+    offsets.resize(drawn_count);
+    for (U32 attempt = 0; attempt < 4; ++attempt)
+    {
+        const U32 start = sGeneration;
+        for (size_t i = 0; i < palettes.size(); ++i)
+        {
+            const LLVOAvatar::MatrixPaletteCache& mpc = *palettes[i];
+            // the count the stock upload passes (fs_upload_palette, fsdrawpool.cpp)
+            {
+                return false;
+            }
+            if (i < drawn_count)
+            {
+                offsets[i] = offset / 16;
+            }
+        }
+        if (start == sGeneration)
+        {
+            generation = start;
             return sBuffer.isAllocated();
+        }
+    }
+    return false;
+}
+
+void FSSkinPaletteBuffer::release()
+{
     sBuffer.release();
+    sCapacity = 0;
+    sUsed = 0;
+    sFrame = U32_MAX;
+    sBoundOffset = U32_MAX;
+    sOffsets.clear();
+    ++sGeneration;
+}

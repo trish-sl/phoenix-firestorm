@@ -22,3 +22,24 @@
  * $/LicenseInfo$
  */
 
+class FSGDDRangeAllocator
+{
+public:
+    void reset();
+    void grow(U32 capacity);
+    bool allocate(U32 size, U32& offset);
+    void release(U32 offset, U32 size);
+    U32 capacity() const    { return mCapacity; }
+    U32 used() const        { return mUsed; }
+
+private:
+    void insertFree(U32 offset, U32 size);
+    void addFree(U32 offset, U32 size);
+    void removeFree(std::map<U32, U32>::iterator it);
+
+    std::map<U32, U32> mFree;                   // offset, size: for merging neighbours
+    std::set<std::pair<U32, U32>> mFreeBySize;  // size, offset: best fit without scanning
+    U32 mCapacity = 0;
+    U32 mUsed = 0;
+};
+

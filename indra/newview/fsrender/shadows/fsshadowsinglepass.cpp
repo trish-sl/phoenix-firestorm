@@ -56,6 +56,8 @@
 // they were drawn into, and rigged ones are tested against FSRenderAvatarShadowCascades per cascade as they
 // are recorded, as the other rigged kinds are. Neither is ever static cached: the cache holds only opaque
 // non-rigged casters, so every recording cascade, cached or not, draws all of them.
+// With GPU-driven drawing on, the recorded opaque non-rigged casters go out as multi-draws, and (the GPU-driven
+// alpha tested shadow pass) the recorded alpha masked non-rigged ones (fsgpudrivenshadowalpha.cpp).
 //
 // shadows) read the same textures as before and are unchanged. The cost is the atlas (one more depth
 // buffer the size of all four cascade maps) and one full screen depth merge per cascade.
@@ -704,6 +706,9 @@ void LLPipeline::fsShadowSinglePassFinish()
 
         const S32 sun_up = LLEnvironment::instance().getIsSunUp() ? 1 : 0;
         LLVertexBuffer::unbind();
+        // The GPU-driven alpha tested shadow pass: the non-rigged alpha masked kinds that can come out of its arena with bindless
+        // textures are collected and go out as multi-draws after the loop
+        const bool gdd_alpha = fsGDDShadowAlphaBegin(true);
 
         for (U32 kind = 0; kind < FS_SHADOW_SP_KINDS; ++kind)
         {
@@ -717,10 +722,26 @@ void LLPipeline::fsShadowSinglePassFinish()
                 const bool rigged = r == 1;
                 const bool opaque = kind <= FS_SHADOW_SP_GLTF_DOUBLE_SIDED; // depth only, untextured
                 LLGLDisable no_cull(kind == FS_SHADOW_SP_GLTF_DOUBLE_SIDED ? GL_CULL_FACE : 0);
+                if (opaque && !rigged)
+                {   // The GPU-driven shadow pass: what is in the position arena goes out as one multi-draw per cascade set,
+                    // the rest stays in the list for the loop below
+                    draws += fsGDDDrawShadowSinglePass(list, clip);
+                    if (list.empty())
+                    {
+                        continue;
+                    }
+                }
+                else if (gdd_alpha && !rigged)
                 {   // grass with the minimum alpha the grass pass sets, the rest with each batch's (GLTF: its material's)
+                    fsGDDShadowAlphaCollectSP(kind == FS_SHADOW_SP_ALPHA_MASK ? FS_GDD_SA_ALPHA_MASK :
                                               kind == FS_SHADOW_SP_FULLBRIGHT_MASK ? FS_GDD_SA_FULLBRIGHT_MASK :
                                               kind == FS_SHADOW_SP_GLTF_MASK ? FS_GDD_SA_GLTF_MASK : FS_GDD_SA_TREE,
                                               list, kind == FS_SHADOW_SP_GRASS ? FS_ALPHA_BLEND_CUTOFF : -1.f);
+                    if (list.empty())
+                    {
+                        continue;
+                    }
+                }
                 const bool gltf_mask = kind == FS_SHADOW_SP_GLTF_MASK;
                 LLGLSLShader& program = opaque ? gFSShadowSPProgram :
                                         kind == FS_SHADOW_SP_ALPHA_MASK ? gFSShadowSPAlphaMaskProgram :
@@ -846,6 +867,10 @@ void LLPipeline::fsShadowSinglePassFinish()
             }
         }
         LLVertexBuffer::sFSInstanceCount = 0;
+        if (gdd_alpha)
+        {
+            draws += fsGDDShadowAlphaFlushSP(clip, widths);
+        }
         LLVertexBuffer::unbind();
     }
     mFSShadowAtlas.flush(); // glViewport puts every viewport back

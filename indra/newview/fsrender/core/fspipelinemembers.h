@@ -123,6 +123,11 @@ public:
     // list, sorted by model matrix and vertex buffer, contiguous index ranges drawn with one call
     bool fsRenderShadowOpaqueBatches(const U32* types, U32 type_count);
     void fsCountShadowDraws(U32 batches, U32 draws);
+    // The GPU-driven alpha tested shadow pass (fsgpudrivenshadowalpha.cpp): the non-rigged alpha tested casters of
+    // a shadow pass type that the multi-draw path can take wait for fsGDDShadowAlphaFlush, the rest are drawn here
+    void fsRenderShadowAlphaBatches(U32 kind, U32 type, F32 fixed_cutoff);
+    void fsRenderShadowGLTFAlphaMask();
+    // FSPerfShadowStaticCache: static casters of the far sun cascades kept in a depth target of
     // their own, copied into the cascade each update, with only the dynamic casters drawn on top
     enum EFSShadowCasterFilter { FS_SHADOW_ALL = 0, FS_SHADOW_STATIC, FS_SHADOW_DYNAMIC };
     struct FSShadowCache
@@ -291,6 +296,8 @@ public:
     static constexpr U32    FS_BLOOM_MAX_EXTRA = 3;     // levels above the screen's, for a scene larger than the screen
     LLRenderTarget          mBloomLevels[FS_BLOOM_MAX_LEVELS + FS_BLOOM_MAX_EXTRA];
     U32                     mBloomLevelCount = 0;       // levels summed this frame, 0 when bloom is off
+    F32                     mFSLensDirtMaskStrength = -1.f; // the strength mFSLensDirtMask was drawn with, -1 none
+    bool                    mFSNoPost = false;          // tonemap runs the no-post programs this frame (set in renderFinalize)
     LLPointer<LLImageGL>    mColorGradeLUT;
     std::string             mColorGradeLUTName;
     S32                     mColorGradeLUTSize = 0;
@@ -388,6 +395,10 @@ public:
     LLVector3               mFarCascadeEye;                 // camera and sun at the last forced update
     LLVector3               mFarCascadeAt;
     LLVector3               mFarCascadeLight;
+    F32                     mFarCascadeFov = 0.f;           // projection at the last forced update
+    F32                     mFarCascadeAspect = 0.f;
+    void                    fsInvalidateShadowReuse(bool spots = true); // shadow maps were cleared or reallocated; spots: also the projector maps
+    static LLVector3        sShadowDistanceOrigin;          // main camera origin, cached once per frame
     struct SpotShadowState
     {
         const LLDrawable*   mLight = nullptr;               // identity only, never dereferenced
@@ -427,6 +438,7 @@ public:
     void                    fsRenderExtraSpotShadows(LLCamera& camera, const glm::mat4& saved_view, const glm::mat4& saved_proj, const glm::mat4& inv_view);
     bool                    fsEnsureExtraSpotShadowTarget(U32 slot);
     void                    fsBeginExtraSpotShadows(LLGLSLShader& shader);  // after binding a projector program
+    bool                    fsExtraSpotShadowUnitsFree() const;             // a projector program can sample slots 2+
     bool                    fsBindExtraSpotShadow(LLGLSLShader& shader, U32 slot);
     void                    fsEndExtraSpotShadows();
     S32                     mFSSpotShadowUnit = -1;                         // texture unit of fs_spot_shadow_map, -1 when unused

@@ -25,6 +25,10 @@
 
 /*[EXTRA_CODE_HERE]*/
 
+#ifdef FS_GDD_MATERIAL
+#extension GL_ARB_bindless_texture : require
+#endif
+
 //class1/deferred/materialF.glsl
 
 // This shader is used for both writing opaque/masked content to the gbuffer and writing blended content to the framebuffer during the alpha pass.
@@ -34,10 +38,29 @@
 #define DIFFUSE_ALPHA_MODE_MASK     2
 #define DIFFUSE_ALPHA_MODE_EMISSIVE 3
 
+#ifdef FS_GDD_MATERIAL
+// The GPU-driven legacy material passes (class1 materialV.glsl): the batch's material arrives as flat inputs holding what
+// the stock path puts in these uniforms, its textures as bindless handles. The G-buffer modes, and with the
+// GPU-driven alpha pass (fsgpudrivenalpha.cpp) the blend mode of the alpha pass, which reads no minimum_alpha.
+flat in vec4 fs_gdd_specular_color;
+flat in vec3 fs_gdd_params;
+flat in uvec4 fs_gdd_tex01;
+flat in uvec2 fs_gdd_tex2;
+#define env_intensity fs_gdd_params.x
+#define minimum_alpha fs_gdd_params.y
+#define emissive_brightness fs_gdd_params.z
+#define specular_color fs_gdd_specular_color
+#define diffuseMap sampler2D(fs_gdd_tex01.xy)
+#define bumpMap sampler2D(fs_gdd_tex01.zw)
+#define specularMap sampler2D(fs_gdd_tex2)
+#else
 uniform float emissive_brightness;  // fullbright flag, 1.0 == fullbright, 0.0 otherwise
+#endif
 uniform int sun_up_factor;
 uniform int classic_mode;
 
+// <FS:Trish> NaN and Inf tests that AMD keeps (it may compile isnan and isinf out)
+bool fsIsNaN(float v); bvec2 fsIsNaN(vec2 v); bvec3 fsIsNaN(vec3 v); bvec4 fsIsNaN(vec4 v); // globalF.glsl: isnan that AMD keeps
 vec4 applySkyAndWaterFog(vec3 pos, vec3 additive, vec3 atten, vec4 color);
 vec3 scaleSoftClipFragLinear(vec3 l);
 void calcAtmosphericVarsLinear(vec3 inPositionEye, vec3 norm, vec3 light_dir, out vec3 sunlit, out vec3 amblit, out vec3 atten, out vec3 additive);
@@ -176,28 +199,69 @@ uniform vec2 light_deferred_attenuation[8];
 //        }
 //
 //        // spotlight coefficient.
+//        if (spec.a > 0.0)
+//        {
+//            //vec3 ref = dot(pos+lv, norm);
+//            vec3 h = normalize(lv + npos);
+//            float nh = dot(n, h);
+//            float nv = dot(n, npos);
+//            float vh = dot(npos, h);
+//            float sa = nh;
+//            float f = 1 - dot(h, npos);
+//            float f2 = f * f;
+//            float fres = (f2 * f2 * f) * 0.4 + 0.5;
+//
+//            float gtdenom = 2 * nh;
+//            float gt = max(0, min(gtdenom * nv / vh, gtdenom * da / vh));
+//
+//            if (nh > 0.0)
+//            {
+//                float scol = fres*blinnPhongLobe(nh, spec.a)*gt / (nh*max(da, 1e-6));
+//                vec3 speccol = lit*scol*light_col.rgb*spec.rgb;
+//                speccol = clamp(speccol, vec3(0), vec3(1));
+//                col += speccol;
+//
+//                float cur_glare = max(speccol.r, speccol.g);
+//                cur_glare = max(cur_glare, speccol.b);
+//                glare = max(glare, speccol.r);
+//                glare += max(cur_glare, 0.0);
+//            }
+//        }
+//    }
+//    float final_scale = 1.0;
+//    if (classic_mode > 0)
+//        final_scale = 0.9;
+//    return max(col * final_scale, vec3(0.0, 0.0, 0.0));
+//}
+// </FS:Trish>
 
 #else
 out vec4 frag_data[4];
 #endif
 
+#ifndef FS_GDD_MATERIAL
 uniform sampler2D diffuseMap;  //always in sRGB space
+#endif
 
-#ifdef HAS_NORMAL_MAP
+#if defined(HAS_NORMAL_MAP) && !defined(FS_GDD_MATERIAL)
 uniform sampler2D bumpMap;
 #endif
 
 #ifdef HAS_SPECULAR_MAP
+#ifndef FS_GDD_MATERIAL
 uniform sampler2D specularMap;
+#endif
 
 in vec2 vary_texcoord2;
 #endif
 
+#ifndef FS_GDD_MATERIAL
 uniform float env_intensity;
 uniform vec4 specular_color;  // specular color RGB and specular exponent (glossiness) in alpha
 
 #if (DIFFUSE_ALPHA_MODE == DIFFUSE_ALPHA_MODE_MASK)
 uniform float minimum_alpha;
+#endif
 #endif
 
 #ifdef HAS_NORMAL_MAP

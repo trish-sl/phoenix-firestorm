@@ -5,6 +5,27 @@
  * $LicenseInfo:firstyear=2026&license=fsviewerlgpl$
  * Phoenix Firestorm Viewer Source Code
  * Copyright (C) 2010, Linden Research, Inc.
+ * Copyright (C) 2026, The Phoenix Firestorm Project, Inc.
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation;
+ * version 2.1 of the License only.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ *
+ * The Phoenix Firestorm Project, Inc., 1831 Oakwood Drive, Fairmont, Minnesota 56031-3225 USA
+ * http://www.firestormviewer.org
+ * $/LicenseInfo$
+ */
+
 #include "linden_common.h"
 
 #include "fsshadermgr.h"
@@ -23,6 +44,7 @@
 #include <sstream>
 
 // Parallel shader compile: every object compiled while a batch runs. A failed batch must delete
+// them, not detach them like the shared objects of earlier phases, although they are in the object maps too.
 std::vector<GLuint> sFSBatchObjects;
 
 void fsAddGlobalShaderDefines(GLchar** extra_code_text, GLuint& extra_code_count, std::map<std::string, std::string>* defines)
@@ -463,6 +485,7 @@ bool LLShaderMgr::fsBatchShaderObject(GLenum error, GLuint ret)
     if (error == GL_NO_ERROR && ret && mFSBatching)
     {
         mFSPendingObjects.push_back(ret);
+        sFSBatchObjects.push_back(ret);
         return true;
     }
     return false;
