@@ -42,6 +42,10 @@ public:
     /*virtual*/ LLWindowCallbacks::DragNDropResult handleDropFiles(LLWindow *window, LLCoordGL pos, MASK mask, LLWindowCallbacks::DragNDropAction action, const std::vector<std::string>& files); // Drag and drop files to upload
 
     // FSRenderUICap: seconds (LLFrameTimer) of the last input aimed at the UI (mouse or
+    // wheel over a UI view, keys with a UI control focused)
+    F64             getFSLastUIInput() const    { return mFSLastUIInput; }
+    void            fsNoteUIInput()             { mFSLastUIInput = LLFrameTimer::getElapsedSeconds(); }
+    // Screen height (raw pixels) the main view covers at its field of view: the world
     // view height, or during a snapshot larger than the window, the height the window had for
     // the same view. Pixel-sized post effects scale by target height over this.
     F32             getFSScreenEquivalentHeightRaw() const;

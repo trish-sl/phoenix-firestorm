@@ -22,3 +22,5 @@
  * $/LicenseInfo$
  */
 
+        gGL.matrixMode(LLRender::MM_PROJECTION);
+        gGL.popMatrix();

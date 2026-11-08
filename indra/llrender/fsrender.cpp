@@ -176,6 +176,19 @@ void LLTexUnit::fsRecordFilteringOption(eTextureFilterOptions option, eTextureTy
 bool LLRender::fsBlendFuncPremultiplied(eBlendFactor sfactor, eBlendFactor dfactor)
 {
     // FSRenderUICap: the UI buffer keeps coverage in alpha, so it stays premultiplied
+    // over the frame. Additive types (BT_ADD, BT_ADD_WITH_ALPHA) leave alpha alone: covering it
+    // would darken the scene behind the added light. BT_MULT* can't be expressed premultiplied
+    // (the result depends on the scene under the buffer) and composites approximately.
+    if (mFSPremultipliedAlpha)
+    {
+        if (dfactor == BF_ONE)
+        {
+            blendFunc(sfactor, dfactor, BF_ZERO, BF_ONE);
+        }
+        else
+        {
+            blendFunc(sfactor, dfactor, BF_ONE, BF_ONE_MINUS_SOURCE_ALPHA);
+        }
         return true;
     }
     return false;

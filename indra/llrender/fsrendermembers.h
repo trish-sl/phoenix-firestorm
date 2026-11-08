@@ -31,7 +31,11 @@
 
 public:
     // FSRenderUICap: while on, the two factor blendFunc blends alpha as coverage
+    // (one, one minus source alpha), so a UI drawn into a cleared buffer comes out premultiplied
+    // and composites over the scene exactly as drawing it there directly would
+    void fsSetPremultipliedAlpha(bool on);
     bool fsBlendFuncPremultiplied(eBlendFactor sfactor, eBlendFactor dfactor); // blendFunc(): true when blended here
+    bool mFSPremultipliedAlpha = false;
 
     U32 getLightHash() const { return mLightHash; } // changes whenever a light's state does
 

@@ -26033,6 +26033,17 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>10</real>
       </map>
+    <key>FSMenuFPSLimit</key>
+    <map>
+      <key>Comment</key>
+      <string>Frame rate cap for the startup, login, loading, teleport and logout screens, where nothing needs more. Uncapped, the GPU runs flat out there and can freeze the desktop. 0 is no cap.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>U32</string>
+      <key>Value</key>
+      <integer>60</integer>
+    </map>
     <key>FSGroupChatCloseGracePeriod</key>
     <map>
       <key>Comment</key>
@@ -28225,6 +28236,28 @@ Change of this parameter will affect the layout of buttons in notification toast
       <string>Boolean</string>
       <key>Value</key>
       <integer>1</integer>
+    </map>
+    <key>FSRenderUIIdleRate</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSRenderUICap on, how many times a second the UI is redrawn while nothing is using or marking it (0.5 to 120). Most changes, such as text, counters and chat, mark nothing, so this is how late they can appear.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>10.0</real>
+    </map>
+    <key>FSRenderUICapStats</key>
+    <map>
+      <key>Comment</key>
+      <string>Diagnostics. With FSRenderUICap on, every 10 seconds log (FSUICap) how many frames composited the cached UI, how often it was redrawn and why (buffer (re)allocated, stale after being drawn another way, marked dirty, idle timer), how many redraws had views change while they were drawn, how many frames drew the UI directly and why, and how many times the buffer was allocated. A few counters per frame.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
     </map>
     <key>FSRenderGPUTimings</key>
     <map>

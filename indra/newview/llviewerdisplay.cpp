@@ -2004,6 +2004,13 @@ void render_ui_2d()
     }
 
 
+    // <FS:Trish> FSRenderUICap
+    if (fs_ui_cap_active())
+    {
+        fs_render_ui_cached();
+    }
+    else
+    // </FS:Trish>
     if (LLPipeline::RenderUIBuffer)
     {
         if (LLView::sIsRectDirty)
