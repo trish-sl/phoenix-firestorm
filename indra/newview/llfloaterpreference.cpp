@@ -5368,6 +5368,13 @@ LLPanelPreferenceSkins::LLPanelPreferenceSkins()
     }
 }
 
+    // the key bindings, which opening Preferences loads to show the mouse click actions
+    paths.push_back(gDirUtilp->getExpandedFilename(LL_PATH_APP_SETTINGS, "key_bindings.xml"));
+    paths.push_back(gDirUtilp->getExpandedFilename(LL_PATH_USER_SETTINGS, "key_bindings.xml"));
+        // and panels built the first time something is hovered or opened in world
+        if (name.rfind("panel_preferences", 0) == 0 || name.rfind("floater_preferences", 0) == 0 ||
+            name == "panel_prim_media_controls.xml" || name == "panel_hud.xml" || name == "inspect_object.xml" ||
+            name == "inspect_avatar.xml" || name == "menu_pie_object.xml" || name == "menu_pie_avatar_other.xml")
 bool LLPanelPreferenceSkins::postBuild()
 {
     m_pSkinCombo = getChild<LLComboBox>("skin_combobox");

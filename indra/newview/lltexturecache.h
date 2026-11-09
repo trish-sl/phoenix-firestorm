@@ -181,8 +181,15 @@ private:
     // </FS:Trish>
     void clearCorruptedCache();
     void purgeAllTextures(bool purge_directories);
+    // <FS:Trish> The purge runs on the cache thread and deletes its files after letting go of the header lock
+    //void purgeTexturesLazy(F32 time_limit_sec);
+    // void purgeTextures(bool validate);
+public:
+    void purgeTexturesLazyIfDue();
+private:
     void purgeTexturesLazy(F32 time_limit_sec);
-    void purgeTextures(bool validate);
+    // </FS:Trish>
+    // <FS:Trish>
     void purgeTextures(bool validate, std::vector<Entry>* loaded_entries = nullptr);
     // </FS:Trish>
     LLAPRFile* openHeaderEntriesFile(bool readonly, S32 offset);
@@ -204,7 +211,10 @@ private:
     void writeEntriesAndClose(const std::vector<Entry>& entries);
     void readEntryFromHeaderImmediately(S32& idx, Entry& entry) ;
     void writeEntryToHeaderImmediately(S32& idx, Entry& entry, bool write_header = false) ;
-    void removeEntry(S32 idx, Entry& entry, std::string& filename);
+    // <FS:Trish> Files can be left for the caller to delete once the header lock is released
+    //void removeEntry(S32 idx, Entry& entry, std::string& filename);
+    void removeEntry(S32 idx, Entry& entry, std::string& filename, std::vector<std::string>* deferred_removes = nullptr);
+    // </FS:Trish>
     void removeCachedTexture(const LLUUID& id) ;
     S32 getHeaderCacheEntry(const LLUUID& id, Entry& entry);
     S32 setHeaderCacheEntry(const LLUUID& id, Entry& entry, S32 imagesize, S32 datasize);

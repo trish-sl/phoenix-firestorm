@@ -642,6 +642,7 @@ LLViewerRegion* LLWorld::addRegion(const U64 &region_handle, const LLHost &host,
     mRegionList.push_back(regionp);
     mActiveRegionList.push_back(regionp);
     mCulledRegionList.push_back(regionp);
+    if (LLVOCache::instanceExists()) LLVOCache::instance().fsReadAhead(region_handle); // <FS:Trish/> FSPerfDiskThread
 
 
     // Find all the adjacent regions, and attach them.

@@ -32,6 +32,12 @@
 #include "llsdutil.h"
 
 #include <cctype>
+// <FS:Trish> FSPerfDiskThread: RecordToFile's writer thread
+#include <atomic>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
+// </FS:Trish>
 #ifdef __GNUC__
 # include <cxxabi.h>
 #endif // __GNUC__
@@ -127,6 +133,10 @@ namespace {
     };
 #endif
 
+    // <FS:Trish> FSPerfDiskThread: info and debug lines go to the log file from a writer thread
+    std::atomic<bool> sFSAsyncFileLog{ false };
+    // </FS:Trish>
+
     class RecordToFile : public LLError::Recorder
     {
     public:
@@ -150,6 +160,18 @@ namespace {
 
         ~RecordToFile()
         {
+            // <FS:Trish> FSPerfDiskThread: stop the writer, then write what it hadn't
+            {
+                std::lock_guard<std::mutex> lock(mPendingMutex);
+                mStopWriter = true;
+            }
+            mWake.notify_all();
+            if (mWriter.joinable())
+            {
+                mWriter.join();
+            }
+            fsWritePending();
+            // </FS:Trish>
             mFile.close();
         }
 
@@ -170,7 +192,17 @@ namespace {
                                     const std::string& message) override
         {
             LL_PROFILE_ZONE_SCOPED_CATEGORY_LOGGING;
-            if (LLError::getAlwaysFlush())
+            // <FS:Trish> FSPerfDiskThread: info and debug lines are queued for the writer thread, which writes and
+            // flushes them every quarter second; even the once a second flush below held the main thread for a
+            // third of a second on a busy disk. Warnings and errors are still written and flushed here, after
+            // what's queued, so they're on disk before a crash and in order.
+            if (sFSAsyncFileLog.load(std::memory_order_relaxed) && level < LLError::LEVEL_WARN && fsQueue(message))
+            {
+                return;
+            }
+            std::lock_guard<std::mutex> fs_file_lock(mFileMutex);
+            fsWritePendingLocked();
+            // </FS:Trish>
             {
                 mFile << message << std::endl;
             }
@@ -181,6 +213,83 @@ namespace {
         }
 
     private:
+        // <FS:Trish> FSPerfDiskThread: the writer thread. Lock order: mFileMutex, then mPendingMutex.
+        bool fsQueue(const std::string& message)
+        {
+            std::lock_guard<std::mutex> lock(mPendingMutex);
+            if (!mWriter.joinable() && !mStopWriter)
+            {
+                try
+                {
+                    mWriter = std::thread([this]() { fsWriterLoop(); });
+                }
+                catch (const std::exception&)
+                {
+                    return false; // written in place
+                }
+            }
+            mPending.append(message).push_back('\n');
+            if (mPending.size() > 256 * 1024)
+            {
+                mWake.notify_one();
+            }
+            return true;
+        }
+
+        void fsWriterLoop()
+        {
+            while (true)
+            {
+                {
+                    std::unique_lock<std::mutex> lock(mPendingMutex);
+                    mWake.wait_for(lock, std::chrono::milliseconds(250),
+                                   [this]() { return mStopWriter || mPending.size() > 256 * 1024; });
+                    if (mStopWriter)
+                    {
+                        return; // the destructor writes the rest
+                    }
+                    if (mPending.empty())
+                    {
+                        continue; // idle (async logging turned off): it holds no lock while it waits
+                    }
+                }
+                fsWritePending();
+            }
+        }
+
+        void fsWritePending()
+        {
+            std::lock_guard<std::mutex> lock(mFileMutex);
+            if (fsWritePendingLocked())
+            {
+                mFile.flush();
+            }
+        }
+
+        // mFileMutex held. True if anything was written.
+        bool fsWritePendingLocked()
+        {
+            std::string out;
+            {
+                std::lock_guard<std::mutex> lock(mPendingMutex);
+                out.swap(mPending);
+            }
+            if (out.empty())
+            {
+                return false;
+            }
+            mFile << out;
+            return true;
+        }
+
+        std::mutex mFileMutex;
+        std::mutex mPendingMutex;
+        std::condition_variable mWake;
+        std::string mPending;
+        std::thread mWriter;
+        bool mStopWriter = false;
+        // </FS:Trish>
+
         const std::string mName;
         llofstream mFile;
     };
@@ -884,6 +993,13 @@ namespace LLError
         SettingsConfigPtr s = Globals::getInstance()->getSettingsConfig();
         return s->mLogAlwaysFlush;
     }
+
+    // <FS:Trish> FSPerfDiskThread
+    void setFSAsyncFileLog(bool async)
+    {
+        sFSAsyncFileLog = async;
+    }
+    // </FS:Trish>
 
     void setEnabledLogTypesMask(U32 mask)
     {

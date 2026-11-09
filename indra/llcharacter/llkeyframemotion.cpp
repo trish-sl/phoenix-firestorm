@@ -42,6 +42,7 @@
 #include "m3math.h"
 #include "message.h"
 #include "llfilesystem.h"
+#include "fsdiskthread.h" // <FS:Trish/> FSPerfDiskThread
 
 //-----------------------------------------------------------------------------
 // Static Definitions
@@ -62,6 +63,7 @@ static F32 MIN_ACCELERATION_SQUARED = 0.0005f * 0.0005f;
 static F32 MAX_CONSTRAINTS = 10;
 
 static constexpr U32 MAX_ANIM_FETCH_RETRIES = 5; // <FS:Trish/> Download retries after a failed fetch
+bool LLKeyframeMotion::sFSDeferCacheRead = false; // <FS:Trish/> FSPerfDiskThread
 
 //-----------------------------------------------------------------------------
 // JointMotionList
@@ -566,6 +568,15 @@ LLMotion::LLMotionInitStatus LLKeyframeMotion::onInitialize(LLCharacter *charact
     // Load named file by concatenating the character prefix with the motion name.
     // Load data into a buffer to be parsed.
     //-------------------------------------------------------------------------
+    // <FS:Trish> FSPerfDiskThread: request it as if it wasn't cached; a cached one comes back from
+    // the asset storage's lookup on the disk thread
+    if (sFSDeferCacheRead && mID.notNull())
+    {
+        mAssetStatus = ASSET_NEEDS_FETCH;
+        return onInitialize(character);
+    }
+    // </FS:Trish>
+
     U8 *anim_data;
     S32 anim_file_size;
 
@@ -2457,6 +2468,35 @@ void LLKeyframeMotion::onLoadComplete(const LLUUID& asset_uuid,
                 // asset already loaded
                 return;
             }
+            // <FS:Trish> FSPerfDiskThread: the file is opened and read on the disk thread (each call through the
+            // file system filters can block for most of a second on a busy disk), parsed back here
+            if (sFSDeferCacheRead)
+            {
+                LLUUID char_id = character->getID();
+                auto data = std::make_shared<std::vector<U8>>();
+                if (FSDiskThread::post(
+                        [data, asset_uuid, type]()
+                        {
+                            LLFileSystem file(asset_uuid, type, LLFileSystem::READ);
+                            S32 size = file.getSize();
+                            if (size > 0)
+                            {
+                                data->resize(size);
+                                if (!file.read(data->data(), size))   /*Flawfinder: ignore*/
+                                {
+                                    data->clear();
+                                }
+                            }
+                        },
+                        [data, asset_uuid, char_id]()
+                        {
+                            fsOnCacheRead(char_id, asset_uuid, *data);
+                        }))
+                {
+                    return; // still ASSET_FETCHED, onInitialize holds until then
+                }
+            }
+            // </FS:Trish>
             LLFileSystem file(asset_uuid, type, LLFileSystem::READ);
             S32 size = file.getSize();
 
@@ -2521,6 +2561,45 @@ void LLKeyframeMotion::onLoadComplete(const LLUUID& asset_uuid,
         LL_WARNS() << "No existing motion for asset data. UUID: " << asset_uuid << LL_ENDL;
     }
 }
+
+// <FS:Trish> FSPerfDiskThread: onLoadComplete's file read on the disk thread, parsed here (main thread)
+void LLKeyframeMotion::fsOnCacheRead(const LLUUID& char_id, const LLUUID& asset_uuid, std::vector<U8>& data)
+{
+    auto char_iter = std::find_if(LLCharacter::sInstances.begin(), LLCharacter::sInstances.end(), [&](LLCharacter* c)
+        {
+            return c->getID() == char_id;
+        });
+    if (char_iter == LLCharacter::sInstances.end())
+    {
+        return;
+    }
+    LLKeyframeMotion* motionp = dynamic_cast<LLKeyframeMotion*>((*char_iter)->findMotion(asset_uuid));
+    if (!motionp || motionp->mAssetStatus == ASSET_LOADED)
+    {
+        return;
+    }
+
+    LL_DEBUGS("Animation") << "Loading keyframe data for: " << motionp->getName() << ":" << motionp->getID() << " (" << data.size() << " bytes)" << LL_ENDL;
+    try
+    {
+        LLDataPackerBinaryBuffer dp(data.data(), (S32)data.size());
+        if (!data.empty() && motionp->deserialize(dp, asset_uuid))
+        {
+            motionp->mAssetStatus = ASSET_LOADED;
+        }
+        else
+        {
+            LL_WARNS() << "Failed to decode asset for animation " << motionp->getName() << ":" << motionp->getID() << LL_ENDL;
+            motionp->mAssetStatus = ASSET_FETCH_FAILED;
+        }
+    }
+    catch (const std::exception& ex)
+    {
+        LL_WARNS() << "Failed to decode asset for animation " << motionp->getName() << ":" << motionp->getID() << " error: " << ex.what() << LL_ENDL;
+        motionp->mAssetStatus = ASSET_FETCH_FAILED;
+    }
+}
+// </FS:Trish>
 
 //--------------------------------------------------------------------
 // LLKeyframeDataCache::dumpDiagInfo()

@@ -193,6 +193,7 @@ set(viewer_SOURCE_FILES
     fsposingmotion.cpp
     fsprimfeedauth.cpp
     fsradar.cpp
+    fsasyncfilewriter.cpp
     fsradarentry.cpp
     fsradarlistctrl.cpp
     fsradarmenu.cpp
@@ -1202,6 +1203,7 @@ set(viewer_HEADER_FILES
     fsposingmotion.h
     fsprimfeedauth.h
     fsradar.h
+    fsasyncfilewriter.h
     fsradarentry.h
     fsradarlistctrl.h
     fsradarmenu.h

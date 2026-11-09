@@ -2573,8 +2573,16 @@ bool LLViewerFetchedTexture::updateFetch()
         }
         else
         {
-            mFetchState = LLAppViewer::getTextureFetch()->getFetchState(mID, mDownloadProgress, mRequestedDownloadPriority,
-                mFetchPriority, mFetchDeltaTime, mRequestDeltaTime, mCanUseHTTP);
+            // <FS:Trish> Without waiting for a busy worker: these only feed the texture console
+            //mFetchState = LLAppViewer::getTextureFetch()->getFetchState(mID, mDownloadProgress, mRequestedDownloadPriority,
+            //    mFetchPriority, mFetchDeltaTime, mRequestDeltaTime, mCanUseHTTP);
+            const S32 fs_state = LLAppViewer::getTextureFetch()->getFetchState(mID, mDownloadProgress, mRequestedDownloadPriority,
+                mFetchPriority, mFetchDeltaTime, mRequestDeltaTime, mCanUseHTTP, true);
+            if (fs_state != LLTextureFetch::FS_FETCH_STATE_BUSY)
+            {
+                mFetchState = fs_state;
+            }
+            // </FS:Trish>
         }
 
         if (!processFetchResults(desired_discard, current_discard, fetch_discard, decode_priority))
@@ -2592,7 +2600,9 @@ bool LLViewerFetchedTexture::updateFetch()
             {
                 mStopFetchingTimer.reset();
                 // <FS:Trish> Only a change the fetch order cares about, never waiting on a busy worker (fsUpdateRequestPriority)
+                //LLAppViewer::getTextureFetch()->updateRequestPriority(mID, decode_priority);
                 fsUpdateRequestPriority(decode_priority);
+                // </FS:Trish>
             }
         }
     }
@@ -2716,10 +2726,19 @@ bool LLViewerFetchedTexture::updateFetch()
             // in some cases createRequest can modify discard, as an example
             // bake textures are always at discard 0
             mRequestedDiscardLevel = llmin(desired_discard, fetch_request_response);
-            mFetchState = LLAppViewer::getTextureFetch()->getFetchState(mID, mDownloadProgress, mRequestedDownloadPriority,
-                mFetchPriority, mFetchDeltaTime, mRequestDeltaTime, mCanUseHTTP);
             // <FS:Trish> See the requested/desired comparison above
             mLastRequestedDesiredDiscard = desired_discard;
+            // </FS:Trish>
+            mFSSentPriority = decode_priority; // <FS:Trish/> createRequest set it
+            // <FS:Trish> Without waiting for a busy worker (an existing request's worker can be mid-work)
+            //mFetchState = LLAppViewer::getTextureFetch()->getFetchState(mID, mDownloadProgress, mRequestedDownloadPriority,
+            //    mFetchPriority, mFetchDeltaTime, mRequestDeltaTime, mCanUseHTTP);
+            const S32 fs_state = LLAppViewer::getTextureFetch()->getFetchState(mID, mDownloadProgress, mRequestedDownloadPriority,
+                mFetchPriority, mFetchDeltaTime, mRequestDeltaTime, mCanUseHTTP, true);
+            if (fs_state != LLTextureFetch::FS_FETCH_STATE_BUSY)
+            {
+                mFetchState = fs_state;
+            }
             // </FS:Trish>
         }
         else if (fetch_request_response == LLTextureFetch::CREATE_REQUEST_ERROR_TRANSITION)

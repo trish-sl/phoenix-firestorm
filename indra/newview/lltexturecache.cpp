@@ -175,6 +175,7 @@ protected:
     LLUUID  mID;
 
     U8* mReadData;
+    bool mFSDataHandedOver = false; // <FS:Trish/> the read data went to the responder in doWork
     const U8* mWriteData;
     S32 mDataSize;
     S32 mOffset;
@@ -751,6 +752,17 @@ bool LLTextureCacheWorker::doWork(S32 param)
     if (param == 0) // read
     {
         res = doRead();
+        // <FS:Trish> Hand the data to the responder here, on the cache thread outside the queue's data lock:
+        // finishWork runs under it (LLQueuedThread::processRequest), and the copy into the formatted image
+        // (a realloc and memcpy of the cached bytes) held up the main thread's and the fetch thread's
+        // queue calls for its length
+        if (res && mResponder.notNull() && mReadData && mDataSize > 0)
+        {
+            mResponder->setData(mReadData, mDataSize, mImageSize, mImageFormat, mImageLocal);
+            mReadData = NULL; // responder owns data
+            mFSDataHandedOver = true;
+        }
+        // </FS:Trish>
     }
     else if (param == 1) // write
     {
@@ -768,6 +780,7 @@ bool LLTextureCacheWorker::doWork(S32 param)
         }
         mDeferringWrite = false;
         // </FS:Trish>
+        mCache->purgeTexturesLazyIfDue(); // <FS:Trish/> On the cache thread, where file writes happen
         res = doWrite();
     }
     else
@@ -795,8 +808,16 @@ void LLTextureCacheWorker::finishWork(S32 param, bool completed)
             LL_PROFILE_ZONE_NAMED_CATEGORY_TEXTURE("tcwfw - read");
             // read
             if (success)
+            // <FS:Trish>
             {
-                mResponder->setData(mReadData, mDataSize, mImageSize, mImageFormat, mImageLocal);
+            // </FS:Trish>
+                // <FS:Trish> Usually handed over in doWork already
+                //mResponder->setData(mReadData, mDataSize, mImageSize, mImageFormat, mImageLocal);
+                if (!mFSDataHandedOver)
+                {
+                    mResponder->setData(mReadData, mDataSize, mImageSize, mImageFormat, mImageLocal);
+                }
+                // </FS:Trish>
                 mReadData = NULL; // responder owns data
                 mDataSize = 0;
             }
@@ -903,8 +924,21 @@ size_t LLTextureCache::update(F32 max_time_ms)
     if(!res && timer.getElapsedTimeF32() > MAX_TIME_INTERVAL)
     {
         timer.reset() ;
-        writeUpdatedEntries() ;
+        // <FS:Trish> On the cache thread: the header file's open, write and close ran on the main thread
+        // (a virus scanner looking at the file on close made it a frame spike)
+        //writeUpdatedEntries() ;
+        if (mThreaded)
+        {
+            mRequestQueue.post([this]() { writeUpdatedEntries(); });
+        }
+        else
+        {
+            writeUpdatedEntries();
+        }
+        // </FS:Trish>
+    // <FS:Trish>
     }
+    // </FS:Trish>
 
     return res;
 }
@@ -1939,6 +1973,11 @@ void LLTextureCache::purgeTexturesLazy(F32 time_limit_sec)
         LLAppViewer::instance()->pauseMainloopTimeout();
     }
 
+    // <FS:Trish> Delete the files after the header lock is released, a few at a time, so a slow disk
+    // (a virus scanner looking at each delete) holds up neither the header lock nor the thread for long
+    std::vector<std::string> deferred_removes;
+    {
+    // </FS:Trish>
     // time_limit doesn't account for lock time
     LLMutexLock lock(&mHeaderMutex);
 
@@ -1954,26 +1993,37 @@ void LLTextureCache::purgeTexturesLazy(F32 time_limit_sec)
         // The removal pass below re-validates every entry against the map before removing it.
         std::vector<std::pair<LLUUID, S32>> ids;
         // </FS:Trish>
+        // <FS:Trish> A few thousand buckets at a time: the whole map (up to a million entries) in one go held the
+        // lock for tens of milliseconds. A rehash between two slices can skip or repeat a few ids, which the
+        // purge tolerates: it re-validates each entry before removing it, and a missed one waits for the next purge.
+        //{
+        //    LLMutexLock lock(&mHeaderIDMapMutex);
+        //    ids.assign(mHeaderIDMap.begin(), mHeaderIDMap.end());
+        //}
         {
+            constexpr size_t BUCKETS_A_SLICE = 4096;
+            size_t bucket = 0;
+            size_t buckets = 0;
+            do
             {
                 LLMutexLock lock(&mHeaderIDMapMutex);
-                id_map_t::iterator iter2 = mHeaderIDMap.find(iter1->first);
-                if (iter2 != mHeaderIDMap.end())
+                if (bucket == 0)
                 {
-                    S32 idx = iter2->second;
-                    time_idx_set.insert(std::make_pair(entries[idx].mTime, idx));
+                    ids.reserve(mHeaderIDMap.size());
                 }
-                else
+                buckets = mHeaderIDMap.bucket_count();
+                const size_t end = llmin(bucket + BUCKETS_A_SLICE, buckets);
+                for (; bucket < end; ++bucket)
                 {
-                    LL_ERRS("TextureCache") << "mTexturesSizeMap / mHeaderIDMap corrupted." << LL_ENDL;
+                    for (auto it = mHeaderIDMap.begin(bucket); it != mHeaderIDMap.end(bucket); ++it)
+                    {
+                        ids.emplace_back(it->first, it->second);
+                    }
                 }
-            }
+            } while (bucket < buckets);
         }
-
-        S64 cache_size = mTexturesSizeTotal;
-        S64 purged_cache_size = (llmax(cache_size, sCacheMaxTexturesSize) * (S64)((1.f - TEXTURE_CACHE_PURGE_AMOUNT) * 100)) / 100;
-        for (time_idx_set_t::iterator iter = time_idx_set.begin();
-            iter != time_idx_set.end(); ++iter)
+        // </FS:Trish>
+        // <FS:Trish>
         if (ids.empty())
         {
         // </FS:Trish>
@@ -2069,7 +2119,11 @@ void LLTextureCache::purgeTexturesLazy(F32 time_limit_sec)
     {
         // Remove collected entried
         LLTimer timer;
-        while (!mPurgeEntryList.empty() && timer.getElapsedTimeF32() < time_limit_sec)
+        // <FS:Trish> At most a handful of files a call, since their deletes happen after the timed loop
+        //while (!mPurgeEntryList.empty() && timer.getElapsedTimeF32() < time_limit_sec)
+        constexpr size_t MAX_FILES_A_CALL = 16;
+        while (!mPurgeEntryList.empty() && timer.getElapsedTimeF32() < time_limit_sec && deferred_removes.size() < MAX_FILES_A_CALL)
+        // </FS:Trish>
         {
             S32 idx = mPurgeEntryList.back().first;
             Entry entry = mPurgeEntryList.back().second;
@@ -2089,14 +2143,42 @@ void LLTextureCache::purgeTexturesLazy(F32 time_limit_sec)
             if (remove_entry)
             {
                 std::string tex_filename = getTextureFileName(entry.mID);
-                removeEntry(idx, entry, tex_filename);
+                // <FS:Trish> The file goes after the lock is released
+                //removeEntry(idx, entry, tex_filename);
+                removeEntry(idx, entry, tex_filename, &deferred_removes);
+                // </FS:Trish>
                 writeEntryToHeaderImmediately(idx, entry);
             }
         }
     }
+    // <FS:Trish> Header lock released: now the slow part. Safe because file writes and reads run on this
+    // same cache thread, so nothing can rewrite one of these files between the header change and the delete
+    // }
+    //
+    // void LLTextureCache::purgeTextures(bool validate)
+    mDoPurge = !mPurgeEntryList.empty();
+    }
+    for (const std::string& filename : deferred_removes)
+    {
+        LLFile::remove(filename);
+    }
+    // </FS:Trish>
+// <FS:Trish>
 }
+// </FS:Trish>
 
-void LLTextureCache::purgeTextures(bool validate)
+// <FS:Trish> Called by the cache thread before each write, instead of by writeToCache on the texture fetch
+// thread, where it ran under the fetch worker's lock and the main thread waited on that lock in getFetchState
+void LLTextureCache::purgeTexturesLazyIfDue()
+{
+    if (mDoPurge)
+    {
+        purgeTexturesLazy(TEXTURE_LAZY_PURGE_TIME_LIMIT);
+    }
+}
+// </FS:Trish>
+
+// <FS:Trish>
 // loaded_entries, when given and not empty, are the entries readHeaderCache() just read and the maps were built from
 void LLTextureCache::purgeTextures(bool validate, std::vector<Entry>* loaded_entries)
 // </FS:Trish>
@@ -2415,13 +2497,16 @@ LLTextureCache::handle_t LLTextureCache::writeToCache(const LLUUID& id,
         delete responder;
         return LLWorkerThread::nullHandle();
     }
-    if (mDoPurge)
-    {
-        // NOTE: Needs to be done on the control thread
-        //  (i.e. here)
-        purgeTexturesLazy(TEXTURE_LAZY_PURGE_TIME_LIMIT);
-        mDoPurge = !mPurgeEntryList.empty();
-    }
+    // <FS:Trish> The purge moved to the cache thread (LLTextureCacheWorker::doWork): here it ran on the texture
+    // fetch thread under the fetch worker's lock, and file deletes stalled the main thread for up to seconds
+    //if (mDoPurge)
+    //{
+    //    // NOTE: Needs to be done on the control thread
+    //    //  (i.e. here)
+    //    purgeTexturesLazy(TEXTURE_LAZY_PURGE_TIME_LIMIT);
+    //    mDoPurge = !mPurgeEntryList.empty();
+    //}
+    // </FS:Trish>
 
     // <FS:ND> There seems to be an edge case of KDU failing to decode images and then we end with null data here.
     // This should be bettered handled up where it fails, but at least this stops the crashes.
@@ -2722,7 +2807,10 @@ void LLTextureCache::removeCachedTexture(const LLUUID& id)
 }
 
 //called after mHeaderMutex is locked.
-void LLTextureCache::removeEntry(S32 idx, Entry& entry, std::string& filename)
+// <FS:Trish> deferred_removes, when given, collects the file instead of deleting it
+//void LLTextureCache::removeEntry(S32 idx, Entry& entry, std::string& filename)
+void LLTextureCache::removeEntry(S32 idx, Entry& entry, std::string& filename, std::vector<std::string>* deferred_removes)
+// </FS:Trish>
 {
     bool file_maybe_exists = true;  // Always attempt to remove when idx is invalid.
 
@@ -2730,6 +2818,8 @@ void LLTextureCache::removeEntry(S32 idx, Entry& entry, std::string& filename)
     {
         if (entry.mBodySize == 0)   // Always attempt to remove when mBodySize > 0.
         {
+            // <FS:Trish>
+            //   // Sanity check. Shouldn't exist when body size is 0.
             //   if (LLFile::isfile(filename))
             //   {
             //       LL_WARNS("TextureCache") << "Entry has body size of zero but file " << filename << " exists. Deleting this file, too." << LL_ENDL;
@@ -2758,9 +2848,23 @@ void LLTextureCache::removeEntry(S32 idx, Entry& entry, std::string& filename)
     }
 
     if (file_maybe_exists)
+    // <FS:Trish>
     {
-        LLFile::remove(filename);
+    // </FS:Trish>
+        // <FS:Trish>
+        //LLFile::remove(filename);
+        if (deferred_removes)
+        {
+            deferred_removes->push_back(filename);
+        }
+        else
+        {
+            LLFile::remove(filename);
+        }
+        // </FS:Trish>
+    // <FS:Trish>
     }
+    // </FS:Trish>
 }
 
 bool LLTextureCache::removeFromCache(const LLUUID& id)

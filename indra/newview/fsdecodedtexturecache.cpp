@@ -169,6 +169,15 @@ void FSDecodedTextureCache::init(const std::string& cache_dir, bool purge, bool 
 
     mWriter = std::make_unique<LL::ThreadPool>("FSDecodedTextureCache", 1);
     mWriter->start();
+#if LL_WINDOWS
+    // Its writes are many MB a texture (more uncompressed) and come in bursts when arriving
+    // somewhere: in background mode Windows gives its disk and memory use the lowest priority, so they
+    // no longer hold up the rest of the viewer's file access
+    mWriter->getQueue().post([]()
+        {
+            SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
+        });
+#endif
     mWriter->getQueue().post([this]() { scan(); });
     // after the index: the cache is usable while old folders are still being deleted
     if (!read_only)
@@ -687,6 +696,7 @@ LLPointer<LLImageRaw> FSDecodedTextureCache::load(const LLUUID& id, S32 discard)
 // Main thread
 void FSDecodedTextureCache::setAvatarOnly(const LLUUID& id, bool avatar_only)
 {
+    std::lock_guard<std::mutex> lock(mAvatarOnlyMutex);
     if (avatar_only)
     {
         mAvatarOnly.insert(id);
@@ -700,6 +710,7 @@ void FSDecodedTextureCache::setAvatarOnly(const LLUUID& id, bool avatar_only)
 // Any thread
 bool FSDecodedTextureCache::isAvatarOnly(const LLUUID& id) const
 {
+    std::lock_guard<std::mutex> lock(mAvatarOnlyMutex);
     return mAvatarOnly.count(id) != 0;
 }
 
@@ -725,6 +736,12 @@ void FSDecodedTextureCache::store(const LLUUID& id, const LLPointer<LLImageRaw>&
         std::lock_guard<std::mutex> lock(mMutex);
         auto it = mEntries.find(id);
         // Each pending write holds its decoded pixels in memory: with the writer at
+        // background priority behind a busy disk, stop queueing more than this and keep the rest for
+        // another visit
+        if (mPendingWrites.size() >= 48)
+        {
+            return;
+        }
         if ((it != mEntries.end() && it->second.mDiscard <= discard) || !mPendingWrites.insert(id).second)
         {
             return;
@@ -875,8 +892,12 @@ FSDecodedTextureCache::Stats FSDecodedTextureCache::getStats() const
 // Writer thread
 void FSDecodedTextureCache::retag(const LLUUID& id, U32 region)
 {
+    // The rename happens outside mMutex: the fetch thread takes it inside a fetch worker's lock, and the main
+    // thread waits on those. Only this thread renames, writes or evicts, so the entry can only have been dropped
+    // in between (a load that failed at the old path): then the renamed file goes too.
     std::string old_path;
     std::string new_path;
+    U32 old_region = 0;
     {
         std::lock_guard<std::mutex> lock(mMutex);
         auto it = mEntries.find(id);
@@ -885,14 +906,28 @@ void FSDecodedTextureCache::retag(const LLUUID& id, U32 region)
             return;
         }
         old_path = entryPath(id, it->second);
+        old_region = it->second.mRegion;
         Entry moved = it->second;
         moved.mRegion = region;
         new_path = entryPath(id, moved);
+    }
+    if (LLFile::rename(old_path, new_path) != 0)
+    {
+        return;
+    }
+    bool kept = false;
     {
         std::lock_guard<std::mutex> lock(mMutex);
         auto it = mEntries.find(id);
+        if (it != mEntries.end() && it->second.mRegion == old_region)
         {
+            it->second.mRegion = region;
+            kept = true;
         }
+    }
+    if (!kept)
+    {
+        LLFile::remove(new_path, ENOENT);
     }
 }
 

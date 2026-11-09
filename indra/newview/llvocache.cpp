@@ -37,6 +37,16 @@
 #include "llsdserialize.h"
 #include "llagent.h" // <FS:Beq/> For gAgent
 #include "llworld.h" // For LLWorld::getInstance()
+// <FS:Trish> FSPerfDiskThread
+#include "fsdiskthread.h"
+#include "llsdutil.h"
+#include "workqueue.h"
+#include <atomic>
+#include <condition_variable>
+#include <deque>
+#include <filesystem>
+#include <mutex>
+// </FS:Trish>
 
 //static variables
 U32 LLVOCacheEntry::sMinFrameRange = 0;
@@ -59,6 +69,379 @@ bool check_write(LLAPRFile* apr_file, void* src, S32 n_bytes)
 {
     return apr_file->write(src, n_bytes) == n_bytes ;
 }
+
+// <FS:Trish> FSPerfDiskThread: a region's object cache file is put together in memory on the main thread
+// and written on the disk thread, into a temporary file renamed over the old one, as its extras are.
+// Opening and writing it on the main thread was most of the 60 ms "Save Region Cache" when a region
+// went out of range. The removals of a region's files and the updates of the cache header file go the
+// same way, so all of the object cache's disk work runs on the disk thread, in the order it was asked
+// for. Until a write or removal of a region's file has run, its contents are kept here and a read of
+// that region (coming back into it) is served from them, so the main thread never waits for the disk
+// thread. Only removing the whole cache and reading or rewriting the whole header (start up, shut down,
+// a purge) wait for the queued work, and run it on the main thread if the disk thread hasn't started it.
+namespace
+{
+    // The queue of object cache disk work, run in order by one pump job on the disk thread (or by the
+    // main thread when it waits for the queue)
+    std::mutex sFSVOCacheDiskMutex;
+    std::condition_variable sFSVOCacheDiskIdle;
+    std::deque<std::function<void()>> sFSVOCacheDiskJobs;  // sFSVOCacheDiskMutex
+    bool sFSVOCacheDiskBusy = false;     // sFSVOCacheDiskMutex: jobs are queued or running
+    bool sFSVOCacheDiskRunning = false;  // sFSVOCacheDiskMutex: a thread is running the jobs
+    U64 sFSVOCacheDiskPumpGen = 0;       // sFSVOCacheDiskMutex: the pump job allowed to run them
+
+    // Runs the queued jobs in order, the lock released while each runs. Any thread.
+    void fs_vocache_disk_run(std::unique_lock<std::mutex>& lock)
+    {
+        sFSVOCacheDiskRunning = true;
+        while (!sFSVOCacheDiskJobs.empty())
+        {
+            std::function<void()> job = std::move(sFSVOCacheDiskJobs.front());
+            sFSVOCacheDiskJobs.pop_front();
+            lock.unlock();
+            job();
+            job = nullptr;  // its captures go before the lock is taken again
+            lock.lock();
+        }
+        sFSVOCacheDiskRunning = false;
+        sFSVOCacheDiskBusy = false;
+        sFSVOCacheDiskIdle.notify_all();
+    }
+
+    // Disk thread. A pump the main thread has since taken over (or replaced) does nothing.
+    void fs_vocache_disk_pump(U64 gen)
+    {
+        std::unique_lock<std::mutex> lock(sFSVOCacheDiskMutex);
+        if (gen != sFSVOCacheDiskPumpGen || sFSVOCacheDiskRunning || !sFSVOCacheDiskBusy)
+        {
+            return;
+        }
+        fs_vocache_disk_run(lock);
+    }
+
+    // Main thread. Queues job after the object cache disk work already queued. When the disk thread is
+    // off and nothing is queued, job runs here, as the work did before. job must only capture values
+    // that are safe to use and destroy on another thread.
+    void fs_vocache_disk_post(std::function<void()> job)
+    {
+        bool queued = false;
+        U64 start_gen = 0;
+        {
+            std::lock_guard<std::mutex> lock(sFSVOCacheDiskMutex);
+            if (sFSVOCacheDiskBusy || FSDiskThread::isEnabled())
+            {
+                sFSVOCacheDiskJobs.push_back(std::move(job));
+                queued = true;
+                if (!sFSVOCacheDiskBusy)
+                {
+                    sFSVOCacheDiskBusy = true;
+                    start_gen = ++sFSVOCacheDiskPumpGen;
+                }
+            }
+        }
+        if (!queued)
+        {
+            job();
+            return;
+        }
+        // Behind the disk thread's other work rather than ahead of it: nothing waits for these jobs
+        // any more (reads are served from the pending contents below), while the urgent jobs are
+        // asset downloads waiting for their cache files.
+        if (start_gen && !FSDiskThread::post([start_gen]() { fs_vocache_disk_pump(start_gen); }))
+        {
+            // The disk thread is stopping: run the queue here
+            std::unique_lock<std::mutex> lock(sFSVOCacheDiskMutex);
+            if (sFSVOCacheDiskBusy && !sFSVOCacheDiskRunning)
+            {
+                ++sFSVOCacheDiskPumpGen;
+                fs_vocache_disk_run(lock);
+            }
+        }
+    }
+
+    // What a read of a region's files sees until the disk work queued for them has run. Main thread.
+    struct FSVOCachePendingObjects
+    {
+        U64 mSerial = 0;
+        std::shared_ptr<const std::vector<U8>> mContents;   // null: the file is being removed
+    };
+    struct FSVOCachePendingExtras
+    {
+        U64 mSerial = 0;
+        std::shared_ptr<const std::vector<LLSD>> mEntries;  // null: the file is being removed. Main thread only.
+        LLUUID mID;
+    };
+    std::map<U64, FSVOCachePendingObjects> sFSObjectFilePending;   // by handle, main thread
+    std::map<U64, FSVOCachePendingExtras> sFSExtrasFilePending;    // by handle, main thread
+    // The serial of the latest work queued for each file, so the disk thread skips a write that a later
+    // one replaces. The maps are main thread only, the counters are read on the disk thread.
+    typedef std::map<U64, std::shared_ptr<std::atomic<U64>>> fs_vocache_latest_map_t;
+    fs_vocache_latest_map_t sFSObjectFileLatest;
+    fs_vocache_latest_map_t sFSExtrasFileLatest;
+    U64 sFSVOCacheSerial = 0;   // main thread
+
+    // A region's two files read ahead on the disk thread when the region is added (LLVOCache::fsReadAhead), for the
+    // reads when its handshake comes: those opened and read the files on the main thread, tenths of a second and
+    // more with a busy disk. Dropped as soon as anything is written to or removed from the region's files.
+    struct FSVOCacheReadAhead
+    {
+        std::atomic<bool> mDone{ false };   // set last on the disk thread; the rest is only read after it
+        bool mObjectsRead = false;          // the whole file is in mObjects
+        bool mExtrasRead = false;
+        std::vector<U8> mObjects;
+        std::string mExtras;
+    };
+    std::map<U64, std::shared_ptr<FSVOCacheReadAhead>> sFSReadAhead;    // by handle, main thread
+
+    // Main thread. What was read ahead for the region, null when there is nothing or the disk hasn't answered yet
+    std::shared_ptr<FSVOCacheReadAhead> fs_vocache_read_ahead(U64 handle)
+    {
+        auto it = sFSReadAhead.find(handle);
+        return it != sFSReadAhead.end() && it->second->mDone.load(std::memory_order_acquire) ? it->second : nullptr;
+    }
+
+    // Any thread. The whole of a file into a vector of bytes or a string, false when it can't be read
+    template <typename T>
+    bool fs_read_whole_file(const std::string& filename, T& contents)
+    {
+        llifstream in(filename, std::ios::in | std::ios::binary | std::ios::ate);
+        const std::streamoff size = in.good() ? (std::streamoff)in.tellg() : 0;
+        if (size <= 0 || size > S32_MAX)
+        {
+            return false;
+        }
+        contents.resize((size_t)size);
+        in.seekg(0);
+        in.read((char*)contents.data(), size);
+        return in.good() && in.gcount() == size;
+    }
+
+    // The extras file, or its contents read ahead
+    class FSExtrasStream : public std::istream
+    {
+    public:
+        FSExtrasStream(const std::string& filename, const std::string* contents)
+        :   std::istream(nullptr)
+        {
+            if (contents)
+            {
+                mText.str(*contents);
+                rdbuf(&mText);
+            }
+            else
+            {
+                rdbuf(&mFile);
+                if (!mFile.open(fsyspath(filename), std::ios::in | std::ios::binary))
+                {
+                    setstate(std::ios::failbit);
+                }
+            }
+        }
+        void close() { mFile.close(); }
+    private:
+        std::filebuf mFile;
+        std::stringbuf mText{ std::ios::in };
+    };
+
+    std::shared_ptr<std::atomic<U64>> fs_vocache_set_latest(fs_vocache_latest_map_t& latest, U64 handle, U64 serial)
+    {
+        std::shared_ptr<std::atomic<U64>>& counter = latest[handle];
+        if (!counter)
+        {
+            counter = std::make_shared<std::atomic<U64>>(0);
+        }
+        counter->store(serial, std::memory_order_release);
+        sFSReadAhead.erase(handle); // read before this write or removal
+        return counter;
+    }
+
+    bool fs_vocache_is_latest(const fs_vocache_latest_map_t& latest, U64 handle, U64 serial)
+    {
+        auto it = latest.find(handle);
+        return it != latest.end() && it->second->load(std::memory_order_acquire) == serial;
+    }
+
+    // Main thread. Waits for (or runs here) the queued object cache disk work; the files are then what
+    // reads should see.
+    void fs_vocache_disk_drain()
+    {
+        {
+            std::unique_lock<std::mutex> lock(sFSVOCacheDiskMutex);
+            if (sFSVOCacheDiskBusy)
+            {
+                LL_PROFILE_ZONE_NAMED("fs wait for object cache disk work");
+                if (!sFSVOCacheDiskRunning)
+                {
+                    ++sFSVOCacheDiskPumpGen;    // the posted pump finds nothing to do
+                    fs_vocache_disk_run(lock);
+                }
+                else
+                {
+                    sFSVOCacheDiskIdle.wait(lock, [] { return !sFSVOCacheDiskBusy; });
+                }
+            }
+        }
+        sFSObjectFilePending.clear();
+        sFSExtrasFilePending.clear();
+        sFSReadAhead.clear();
+    }
+
+    // Disk thread. True when the whole file was written and moved into place.
+    bool fs_write_object_cache_file(const std::string& filename, const std::vector<U8>& contents)
+    {
+        const std::string temp = filename + ".fstmp";
+        {
+            llofstream out(temp, std::ios::out | std::ios::binary | std::ios::trunc);
+            if (!out.good())
+            {
+                return false;
+            }
+            out.write((const char*)contents.data(), (std::streamsize)contents.size());
+            out.close();
+            if (out.fail())
+            {
+                LLFile::remove(temp);
+                return false;
+            }
+        }
+        std::error_code ec;
+        std::filesystem::rename(fsyspath(temp), fsyspath(filename), ec);
+        if (ec)
+        {
+            LLFile::remove(temp);
+            return false;
+        }
+        return true;
+    }
+
+    // Disk thread. Writes bytes into an existing file at offset, as the header entry updates did.
+    bool fs_patch_file(const std::string& filename, long offset, const std::vector<U8>& bytes)
+    {
+        LLFILE* fp = LLFile::fopen(filename, LLFILE_MODE("r+b"));
+        if (!fp)
+        {
+            return false;
+        }
+        bool ok = fseek(fp, offset, SEEK_SET) == 0;
+        ok = ok && fwrite(bytes.data(), 1, bytes.size(), fp) == bytes.size();
+        ok = (LLFile::close(fp) == 0) && ok;
+        return ok;
+    }
+
+    // Main thread, after a queued write of a region's object cache file has run (or been skipped)
+    void fs_vocache_objects_written(U64 handle, U64 serial, bool ok, const std::string& filename)
+    {
+        auto it = sFSObjectFilePending.find(handle);
+        if (it != sFSObjectFilePending.end() && it->second.mSerial == serial)
+        {
+            sFSObjectFilePending.erase(it);
+        }
+        // A failed write that later work has replaced is left to that work
+        if (!ok && fs_vocache_is_latest(sFSObjectFileLatest, handle, serial) && LLVOCache::instanceExists())
+        {
+            LL_WARNS() << "Failed to write cache to disk " << filename << LL_ENDL;
+            LLVOCache::instance().removeEntry(handle);
+        }
+    }
+
+    // Main thread, after a queued write of a region's extras file has run (or been skipped)
+    void fs_vocache_extras_written(U64 handle, U64 serial, bool ok)
+    {
+        auto it = sFSExtrasFilePending.find(handle);
+        if (it != sFSExtrasFilePending.end() && it->second.mSerial == serial)
+        {
+            sFSExtrasFilePending.erase(it);
+        }
+        if (!ok && fs_vocache_is_latest(sFSExtrasFileLatest, handle, serial) && LLVOCache::instanceExists())
+        {
+            LL_WARNS() << "Failed writing extras cache for handle " << handle << LL_ENDL;
+            LLVOCache::instance().removeGenericExtrasForHandle(handle);
+        }
+    }
+
+    // Main thread, after a queued removal of a region's files has run
+    void fs_vocache_files_removed(U64 handle, U64 serial)
+    {
+        auto objects = sFSObjectFilePending.find(handle);
+        if (objects != sFSObjectFilePending.end() && objects->second.mSerial == serial)
+        {
+            sFSObjectFilePending.erase(objects);
+        }
+        auto extras = sFSExtrasFilePending.find(handle);
+        if (extras != sFSExtrasFilePending.end() && extras->second.mSerial == serial)
+        {
+            sFSExtrasFilePending.erase(extras);
+        }
+    }
+
+    // Main thread. Removes a region's object cache file and/or its extras file (an empty name is left
+    // alone) on the disk thread, after the work already queued for them; reads see them gone at once.
+    void fs_vocache_remove_files(U64 handle, const std::string& objects_filename, const std::string& extras_filename)
+    {
+        const U64 serial = ++sFSVOCacheSerial;
+        if (!objects_filename.empty())
+        {
+            fs_vocache_set_latest(sFSObjectFileLatest, handle, serial);
+            FSVOCachePendingObjects& pending = sFSObjectFilePending[handle];
+            pending.mSerial = serial;
+            pending.mContents.reset();
+        }
+        if (!extras_filename.empty())
+        {
+            fs_vocache_set_latest(sFSExtrasFileLatest, handle, serial);
+            FSVOCachePendingExtras& pending = sFSExtrasFilePending[handle];
+            pending.mSerial = serial;
+            pending.mEntries.reset();
+            pending.mID.setNull();
+        }
+        LL::WorkQueue::weak_t mainq = LL::WorkQueue::getInstance("mainloop");
+        fs_vocache_disk_post([objects_filename, extras_filename, handle, serial, mainq]()
+            {
+                if (!objects_filename.empty())
+                {
+                    LLFile::remove(objects_filename);
+                }
+                if (!extras_filename.empty())
+                {
+                    LLFile::remove(extras_filename);
+                }
+                LL::WorkQueue::postMaybe(mainq, [handle, serial]() { fs_vocache_files_removed(handle, serial); });
+            });
+    }
+
+    // Main thread. Reads a region's object cache from file contents still waiting to be written, as
+    // LLVOCache::readFromCache reads the file.
+    bool fs_read_object_cache_contents(const std::vector<U8>& contents, const LLUUID& id, const std::string& filename,
+                                       LLVOCacheEntry::vocache_entry_map_t& cache_entry_map, S32& num_entries)
+    {
+        const S32 data_size = (S32)contents.size();
+        if (data_size < UUID_BYTES + (S32)sizeof(S32))
+        {
+            return false;
+        }
+        LLUUID cache_id;
+        memcpy(cache_id.mData, contents.data(), UUID_BYTES);
+        if (cache_id != id)
+        {
+            LL_INFOS() << "Cache ID doesn't match for this region, discarding" << LL_ENDL;
+            return false;
+        }
+        memcpy(&num_entries, contents.data() + UUID_BYTES, sizeof(S32));
+        S32 offset = UUID_BYTES + (S32)sizeof(S32);
+        for (S32 i = 0; i < num_entries && offset < data_size; i++)
+        {
+            LLPointer<LLVOCacheEntry> entry = new LLVOCacheEntry(contents.data(), data_size, offset);
+            if (!entry->getLocalID())
+            {
+                LL_WARNS() << "Aborting cache file load for " << filename << ", cache file corruption!" << LL_ENDL;
+                return false;
+            }
+            cache_entry_map[entry->getLocalID()] = entry;
+        }
+        return true;
+    }
+}
+// </FS:Trish>
 
 // Material Override Cache needs a version label, so we can upgrade this later.
 const std::string LLGLTFOverrideCacheEntry::VERSION_LABEL = {"GLTFCacheVer"};
@@ -263,6 +646,70 @@ LLVOCacheEntry::LLVOCacheEntry(LLAPRFile* apr_file)
         mState = INACTIVE;
     }
 }
+
+// <FS:Trish> FSPerfDiskThread: an entry read from a region's cache file contents still in memory, as the
+// constructor above reads it from the file. offset is moved past the entry.
+LLVOCacheEntry::LLVOCacheEntry(const U8* data, S32 data_size, S32& offset)
+:   LLViewerOctreeEntryData(LLViewerOctreeEntry::LLVOCACHEENTRY),
+    mBuffer(NULL),
+    mUpdateFlags(-1),
+    mState(INACTIVE),
+    mSceneContrib(0.f),
+    mValid(false),
+    mParentID(0),
+    mBSphereRadius(-1.0f)
+{
+    S32 size = -1;
+    bool success = offset >= 0 && data_size - offset >= ENTRY_HEADER_SIZE;
+
+    mDP.assignBuffer(mBuffer, 0);
+
+    if (success)
+    {
+        const U8* header = data + offset;
+        memcpy(&mLocalID, header, sizeof(U32));
+        memcpy(&mCRC, header + sizeof(U32), sizeof(U32));
+        memcpy(&mHitCount, header + (2 * sizeof(U32)), sizeof(S32));
+        memcpy(&mDupeCount, header + (3 * sizeof(U32)), sizeof(S32));
+        memcpy(&mCRCChangeCount, header + (4 * sizeof(U32)), sizeof(S32));
+        memcpy(&size, header + (5 * sizeof(U32)), sizeof(S32));
+        offset += ENTRY_HEADER_SIZE;
+
+        if ((size > MAX_ENTRY_BODY_SIZE) || (size < 1))
+        {
+            LL_WARNS() << "Bogus cache entry, size " << size << ", aborting!" << LL_ENDL;
+            success = false;
+        }
+    }
+    if (success)
+    {
+        if (data_size - offset < size)
+        {
+            LL_WARNS() << "Error loading cache entry for " << mLocalID << ", size " << size << " aborting!" << LL_ENDL;
+            success = false;
+        }
+        else
+        {
+            mBuffer = new U8[size];
+            memcpy(mBuffer, data + offset, size);
+            offset += size;
+            mDP.assignBuffer(mBuffer, size);
+        }
+    }
+
+    if (!success)
+    {
+        mLocalID = 0;
+        mCRC = 0;
+        mHitCount = 0;
+        mDupeCount = 0;
+        mCRCChangeCount = 0;
+        mBuffer = NULL;
+        mEntry = NULL;
+        mState = INACTIVE;
+    }
+}
+// </FS:Trish>
 
 LLVOCacheEntry::~LLVOCacheEntry()
 {
@@ -1227,6 +1674,7 @@ LLVOCache::LLVOCache(bool read_only) :
 
 LLVOCache::~LLVOCache()
 {
+    fs_vocache_disk_drain(); // <FS:Trish/> FSPerfDiskThread: the queued writes and removals land first
     if(mEnabled)
     {
         writeCacheHeader();
@@ -1311,6 +1759,7 @@ void LLVOCache::removeCache(ELLPath location, bool started)
     std::string mask = "*";
     std::string cache_dir = gDirUtilp->getExpandedFilename(location, object_cache_dirname);
     LL_INFOS() << "Removing cache at " << cache_dir << LL_ENDL;
+    fs_vocache_disk_drain(); // <FS:Trish/> FSPerfDiskThread: no queued write lands after the removal
     gDirUtilp->deleteFilesInDir(cache_dir, mask); //delete all files
     LLFile::remove(cache_dir);
 
@@ -1334,6 +1783,7 @@ void LLVOCache::removeCache()
 
     std::string mask = "*";
     LL_INFOS() << "Removing object cache at " << mObjectCacheDirName << LL_ENDL;
+    fs_vocache_disk_drain(); // <FS:Trish/> FSPerfDiskThread: no queued write lands after the removal
     gDirUtilp->deleteFilesInDir(mObjectCacheDirName, mask);
 
     clearCacheInMemory() ;
@@ -1432,13 +1882,19 @@ void LLVOCache::removeFromCache(HeaderEntryInfo* entry)
     std::string filename;
     getObjectCacheFilename(entry->mHandle, filename);
     LL_WARNS("GLTF", "VOCache") << "Removing object cache for handle " << entry->mHandle << "Filename: " << filename << LL_ENDL;
-    LLFile::remove(filename);
+    // <FS:Trish> FSPerfDiskThread: both files are removed on the disk thread, after their queued writes
+    //LLFile::remove(filename);
+    const std::string fs_objects_filename = filename;
+    // </FS:Trish>
 
     // Note: `removeFromCache` should take responsibility for cleaning up all cache artefacts specfic to the handle/entry.
     // as such this now includes the generic extras
     filename = getObjectCacheExtrasFilename(entry->mHandle);
     LL_WARNS("GLTF", "VOCache") << "Removing generic extras for handle " << entry->mHandle << "Filename: " << filename << LL_ENDL;
-    LLFile::remove(filename);
+    // <FS:Trish> FSPerfDiskThread
+    //LLFile::remove(filename);
+    fs_vocache_remove_files(entry->mHandle, fs_objects_filename, filename);
+    // </FS:Trish>
 
     entry->mTime = INVALID_TIME ;
     updateEntry(entry) ; //update the head file.
@@ -1451,6 +1907,8 @@ void LLVOCache::readCacheHeader()
         LL_WARNS() << "Not reading cache header: Cache is currently disabled." << LL_ENDL;
         return;
     }
+
+    fs_vocache_disk_drain(); // <FS:Trish/> FSPerfDiskThread: queued header entry updates land first
 
     //clear stale info.
     clearCacheInMemory();
@@ -1541,6 +1999,11 @@ void LLVOCache::writeCacheHeader()
         return;
     }
 
+    // <FS:Trish> FSPerfDiskThread: the entries are renumbered below, so the queued header entry updates
+    // (at the old indices) and region file writes land first
+    fs_vocache_disk_drain();
+    // </FS:Trish>
+
     bool success = true ;
     {
         // <FS> Fix bogus cache entry size warning
@@ -1583,11 +2046,53 @@ void LLVOCache::writeCacheHeader()
 
 bool LLVOCache::updateEntry(const HeaderEntryInfo* entry)
 {
-    LLAPRFile apr_file(mHeaderFileName, APR_WRITE|APR_BINARY, mLocalAPRFilePoolp);
-    apr_file.seek(APR_SET, entry->mIndex * sizeof(HeaderEntryInfo) + sizeof(HeaderMetaInfo)) ;
-
-    return check_write(&apr_file, (void*)entry, sizeof(HeaderEntryInfo)) ;
+    // <FS:Trish> FSPerfDiskThread: the header in memory is the one that counts; its file is patched on the
+    // disk thread, in order with the region file writes and removals, and rewritten whole at shut down.
+    //LLAPRFile apr_file(mHeaderFileName, APR_WRITE|APR_BINARY, mLocalAPRFilePoolp);
+    //apr_file.seek(APR_SET, entry->mIndex * sizeof(HeaderEntryInfo) + sizeof(HeaderMetaInfo)) ;
+    //
+    //return check_write(&apr_file, (void*)entry, sizeof(HeaderEntryInfo)) ;
+    const long offset = (long)(entry->mIndex * sizeof(HeaderEntryInfo) + sizeof(HeaderMetaInfo));
+    std::vector<U8> bytes((const U8*)entry, (const U8*)entry + sizeof(HeaderEntryInfo));
+    fs_vocache_disk_post([header_filename = mHeaderFileName, offset, bytes = std::move(bytes)]()
+        {
+            if (!fs_patch_file(header_filename, offset, bytes))
+            {
+                LL_WARNS("VOCache") << "Failed to update object cache header " << header_filename << " at " << offset << LL_ENDL;
+            }
+        });
+    return true;
+    // </FS:Trish>
 }
+
+// <FS:Trish> FSPerfDiskThread: see FSVOCacheReadAhead
+void LLVOCache::fsReadAhead(U64 handle)
+{
+    // regions that went before their handshake came
+    for (auto it = sFSReadAhead.begin(); it != sFSReadAhead.end(); )
+    {
+        it = LLWorld::getInstance()->getRegionFromHandle(it->first) ? std::next(it) : sFSReadAhead.erase(it);
+    }
+    sFSReadAhead.erase(handle);
+    if (!mEnabled || !FSDiskThread::isEnabled() || mHandleEntryMap.find(handle) == mHandleEntryMap.end() ||
+        sFSObjectFilePending.count(handle) || sFSExtrasFilePending.count(handle)) // being written: the reads have those contents
+    {
+        return;
+    }
+    std::string objects_filename;
+    getObjectCacheFilename(handle, objects_filename);
+    const std::shared_ptr<FSVOCacheReadAhead> ahead = std::make_shared<FSVOCacheReadAhead>();
+    if (FSDiskThread::postUrgent([ahead, objects_filename, extras_filename = getObjectCacheExtrasFilename(handle)]()
+        {
+            ahead->mObjectsRead = fs_read_whole_file(objects_filename, ahead->mObjects);
+            ahead->mExtrasRead = fs_read_whole_file(extras_filename, ahead->mExtras);
+            ahead->mDone.store(true, std::memory_order_release);
+        }))
+    {
+        sFSReadAhead[handle] = ahead;
+    }
+}
+// </FS:Trish>
 
 // we now return bool to trigger dirty cache
 // this in turn forces a rewrite after a partial read due to corruption.
@@ -1611,6 +2116,24 @@ bool LLVOCache::readFromCache(U64 handle, const LLUUID& id, LLVOCacheEntry::voca
     bool success = true ;
     S32 num_entries = 0 ; // lifted out of inner loop.
     std::string filename; // lifted out of loop
+    // <FS:Trish> FSPerfDiskThread: a file whose write or removal is still queued is read from what will
+    // be on disk, instead of waiting for the disk thread
+    auto fs_pending = sFSObjectFilePending.find(handle);
+    if (fs_pending != sFSObjectFilePending.end())
+    {
+        LL_PROFILE_ZONE_NAMED_CATEGORY_NETWORK("VOCache:loadRegionObjectCache pending");
+        getObjectCacheFilename(handle, filename);
+        const std::shared_ptr<const std::vector<U8>> contents = fs_pending->second.mContents;
+        success = contents && fs_read_object_cache_contents(*contents, id, filename, cache_entry_map, num_entries);
+    }
+    else if (const std::shared_ptr<FSVOCacheReadAhead> fs_ahead = fs_vocache_read_ahead(handle); fs_ahead && fs_ahead->mObjectsRead)
+    {
+        LL_PROFILE_ZONE_NAMED_CATEGORY_NETWORK("VOCache:loadRegionObjectCache read ahead");
+        getObjectCacheFilename(handle, filename);
+        success = fs_read_object_cache_contents(fs_ahead->mObjects, id, filename, cache_entry_map, num_entries);
+    }
+    else
+    // </FS:Trish>
     {
 		LL_PROFILE_ZONE_NAMED_CATEGORY_NETWORK("VOCache:loadRegionObjectCache");        
         LLUUID cache_id;
@@ -1679,6 +2202,70 @@ bool LLVOCache::readFromCache(U64 handle, const LLUUID& id, LLVOCacheEntry::voca
 }
 
 // We now pass in the cache entry map, so that we can remove entries from extras that are no longer in the primary cache.
+// <FS:Trish> FSPerfDiskThread: the generic extras of a region are written on the disk thread (formatting
+// them as XML took a few hundred milliseconds when a region went out of range), in order with the
+// object cache file work above. Into a temporary file renamed over the old one, so a read sees either
+// the old file or the new one; a read for a region whose write is still queued is served from the
+// entries kept for it, so the extras never lag behind the object cache.
+namespace
+{
+    // Any thread. Writes one entry as binary LLSD: reading a big region's entries back as XML held the main thread for
+    // 0.8 s when the region connected, as binary it is about 0.1 s. The reader tells the format from each entry's
+    // header, so older files still load, and older viewers read these.
+    void fs_write_extras_entry(const LLSD& entry, std::ostream& out)
+    {
+        std::ostringstream binary;
+        LLSDSerialize::serialize(entry, binary, LLSDSerialize::LLSD_BINARY);
+        const std::string bytes = binary.str();
+        // The reader allows 4096 bytes for an entry, which only the binary parser enforces, and drops the whole file
+        // over one it can't read: an object with many large overrides stays XML
+        if (bytes.size() < 4096)
+        {
+            out.write(bytes.data(), bytes.size());  // no line end after it, the binary parser stops at the last byte
+        }
+        else
+        {
+            LLSDSerialize::serialize(entry, out, LLSDSerialize::LLSD_XML);
+            out << '\n';
+        }
+    }
+
+    // Disk thread. True when the whole file was written and moved into place.
+    bool fs_write_extras_file(const std::string& filename, const LLUUID& id, const std::vector<LLSD>& entries)
+    {
+        const std::string temp = filename + ".fstmp";
+        {
+            llofstream out(temp, std::ios::out | std::ios::binary);
+            if (!out.good())
+            {
+                return false;
+            }
+            out << LLGLTFOverrideCacheEntry::VERSION_LABEL << ":" << LLGLTFOverrideCacheEntry::VERSION << '\n';
+            out << id << '\n';
+            out << std::setw(10) << std::setfill('0') << entries.size() << '\n';
+            for (const LLSD& entry : entries)
+            {
+                fs_write_extras_entry(entry, out);
+            }
+            if (!out.good())
+            {
+                out.close();
+                LLFile::remove(temp);
+                return false;
+            }
+        }
+        std::error_code ec;
+        std::filesystem::rename(fsyspath(temp), fsyspath(filename), ec);
+        if (ec)
+        {
+            LLFile::remove(temp);
+            return false;
+        }
+        return true;
+    }
+}
+// </FS:Trish>
+
 void LLVOCache::readGenericExtrasFromCache(U64 handle, const LLUUID& id, LLVOCacheEntry::vocache_gltf_overrides_map_t& cache_extras_entry_map, const LLVOCacheEntry::vocache_entry_map_t& cache_entry_map)
 {
 	LL_PROFILE_ZONE_SCOPED_CATEGORY_NETWORK;
@@ -1700,6 +2287,51 @@ void LLVOCache::readGenericExtrasFromCache(U64 handle, const LLUUID& id, LLVOCac
         return;
     }
 
+    // <FS:Trish> FSPerfDiskThread: what was read ahead is used once
+    const std::shared_ptr<FSVOCacheReadAhead> fs_ahead = fs_vocache_read_ahead(handle);
+    sFSReadAhead.erase(handle);
+    // A file whose write or removal is still queued is read from the entries
+    // that will be in it, instead of waiting for the disk thread
+    auto fs_pending = sFSExtrasFilePending.find(handle);
+    if (fs_pending != sFSExtrasFilePending.end())
+    {
+        const std::shared_ptr<const std::vector<LLSD>> entries = fs_pending->second.mEntries;
+        if (!entries)
+        {
+            LL_WARNS() << "Failed reading extras cache for handle " << handle << LL_ENDL;
+            removeGenericExtrasForHandle(handle);
+            return;
+        }
+        if (fs_pending->second.mID != id)
+        {
+            LL_WARNS() << "Cache ID doesn't match for this region, deleting it" << LL_ENDL;
+            removeGenericExtrasForHandle(handle);
+            return;
+        }
+        for (const LLSD& entry_llsd : *entries)
+        {
+            LLGLTFOverrideCacheEntry entry;
+            entry.fromLLSD(entry_llsd);
+            U32 local_id = entry_llsd["local_id"].asInteger();
+            // as below
+            if (cache_entry_map.find(local_id) != cache_entry_map.end())
+            {
+                if (entry.mObjectId.isNull() && pRegion)
+                {
+                    gObjectList.getUUIDFromLocal(entry.mObjectId, local_id, pRegion->getHost().getAddress(), pRegion->getHost().getPort());
+                }
+                cache_extras_entry_map[local_id] = entry;
+                loaded++;
+            }
+            else
+            {
+                discarded++;
+            }
+        }
+        LL_DEBUGS("GLTF") << "Completed reading pending extras for handle " << handle << ", " << loaded << " loaded, " << discarded << " discarded" << LL_ENDL;
+        return;
+    }
+    // </FS:Trish>
     std::string filename(getObjectCacheExtrasFilename(handle));
     // <FS:Beq> Material Override Cache caused long delays
 	#ifdef TRACY_ENABLE
@@ -1708,7 +2340,8 @@ void LLVOCache::readGenericExtrasFromCache(U64 handle, const LLUUID& id, LLVOCac
 	LL_PROFILE_ZONE_TEXT(extra_filename,256);
 	#endif
     // </FS:Beq>
-    llifstream in(filename, std::ios::in | std::ios::binary);
+    //llifstream in(filename, std::ios::in | std::ios::binary);
+    FSExtrasStream in(filename, fs_ahead && fs_ahead->mExtrasRead ? &fs_ahead->mExtras : nullptr); // <FS:Trish/> FSPerfDiskThread
 
     std::string line;
     std::getline(in, line);
@@ -1897,6 +2530,74 @@ void LLVOCache::writeToCache(U64 handle, const LLUUID& id, const LLVOCacheEntry:
         return ; //nothing changed, no need to update.
     }
 
+    // <FS:Trish> FSPerfDiskThread: the file's bytes put together here, written on the disk thread
+    if (FSDiskThread::isEnabled())
+    {
+        LL_PROFILE_ZONE_NAMED("fs collect object cache");
+        LLTimer collect_timer;
+        auto contents = std::make_shared<std::vector<U8>>();
+        bool built = true;
+        S32 num_entries = 0;
+        for (const auto& cache_entry : cache_entry_map)
+        {
+            if (!removal_enabled || cache_entry.second->isValid())
+            {
+                ++num_entries;
+            }
+        }
+        contents->reserve(UUID_BYTES + sizeof(S32) + (size_t)num_entries * 256);
+        contents->insert(contents->end(), id.mData, id.mData + UUID_BYTES);
+        const U8* count_bytes = (const U8*)&num_entries;
+        contents->insert(contents->end(), count_bytes, count_bytes + sizeof(S32));
+        std::vector<U8> entry_buffer(MAX_ENTRY_BODY_SIZE + ENTRY_HEADER_SIZE);
+        for (const auto& cache_entry : cache_entry_map)
+        {
+            if (!removal_enabled || cache_entry.second->isValid())
+            {
+                const S32 size = cache_entry.second->writeToBuffer(entry_buffer.data());
+                if (size <= ENTRY_HEADER_SIZE) // body is minimum of 1
+                {
+                    LL_WARNS() << "Failed to write cache entry to buffer for " << filename << ", entry number " << cache_entry.second->getLocalID() << LL_ENDL;
+                    built = false;
+                    break;
+                }
+                contents->insert(contents->end(), entry_buffer.data(), entry_buffer.data() + size);
+            }
+        }
+        if (!built)
+        {
+            removeEntry(entry);
+            return;
+        }
+        LL_INFOS("VOCache") << "Object cache for region " << handle << ": " << num_entries << " objects, "
+                            << (S32)(contents->size() / 1024) << " KB, put together in "
+                            << llformat("%.1f", collect_timer.getElapsedTimeF32().value() * 1000.f) << " ms, written in the background" << LL_ENDL;
+
+        // Queued after the work already queued for this file; a read before it runs is served from contents.
+        // A write still queued when this one is skipped, as this one replaces it.
+        const U64 serial = ++sFSVOCacheSerial;
+        std::shared_ptr<std::atomic<U64>> latest = fs_vocache_set_latest(sFSObjectFileLatest, handle, serial);
+        FSVOCachePendingObjects& pending = sFSObjectFilePending[handle];
+        pending.mSerial = serial;
+        pending.mContents = contents;
+        LL::WorkQueue::weak_t mainq = LL::WorkQueue::getInstance("mainloop");
+        fs_vocache_disk_post([filename, contents, latest, serial, handle, mainq]()
+            {
+                bool ok = true;
+                if (latest->load(std::memory_order_acquire) == serial)
+                {
+                    ok = fs_write_object_cache_file(filename, *contents);
+                }
+                LL::WorkQueue::postMaybe(mainq, [handle, serial, ok, filename]()
+                    {
+                        fs_vocache_objects_written(handle, serial, ok, filename);
+                    });
+            });
+        return;
+    }
+    // </FS:Trish>
+
+    fs_vocache_disk_drain(); // <FS:Trish/> FSPerfDiskThread: written here, after any queued work for the file
     //write to cache file
     bool success = true ;
     {
@@ -1999,7 +2700,10 @@ void LLVOCache::removeGenericExtrasForHandle(U64 handle)
     else
     {
         //shouldn't happen, but if it does, we should remove the extras file since it's orphaned
-        LLFile::remove(getObjectCacheExtrasFilename(handle));
+        // <FS:Trish> FSPerfDiskThread: on the disk thread, after its queued writes
+        //LLFile::remove(getObjectCacheExtrasFilename(handle));
+        fs_vocache_remove_files(handle, std::string(), getObjectCacheExtrasFilename(handle));
+        // </FS:Trish>
     }
 }
 
@@ -2020,6 +2724,58 @@ void LLVOCache::writeGenericExtrasToCache(U64 handle, const LLUUID& id, const LL
     }
 
     std::string filename = getObjectCacheExtrasFilename(handle);
+
+    // <FS:Trish> FSPerfDiskThread: collect the entries here, format and write them on the disk thread
+    if (FSDiskThread::isEnabled())
+    {
+        LL_PROFILE_ZONE_NAMED("fs collect extras");
+        LLViewerRegion* region = LLWorld::getInstance()->getRegionFromHandle(handle);
+        auto entries = std::make_shared<std::vector<LLSD>>();
+        entries->reserve(cache_extras_entry_map.size());
+        auto main_entries = std::make_shared<std::vector<LLSD>>();   // for reads until the write runs, main thread only
+        main_entries->reserve(cache_extras_entry_map.size());
+        for (auto [local_id, entry] : cache_extras_entry_map)
+        {
+            // as below
+            if (entry.mObjectId.isNull() && region)
+            {
+                gObjectList.getUUIDFromLocal(entry.mObjectId, local_id, region->getHost().getAddress(), region->getHost().getPort());
+            }
+            if (entry.mSides.size() > 0 && entry.mSides.size() == entry.mGLTFMaterial.size())
+            {
+                LLSD entry_llsd = entry.toLLSD();
+                entry_llsd["local_id"] = (S32)local_id;
+                // A deep copy: LLSD shares its values with reference counts that aren't thread safe
+                entries->push_back(llsd_clone(entry_llsd));
+                main_entries->push_back(entry_llsd);
+            }
+        }
+        // As the object cache file: queued in order, skipped when a later write replaces it
+        const U64 serial = ++sFSVOCacheSerial;
+        std::shared_ptr<std::atomic<U64>> latest = fs_vocache_set_latest(sFSExtrasFileLatest, handle, serial);
+        FSVOCachePendingExtras& pending = sFSExtrasFilePending[handle];
+        pending.mSerial = serial;
+        pending.mEntries = main_entries;
+        pending.mID = id;
+        LL::WorkQueue::weak_t mainq = LL::WorkQueue::getInstance("mainloop");
+        fs_vocache_disk_post([filename, id, entries, latest, serial, handle, mainq]()
+            {
+                bool ok = true;
+                if (latest->load(std::memory_order_acquire) == serial)
+                {
+                    ok = fs_write_extras_file(filename, id, *entries);
+                }
+                LL::WorkQueue::postMaybe(mainq, [handle, serial, ok]()
+                    {
+                        fs_vocache_extras_written(handle, serial, ok);
+                    });
+            });
+        return;
+    }
+    // </FS:Trish>
+
+    fs_vocache_disk_drain(); // <FS:Trish/> FSPerfDiskThread: written here, after any queued work for the file
+
     llofstream out(filename, std::ios::out | std::ios::binary);
     if(!out.good())
     {
@@ -2072,8 +2828,11 @@ void LLVOCache::writeGenericExtrasToCache(U64 handle, const LLUUID& id, const LL
         {
             LLSD entry_llsd = entry.toLLSD();
             entry_llsd["local_id"] = (S32)local_id;
-            LLSDSerialize::serialize(entry_llsd, out, LLSDSerialize::LLSD_XML);
-            out << '\n';
+            // <FS:Trish> Binary, it reads back much faster
+            //LLSDSerialize::serialize(entry_llsd, out, LLSDSerialize::LLSD_XML);
+            //out << '\n';
+            fs_write_extras_entry(entry_llsd, out);
+            // </FS:Trish>
             if(!out.good())
             {
                 // We're not in a good place when this happens so we might as well nuke the file.

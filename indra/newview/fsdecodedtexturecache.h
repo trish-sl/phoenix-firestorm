@@ -149,6 +149,9 @@ private:
     void evictIfNeeded();
     static S64 now();
 
+    // Its own lock: the main thread sets it for every new request, and mMutex can be held by the writer thread
+    std::unordered_set<LLUUID> mAvatarOnly; // mAvatarOnlyMutex
+    mutable std::mutex mAvatarOnlyMutex;
 
     // Moves the cache folder aside (instant) for the writer thread to delete; false if it couldn't be moved
     bool moveDirAside();

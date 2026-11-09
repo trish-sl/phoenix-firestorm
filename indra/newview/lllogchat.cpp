@@ -52,6 +52,7 @@
 #include <boost/date_time/posix_time/posix_time.hpp>
 #include <boost/date_time/local_time_adjustor.hpp>
 #include "llstartup.h"
+#include "fsasyncfilewriter.h" // <FS:Trish/>
 #include <memory>
 #include <mutex>
 
@@ -447,15 +448,18 @@ void LLLogChat::saveHistory(const std::string& filename,
         return;
     }
 
-    // Keep open/write/close on one side of the deletion sweep, then unlock before
-    // notifying observers that may read or write transcripts.
-    std::unique_lock<LLMutex> mutation_lock(sTranscriptMutationMutex);
-    llofstream file(LLLogChat::makeLogFileName(filename).c_str(), std::ios_base::app);
-    if (!file.is_open())
-    {
-        LL_WARNS() << "Couldn't open chat history log! - " + filename << LL_ENDL;
-        return;
-    }
+    // <FS:Trish> Opened below, after the line is built, on the file writer thread when possible
+    // (the writer holds sTranscriptMutationMutex around open/write/close, as the code below does)
+    //// Keep open/write/close on one side of the deletion sweep, then unlock before
+    //// notifying observers that may read or write transcripts.
+    //std::unique_lock<LLMutex> mutation_lock(sTranscriptMutationMutex);
+    //llofstream file(LLLogChat::makeLogFileName(filename).c_str(), std::ios_base::app);
+    //if (!file.is_open())
+    //{
+    //    LL_WARNS() << "Couldn't open chat history log! - " + filename << LL_ENDL;
+    //    return;
+    //}
+    // </FS:Trish>
 
     std::string altered_line = line;
 
@@ -491,12 +495,36 @@ void LLLogChat::saveHistory(const std::string& filename,
         item["from"] = from;
     }
 
-    file << LLChatLogFormatter(item) << std::endl;
-
+    // <FS:Trish> Opening the file can block for seconds (busy disk, scanners) and this runs from
+    // the message handlers: append on the file writer thread, in order, and tell the history
+    // listeners once it is written.
+    //file << LLChatLogFormatter(item) << std::endl;
+    //
+    //file.close();
+    //
+    //LLLogChat::getInstance()->triggerHistorySignal();
+    std::ostringstream formatted;
+    formatted << LLChatLogFormatter(item) << std::endl;
+    const std::string log_file_name = LLLogChat::makeLogFileName(filename);
+    if (FSAsyncFileWriter::append(log_file_name, formatted.str(), []() { LLLogChat::getInstance()->triggerHistorySignal(); }, &sTranscriptMutationMutex))
+    {
+        return;
+    }
+    // Keep open/write/close on one side of the deletion sweep, then unlock before
+    // notifying observers that may read or write transcripts.
+    std::unique_lock<LLMutex> mutation_lock(sTranscriptMutationMutex);
+    llofstream file(log_file_name.c_str(), std::ios_base::app);
+    if (!file.is_open())
+    {
+        LL_WARNS() << "Couldn't open chat history log! - " + filename << LL_ENDL;
+        return;
+    }
+    file << formatted.str();
     file.close();
     mutation_lock.unlock();
 
     LLLogChat::getInstance()->triggerHistorySignal();
+    // </FS:Trish>
 }
 
 // static

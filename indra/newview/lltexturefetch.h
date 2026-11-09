@@ -27,6 +27,7 @@
 #ifndef LL_LLTEXTUREFETCH_H
 #define LL_LLTEXTUREFETCH_H
 
+#include <atomic> // <FS:Trish/>
 #include <vector>
 #include <map>
 
@@ -94,6 +95,7 @@ public:
         CREATE_REQUEST_ERROR_MHOSTS = -2,
         CREATE_REQUEST_ERROR_ABORTED = -3,
         CREATE_REQUEST_ERROR_TRANSITION = -4,
+        CREATE_REQUEST_FS_BUSY = -5, // <FS:Trish/> the request's worker is busy: ask again next frame
     };
 
     // Threads:  T* (but Tmain mostly)
@@ -125,6 +127,10 @@ public:
 
     // Threads:  T*
     bool updateRequestPriority(const LLUUID& id, F32 priority);
+    // <FS:Trish> As updateRequestPriority (neither waits for a busy worker now: the priority goes in the worker's
+    // mailbox and is applied when it next runs). Always true; kept for the callers that check it
+    bool fsTryUpdateRequestPriority(const LLUUID& id, F32 priority);
+    // </FS:Trish>
 
     // <FS:Ansariel> OpenSim compatibility
     // Threads:  T*
@@ -149,8 +155,15 @@ public:
     // @return  Fetch state of an active given image and associates statistics
     //          See also getStateString
     // Threads:  T*
+    // <FS:Trish> fs_try: FS_FETCH_STATE_BUSY instead of waiting when the request's worker is busy, the
+    // outputs left as they were (the texture console's figures, a frame old)
+    //S32 getFetchState(const LLUUID& id, F32& decode_progress_p, F32& requested_priority_p,
+    //                  U32& fetch_priority_p, F32& fetch_dtime_p, F32& request_dtime_p, bool& can_use_http);
+    static constexpr S32 FS_FETCH_STATE_BUSY = -1000;
     S32 getFetchState(const LLUUID& id, F32& decode_progress_p, F32& requested_priority_p,
-                      U32& fetch_priority_p, F32& fetch_dtime_p, F32& request_dtime_p, bool& can_use_http);
+                      U32& fetch_priority_p, F32& fetch_dtime_p, F32& request_dtime_p, bool& can_use_http,
+                      bool fs_try = false);
+    // </FS:Trish>
 
     // @return  Fetch last state of given image
     // Threads:  T*
@@ -443,6 +456,7 @@ private:
     // same locks.
     typedef std::vector<TFRequest *> command_queue_t;
     command_queue_t mCommands;                                          // Mfq
+    std::atomic<size_t> mFSLastCommandCount{ 0 };                       // <FS:Trish/> getPending without waiting on Mfq
 
     // If true, modifies some behaviors that help with QA tasks.
     const bool mQAMode;
