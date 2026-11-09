@@ -62,6 +62,11 @@ bool fs_ensure_target(LLRenderTarget& target, U32 width, U32 height, U32 format)
 }
 
 // Underwater light rays: sUnderWaterRender is reset before renderFinalize, which runs
+// the post passes, so they ask the camera
+static bool fs_camera_under_water()
+{
+    return LLViewerCamera::getInstance()->cameraUnderWater() && LLWorld::getInstance()->getAllowRenderWater();
+}
 
 // FSRenderMergePostPasses: full screen post passes that can be one are drawn as one, with the
 // same math: the rays' composite with the projector light's, the vignette in the lens effects pass
@@ -389,6 +394,14 @@ void LLPipeline::renderUnderwaterRays()
         bindDeferredShader(gFSUnderwaterRaysProgram); // depth, shadow maps, their matrices and the light directions
         gFSUnderwaterRaysProgram.uniform4fv(LLShaderMgr::WATER_WATERPLANE, 1, LLDrawPoolAlpha::sWaterPlane.mV);
         gFSUnderwaterRaysProgram.uniform1i(s_ray_steps, llclamp(FSFrameBudget::apply(FSBudgetKnob::UnderwaterRaySteps, (S32)steps, 8), 4, 128)); // FSRenderFrameBudget
+        gFSUnderwaterRaysProgram.uniform1f(s_ray_max_dist, llclamp((F32)max_distance, 4.f, 256.f));
+        gFSUnderwaterRaysProgram.uniform1f(s_ray_density, llclamp((F32)density, 0.f, 1.f));
+        // Clarity: metres for the light to fall to about a third
+        gFSUnderwaterRaysProgram.uniform1f(s_ray_extinction, 1.f / llclamp((F32)clarity, 1.f, 500.f));
+        gFSUnderwaterRaysProgram.uniform1f(s_ray_anisotropy, 0.7f);
+        gFSUnderwaterRaysProgram.uniform1f(s_ray_shafts, llclamp((F32)shafts, 0.f, 1.f));
+        gFSUnderwaterRaysProgram.uniform4f(s_caustic_params, 1.f, 1.f / llclamp((F32)caustic_scale, 0.1f, 20.f), phase, 0.f);
+        gFSUnderwaterRaysProgram.uniformMatrix4fv(s_caustic_inv_view, 1, GL_FALSE, glm::value_ptr(inv_view));
         fsDrawScreenTriangle(mScreenTriangleVB);
         unbindDeferredShader(gFSUnderwaterRaysProgram);
         mUnderwaterRayMap.flush();

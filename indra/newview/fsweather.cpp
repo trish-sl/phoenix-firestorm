@@ -11,3 +11,4 @@
  */
 
 #include "fsrender/environment/fswaterripples.h"
+    const LLVector3 camera = LLViewerCamera::getInstance()->getOrigin();

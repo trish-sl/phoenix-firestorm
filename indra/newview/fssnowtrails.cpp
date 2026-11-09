@@ -14,6 +14,8 @@
 #include "llviewercontrol.h"
 #include "llviewerobjectlist.h"
 #include "llviewerregion.h"
+    const LLVector3 camera = LLViewerCamera::getInstance()->getOrigin();
+    const LLVector3 camera = LLViewerCamera::getInstance()->getOrigin();
         {
     ++mDrawSerial;
     LLGLDepthTest depth(GL_FALSE, GL_FALSE);

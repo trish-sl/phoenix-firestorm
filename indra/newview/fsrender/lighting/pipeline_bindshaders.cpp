@@ -539,6 +539,10 @@ void fs_bind_water_caustics(LLGLSLShader& shader)
     static U32 s_regions_frame = U32_MAX;
     static LLVector3 s_regions_camera;
     static S32 count = 0;
+    static LLVector4 rects[MAX_REGIONS];
+    static F32 water[MAX_REGIONS] = {};
+    const LLVector3 camera = LLViewerCamera::getInstance()->getOrigin();
+    if (s_regions_frame != gFrameCount || s_regions_camera != camera)
     {
         s_regions_frame = gFrameCount;
         s_regions_camera = camera;
@@ -642,6 +646,7 @@ void fs_bind_wet_shore(LLGLSLShader& shader)
         LLVector4 mRect;
         F32 mWater;
     };
+    const LLVector3 camera = LLViewerCamera::getInstance()->getOrigin();
     const U32 frame = LLFrameTimer::getFrameCount();
 // <FS:Trish> Per frame uniforms of the extra sun shadow terms (fsShadowExtrasF.glsl, fsShadowFadeF.glsl).
 // Programs built without a feature have no such uniforms, and setting them is then a no-op.
