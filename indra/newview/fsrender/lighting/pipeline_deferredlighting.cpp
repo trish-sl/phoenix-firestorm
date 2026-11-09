@@ -234,6 +234,12 @@ void LLPipeline::fsLightSunShadowAndAO(FSLightingFrame& f)
             // PROJECTOR_SHADOW_INDEX in setupSpotLight), so let the shader skip its PCF taps.
             static LLStaticHashedString sSpotShadowInactive("spot_shadow_inactive");
             sun_shader.uniform2i(sSpotShadowInactive,
+                                 // <FS:Trish> nor is one whose light is out of view
+                                 //mShadowSpotLight[0].isNull() ? 1 : 0,
+                                 //mShadowSpotLight[1].isNull() ? 1 : 0);
+                                 mShadowSpotLight[0].isNull() || mFSSpotHeld[0] ? 1 : 0,
+                                 mShadowSpotLight[1].isNull() || mFSSpotHeld[1] ? 1 : 0);
+                                 // </FS:Trish>
 
             fs_bind_sun_shadow_extras(sun_shader, mat); // <FS:Trish/> cloud shadows, smooth fade
             fs_bind_shadow_slope_bias(sun_shader); // <FS:Trish/> FSRenderShadowSlopeBias

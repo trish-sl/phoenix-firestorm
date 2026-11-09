@@ -122,6 +122,8 @@ public:
     // FSPerfShadowMergedBatches: the untextured opaque shadow batches of every pass type in one
     // list, sorted by model matrix and vertex buffer, contiguous index ranges drawn with one call
     bool fsRenderShadowOpaqueBatches(const U32* types, U32 type_count);
+    bool fsRenderShadowGLTFOpaque();    // opaque GLTF casters the same way, false when that path is off
+    U32  fsDrawShadowOpaqueList(std::vector<LLDrawInfo*>& batches, bool merged, bool gpu_driven);
     void fsCountShadowDraws(U32 batches, U32 draws);
     // The GPU-driven alpha tested shadow pass (fsgpudrivenshadowalpha.cpp): the non-rigged alpha tested casters of
     // a shadow pass type that the multi-draw path can take wait for fsGDDShadowAlphaFlush, the rest are drawn here
@@ -231,6 +233,11 @@ public:
     void fsParallelShadowCullBegin(bool have_union_cull);
     bool fsParallelShadowCullDefer(S32 cascade, LLCamera& shadow_cam, F32 min_texel_size);
     void fsParallelShadowCullFlush();
+    // ...and a projector's shadow camera, in place of updateCull's region loop. False when the serial loop should run.
+    bool fsParallelSpotShadowCull(LLCamera& camera, LLCullResult& result, bool avatars_only);
+    // FSPerfSpotShadowSplit: whether a shadow pass leaves partition i out of its cull (mFSShadowParts)
+    bool fsShadowPassSkipsPartition(U32 i) const;
+    // FSPerfParallelMainCull (fsparallelcull.cpp): updateCull's region and partition walks on worker
     // threads, their side effects committed afterwards in the serial order. False when the serial loop should run.
     bool fsParallelMainCull(LLCamera& camera, LLCullResult& result, bool hud_attachments, bool avatars_only);
 
@@ -428,6 +435,17 @@ public:
         U32                 mTex = 0;
         U32                 mFrame = 0;
         bool                mValid = false;
+        // FSPerfSpotShadowCache: what the last render of this slot saw
+        bool                mStaticOnly = false;            // only static casters (fsSpotShadowRecord)
+        bool                mDirty = false;                 // static geometry in its frustum changed since
+        bool                mStaticDirty = false;           // ...not counting moving objects (FSPerfSpotShadowSplit)
+        F32                 mRenderTime = 0.f;
+        glm::mat4           mClip;                          // proj * view it was rendered with
+        glm::vec3           mClipMin = glm::vec3(0.f);      // agent space box around that frustum
+        glm::vec3           mClipMax = glm::vec3(0.f);
+        glm::vec3           mClipCenter = glm::vec3(0.f);   // ...and the sphere around that box
+        F32                 mClipRadius = 0.f;
+        std::vector<std::pair<LLPointer<LLViewerTexture>, S32>> mMaskTextures; // alpha tested textures, discard
         // FSPerfSpotShadowSplit: the static casters' depth kept in mFSSpotStatic
         bool                mStaticCached = false;          // mFSSpotStatic holds this slot's static depth
         U32                 mStaticTex = 0;                 // the slot's depth texture it was copied from
@@ -435,7 +453,31 @@ public:
         F32                 mSplitRetryTime = 0.f;          // static part wasn't cacheable: render whole until then
         U32                 mDynamicFrame = 0;              // mShadowFrame its casters were last drawn (FSRenderProjectorShadowAvatarInterval)
     } mSpotShadowState[FS_MAX_SPOT_SHADOWS];
+    // FSPerfSpotShadowCache (pipeline.cpp): a projector's shadow is kept, not re-rendered, while nothing it
+    // could show changed: the light, static geometry in its frustum, its alpha masks, and no avatar or
+    // moving object inside it
+    bool                    mFSSpotCacheInUse = false;
+    struct FSDynamicShadowBounds
+    {
+        LLVector4a mCenter;
+        LLVector4a mHalfSize;
+        F32 mRadius;
+    };
+    std::vector<FSDynamicShadowBounds> mFSDynamicBounds;     // avatars and moving objects
+    U32                     mFSDynamicBoundsFrame = 0;
+    std::vector<LLVector4a> mFSMovedBounds;                 // agent space extents (min, max) moved since the last fsSpotCacheBeginFrame
+    bool                    mFSMovedAll = false;            // ...too many to keep
+    std::vector<LLVector4a> mFSMovedStaticBounds;           // of those, drawables outside spatial bridges
+    bool                    mFSMovedStaticAll = false;      // ...too many of those to keep
+    std::vector<LLViewerTexture*> mFSSpotRecordTextures;    // scratch of fsSpotShadowRecord
+    void                    fsSpotCacheBeginFrame();
+    void                    fsSpotCacheNoteMoved(LLDrawable* drawable); // updateMovedList, before and after its move
+    void                    fsSpotCacheForget(U32 slot);    // the slot's light is gone: drop what its last render kept
+    void                    fsSpotCacheForgetAll();
+    bool                    fsSpotShadowStill(U32 slot, LLCamera& shadow_cam);
+    void                    fsSpotShadowRecord(U32 slot, LLCullResult& result, const glm::mat4& clip);
     bool                    fsSpotMasksUnchanged(const SpotShadowState& state) const;
+    const std::vector<FSDynamicShadowBounds>& fsShadowDynamicBounds();           // collected once a frame
     // FSPerfSpotShadowSplit (pipeline.cpp): a projector with avatars or moving objects in view keeps its
     // static casters' depth and only culls and draws the dynamic ones over a copy of it each frame
     enum EFSShadowPartitions { FS_SHADOW_PARTS_ALL = 0, FS_SHADOW_PARTS_STATIC, FS_SHADOW_PARTS_DYNAMIC };
@@ -444,6 +486,26 @@ public:
     bool                    fsRenderSpotShadowSplit(U32 slot, LLDrawable* light, const glm::mat4& view, const glm::mat4& proj,
                                                     LLCamera& shadow_cam, LLCullResult& result, bool light_unchanged);
     void                    fsReleaseSpotStatic(U32 slot);
+    void                    fsUpdateShadowStaticMatrices();
+    // FSPerfProjectorShadowAvatarCull (pipeline.cpp): while a projector's casters are drawn, other avatars too small
+    // in its map to show, or whose shadow can't fall on anything in view, are left out (fsShadowSkipsAvatar)
+    struct FSSpotAvatarPass
+    {
+        const LLDrawable*   mLight = nullptr;               // the projector being drawn, nullptr outside its passes
+        LLVector3           mEye;                           // its shadow camera's eye
+        F32                 mFar = 0.f;                     // ...and far clip
+        F32                 mTexelScale = 0.f;              // map texels across per metre at one metre from the eye, halved
+        bool                mViewTest = false;              // the reach into the view is tested (no mirror in use)
+        LLCamera            mView;                          // the main view, without a user clip plane
+        std::vector<std::pair<const LLVOAvatar*, bool>> mDecided; // avatars decided this pass, true: left out
+    };
+    FSSpotAvatarPass        mFSSpotAvatarPass;
+    void                    fsBeginSpotAvatarPass(LLDrawable* light, LLCamera& shadow_cam, const glm::mat4& proj, U32 height);
+    void                    fsEndSpotAvatarPass();
+    bool                    fsSpotPassSkipsAvatar(const LLVOAvatar* avatar); // in a pass begun above
+    // FSRenderProjectorShadowAvatarInterval: a projector whose static part is kept redraws its moving casters only
+    // every N frames, staggered between projectors, unless an avatar near the camera is large in its map
+    bool                    fsSpotDynamicHeld(U32 slot, LLCamera& shadow_cam, const glm::mat4& proj);
 
     // Projector shadow slots past the first two. Slots 0 and 1 keep the stock path
     // (shadow maps 4 and 5, sampled in the sun light pass); the others live here and are sampled
@@ -453,6 +515,8 @@ public:
     glm::mat4               mFSSpotShadowProjection[FS_MAX_SPOT_SHADOWS];
     U32                     fsSpotShadowCount() const;                      // shadowed projectors wanted, 2 to FS_MAX_SPOT_SHADOWS
     void                    fsUpdateSpotShadowSlots(F32 fade_amt, U32 count);
+    bool                    mFSSpotHeld[FS_MAX_SPOT_SHADOWS] = {};          // the slot's light is out of view: its map isn't drawn or sampled
+    F32                     mFSSpotIdle[FS_MAX_SPOT_SHADOWS] = {};          // how close it is to giving up its map (FSShadowStable::updateSlots)
     void                    fsRenderExtraSpotShadows(LLCamera& camera, const glm::mat4& saved_view, const glm::mat4& saved_proj, const glm::mat4& inv_view);
     bool                    fsEnsureExtraSpotShadowTarget(U32 slot);
     void                    fsBeginExtraSpotShadows(LLGLSLShader& shader);  // after binding a projector program

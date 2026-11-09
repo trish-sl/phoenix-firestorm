@@ -73,6 +73,57 @@ bool LLPipeline::isBeyondAvatarShadowDistance(const LLVOAvatar* avatar)
 //static
 bool LLPipeline::fsShadowSkipsAvatar(const LLVOAvatar* avatar)
 {
+    // shadow ground the light doesn't light, yet every avatar in the cone (it reaches half as far again) was culled,
+    // sorted and skinned into the map. FSRenderProjectorShadowAvatarDistance limits it further, as
+    // FSRenderLocalLightShadowAvatarDistance does for the local light maps.
+    if (sShadowRender && avatar && !avatar->isSelf() && RenderSpotLight && !gCubeSnapshot)
+    {
+        const LLVOVolume* spot = RenderSpotLight->getVOVolume();
+        if (spot)
+        {
+            static LLCachedControl<F32> projector_avatar_distance(gSavedSettings, "FSRenderProjectorShadowAvatarDistance", 0.f);
+            // The reach test by the avatar's bounds (attachments included), at least 2 m, so large avatars keep their shadow.
+            const LLVector3 light_pos = RenderSpotLight->getPositionAgent();
+            LLVector3 avatar_center = avatar->getPositionAgent();
+            F32 avatar_radius = 2.f;
+            const LLVector4a* ext = avatar->mDrawable.notNull() ? avatar->mDrawable->getSpatialExtents() : nullptr;
+            if (ext)
+            {
+                LLVector4a center;
+                LLVector4a half;
+                center.setAdd(ext[0], ext[1]);
+                center.mul(0.5f);
+                half.setSub(ext[1], ext[0]);
+                half.mul(0.5f);
+                const F32 radius = half.getLength3().getF32();
+                if (llfinite(radius) && llfinite(center.getF32ptr()[0]) && llfinite(center.getF32ptr()[1]) &&
+                    llfinite(center.getF32ptr()[2]))
+                {
+                    avatar_center.set(center.getF32ptr());
+                    avatar_radius = llmax(avatar_radius, radius);
+                }
+            }
+            const F32 reach = spot->getLightRadius() + avatar_radius;
+            if (dist_vec_squared(avatar_center, light_pos) > reach * reach)
+            {
+                return true;
+            }
+            LLVector3 fs_point_center; // a local light's shadow face sets RenderSpotLight too; it has its own setting
+            if (projector_avatar_distance > 0.f && !gFSPointLightShadows.renderingLight(fs_point_center))
+            {
+                const F32 limit = projector_avatar_distance;
+                if (dist_vec_squared(avatar->getPositionAgent(), light_pos) > limit * limit)
+                {
+                    return true;
+                }
+            }
+            // FSPerfProjectorShadowAvatarCull: too small in the projector's map, or its shadow can't reach the view
+            if (gPipeline.mFSSpotAvatarPass.mLight == RenderSpotLight && gPipeline.fsSpotPassSkipsAvatar(avatar))
+            {
+                return true;
+            }
+        }
+    }
     if (!sShadowRender || gCubeSnapshot || !avatar || gPipeline.mFSSunShadowCascade < 0 || avatar->isSelf())
     {
         return false;

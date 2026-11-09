@@ -41,11 +41,14 @@
 #include <vector>
 
 // FSPerfShadowStaticCache: report static geometry changes (agent space extents) to the
+// far sun cascade cache and the projector shadow cache (FSPerfSpotShadowCache). Bridged partitions
+// are skipped: their batches are always drawn as dynamic.
 // no_depth_change: a rebuild that moved no vertex (FSPerfShadowStaticCacheStable, see fs_group_moves_vertices)
 // who, kind: what changed, for FSPerfShadowBatchStats and FSPerfShadowStaticCacheDemote (fsshadowcacheoffenders.h)
 void fs_note_static_shadow_change(LLSpatialGroup* group, const LLVector4a* extents, bool no_depth_change,
                                   bool lod_only, const LLDrawable* who, FSShadowCacheOffenders::EKind kind)
 {
+    if ((!gPipeline.mFSShadowCacheInUse && !gPipeline.mFSSpotCacheInUse) || !group || !extents)
     {
         return;
     }

@@ -23,6 +23,9 @@
 #include "fsrender/shadows/fspointlightshadows.h"
 #include "fsrender/core/fsdrawutil.h" // render-architecture: fsDrawScreenTriangle
 #include "fsrender/lighting/fsclusteredlights.h"
+    const auto& bounds = gPipeline.fsShadowDynamicBounds();
+        lo.setSub(bound.mCenter, bound.mHalfSize);
+        hi.setAdd(bound.mCenter, bound.mHalfSize);
     LLGLDepthTest depth(GL_FALSE, GL_FALSE);
     LLGLDisable blend(GL_BLEND);
     fsDrawScreenTriangle(screen_tri);

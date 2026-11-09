@@ -29,6 +29,7 @@
 
 #include "fsrender/core/pipeline_internal.h"
 #include "fsrender/shadows/pipeline_shadows_internal.h"
+#include "fsrender/shadows/fsshadowstable.h"
 
 
 LLRenderTarget* LLPipeline::getSunShadowTarget(U32 i)
@@ -61,13 +62,33 @@ U32 LLPipeline::fsSpotShadowCount() const
     return (U32)llclamp((S32)spot_shadow_count, 2, (S32)FS_MAX_SPOT_SHADOWS);
 }
 
+// Hands out the slots, for any count (FSShadowStable::updateSlots): a slot keeps its light while that is still one
+// of the wanted lights (mTargetShadowSpotLight, ranked by setupSpotLight) or out of view, and fades its shadow in;
+// otherwise it fades the shadow out and, once gone, takes the best ranked wanted light that no other slot holds.
 void LLPipeline::fsUpdateSpotShadowSlots(F32 fade_amt, U32 count)
 {
+    // exactly the lighting pass's test (fsLocalLightVolumes): a light between the two would fade
+    auto in_view = [](const LLPointer<LLDrawable>& light)
     {
+        const LLVOVolume* volume = light->getVOVolume();
+        if (!volume || !volume->isLightSpotlight())
         {
+            return true; // no projector any more: let it go
         }
+        LLVector4a center, size;
+        center.load3(light->getPositionAgent().mV);
+        size.splat(volume->getLightRadius() * 1.5f);
+        return LLViewerCamera::getInstance()->AABBInFrustumNoFarClip(center, size) != 0;
+    };
     count = llmin(count, FS_MAX_SPOT_SHADOWS);
+    FSShadowStable::updateSlots(mShadowSpotLight, mSpotLightFade, mFSSpotHeld, mFSSpotIdle, mTargetShadowSpotLight,
+                                (S32)count, fade_amt, in_view);
+    for (U32 i = 0; i < count; ++i)
+    {
+        if (mFSSpotHeld[i])
+        {   // drawn from scratch when the light comes back: what moved meanwhile isn't noted
             mSpotShadowState[i].mValid = false;
+            fsSpotCacheForget(i);
         }
     }
 }
@@ -170,6 +191,10 @@ void LLPipeline::fsRenderExtraSpotShadows(LLCamera& camera, const glm::mat4& sav
         {
             fsSpotCacheForget(i);
             continue;
+        }
+        if (mFSSpotHeld[i])
+        {
+            continue; // out of view
         }
 
         LLVOVolume* volume = mShadowSpotLight[i]->getVOVolume();
@@ -513,6 +538,7 @@ void LLPipeline::fsSpotCacheNoteMoved(LLDrawable* drawable)
         return;
     }
     // FSPerfSpotShadowSplit: each list has its own cap, so a flood of moving objects (bridges) doesn't
+    // mark the static parts dirty as if static geometry had moved everywhere
     if (!mFSMovedAll)
     {
         if (mFSMovedBounds.size() >= 8192)
@@ -735,6 +761,15 @@ namespace
         if (!part || part->isBridge() ||
             (part->mPartitionType != LLViewerRegion::PARTITION_VOLUME && part->mPartitionType != LLViewerRegion::PARTITION_TERRAIN))
         {
+            if (sFSStaticPartRecord && part && part->isBridge())
+            {
+                ++sFSStaticRejects[FS_SR_BRIDGE];
+            }
+            else if (sFSStaticPartRecord)
+            {
+                ++sFSStaticRejects[FS_SR_PARTITION];
+                sFSStaticRejectPartition = part ? part->mPartitionType : U32_MAX;
+            }
             return;
         }
     }
@@ -743,6 +778,12 @@ namespace
     std::vector<LLViewerTexture*>& textures = mFSSpotRecordTextures; // reused, no allocation per call
     textures.clear();
     // Alpha blended batches are only drawn into a light's map with RenderAlphaBlendShadows or as coloured
+    // projector casters; otherwise they can't change it, and an animated one rejected the map for nothing
+    static LLCachedControl<bool> fs_alpha_blend_shadows(gSavedSettings, "RenderAlphaBlendShadows", false);
+    static LLCachedControl<bool> fs_colored_projectors(gSavedSettings, "FSRenderColoredShadowsProjectors", false);
+    const bool fs_alpha_blend_drawn = fs_alpha_blend_shadows || fs_colored_projectors;
+    for (U32 type = 0; type < LLRenderPass::NUM_RENDER_TYPES; ++type)
+    {
         if (type == LLRenderPass::PASS_ALPHA && !fs_alpha_blend_drawn)
         {
             continue;
@@ -757,6 +798,19 @@ namespace
             }
             if (!fsIsStaticShadowBatch(params))
             {
+                sFSStaticRejects[!params->mModelMatrix ? FS_SR_NO_MATRIX :
+                                 (params->mAvatar.notNull() || params->mSkinInfo.notNull()) ? FS_SR_AVATAR : FS_SR_OTHER_MATRIX] +=
+                    sFSStaticPartRecord ? 1 : 0;
+                return;
+            }
+            if (alpha_tested)
+            {
+                // an animated texture: LLViewerTextureAnim rewrites the face's texture matrix every
+                // frame without a rebuild, and the shadow mask draw applies it
+                // A split projector's static part is kept anyway: it is redrawn within FS_SPOT_CACHE_MAX_AGE (a second),
+                // so such a caster's shadow moves about once a second instead of every frame, which a flickering flame or
+                // a scrolling sign never shows. Rejected, one of them anywhere in the cone made the projector cull, sort
+                // and draw its whole frustum every frame (two projectors over a crowded place: 40 ms a frame on the main
                 {
                     return;
                 }
@@ -840,12 +894,42 @@ void fs_log_spot_shadow_stats()
         return;
     }
     if (s.mStill + s.mKept + s.mStaticDrawn + s.mWhole + s.mSkipped + s.mHeld) // FSRenderProjectorShadowAvatarInterval
+    {
+        const F64 frames = (F64)llmax(s.mFrames, 1U);
+        LL_INFOS("FSShadows") << llformat("Projector shadows over %u frames, per frame: kept whole %.2f, static part kept %.2f, "
+                                          "static part drawn %.2f, drawn whole %.2f (with a coloured map %.2f), skipped %.2f; "
+                                          "dynamic passes that drew something %.2f; ms per frame: dynamic passes %.2f, "
+                                          "static parts and whole renders %.2f; drawn whole as the light moved %.2f",
+                                          s.mFrames, s.mStill / frames, s.mKept / frames, s.mStaticDrawn / frames,
+                                          s.mWhole / frames, s.mColored / frames, s.mSkipped / frames, s.mDynamic / frames,
+                                          s.mDynamicMs / frames, s.mStaticMs / frames, s.mLightMoved / frames)
+                              << LL_ENDL;
+        // FSRenderProjectorShadowAvatarInterval and FSPerfProjectorShadowAvatarCull
+        LL_INFOS("FSShadows") << llformat("Projector moving casters over the same frames, per frame: dynamic passes held %.2f, "
+                                          "drawn when due to be held for an avatar near the camera %.2f; avatars tested %.2f, "
+                                          "left out as too small in the map %.2f, left out as their shadow can't reach the "
+                                          "view %.2f",
+                                          s.mHeld / frames, s.mNearForced / frames, s.mAvatarsTested / frames,
+                                          s.mAvatarsSmall / frames, s.mAvatarsUnseen / frames)
+                              << LL_ENDL;
+        // FSPerfSpotShadowSplit: what kept a projector's static part from being kept
+        LL_INFOS("FSShadows") << llformat("Projector static parts checked over the same frames: keepable %u; not keepable because of: "
+                                          "a bridge %u, a partition %u (last type %u), a batch without a model matrix %u, an avatar batch %u, "
+                                          "another model matrix %u, a degenerate projection %u; kept with animated textures in them "
+                                          "(their shadow refreshed about once a second): alpha masked %u, alpha blended %u",
+                                          sFSStaticAccepted, sFSStaticRejects[FS_SR_BRIDGE], sFSStaticRejects[FS_SR_PARTITION],
+                                          sFSStaticRejectPartition, sFSStaticRejects[FS_SR_NO_MATRIX], sFSStaticRejects[FS_SR_AVATAR],
+                                          sFSStaticRejects[FS_SR_OTHER_MATRIX], sFSStaticRejects[FS_SR_DEGENERATE],
+                                          sFSStaticRejects[FS_SR_TEX_ANIM], sFSStaticRejects[FS_SR_TEX_ANIM_BLEND])
+                              << LL_ENDL;
     }
     for (U32& count : sFSStaticRejects)
     {
         count = 0;
     }
     sFSStaticAccepted = 0;
+    s.mFrames = s.mSkipped = s.mStill = s.mKept = s.mStaticDrawn = s.mWhole = s.mColored = s.mDynamic = 0;
+    s.mLightMoved = 0;
     s.mHeld = s.mNearForced = s.mAvatarsTested = s.mAvatarsSmall = s.mAvatarsUnseen = 0;
     s.mDynamicMs = s.mStaticMs = 0.0;
     s.mLogTimer.reset();
@@ -891,6 +975,7 @@ bool LLPipeline::fsRenderSpotShadowSplit(U32 slot, LLDrawable* light, const glm:
     LL_PROFILE_ZONE_SCOPED_CATEGORY_PIPELINE;
 
     // mStaticDirty: a moving object in the cone is the dynamic pass's, it doesn't spoil the static part
+    const bool kept = light_unchanged && state.mStaticCached && state.mStaticOnly && !state.mStaticDirty &&
                       state.mStaticTex == target.getDepth() && cache.getDepth() &&
                       cache.getWidth() == width && cache.getHeight() == height &&
                       gFrameTimeSeconds >= state.mRenderTime &&
@@ -965,6 +1050,8 @@ bool LLPipeline::fsRenderSpotShadowSplit(U32 slot, LLDrawable* light, const glm:
     state.mDynamicFrame = mShadowFrame; // FSRenderProjectorShadowAvatarInterval
     state.mHasDynamic = result.getVisibleGroupsSize() || result.getVisibleBridgeSize() || result.getVisibleListSize();
     // fs_log_spot_shadow_stats
+    sFSSpotStats.mDynamicMs += fs_stat_timer.getElapsedTimeF64() * 1000.0;
+    sFSSpotStats.mDynamic += state.mHasDynamic ? 1 : 0;
 
     RenderSpotLight = nullptr;
     target.flush();

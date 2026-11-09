@@ -1668,6 +1668,36 @@ void LLPipeline::fsShadowProjectors(FSSunShadowFrame& f)
             // should never happen
             llassert(mTargetShadowSpotLight[0] != mTargetShadowSpotLight[1] || mTargetShadowSpotLight[0].isNull());
 
+            // <FS:Trish> A slot assignment that handles any count, and keeps the map of a light out of view
+            ////update shadow targets
+            //for (U32 i = 0; i < 2; i++)
+            //{ //for each current shadow
+            //    LLViewerCamera::sCurCameraID = (LLViewerCamera::eCameraID)(LLViewerCamera::CAMERA_SPOT_SHADOW0 + i);
+            //
+            //    if (mShadowSpotLight[i].notNull() &&
+            //        (mShadowSpotLight[i] == mTargetShadowSpotLight[0] ||
+            //            mShadowSpotLight[i] == mTargetShadowSpotLight[1]))
+            //    { //keep this spotlight
+            //        mSpotLightFade[i] = llmin(mSpotLightFade[i] + fade_amt, 1.f);
+            //    }
+            //    else
+            //    { //fade out this light
+            //        mSpotLightFade[i] = llmax(mSpotLightFade[i] - fade_amt, 0.f);
+            //
+            //        if (mSpotLightFade[i] == 0.f || mShadowSpotLight[i].isNull())
+            //        { //faded out, grab one of the pending spots (whichever one isn't already taken)
+            //            if (mTargetShadowSpotLight[0] != mShadowSpotLight[(i + 1) % 2])
+            //            {
+            //                mShadowSpotLight[i] = mTargetShadowSpotLight[0];
+            //            }
+            //            else
+            //            {
+            //                mShadowSpotLight[i] = mTargetShadowSpotLight[1];
+            //            }
+            //        }
+            //    }
+            //}
+            fsUpdateSpotShadowSlots(fade_amt, fsSpotShadowCount());
             // </FS:Trish>
         }
 
@@ -1685,6 +1715,7 @@ void LLPipeline::fsShadowProjectors(FSSunShadowFrame& f)
                 fsSpotCacheForget(i); // <FS:Trish/>
                 continue;
             }
+            if (mFSSpotHeld[i]) { continue; } // <FS:Trish/> its light is out of view
 
             LLVOVolume* volume = mShadowSpotLight[i]->getVOVolume();
 

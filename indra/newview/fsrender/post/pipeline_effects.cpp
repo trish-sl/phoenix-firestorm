@@ -497,6 +497,7 @@ void LLPipeline::renderSpotVolumetrics()
     for (U32 slot = 0; slot < shadow_slots; slot++)
     {
         LLDrawable* drawable = mShadowSpotLight[slot];
+        if (usable(drawable) && mSpotShadow[slot].isComplete() && !mFSSpotHeld[slot])
         {
             lights.push_back({ drawable, dist_vec(eye, drawable->getPositionAgent()), (S32)slot, 0.f });
         }

@@ -490,6 +490,8 @@ bool LLPipeline::fsRenderShadowOpaqueBatches(const U32* types, U32 type_count)
 // they take the same depth only program. Double sided materials go in a second list drawn without
 // face culling. FSPerfShadowStaticCacheGLTF: in a cached far cascade the static ones are drawn with the
 // cache's static casters (mFSShadowCasterFilter FS_SHADOW_STATIC) and left out of the dynamic draw.
+bool LLPipeline::fsRenderShadowGLTFOpaque()
+{
     LL_PROFILE_ZONE_SCOPED_CATEGORY_PIPELINE;
     static LLCachedControl<bool> merged_batches(gSavedSettings, "FSPerfShadowMergedBatches", false);
     const bool gpu_driven = fsGDDShadowEnabled(false);

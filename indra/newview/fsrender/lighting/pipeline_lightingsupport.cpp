@@ -276,6 +276,9 @@ void LLPipeline::setupSpotLight(LLGLSLShader& shader, LLDrawable* drawablep, boo
     const U32 fs_spot_count = fsSpotShadowCount();
     for (U32 i = 0; i < fs_spot_count; i++)
     {
+        //if (mShadowSpotLight[i] == drawablep)
+        if (mShadowSpotLight[i] == drawablep && !mFSSpotHeld[i])
+    // </FS:Trish>
         {
             s_idx = i;
         }
