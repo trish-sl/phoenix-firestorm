@@ -31,6 +31,7 @@
 #include "fsdiskthread.h" // <FS:Trish/> FSPerfDiskThread
 #include <mutex> // <FS:Trish/> FSPerfDiskThread: writeDebugInfo
 #include "llkeyframemotion.h" // <FS:Trish/> FSPerfDiskThread
+#include "llvolume.h" // <FS:Trish/> FSPerfBackgroundVolumeFree
 #include "fsgputimers.h" // <FS:Trish/> FSRenderGPUTimings
 #include "fsrender/debug/fssettingstuner.h" // <FS:Trish/> Suggest settings
 #include "fsrender/budget/fslighterwhilemoving.h" // <FS:Trish/> FSRenderMovingRebuildBudget
@@ -2853,6 +2854,13 @@ bool LLAppViewer::initThreads()
         LLError::setFSAsyncFileLog(enabled); // and log file lines below warnings from a writer thread
     };
     apply_disk_thread(gSavedSettings.getBOOL("FSPerfDiskThread"));
+    // FSPerfBackgroundVolumeFree: free object geometry on a worker
+    LLVolume::sFSBackgroundFree = gSavedSettings.getBOOL("FSPerfBackgroundVolumeFree");
+    gSavedSettings.getControl("FSPerfBackgroundVolumeFree")->getSignal()->connect(
+        [](LLControlVariable*, const LLSD& new_val, const LLSD&)
+        {
+            LLVolume::sFSBackgroundFree = new_val.asBoolean();
+        });
     gSavedSettings.getControl("FSPerfDiskThread")->getSignal()->connect(
         [apply_disk_thread](LLControlVariable*, const LLSD& new_val, const LLSD&)
         {
