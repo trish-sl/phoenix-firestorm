@@ -148,6 +148,12 @@ namespace
                 mOpen = true;
                 ++mGeneration;
             }
+            // Only as many workers as there are tasks beyond the one the main thread takes
+            const U32 wake = llmin((U32)mThreads.size(), count - 1);
+            for (U32 i = 0; i < wake; ++i)
+            {
+                mWake.notify_one();
+            }
 
             work();
 

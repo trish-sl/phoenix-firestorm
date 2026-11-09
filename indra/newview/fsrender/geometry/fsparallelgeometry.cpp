@@ -116,6 +116,14 @@ namespace
                 std::lock_guard<std::mutex> lock(mMutex);
                 ++mGeneration;
             }
+            // Only as many workers as there are chunks beyond the one the main thread takes: this
+            // runs once per rebuilt group, and waking all of them for a few chunks cost more than
+            // the chunks. One not woken sees the run closed when it next wakes.
+            const U32 wake = llmin(mWorkerCount, count > 0 ? count - 1 : 0U);
+            for (U32 i = 0; i < wake; ++i)
+            {
+                mCV.notify_one();
+            }
 
             work();
 
