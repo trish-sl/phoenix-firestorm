@@ -572,6 +572,10 @@ bool LLDrawPoolAlpha::fsSkipEmptyPreWaterPool()
 FSAlphaNeedsGlow::FSAlphaNeedsGlow(const bool& write_depth) : mFSWriteDepth(write_depth)
 {
     // FSPerfAlphaGlowSkip: a draw whose faces all have no glow adds nothing in the glow
+    // pass (it adds glow times coverage to alpha), so it is left out of it. Not when that pass
+    // writes depth (non-rigged, depth writing alpha passes): there the legacy glow shader writes
+    // depth for fragments the alpha draw discarded, and that stays as it is.
+    static LLCachedControl<bool> glow_skip_setting(gSavedSettings, "FSPerfAlphaGlowSkip", false);
     glow_skip = glow_skip_setting;
 }
 

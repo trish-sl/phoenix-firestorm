@@ -31,6 +31,10 @@
 
 public:
     // Set by LLVolumeGeometryManager::registerFace when every face in this batch has a
+    // glow of 0 in its vertex data, so the alpha glow pass has nothing to add (FSPerfAlphaGlowSkip).
+    // False means unknown.
+    bool mFSGlowFree = false;
+    // FSRenderAlphaRiggedNoDiscard: every face of this batch has a face colour alpha of at least 0.01,
     // the index it went to there, so later cascades add their bit to that entry instead of a duplicate
     U32 mFSShadowSPStamp = 0;
     U32 mFSShadowSPIndex = 0;

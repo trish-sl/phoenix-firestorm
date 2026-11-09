@@ -302,6 +302,7 @@ void LLDrawPoolAlpha::forwardRender(bool rigged, EWBOITPhase wboit_phase)
     LLGLDepthTest depth(GL_TRUE, write_depth ? GL_TRUE : GL_FALSE);
     }
     // </FS:Trish>
+    mFSWriteDepth = write_depth; // <FS:Trish/>
 
     mColorSFactor = LLRender::BF_SOURCE_ALPHA;           // } regular alpha blend
     mColorDFactor = LLRender::BF_ONE_MINUS_SOURCE_ALPHA; // }
@@ -672,6 +673,7 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
     bool light_enabled = true;
 
     const FSAlphaNeedsGlow needs_glow(mFSWriteDepth); // <FS:Trish/> FSPerfAlphaGlowSkip (fsdrawpoolalpha.cpp)
+
     const LLVOAvatar* lastAvatar = nullptr;
     U64 lastMeshId = 0;
     const LLGLSLShader* lastAvatarShader = nullptr;
@@ -812,6 +814,8 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                     if (wboit_phase == WBOIT_RESIDUAL && accumulated)
                     {
                         if (!depth_only && getType() != LLDrawPool::POOL_ALPHA_PRE_WATER &&
+                            params.mVertexBuffer->hasDataType(LLVertexBuffer::TYPE_EMISSIVE) &&
+                            needs_glow(params))
                         {
                             if (params.mAvatar != nullptr)
                             {
@@ -1015,13 +1019,15 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                 }
 
                 // If this alpha mesh has glow, then draw it a second time to add the destination-alpha (=glow).  Interleaving these state-changing calls is expensive, but glow must be drawn Z-sorted with alpha.
-                if (getType() != LLDrawPool::POOL_ALPHA_PRE_WATER &&
-                    params.mVertexBuffer->hasDataType(LLVertexBuffer::TYPE_EMISSIVE))
                 // <FS:Trish> WBOIT: no glow while accumulating, the residual phase adds it
                 //if (getType() != LLDrawPool::POOL_ALPHA_PRE_WATER &&
                 // </FS:Trish>
                     // <FS:Trish> Two-pass rigged alpha: a split draw's glow goes with its fringe pass
                     (mHairPass == HAIR_OFF || hair_split == (mHairPass == HAIR_FRINGE)) &&
+                    // </FS:Trish>
+                    // <FS:Trish> FSPerfAlphaGlowSkip
+                    //params.mVertexBuffer->hasDataType(LLVertexBuffer::TYPE_EMISSIVE))
+                    params.mVertexBuffer->hasDataType(LLVertexBuffer::TYPE_EMISSIVE) && needs_glow(params))
                     // </FS:Trish>
                 {
                     if (params.mAvatar != nullptr)
