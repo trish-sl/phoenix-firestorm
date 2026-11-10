@@ -93,6 +93,7 @@
 #include "fsparcelderender.h" // <FS:Trish/> Parcel derender
 #include "fsrender/avatars/fsparallelavatar.h" // <FS:Trish/> FSPerfParallelAvatarUpdate
 #include "fsrender/avatars/fsanimationlod.h" // <FS:Trish/> FSPerfAnimationLOD
+#include "fsblocktimer.h" // <FS:Trish/> FSPerfProfileLogInterval
 #include "fsfloaterimport.h"
 #include "fscommon.h"
 #include "llfloaterreg.h"
@@ -1246,6 +1247,15 @@ void LLViewerObjectList::updateApparentAngles(LLAgent &agent)
     LLVOAvatar::cullAvatarsByPixelArea();
 }
 
+// <FS:Trish> FSPerfProfileLogInterval: the parts of Update Objectlist. The avatar poses are only
+// separate from the avatar idle updates with FSPerfParallelAvatarUpdate on; off, they are part of it.
+static LLTrace::BlockTimerStatHandle FTM_FS_OBJ_IDLE_AVATARS("FS Objects Idle Avatars");
+static LLTrace::BlockTimerStatHandle FTM_FS_OBJ_IDLE_OTHER("FS Objects Idle Other");
+static LLTrace::BlockTimerStatHandle FTM_FS_OBJ_AVATAR_POSES("FS Objects Avatar Poses");
+static LLTrace::BlockTimerStatHandle FTM_FS_OBJ_FLEXI_TEXANIM("FS Objects Flexi and Texture Anim");
+static LLTrace::BlockTimerStatHandle FTM_FS_OBJ_COSTS_STATS("FS Objects Costs and Stats");
+// </FS:Trish>
+
 void LLViewerObjectList::update(LLAgent &agent)
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_NETWORK;
@@ -1370,14 +1380,36 @@ void LLViewerObjectList::update(LLAgent &agent)
     }
     else
     {
-        for (std::vector<LLViewerObject*>::iterator idle_iter = idle_list.begin();
-            idle_iter != idle_end; idle_iter++)
         FSParallelAvatar::beginIdle(); // <FS:Trish/> FSPerfParallelAvatarUpdate
+        // <FS:Trish> FSPerfProfileLogInterval: one timer per run of avatars or other objects, not
+        // one per object, in the same order as before
+        //for (std::vector<LLViewerObject*>::iterator idle_iter = idle_list.begin();
+        //    idle_iter != idle_end; idle_iter++)
+        //{
+        //    objectp = *idle_iter;
+        //    llassert(objectp->isActive());
+        //        objectp->idleUpdate(agent, frame_time);
+        //}
+        std::vector<LLViewerObject*>::iterator idle_iter = idle_list.begin();
+        while (idle_iter != idle_end)
         {
-            objectp = *idle_iter;
-            llassert(objectp->isActive());
+            const bool avatar_run = (*idle_iter)->isAvatar();
+            FS_RECORD_BLOCK_TIME(avatar_run ? FTM_FS_OBJ_IDLE_AVATARS : FTM_FS_OBJ_IDLE_OTHER);
+            for (; idle_iter != idle_end && (*idle_iter)->isAvatar() == avatar_run; ++idle_iter)
+            {
+                objectp = *idle_iter;
+                llassert(objectp->isActive());
                 objectp->idleUpdate(agent, frame_time);
+            }
         }
+        // </FS:Trish>
+        // <FS:Trish> FSPerfParallelAvatarUpdate: evaluate the queued avatar poses
+        {
+            FS_RECORD_BLOCK_TIME(FTM_FS_OBJ_AVATAR_POSES); // FSPerfProfileLogInterval
+            FSParallelAvatar::endIdle();
+        }
+        FS_RECORD_BLOCK_TIME(FTM_FS_OBJ_FLEXI_TEXANIM); // FSPerfProfileLogInterval
+        // </FS:Trish>
 
         //update flexible objects
         LLVolumeImplFlexible::updateClass();
@@ -1391,6 +1423,7 @@ void LLViewerObjectList::update(LLAgent &agent)
 
 
 
+    FS_RECORD_BLOCK_TIME(FTM_FS_OBJ_COSTS_STATS); // <FS:Trish/> FSPerfProfileLogInterval
     fetchObjectCosts();
     fetchPhysicsFlags();
 

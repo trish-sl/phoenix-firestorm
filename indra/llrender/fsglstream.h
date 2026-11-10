@@ -135,6 +135,10 @@ namespace FSGLStream
     // default; the stats line counts them). Main thread.
     void setFilter(bool filter);
 
+    // FSRenderThreadCallStats: count the recorded calls per entry point and per GPU zone for the
+    // stats lines (off by default: a few ns on every recorded call). Main thread.
+    void setCallStats(bool on);
+
     // FSPerfRenderThreadKeepVAOState: keep what is known of the vertex arrays' element buffers over a
     // DirectScope instead of learning it again with a synchronous draw from each (off by default). Main thread.
     void setKeepVAOState(bool on);
@@ -165,7 +169,9 @@ namespace FSGLStream
         F64 mRenderBusyMs = 0.0;    // render thread replaying
         F64 mRenderIdleMs = 0.0;    // render thread waiting for work
         std::string mTopSyncs;      // "glGetError x12, ..." most frequent synchronous calls
+        std::string mTopCalls;      // "glUniformMatrix4fv 812 (50 KB), ..." most recorded calls, per frame (FSRenderThreadCallStats)
         std::string mTopSkips;      // "glBindTexture 340, ..." calls dropped as redundant, per frame
+        std::string mTopZones;      // "shadow simple 4100 (draws 900, texture binds 20), ..." calls per GPU zone, per frame (FSRenderThreadCallStats)
         U64 mSkippedCalls = 0;      // calls dropped as redundant (they would set state to what it is)
 
         // GL objects made minus deleted through the proxies since they were installed (any thread),

@@ -34,6 +34,7 @@
 #include "llgl.h"
 #include "llglheaders.h"
 #include "llprofiler.h"
+#include "fsblocktimer.h"
 
 #include <algorithm>
 #include <array>
@@ -53,6 +54,11 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
+
+// The main thread's waits on the render thread, as their own timers in the periodic profile log
+// (FSPerfProfileLogInterval), so they don't count as rendering work.
+static LLTrace::BlockTimerStatHandle FTM_FS_WAIT_RENDER_THREAD("FS Wait Render Thread");
+static LLTrace::BlockTimerStatHandle FTM_FS_WAIT_GL_SYNC("FS Wait GL Sync");
 
 namespace
 {
@@ -119,13 +125,23 @@ namespace
                id == FSGL_ID_glDrawElementsIndirect;
     }
 
+    // FSRenderThreadCallStats: count recorded calls per entry point and per GPU zone. Off, a
+    // recorded call costs one test of this flag here.
+    bool sCallStats = false;                    // main thread
+
     // FSRenderThreadCallStats: a record telling the render thread that the calls after it belong
     // to another GPU zone, so it can time how long it spends replaying each zone
     void recordZoneMark(const char* zone);
 
     template <int ID>
+    inline void noteCall(size_t bytes)
     {
+        if (!sCallStats)
+        {
+            return;
+        }
         ++sCallCount[ID];
+        sCallBytes[ID] += bytes;
         const char* zone = LLFSGPUZone::tZone;
         if (zone != sLastZone || !sLastZoneCalls)
         {
@@ -523,6 +539,7 @@ namespace
         submitCurrent();
 
         LL_PROFILE_ZONE_NAMED_CATEGORY_DISPLAY("FSRT sync wait");
+        FS_RECORD_BLOCK_TIME(FTM_FS_WAIT_GL_SYNC); // the profile log: main thread blocked on a call that returns a value
         const U64 t0 = nowNs();
         for (U32 spin = 0; spin < 2000 && !ctx.mDone.load(std::memory_order_acquire); ++spin)
         {
@@ -614,6 +631,7 @@ namespace
         {
             U8* p = allocRecord(&execTuple<ID, Fn, T>, sizeof(T));
             new (p) T(a...);
+            noteCall<ID>(sizeof(RecHdr) + align16(sizeof(T)));
             commitRecord();
         }
 
@@ -673,6 +691,7 @@ namespace
             {
                 memcpy(p + align16(sizeof(T)), src, blob);
             }
+            noteCall<ID>(sizeof(RecHdr) + align16(align16(sizeof(T)) + blob));
             commitRecord();
         }
     };
@@ -3997,6 +4016,10 @@ namespace
         sPresented.notify_all();
     }
 
+        MEMORY_BASIC_INFORMATION mbi{};
+        volatile U8 local = 0;
+                             THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, 0))
+        {
     void renderMain()
     {
         tRenderThread = true;
@@ -4462,12 +4485,23 @@ namespace FSGLStream
         sRenderPoll.store(fn, std::memory_order_release);
     }
 
+    void setCallStats(bool on)
+    {
+        if (on != sCallStats)
+        {
+            // the counts so far would cover only part of the period
+            memset(sCallCount, 0, sizeof(sCallCount));
+            memset(sCallBytes, 0, sizeof(sCallBytes));
             sZoneCalls.clear();
             sLastZone = nullptr;
             sLastZoneCalls = nullptr;
             std::lock_guard<std::mutex> lock(sZoneTimeMutex);
             sZoneTimeNs.clear();
+        }
+        sCallStats = on;
         sZoneTiming.store(on, std::memory_order_relaxed);
+    }
+
     void setFilter(bool filter)
     {
         if (filter && !sFilter)
@@ -4528,6 +4562,7 @@ namespace FSGLStream
         if (sPresented.load(std::memory_order_acquire) + 1 < sRecordedFrames)
         {
             LL_PROFILE_ZONE_NAMED_CATEGORY_DISPLAY("FSRT frame wait");
+            FS_RECORD_BLOCK_TIME(FTM_FS_WAIT_RENDER_THREAD); // the profile log: main thread waiting for the last frame to finish
             const U64 t0 = nowNs();
             for (;;)
             {
@@ -4715,6 +4750,8 @@ namespace FSGLStream
     void recordCall(void (*fn)(U64), U64 value) { fn(value); }
     bool reserveTextures(U32, U32) { return true; }
     bool peekQueryResult(U32, U64&) { return false; }
+    void setFilter(bool) {}
+    void setCallStats(bool) {}
     void setKeepVAOState(bool) {}
     void clearErrors()
     {

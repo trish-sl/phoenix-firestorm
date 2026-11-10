@@ -99,6 +99,9 @@ static bool sFSGlassSplit = false;
 {
     static LLStaticHashedString fs_wboit("fs_wboit");
     const bool vboit = output == FSVBOIT::OUTPUT_SPLAT || output == FSVBOIT::OUTPUT_VBOIT;
+    // kept between calls (cleared, not freed): these run several times per alpha pass
+    static std::vector<LLGLSLShader*> shaders;
+    shaders.assign({ simple_shader, fullbright_shader, pbr_shader });
     for (U32 i = 0; i < LLMaterial::SHADER_COUNT; ++i)
     {
         if ((i & 0x3) == LLMaterial::DIFFUSE_ALPHA_MODE_BLEND)
@@ -109,6 +112,8 @@ static bool sFSGlassSplit = false;
     // FSRenderAlphaVBOIT: the splat draws with the splat programs (FSVBOIT::splatProgram), which take
 
     // FSRenderAlphaVBOIT: the GPU-driven alpha pass's copies, of the splat programs for the splat (the rigged ones
+    static std::vector<LLGLSLShader*> gdd;
+    gdd.clear();
     }
 
     for (LLGLSLShader* stock : shaders)
@@ -151,6 +156,9 @@ static bool sFSGlassSplit = false;
         {
             static const GLenum three_buffers[] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2 };
 // their splat programs and the GPU-driven alpha pass's copies of both. The rigged variants are never glass (HAS_SKIN).
+    // kept between calls (cleared, not freed): these run several times per alpha pass
+    static std::vector<LLGLSLShader*> shaders;
+    shaders.assign({ simple_shader, fullbright_shader, pbr_shader });
     for (U32 i = 0; i < LLMaterial::SHADER_COUNT; ++i)
     {
         if ((i & 0x3) == LLMaterial::DIFFUSE_ALPHA_MODE_BLEND)
@@ -158,6 +166,8 @@ static bool sFSGlassSplit = false;
             shaders.push_back(&gDeferredMaterialProgram[i]);
         }
     }
+    static std::vector<LLGLSLShader*> programs;
+    programs.clear();
     for (LLGLSLShader* shader : shaders)
     {
             if (mode & FS_GLASS_WRITE)
@@ -296,6 +306,9 @@ static bool fs_glass_face_in_view(LLSpatialGroup* group, LLCamera& camera)
 void LLDrawPoolAlpha::fsHairPrograms(std::vector<LLGLSLShader*>& out)
 {
     static LLStaticHashedString fs_hair_pass("fs_hair_pass");
+    // kept between calls (cleared, not freed): these run several times per alpha pass
+    static std::vector<LLGLSLShader*> shaders;
+    shaders.assign({ simple_shader, fullbright_shader, pbr_shader });
     for (U32 i = 0; i < LLMaterial::SHADER_COUNT; ++i)
     {
         if ((i & 0x3) == LLMaterial::DIFFUSE_ALPHA_MODE_BLEND)

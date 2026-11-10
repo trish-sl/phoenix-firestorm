@@ -681,6 +681,8 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
 
     // <FS:Trish> Program switches: a program is fully bound once per pass, the switch back after a group's glow pass
     // waits for the next draw (fsBindProgram, fsdrawpoolalpha.cpp)
+    static std::vector<LLGLSLShader*> fs_pass_programs;    // fully bound in this pass (kept between passes, cleared)
+    fs_pass_programs.clear();
     LLGLSLShader* fs_glow_return = nullptr;         // the program the glow pass interrupted
     auto fs_bind_program = [&](LLGLSLShader& shader) { fsBindProgram(shader, fs_pass_programs, fs_glow_return, fs_glow_rebind); };
     // </FS:Trish>

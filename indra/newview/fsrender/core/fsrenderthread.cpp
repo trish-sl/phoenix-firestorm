@@ -234,6 +234,8 @@ namespace FSRenderThread
         FSGLStream::setCheck(check);
         static LLCachedControl<bool> filter(gSavedSettings, "FSRenderThreadFilter", true);
         FSGLStream::setFilter(filter);
+        static LLCachedControl<bool> call_stats(gSavedSettings, "FSRenderThreadCallStats", false);
+        FSGLStream::setCallStats(call_stats);
         static LLCachedControl<bool> keep_vao_state(gSavedSettings, "FSPerfRenderThreadKeepVAOState", false);
         FSGLStream::setKeepVAOState(keep_vao_state);
 

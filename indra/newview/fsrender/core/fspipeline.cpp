@@ -49,10 +49,65 @@ bool    LLPipeline::sAvatarOnlySelectedObjects = false;
 std::set<const LLViewerObject*> LLPipeline::sAvatarOnlySelectedRoots;
 
 // FSPerfProfileLogInterval: the render passes as block timers, for the profile log's
+// "Render breakdown" line. Per pass, per pool type and per shadow map only, never per object or draw.
+// They count every view these functions render: cube snapshots and HUDs land in the same timers,
+// their totals show under the callers' timers (FS Render Reflection Probes, FS Render HUD).
 LLTrace::BlockTimerStatHandle FTM_FS_GBUFFER_SETUP("FS GBuffer Setup");
 LLTrace::BlockTimerStatHandle FTM_FS_GBUFFER_OCCLUSION("FS GBuffer Occlusion");
 LLTrace::BlockTimerStatHandle FTM_FS_GBUFFER_POOL[] =
+{
+    LLTrace::BlockTimerStatHandle("FS GBuffer Other"),
+    LLTrace::BlockTimerStatHandle("FS GBuffer Sky"),
+    LLTrace::BlockTimerStatHandle("FS GBuffer Water Exclusion"),
+    LLTrace::BlockTimerStatHandle("FS GBuffer WL Sky"),
+    LLTrace::BlockTimerStatHandle("FS GBuffer Simple"),
+    LLTrace::BlockTimerStatHandle("FS GBuffer Fullbright"),
+    LLTrace::BlockTimerStatHandle("FS GBuffer Bump"),
+    LLTrace::BlockTimerStatHandle("FS GBuffer Materials"),
+    LLTrace::BlockTimerStatHandle("FS GBuffer PBR"),
+    LLTrace::BlockTimerStatHandle("FS GBuffer Terrain"),
+    LLTrace::BlockTimerStatHandle("FS GBuffer Grass"),
+    LLTrace::BlockTimerStatHandle("FS GBuffer PBR Alpha Mask"),
+    LLTrace::BlockTimerStatHandle("FS GBuffer Tree"),
+    LLTrace::BlockTimerStatHandle("FS GBuffer Alpha Mask"),
+    LLTrace::BlockTimerStatHandle("FS GBuffer Fullbright Alpha Mask"),
+    LLTrace::BlockTimerStatHandle("FS GBuffer Avatar"),
+    LLTrace::BlockTimerStatHandle("FS GBuffer Animesh"),
+    LLTrace::BlockTimerStatHandle("FS GBuffer Glow"),
+    LLTrace::BlockTimerStatHandle("FS GBuffer Alpha Pre Water"),
+    LLTrace::BlockTimerStatHandle("FS GBuffer Void Water"),
+    LLTrace::BlockTimerStatHandle("FS GBuffer Water"),
+    LLTrace::BlockTimerStatHandle("FS GBuffer Alpha Post Water"),
+    LLTrace::BlockTimerStatHandle("FS GBuffer Alpha"),
+};
 LLTrace::BlockTimerStatHandle FTM_FS_POST_POOL[] =
+{
+    LLTrace::BlockTimerStatHandle("FS Post Other"),
+    LLTrace::BlockTimerStatHandle("FS Post Sky"),
+    LLTrace::BlockTimerStatHandle("FS Post Water Exclusion"),
+    LLTrace::BlockTimerStatHandle("FS Post WL Sky"),
+    LLTrace::BlockTimerStatHandle("FS Post Simple"),
+    LLTrace::BlockTimerStatHandle("FS Post Fullbright"),
+    LLTrace::BlockTimerStatHandle("FS Post Bump"),
+    LLTrace::BlockTimerStatHandle("FS Post Materials"),
+    LLTrace::BlockTimerStatHandle("FS Post PBR"),
+    LLTrace::BlockTimerStatHandle("FS Post Terrain"),
+    LLTrace::BlockTimerStatHandle("FS Post Grass"),
+    LLTrace::BlockTimerStatHandle("FS Post PBR Alpha Mask"),
+    LLTrace::BlockTimerStatHandle("FS Post Tree"),
+    LLTrace::BlockTimerStatHandle("FS Post Alpha Mask"),
+    LLTrace::BlockTimerStatHandle("FS Post Fullbright Alpha Mask"),
+    LLTrace::BlockTimerStatHandle("FS Post Avatar"),
+    LLTrace::BlockTimerStatHandle("FS Post Animesh"),
+    LLTrace::BlockTimerStatHandle("FS Post Glow"),
+    LLTrace::BlockTimerStatHandle("FS Post Alpha Pre Water"),
+    LLTrace::BlockTimerStatHandle("FS Post Void Water"),
+    LLTrace::BlockTimerStatHandle("FS Post Water"),
+    LLTrace::BlockTimerStatHandle("FS Post Alpha Post Water"),
+    LLTrace::BlockTimerStatHandle("FS Post Alpha"),
+};
+static_assert(LL_ARRAY_SIZE(FTM_FS_GBUFFER_POOL) == LLDrawPool::NUM_POOL_TYPES, "one timer per pool type");
+static_assert(LL_ARRAY_SIZE(FTM_FS_POST_POOL) == LLDrawPool::NUM_POOL_TYPES, "one timer per pool type");
 LLTrace::BlockTimerStatHandle FTM_FS_POST_HAZE("FS Post Haze and Water Mask");
 LLTrace::BlockTimerStatHandle FTM_FS_POST_DEFERRED("FS Render Alpha and Post Pools");
 LLTrace::BlockTimerStatHandle FTM_FS_LIGHT_SUN("FS Light Sun Shadow and SSAO");
@@ -80,7 +135,11 @@ LLTrace::BlockTimerStatHandle FTM_FS_SHADOW_SHARED_DRAWABLE_GEOM("FS Shadow Shar
 LLTrace::BlockTimerStatHandle FTM_FS_SHADOW_SHARED_PRIORITY("FS Shadow Shared Priority Groups");
 LLTrace::BlockTimerStatHandle FTM_FS_SHADOW_SHARED_DELAYED_MESH("FS Shadow Shared Delayed Mesh");
 LLTrace::BlockTimerStatHandle FTM_FS_MESH_REPO_NOTIFY("FS Mesh Repo Notify");
+
 LLTrace::BlockTimerStatHandle& fs_pool_timer(LLTrace::BlockTimerStatHandle* table, U32 type)
+{
+    return table[type < LLDrawPool::NUM_POOL_TYPES ? type : 0];
+}
 
 // Bumped whenever a light joins mLights, so a throttled calcNearbyLights rescans at once
 U32 sLightSetSerial = 0;

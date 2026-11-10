@@ -1182,6 +1182,7 @@ void LLPipeline::fsLightRlvSphereDepth(FSLightingFrame& f)
 void LLPipeline::fsLightForwardPass(FSLightingFrame& f)
 {
     {  // render non-deferred geometry (alpha, fullbright, glow)
+        FS_RECORD_BLOCK_TIME(FTM_FS_POST_DEFERRED); // <FS:Trish/>
         LL_PROFILE_GPU_ZONE("lighting forward pass"); // <FS:Trish/> the main view's alpha, water and glow inside "renderDeferredLighting"
         LLGLDisable blend(GL_BLEND);
 

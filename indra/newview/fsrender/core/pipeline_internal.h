@@ -148,6 +148,7 @@
 #include "fsrender/shadows/fsshadowcasterculling.h" // <FS:Trish/> FSPerfShadowCasterCulling
 #include "fsrender/gpudriven/fsgpudrivendraws.h" // <FS:Trish/> the GPU-driven shadow pass
 #include "fsrender/gpudriven/fsgpudrivenshadowalpha.h" // <FS:Trish/> the GPU-driven alpha tested shadow pass
+#include "fsblocktimer.h" // <FS:Trish/> FSPerfProfileLogInterval render breakdown
 #include "fsrender/budget/fslighterwhilemoving.h" // <FS:Trish/> FSRenderLighterWhileMoving
 #include "fsrender/post/fsjitter.h" // <FS:Trish/> FSRenderFSR's camera jitter
 #include "fsrender/core/fsframedata.h" // render-architecture: the main view's per-frame data

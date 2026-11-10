@@ -33,6 +33,8 @@
 class LLCullResult;
 
 // FSPerfProfileLogInterval: the main thread's render phases as block timers, so the
+// profile log's "Render breakdown" line shows where display() spends the frame. Per phase only:
+// each costs two clock reads a frame.
 // Defined in fsviewerdisplay.cpp, used in llviewerdisplay.cpp.
 extern LLTrace::BlockTimerStatHandle FTM_FS_RENDER;
 extern LLTrace::BlockTimerStatHandle FTM_FS_RENDER_PICK;

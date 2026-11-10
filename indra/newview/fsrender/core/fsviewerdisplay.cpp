@@ -58,6 +58,8 @@ void swap();
 void render_hud_attachments();
 
 // FSPerfProfileLogInterval: the main thread's render phases as block timers, so the
+// profile log's "Render breakdown" line shows where display() spends the frame. Per phase only:
+// each costs two clock reads a frame.
 LLTrace::BlockTimerStatHandle FTM_FS_RENDER("FS Render");
 LLTrace::BlockTimerStatHandle FTM_FS_RENDER_PICK("FS Render Pick");
 LLTrace::BlockTimerStatHandle FTM_FS_RENDER_DYNAMIC_TEXTURES("FS Render Dynamic Textures");
@@ -190,11 +192,20 @@ void FSViewerDisplay::renderUIAndSwap()
 void FSViewerDisplay::renderFinalize()
 {
     // FSPerfProfileLogInterval
+    {
+        FS_RECORD_BLOCK_TIME(FTM_FS_RENDER_FINALIZE);
+        gPipeline.renderFinalize();
+    }
+    FSDynamicResolution::endScene(); // Dynamic resolution: ends the GPU timing
 }
 
 void FSViewerDisplay::renderHUDElements()
 {
     // FSPerfProfileLogInterval
+    {
+        FS_RECORD_BLOCK_TIME(FTM_FS_RENDER_HUD);
+        render_hud_elements();
+    }
 }
 
 void FSViewerDisplay::renderHUDAttachments()

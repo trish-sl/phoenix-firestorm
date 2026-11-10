@@ -992,6 +992,10 @@ void LLPipeline::fsShadowSunCascades(FSSunShadowFrame& f)
                 sUseOcclusion = 0;
                 // One octree walk for the whole sun shadow. No stateSort here: each
                 // cascade re-buckets these visible groups and sorts its own render map.
+                // <FS:Trish> FSPerfProfileLogInterval
+                //updateCull(ucam, sUnionShadowResult);
+                {
+                    FS_RECORD_BLOCK_TIME(FTM_FS_SHADOW_UNION_CULL);
                     // FSPerfParallelShadowCull: the walk on the cull workers, as a projector's
                     gFSParallelUnionShadowCull = true;
                     updateCull(ucam, sUnionShadowResult);
@@ -1027,8 +1031,13 @@ void LLPipeline::fsShadowSunCascades(FSSunShadowFrame& f)
         {
             fsShadowCascade(f, j);  // render-architecture 1c: the loop body, one cascade
         }
+        // <FS:Trish> FSPerfProfileLogInterval
+        {
+        FS_RECORD_BLOCK_TIME(FTM_FS_SHADOW_FLUSH);
+        // </FS:Trish>
         fsParallelShadowCullFlush(); // <FS:Trish/> FSPerfParallelShadowCull: cull and draw the deferred cascades
         fsShadowSinglePassFinish(); // <FS:Trish/> FSPerfShadowSinglePass: the recorded casters, once for all cascades
+        } // <FS:Trish/> FSPerfProfileLogInterval
         fsShadowSharedSortEnd(); // <FS:Trish/> FSPerfShadowSharedStateSort: its draw info list is for this loop only
         mColoredShadowCascade = -1; // <FS:Trish/> not for the projector shadows below
     }

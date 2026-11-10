@@ -1,3 +1,6 @@
+/**
+ * @file fsblocktimer.h
+ * @brief A block timer for the periodic profile log that never adds a Tracy zone.
  *
  * $LicenseInfo:firstyear=2026&license=fsviewerlgpl$
  * Phoenix Firestorm Viewer Source Code
@@ -22,3 +25,18 @@
  * $/LicenseInfo$
  */
 
+#ifndef FS_BLOCKTIMER_H
+#define FS_BLOCKTIMER_H
+
+#include "llfasttimer.h"
+
+// LL_RECORD_BLOCK_TIME also opens a Tracy zone in Tracy builds, under a fixed variable name, so it
+// can't share a scope with an LL_PROFILE_ZONE_*. This one only records the LLTrace block timer (two
+// clock reads), whatever the profiler configuration, so it can sit next to the existing Tracy zones.
+// The handle must be a file scope static (LLTrace refuses handles made after startup); it may be a
+// run time choice between handles.
+#define FS_RECORD_BLOCK_TIME(timer_stat) \
+    const LLTrace::BlockTimer& LL_GLUE_TOKENS(fs_block_time_recorder, __LINE__)(LLTrace::timeThisBlock(timer_stat)); \
+    (void)LL_GLUE_TOKENS(fs_block_time_recorder, __LINE__);
+
+#endif // FS_BLOCKTIMER_H

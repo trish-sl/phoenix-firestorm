@@ -98,6 +98,7 @@
 #include "llpresetsmanager.h"
 #include "fsdata.h"
 #include "fsrender/budget/fsdynamicresolution.h" // <FS:Trish/> Dynamic resolution
+#include "fsblocktimer.h" // <FS:Trish/> FSPerfProfileLogInterval render breakdown
 #include "fsrender/core/fsviewerdisplay.h" // <FS:Trish/> render phase timers, fork steps of the frame
 #include "fsrender/post/fsuicap.h" // <FS:Trish/> FSRenderUICap
 
@@ -505,6 +506,7 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
 {
     LL_PROFILE_ZONE_NAMED_CATEGORY_DISPLAY("Render");
     LL_PROFILE_GPU_ZONE("Render");
+    FS_RECORD_BLOCK_TIME(FTM_FS_RENDER); // <FS:Trish/>
 
     LLPerfStats::RecordSceneTime T (LLPerfStats::StatType_t::RENDER_DISPLAY); // render time capture - This is the main stat for overall rendering.
 
@@ -585,6 +587,7 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
         if (!gNonInteractive)
         {
             LL_PROFILE_ZONE_NAMED("Update Images");
+            FS_RECORD_BLOCK_TIME(FTM_FS_RENDER_UPDATE_IMAGES); // <FS:Trish/>
 
             {
                 LL_PROFILE_ZONE_NAMED_CATEGORY_DISPLAY("Class");
@@ -617,6 +620,7 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
 
     {
         LL_PROFILE_ZONE_NAMED_CATEGORY_DISPLAY("Picking");
+        FS_RECORD_BLOCK_TIME(FTM_FS_RENDER_PICK); // <FS:Trish/>
         gViewerWindow->performPick();
     }
 
@@ -863,6 +867,7 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
     {
         LLAppViewer::instance()->pingMainloopTimeout("Display:DynamicTextures");
         LL_PROFILE_ZONE_NAMED_CATEGORY_DISPLAY("Update Dynamic Textures");
+        FS_RECORD_BLOCK_TIME(FTM_FS_RENDER_DYNAMIC_TEXTURES); // <FS:Trish/>
         if (LLViewerDynamicTexture::updateAllInstances())
         {
             gGL.setColorMask(true, true);
@@ -882,6 +887,7 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
         {
             LL_PROFILE_ZONE_NAMED_CATEGORY_DISPLAY("Update hero probes");
             LL_PROFILE_GPU_ZONE("hero manager")
+            FS_RECORD_BLOCK_TIME(FTM_FS_RENDER_HERO_PROBES); // <FS:Trish/>
             gPipeline.mHeroProbeManager.update();
             gPipeline.mHeroProbeManager.renderProbes();
         }
@@ -898,6 +904,10 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
             gPipeline.toggleRenderType(LLPipeline::RENDER_TYPE_HUD_PARTICLES);
         }
 
+        // <FS:Trish> FSPerfProfileLogInterval
+        {
+        FS_RECORD_BLOCK_TIME(FTM_FS_RENDER_SCENE_UPDATE);
+        // </FS:Trish>
         stop_glerror();
         display_update_camera();
         stop_glerror();
@@ -915,17 +925,22 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
             LLHUDObject::updateAll();
             stop_glerror();
         }
+        } // <FS:Trish/> FSPerfProfileLogInterval
 
         {
             LL_PROFILE_ZONE_NAMED_CATEGORY_DISPLAY("Update Geom");
+            FS_RECORD_BLOCK_TIME(FTM_FS_RENDER_UPDATE_GEOM); // <FS:Trish/>
             const F32 max_geom_update_time = 0.005f*10.f*gFrameIntervalSeconds.value(); // 50 ms/second update time
             gPipeline.createObjects(max_geom_update_time);
             gPipeline.processPartitionQ();
             gPipeline.updateGeom(max_geom_update_time);
             stop_glerror();
+            gPipeline.updateGL(); // <FS:Trish/> FSPerfProfileLogInterval: moved into this block for its timer
+        // <FS:Trish>
         }
+        // </FS:Trish>
 
-        gPipeline.updateGL();
+        //gPipeline.updateGL(); // <FS:Trish/> moved into the block above
 
         stop_glerror();
 
@@ -949,8 +964,10 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
         static LLCullResult result;
         LLViewerCamera::sCurCameraID = LLViewerCamera::CAMERA_WORLD;
         LLPipeline::sUnderWaterRender = LLViewerCamera::getInstance()->cameraUnderWater();
-        gPipeline.updateCull(*LLViewerCamera::getInstance(), result);
+        // <FS:Trish> FSPerfProfileLogInterval
+        //gPipeline.updateCull(*LLViewerCamera::getInstance(), result);
         FSViewerDisplay::updateCull(result);
+        // </FS:Trish>
         stop_glerror();
 
         LLGLState::checkStates();
@@ -976,7 +993,9 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
                 if (gFrameCount > 1 && !for_snapshot)
                 { //for some reason, ATI 4800 series will error out if you
                   //try to generate a shadow before the first frame is through
+                    FS_RECORD_BLOCK_TIME(FTM_FS_RENDER_SUN_SHADOW); // <FS:Trish/>
                     gPipeline.generateSunShadow(*LLViewerCamera::getInstance());
+                // <FS:Trish>
                 }
                 // </FS:Trish>
                 FSFrameHooks::run(FSFramePoint::AfterShadows, gPipeline, FSFrameData::get().mActive); // <FS:Trish/> render-architecture
@@ -990,8 +1009,10 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
                 glm::mat4 mod = get_current_modelview();
                 glViewport(0,0,512,512);
 
-                LLVOAvatar::updateImpostors();
+                // <FS:Trish> FSPerfProfileLogInterval
+                //LLVOAvatar::updateImpostors();
                 FSViewerDisplay::updateImpostors(); // FSRenderSceneImpostors too
+                // </FS:Trish>
 
                 set_current_projection(proj);
                 set_current_modelview(mod);
@@ -1017,6 +1038,7 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
 
         {
             LL_PROFILE_ZONE_NAMED("Update Images");
+            FS_RECORD_BLOCK_TIME(FTM_FS_RENDER_UPDATE_IMAGES); // <FS:Trish/>
 
             {
                 LL_PROFILE_ZONE_NAMED_CATEGORY_DISPLAY("Class");
@@ -1056,6 +1078,7 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
         LLAppViewer::instance()->pingMainloopTimeout("Display:StateSort");
         {
             LL_PROFILE_ZONE_NAMED_CATEGORY_DISPLAY("display - 4")
+            FS_RECORD_BLOCK_TIME(FTM_FS_RENDER_STATESORT); // <FS:Trish/>
             LLViewerCamera::sCurCameraID = LLViewerCamera::CAMERA_WORLD;
             gPipeline.stateSort(camera, result); // <FS:Ansariel> Factor out calls to getInstance
             stop_glerror();
@@ -1081,6 +1104,7 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
         {
             LLAppViewer::instance()->pingMainloopTimeout("Display:Sky");
             LL_PROFILE_ZONE_NAMED_CATEGORY_ENVIRONMENT("update sky"); //LL_RECORD_BLOCK_TIME(FTM_UPDATE_SKY);
+            FS_RECORD_BLOCK_TIME(FTM_FS_RENDER_SKY); // <FS:Trish/>
             gSky.updateSky();
         }
 
@@ -1163,6 +1187,7 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
                 && !gRestoreGL)
         {
             LL_PROFILE_ZONE_NAMED_CATEGORY_DISPLAY("display - 5")
+            FS_RECORD_BLOCK_TIME(FTM_FS_RENDER_GBUFFER); // <FS:Trish/>
             LLViewerCamera::sCurCameraID = LLViewerCamera::CAMERA_WORLD;
 
             static LLCachedControl<bool> render_depth_pre_pass(gSavedSettings, "RenderDepthPrePass", false);
@@ -1192,6 +1217,7 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
             gGL.setColorMask(true, true);
             FSViewerDisplay::beginGBuffer(); // <FS:Trish/> Weather: the camera of the main G-buffer
             gPipeline.renderGeomDeferred(*LLViewerCamera::getInstance(), true);
+            FSViewerDisplay::endGBuffer(); // <FS:Trish/> render-architecture
         }
 
         {
@@ -1213,6 +1239,8 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
 
         if (LLPipeline::sRenderDeferred)
         {
+            FS_RECORD_BLOCK_TIME(FTM_FS_RENDER_LIGHTING); // <FS:Trish/>
+            // <FS:Trish> FSRenderFSR: the screen-space and lighting passes rebuild positions from the
             FSViewerDisplay::renderSSR(); // <FS:Trish/> GCP: the screen-space reflections, before the lighting reads them
             FSFrameHooks::run(FSFramePoint::BeforeLighting, gPipeline, FSFrameData::get().mActive); // <FS:Trish/> render-architecture
             gPipeline.renderDeferredLighting();
@@ -1228,10 +1256,14 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
         LLAppViewer::instance()->pingMainloopTimeout("Display:RenderUI");
         if (!for_snapshot)
         {
-            render_ui();
-            swap();
+            // <FS:Trish> FSPerfProfileLogInterval
+            //render_ui();
+            //swap();
             FSViewerDisplay::renderUIAndSwap();
+            // </FS:Trish>
+        // <FS:Trish>
         }
+        // </FS:Trish>
 
 
         LLSpatialGroup::sNoDelete = false;
@@ -1686,16 +1718,21 @@ void render_ui(F32 zoom_factor, int subfield)
     }
 
     // apply gamma correction and post effects
-    gPipeline.renderFinalize();
+    // <FS:Trish> FSPerfProfileLogInterval
+    //gPipeline.renderFinalize();
     FSViewerDisplay::renderFinalize(); // Dynamic resolution: ends the GPU timing after it
+    // </FS:Trish>
 
+    // <FS:Trish>
     {
         LLGLState::checkStates();
 
 
         LL_PROFILE_ZONE_NAMED_CATEGORY_UI("HUD");
-    render_hud_elements();
+    // <FS:Trish> FSPerfProfileLogInterval
+    //render_hud_elements();
     FSViewerDisplay::renderHUDElements(); // FSRenderFSRFrameGen: afterWorldOverlays
+    // </FS:Trish>
 // [RLVa:KB] - Checked: RLVa-2.2 (@setoverlay)
         if (RlvActions::hasBehaviour(RLV_BHVR_SETOVERLAY))
         {
@@ -1703,8 +1740,10 @@ void render_ui(F32 zoom_factor, int subfield)
         }
 // [/RLVa:KB]
         LLGLState::checkStates();
-        render_hud_attachments();
+        // <FS:Trish> FSPerfProfileLogInterval
+        //render_hud_attachments();
         FSViewerDisplay::renderHUDAttachments();
+        // </FS:Trish>
 
         LLGLState::checkStates();
 
@@ -1720,6 +1759,7 @@ void render_ui(F32 zoom_factor, int subfield)
             if (!gDisconnected)
             {
                 LL_PROFILE_ZONE_NAMED_CATEGORY_UI("UI 3D"); //LL_RECORD_BLOCK_TIME(FTM_RENDER_UI_3D);
+                FS_RECORD_BLOCK_TIME(FTM_FS_RENDER_UI_3D); // <FS:Trish/>
                 LLGLState::checkStates();
                 render_ui_3d();
                 LLGLState::checkStates();
@@ -1739,6 +1779,8 @@ void render_ui(F32 zoom_factor, int subfield)
         {
             LL_PROFILE_ZONE_NAMED_CATEGORY_UI("UI 2D"); //LL_RECORD_BLOCK_TIME(FTM_RENDER_UI_2D);
             LLHUDObject::renderAll();
+            FS_RECORD_BLOCK_TIME(FTM_FS_RENDER_UI_2D); // <FS:Trish/>
+            // <FS:Trish> FSRenderFSR: name tags test against the steadied depth, as the outlines and
             FSViewerDisplay::renderHUDObjects();
             render_ui_2d();
         }
