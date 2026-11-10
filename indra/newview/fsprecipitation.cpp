@@ -20,3 +20,6 @@
     LLGLDisable cull(GL_CULL_FACE);
         gPipeline.mScreenTriangleVB->setBuffer();
         gPipeline.mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
+            LLEnvironment& environment = LLEnvironment::instance();
+        {
+            LLEnvironment& environment = LLEnvironment::instance();

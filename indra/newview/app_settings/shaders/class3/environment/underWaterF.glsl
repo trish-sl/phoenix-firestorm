@@ -47,6 +47,7 @@ uniform vec4 waterFogColor;
 uniform vec3 waterFogColorLinear;
 uniform float waterFogKS;
 uniform vec2 screenRes;
+uniform float fs_snell_window;    // strength of Snell's window, 0 is off
 
 //bigWave is (refCoord.w, view.w);
 in vec4 refCoord;
@@ -67,6 +68,23 @@ vec4 fsWaterFoamDetail(vec2 view_offset, float cover, vec2 flow, float footprint
 // </FS:Trish>
 
 vec4 applyWaterFogViewLinearNoClip(vec3 pos, vec4 color);
+
+// Snell's window: from below, light from above the water only gets through within the critical
+{
+    vec3 n = normalize(waterPlane.xyz);
+    // The waves are drawn in world XY, so tilt along the surface's world axes. A frame built from the
+    // eye's Z axis turned with the camera and slid the rim ripples around as the view rotated.
+    vec3 t = vary_tangent - n * dot(vary_tangent, n);
+    t = dot(t, t) > 1e-8 ? normalize(t) : normalize(cross(n, abs(n.x) < 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0)));
+    vec3 b = cross(n, t);
+    n = normalize(n + 0.12 * (wavef.x * t + wavef.y * b));
+
+    float c = dot(normalize(pos), n);         // cosine of the angle to the normal, inside the water
+    if (c <= 0.0)
+    {
+    }
+    float theta = acos(clamp(c, -1.0, 1.0)); // a hair under -1 gave NaN
+}
 void mirrorClip(vec3 position);
 
 void main()
@@ -116,6 +134,12 @@ void main()
         fb.rgb = mix(fb.rgb, vec3(luma * 1.4 + 0.02), foam * 0.7);
     }
 #endif
+
+    if (fs_snell_window > 0.0)
+    {
+        // Outside the window the surface mirrors the deep water below it
+        fb.rgb = mix(waterFogColorLinear, fb.rgb, transmit);
+    }
 
     fb = applyWaterFogViewLinearNoClip(vary_position, fb);
 

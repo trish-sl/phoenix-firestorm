@@ -542,6 +542,10 @@ void LLPipeline::renderSpotVolumetrics()
     // the nearby lights is dropped at once. The pointers are only compared, never followed.
     static std::unordered_map<const LLDrawable*, F32> s_weights;
     static std::unordered_map<const LLDrawable*, F32> weights;  // swapped with s_weights below; cleared, not freed
+    weights.clear();
+    const size_t wanted = (size_t)llclamp((S32)max_lights, 1, 16);
+    const F32 step = llclamp(gFrameIntervalSeconds.value(), 0.f, 0.1f) / 0.35f;
+    static std::vector<VolumeLight> drawn;  // swapped with lights below
     drawn.clear();
     for (size_t i = 0; i < lights.size(); ++i)
     {
@@ -1339,6 +1343,23 @@ void LLPipeline::renderBloom()
     if (streak_strength > 0.f && count >= 2 && gFSBloomStreakProgram.isComplete())
     {
         LLRenderTarget& src = bloom[1];
+        if (fs_ensure_target(mBloomStreak[0], src.getWidth(), src.getHeight(), GL_RGBA16F) &&
+            fs_ensure_target(mBloomStreak[1], src.getWidth(), src.getHeight(), GL_RGBA16F))
+        {
+            LL_PROFILE_GPU_ZONE("bloom streaks");
+            LLGLDisable blend(GL_BLEND);
+            gFSBloomStreakProgram.bind();
+            gFSBloomStreakProgram.uniform2f(s_src_texel, 1.f / (F32)src.getWidth(), 1.f / (F32)src.getHeight());
+            gFSBloomStreakProgram.uniform3f(s_streak_gain, 1.f, 1.f, 1.f);
+            // Steps of 1, 5 and 25 texels: about 125 texels each way, a quarter of the screen width
+            LLRenderTarget* pass_src[3] = { &src, &mBloomStreak[0], &mBloomStreak[1] };
+            LLRenderTarget* pass_dst[3] = { &mBloomStreak[0], &mBloomStreak[1], &mBloomStreak[0] };
+            const F32 pass_step[3] = { 1.f, 5.f, 25.f };
+            for (U32 i = 0; i < 3; ++i)
+            {
+                pass_dst[i]->bindTarget();
+                gFSBloomStreakProgram.bindTexture(LLShaderMgr::DEFERRED_DIFFUSE, pass_src[i], false, LLTexUnit::TFO_BILINEAR);
+                gFSBloomStreakProgram.uniform1f(s_streak_step, pass_step[i]);
                 fsDrawScreenTriangle(mScreenTriangleVB);
                 pass_dst[i]->flush();
             }
@@ -1380,6 +1401,11 @@ void LLPipeline::renderBloom()
         {
             gFSBloomStreakProgram.bind();
             bloom[0].bindTarget();
+            gFSBloomStreakProgram.bindTexture(LLShaderMgr::DEFERRED_DIFFUSE, &mBloomStreak[0], false, LLTexUnit::TFO_BILINEAR);
+            gFSBloomStreakProgram.uniform2f(s_src_texel, 1.f / (F32)mBloomStreak[0].getWidth(), 1.f / (F32)mBloomStreak[0].getHeight());
+            gFSBloomStreakProgram.uniform1f(s_streak_step, 0.f);
+            const F32 gain = streak_strength * 6.f * (F32)count;
+            gFSBloomStreakProgram.uniform3f(s_streak_gain, 0.55f * gain, 0.75f * gain, 1.2f * gain);
             fsDrawScreenTriangle(mScreenTriangleVB);
             bloom[0].flush();
             gFSBloomStreakProgram.unbind();

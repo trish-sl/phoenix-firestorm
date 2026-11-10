@@ -305,6 +305,8 @@ public:
     static constexpr U32    FS_BLOOM_MAX_EXTRA = 3;     // levels above the screen's, for a scene larger than the screen
     LLRenderTarget          mBloomLevels[FS_BLOOM_MAX_LEVELS + FS_BLOOM_MAX_EXTRA];
     U32                     mBloomLevelCount = 0;       // levels summed this frame, 0 when bloom is off
+    LLRenderTarget          mBloomStreak[2];            // anamorphic streaks, ping-pong at the second bloom level's size
+    LLRenderTarget          mFSLensDirtMask;            // FSRenderBloomLensDirt: the mask times its strength, at the first bloom level's size
     F32                     mFSLensDirtMaskStrength = -1.f; // the strength mFSLensDirtMask was drawn with, -1 none
     bool                    mFSNoPost = false;          // tonemap runs the no-post programs this frame (set in renderFinalize)
     LLPointer<LLImageGL>    mColorGradeLUT;

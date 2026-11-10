@@ -70,6 +70,72 @@ uniform sampler2D altDiffuseMap;    // lookup table, size*size wide and size hig
 uniform float grade_lut_size;       // 0 = none
 uniform float grade_lut_strength;
 
+uniform float fs_night_vision;      // strength times how dark the sky is, 0 by day or when off
+uniform float exposure;             // tonemapUtilF.glsl's, for how bright a pixel will be on screen
+uniform sampler2D exposureMap;
+uniform float fs_halation;          // share of the bloom that comes back as halation, 0 is off
+
+// Night vision: in the dark the eye's rods take over from the cones. They can't tell colours
+// apart and are most sensitive to blue-green light, so dark parts of a night scene lose their
+// colour and shift toward blue, reds go darker than blues of the same brightness (the Purkinje
+// shift), and fine detail softens, as rods are pooled over wider areas than cones. Lit parts
+// (lamps, fires, the moon) keep their colour and sharpness. Follows what is dark on screen,
+// after the exposure, so a bright lamp-lit room at night stays in colour.
+
+// How much of the rods' vision this pixel gets: the night strength, for what is dark on screen.
+// The curve is wide and soft, so a whole night scene shifts and not only its blackest parts.
+float fsNightWeight(float display_luma)
+{
+    float dark = 1.0 - smoothstep(0.0, 0.45, display_luma);
+    return fs_night_vision * sqrt(dark);
+}
+
+// Rods pool over wider areas: the dark parts of the image take a little of their neighbours,
+// before the tone mapping so the blur works on the scene's light
+vec3 fsNightSoften(vec3 hdr, vec2 tc)
+{
+    float exposed = dot(hdr, vec3(0.2126, 0.7152, 0.0722)) * exposure * texture(exposureMap, vec2(0.5, 0.5)).r;
+    float w = fsNightWeight(exposed / (1.0 + exposed)); // a rough display brightness, enough to weigh by
+    if (w <= 0.01)
+    {
+        return hdr;
+    }
+    // <FS:Trish> diffuseRect is point sampled, so taps 1.5 texels out snapped to single texels on one
+    // side and the soften came out as a grid. Average the 2x2 texels each tap sits between instead,
+    // which is what a bilinear tap there would read: the ring 1 to 2 texels out on each diagonal.
+    //vec2 px = 1.5 / vec2(textureSize(diffuseRect, 0));
+    //vec3 n = texture(diffuseRect, tc + vec2(px.x, px.y)).rgb
+    //       + texture(diffuseRect, tc + vec2(-px.x, px.y)).rgb
+    //       + texture(diffuseRect, tc + vec2(px.x, -px.y)).rgb
+    //       + texture(diffuseRect, tc + vec2(-px.x, -px.y)).rgb;
+    //return mix(hdr, n * 0.25, 0.6 * w);
+    ivec2 size = textureSize(diffuseRect, 0);
+    ivec2 c = ivec2(tc * vec2(size));
+    vec3 n = vec3(0.0);
+    for (int y = -2; y <= 2; ++y)
+    {
+        for (int x = -2; x <= 2; ++x)
+        {
+            if (x != 0 && y != 0)
+            {
+                n += texelFetch(diffuseRect, clamp(c + ivec2(x, y), ivec2(0), size - 1), 0).rgb;
+            }
+        }
+    }
+    return mix(hdr, n * (1.0 / 16.0), 0.6 * w);
+    // </FS:Trish>
+}
+
+vec3 fsNightVision(vec3 c)
+{
+    float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    float rods = dot(c, vec3(0.06, 0.56, 0.38));     // scotopic response, peak near 500 nm: red goes dark
+    float w = fsNightWeight(luma);
+    // moonlit blue, scaled so the tint itself neither brightens nor darkens
+    const vec3 tint = vec3(0.58, 0.84, 1.42) / 0.8266;
+    return mix(c, rods * tint, w);
+}
+
 float gradeLuma(vec3 c)
 {
     return dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -144,6 +210,11 @@ void main()
     // </FS:Trish>
 
 #ifndef NO_POST
+    // <FS:Trish> The night soften reads its neighbours from diffuseRect, which has no bloom: run it
+    // first, or it mixed the bloom out of dark areas
+    if (fs_night_vision > 0.0)
+    {
+        diff.rgb = fsNightSoften(diff.rgb, vary_fragcoord);
     }
     // </FS:Trish>
 
@@ -153,12 +224,24 @@ void main()
         // only what passed the threshold, so it adds light around bright areas.
         vec3 bloom = texture(bloomMap, vary_fragcoord).rgb / max(bloom_levels, 1.0);
         diff.rgb += bloom * bloom_strength;
+        // Halation: on film, light from bright highlights goes through the emulsion, reflects
+        // off the back of the film and exposes the red layer around them again: a warm glow
+        // close around lamps, neon and the sun. The bloom is that light spread, so a warm share
+        // of it is added back.
+        diff.rgb += bloom * (bloom_strength * fs_halation) * vec3(0.9, 0.35, 0.12);
+    }
+
     if (grade_enabled != 0)
     {
         diff.rgb = max(grade_white_balance * diff.rgb, vec3(0.0));
     }
 
     diff.rgb = toneMap(diff.rgb);
+
+    if (fs_night_vision > 0.0)
+    {
+        diff.rgb = fsNightVision(diff.rgb);
+    }
 
     if (grade_enabled != 0)
     {
