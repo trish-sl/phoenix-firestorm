@@ -45,6 +45,11 @@ public:
     // Bindless textures: the handle the last table lookup found (mFSGDDCacheFrame: its frame), for the GL
     // name and sampler state it was for, valid for a few frames while the handle table's epoch is unchanged
     // (fsgpudrivenpbr.cpp texture_handle)
+    mutable U32 mFSGDDCacheFrame = 0;
+    mutable U32 mFSGDDCacheEpoch = 0;
+    mutable U32 mFSGDDCacheName = 0;
+    mutable U32 mFSGDDCacheState[4] = {};
+    mutable U64 mFSGDDCacheHandle = 0;
 
 protected:
     // Scene demand with a 2 s peak hold (LLViewerFetchedTexture::updateSceneTextureStats)

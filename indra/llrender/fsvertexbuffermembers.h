@@ -111,6 +111,15 @@ public:
     U32 getFSIndicesType() const            { return mIndicesType; }
     bool isFSMapped() const                 { return mMapped; }
     // FSPerfGeometryStore (fsgeometrystore.h). A buffer in the store has no GL buffers of its own: its
+    // cache, a few draws ahead of the lookup, so walking a long draw list doesn't wait on each buffer
+    void fsPrefetchArenaFields(U32 slot) const
+    {
+        _mm_prefetch((const char*)&mGLBuffer, _MM_HINT_T0);
+        _mm_prefetch((const char*)&mTypeMask, _MM_HINT_T0);
+        _mm_prefetch((const char*)&mFSArenaEntry[slot < FS_ARENA_SLOTS ? slot : 0], _MM_HINT_T0);
+        _mm_prefetch((const char*)&mFSArenaEpoch[slot < FS_ARENA_SLOTS ? slot : 0], _MM_HINT_T0);
+        _mm_prefetch((const char*)&mMapped, _MM_HINT_T0);
+    }
 
 protected:
     // FSPerfGeometryStore: the slice (no chunk: a stock buffer), and the byte offset of index 0 in the

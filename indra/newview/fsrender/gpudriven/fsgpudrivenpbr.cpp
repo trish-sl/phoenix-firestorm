@@ -453,7 +453,10 @@ namespace
     U32 sStatPreviousHandle = 0;
     S32 sBindlessTested = 0;                                    // 0 not yet, 1 works, -1 doesn't
     U32 sLastHandleSweep = 0;
+    // Moves on whenever a handle stops being usable (dropped, or made non resident), which invalidates the
     // handles textures remember (LLViewerTexture::mFSGDDCacheHandle) and the frame's material records. Main thread only.
+    U32 sHandleEpoch = 1;
+    static_assert(sizeof(SamplerState) == sizeof(LLViewerTexture::mFSGDDCacheState), "cache layout");
 
     // As LLTexUnit::setTextureAddressModeFast and setTextureFilteringOptionFast would set the texture up.
     SamplerState sampler_state(const LLImageGL* gl)
@@ -492,6 +495,7 @@ namespace
     // handle that was gone. sHandleMutex held, main thread.
     void drop_slots(std::vector<HandleSlot>& slots)
     {
+        ++sHandleEpoch;
 #if FS_GDD_BINDLESS_API
         for (HandleSlot& slot : slots)
         {
@@ -1012,6 +1016,18 @@ namespace
         // the sweep never takes a handle still in use as idle.
         if (frame - tex->mFSGDDCacheFrame < FS_GDD_HANDLE_REFRESH_FRAMES && tex->mFSGDDCacheEpoch == sHandleEpoch &&
             tex->mFSGDDCacheName == name && !memcmp(tex->mFSGDDCacheState, &state, sizeof(state)))
+        {
+            return tex->mFSGDDCacheHandle;
+        }
+        auto remember = [tex, frame, name, &state](GLuint64 handle)
+        {
+            tex->mFSGDDCacheFrame = frame;
+            tex->mFSGDDCacheEpoch = sHandleEpoch;
+            tex->mFSGDDCacheName = name;
+            memcpy(tex->mFSGDDCacheState, &state, sizeof(state));
+            tex->mFSGDDCacheHandle = handle;
+            return handle;
+        };
         make_queued_handles(frame);
 
         std::lock_guard<std::mutex> lock(sHandleMutex);
@@ -1048,6 +1064,7 @@ namespace
                     ++sResident;
                 }
                 slot.mLastFrame = frame;
+                return remember(slot.mHandle);
             }
         }
 
@@ -1126,6 +1143,7 @@ namespace
                 }
                 if (idle >= FS_GDD_HANDLE_IDLE_FRAMES && slot.mResident)
                 {
+                    ++sHandleEpoch;
                     fsMakeNonResident(slot.mHandle);
                     slot.mResident = false;
                     --sResident;

@@ -100,6 +100,25 @@ uniform float sky_hdr_scale;
 #ifdef FS_INDIRECT
         vec2 tc, vec3 pos, vec3 norm, vec3 amb_norm, float glossiness, vec3 amblit);
         vec2 tc, vec3 pos, vec3 norm, vec3 amb_norm, float glossiness, float envIntensity, vec3 amblit);
+    vec2 c = (gl_FragCoord.xy - 0.5) * 0.5;
+    vec2 base_f = floor(c);
+    vec2 f = c - base_f;
+    ivec2 base = ivec2(base_f);
+
+    float z = max(-pos.z, 1e-4);
+    float inv_tol = 1.0 / (0.01 + 0.02 * z);
+    // from one texel to the next); with none left the pixel keeps no bounce and no bend, as with the feature off.
+    //float best_rel = 1e30;
+    float sum_support = 0.0;
+    // </FS:Trish>
+    for (int i = 0; i < 4; ++i)
+    {
+        ivec2 o = ivec2(i & 1, i >> 1);
+        ivec2 t = clamp(base + o, ivec2(0), hi_max);
+        vec2 tent = mix(vec2(1.0) - f, f, vec2(o));
+        // <FS:Trish> see sum_support
+        //float w = tent.x * tent.y / (1.0 + rel * rel * 4.0);
+        float support = tent.x * tent.y * (1.0 - smoothstep(0.3, 0.6, abs(g.a - z) / z));
 void calcHalfVectors(vec3 lv, vec3 n, vec3 v, out vec3 h, out vec3 l, out float nh, out float nl, out float nv, out float vh, out float lightDist);
 float blinnPhongLobe(float nh, float glossiness);
 void calcDiffuseSpecular(vec3 baseColor, float metallic, inout vec3 diffuseColor, inout vec3 specularColor);
@@ -315,7 +334,9 @@ void main()
 #ifdef FS_SKIP_PROBES // <FS:Trish/> FSDebugSoftenSkip: timing only, no probe walk
 #elif defined(FS_INDIRECT) // <FS:Trish/>
         sampleReflectionProbesFS(irradiance, radiance, tc, pos.xyz, gb.normal, fs_amb_norm, gloss, amblit_linear);
+#else
         sampleReflectionProbes(irradiance, radiance, tc, pos.xyz, gb.normal, gloss, false, amblit_linear);
+#endif
 
         // A normal map can aim the reflection below the surface it sits on, where the probe
         // returns radiance arriving through the geometry. The forward path tests against

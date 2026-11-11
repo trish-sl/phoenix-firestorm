@@ -223,6 +223,9 @@ void LLPipeline::renderShadow(const glm::mat4& view, const glm::mat4& proj, LLCa
     // texels of a large map, and they are a large share of the shadow pass.
     // The coloured shadow cascades (0 and 1) follow the same limit, so alpha casters never stop at the seam
     // between a coloured and a plain cascade.
+    static LLCachedControl<U32> alpha_cascades(gSavedSettings, "FSRenderShadowAlphaCascades", 4);
+    // FSRenderShadowReduceWhileMoving: none in the far cascades while the camera moves fast
+    const S32 fs_alpha_limit = sFSShadowCameraMoving ? llmin((S32)alpha_cascades, 2) : (S32)alpha_cascades;
     const bool fs_alpha_casters = gCubeSnapshot || mFSSunShadowCascade < 0 ||
                                   mFSSunShadowCascade < fs_alpha_limit;
     if (fs_alpha_casters)

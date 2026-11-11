@@ -1235,6 +1235,7 @@ void tapHeroProbe(inout vec3 glossenv, vec3 pos, vec3 norm, float glossiness)
 
 void doProbeSample(inout vec3 ambenv, inout vec3 glossenv,
         vec2 tc, vec3 pos, vec3 norm, float glossiness, bool transparent, vec3 amblit)
+void fsDoProbeSample(inout vec3 ambenv, inout vec3 glossenv,
         vec2 tc, vec3 pos, vec3 norm, vec3 fs_amb_norm, float glossiness, bool transparent, vec3 amblit)
 {
     // TODO - don't hard code lods
@@ -1324,10 +1325,16 @@ void doProbeSample(inout vec3 ambenv, inout vec3 glossenv,
         vec2 tc, vec3 pos, vec3 norm, float glossiness, bool transparent, vec3 amblit)
 {
     fsDoProbeSample(ambenv, glossenv, tc, pos, norm, norm, glossiness, transparent, amblit);
+}
+
 // sampleReflectionProbes for an opaque surface in the soften pass with the Firestorm input:
 // the irradiance lobe along amb_norm (the bent normal, FSRenderBentNormals)
         vec2 tc, vec3 pos, vec3 norm, vec3 amb_norm, float glossiness, vec3 amblit)
+{
+    preProbeSample(pos);
     fsDoProbeSample(ambenv, glossenv, tc, pos, norm, amb_norm, glossiness, false, amblit);
+}
+
 void sampleReflectionProbes(inout vec3 ambenv, inout vec3 glossenv,
         vec2 tc, vec3 pos, vec3 norm, float glossiness, bool transparent, vec3 amblit)
 {
@@ -1403,8 +1410,7 @@ vec4 sampleReflectionProbesDebug(vec3 pos)
     return col;
 }
 
-void sampleReflectionProbesLegacy(inout vec3 ambenv, inout vec3 glossenv, inout vec3 legacyenv,
-        vec2 tc, vec3 pos, vec3 norm, float glossiness, float envIntensity, bool transparent, vec3 amblit)
+void fsSampleReflectionProbesLegacy(inout vec3 ambenv, inout vec3 glossenv, inout vec3 legacyenv,
         vec2 tc, vec3 pos, vec3 norm, vec3 fs_amb_norm, float glossiness, float envIntensity, bool transparent, vec3 amblit)
 {
     float reflection_lods = max_probe_lod;
@@ -1544,8 +1550,13 @@ void sampleReflectionProbesLegacy(inout vec3 ambenv, inout vec3 glossenv, inout 
         vec2 tc, vec3 pos, vec3 norm, float glossiness, float envIntensity, bool transparent, vec3 amblit)
 {
     fsSampleReflectionProbesLegacy(ambenv, glossenv, legacyenv, tc, pos, norm, norm, glossiness, envIntensity, transparent, amblit);
+}
+
         vec2 tc, vec3 pos, vec3 norm, vec3 amb_norm, float glossiness, float envIntensity, vec3 amblit)
+{
     fsSampleReflectionProbesLegacy(ambenv, glossenv, legacyenv, tc, pos, norm, amb_norm, glossiness, envIntensity, false, amblit);
+}
+
 
     glossenv = clamp(glossenv, vec3(0), vec3(10));
 }

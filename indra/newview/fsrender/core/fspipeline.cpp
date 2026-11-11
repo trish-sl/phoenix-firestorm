@@ -150,8 +150,33 @@ bool sFSCascadeHasProj[4] = {};      // the map was drawn with mShadowProjection
 F32 sFSCascadeMinCaster[4] = {};     // casters smaller than this were left out of it
 
 // Whether the camera turns or travels fast, and for a quarter second after it settles. Worked out
+// once a frame by updateGeom (before the frame renders); the moving shadow option and the group rebuild
+// throttle use it.
 bool sFSCameraMovingFast = false;
+
 void fs_update_camera_motion()
+{
+    static LLVector3 last_origin;
+    static LLVector3 last_at;
+    static bool have_last = false;
+    static LLFrameTimer settle_timer;
+
+    const LLViewerCamera* camera = LLViewerCamera::getInstance();
+    const F32 dt = llmax(gFrameIntervalSeconds.value(), 0.001f);
+    bool moving = false;
+    if (have_last)
+    {
+        moving = turn_rate > 0.6f || speed > 20.f; // about 35 degrees a second, or flying fast
+    }
+    last_origin = camera->getOrigin();
+    last_at = camera->getAtAxis();
+    have_last = true;
+
+    if (moving)
+    {
+        settle_timer.resetWithExpiry(0.25f);
+    }
+    sFSCameraMovingFast = moving || !settle_timer.hasExpired();
 }
 
 // ---- LLPipeline::cleanup ----
