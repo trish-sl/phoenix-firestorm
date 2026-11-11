@@ -29577,16 +29577,16 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>4.0</real>
     </map>
-    <key>FSLastSnapshotToPrimfeedWidth</key>
+    <key>FSChatHistoryLinesShown</key>
     <map>
       <key>Comment</key>
-      <string>The width of the last Primfeed snapshot, in px</string>
+      <string>How many of the most recent chat log lines a conversation or nearby chat shows when it opens (0: all the viewer recalls, about 200). Each line builds its own widgets, so a full recall took about half a second when someone started a conversation.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
-      <string>S32</string>
+      <string>U32</string>
       <key>Value</key>
-      <integer>1024</integer>
+      <integer>0</integer>
     </map>
     <key>FSPerfProfileLogInterval</key>
     <map>
