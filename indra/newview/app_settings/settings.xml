@@ -29322,16 +29322,16 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>256</integer>
     </map>
-    <key>FSRadarColumnConfig</key>
+    <key>FSPerfInventoryDeferViews</key>
     <map>
       <key>Comment</key>
-      <string>Stores the column visibility of the radar</string>
+      <string>Build the inventory panels' folder views a little each frame after login instead of all at once while logging in, and the Recent and Worn tabs only when first shown. With a large inventory the all at once build held the viewer for seconds.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
-      <string>U32</string>
+      <string>Boolean</string>
       <key>Value</key>
-      <integer>1023</integer>
+      <integer>1</integer>
     </map>
     <key>FSParcelMusicAutoPlay</key>
     <map>
@@ -29610,16 +29610,16 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>1</integer>
     </map>
-    <key>FSLastSnapshotToTwitterWidth</key>
+    <key>FSPerfInventoryLazySort</key>
     <map>
       <key>Comment</key>
-      <string>The width of the last Twitter snapshot, in px</string>
+      <string>When the inventory sort order is set (opening the inventory, switching tabs, changing the sort), sort only the open folders right away and each closed folder when it is opened, instead of every folder at once. With large inventories that was a freeze of a few hundred milliseconds. Folders sorted by date always sort everything, since their order depends on what is inside them.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
-      <string>S32</string>
+      <string>Boolean</string>
       <key>Value</key>
-      <integer>1024</integer>
+      <integer>1</integer>
     </map>
     <key>FSPerfParallelTextureEncode</key>
     <map>
