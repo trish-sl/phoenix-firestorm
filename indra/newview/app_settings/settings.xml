@@ -29533,16 +29533,16 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>4</integer>
     </map>
-    <key>FSLastSnapshotToFlickrHeight</key>
+    <key>FSPerfAudioThread</key>
     <map>
       <key>Comment</key>
-      <string>The height of the last Flickr snapshot, in px</string>
+      <string>EXPERIMENTAL. Make every OpenAL call on an audio thread of its own instead of the main thread, so a call that waits inside OpenAL (its locks, the mixer, an output device being reopened) can't hold up a frame. Sounds start up to a few milliseconds later. Takes effect after a restart.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
-      <string>S32</string>
+      <string>Boolean</string>
       <key>Value</key>
-      <integer>768</integer>
+      <integer>1</integer>
     </map>
     <key>FSDecodedTextureCacheSkipAvatars</key>
     <map>

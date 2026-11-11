@@ -40,6 +40,142 @@
 #include "fsdiskthread.h" // FSPerfDiskThread
 #include <mutex>
 // FSPerfAudioThread
+#include <condition_variable>
+#include <deque>
+#if LL_WINDOWS
+#include "llwin32headers.h"
+#endif
+#include <thread>
+#include <future> // <FS:Trish/>
+#include <vector>
+
+bool LLAudioEngine_OpenAL::sFSUseAudioThread = false;
+
+namespace
+{
+    // One thread making every OpenAL call, in the order the main thread asked for them. Between
+    // commands, and at least every 10 ms, it refreshes the state the main thread reads of each
+    // channel (playing or not, sample offset).
+    class FSAudioThread
+    {
+    public:
+        void start()
+        {
+            mStop = false;
+            mThread = std::thread([this]() { run(); });
+            mRunning.store(true);
+        }
+
+        // Runs what is queued, then stops. Later fs_audio_run() calls run in place.
+        void stop()
+        {
+            if (!mRunning.exchange(false))
+            {
+                return;
+            }
+            {
+                std::lock_guard<std::mutex> lock(mMutex);
+                mStop = true;
+            }
+            mCv.notify_all();
+            mThread.join();
+            // The channels destroyed from now on take the unthreaded path and don't remove themselves: a thread started
+            // again would refresh freed ones
+            mChannels.clear();
+        }
+
+        bool running() const { return mRunning.load(); }
+
+        void post(std::function<void()> fn)
+        {
+            {
+                std::lock_guard<std::mutex> lock(mMutex);
+                mQueue.push_back(std::move(fn));
+            }
+            mCv.notify_one();
+        }
+
+        // Audio thread
+        void addChannel(LLAudioChannelOpenAL* channel) { mChannels.push_back(channel); }
+        void removeChannel(LLAudioChannelOpenAL* channel)
+        {
+            mChannels.erase(std::remove(mChannels.begin(), mChannels.end(), channel), mChannels.end());
+        }
+        // Audio thread: every channel's state read now (see changeDeviceAL)
+        void refreshChannels()
+        {
+            for (LLAudioChannelOpenAL* channel : mChannels)
+            {
+                channel->fsRefreshState();
+            }
+        }
+
+    private:
+        void run()
+        {
+            LL_PROFILER_SET_THREAD_NAME("FS Audio");
+#if LL_WINDOWS
+            SetThreadDescription(GetCurrentThread(), L"FS Audio");
+#endif
+            std::deque<std::function<void()>> work;
+            while (true)
+            {
+                {
+                    std::unique_lock<std::mutex> lock(mMutex);
+                    if (mQueue.empty() && !mStop)
+                    {
+                        mCv.wait_for(lock, std::chrono::milliseconds(10));
+                    }
+                    work.swap(mQueue);
+                    if (work.empty() && mStop)
+                    {
+                        break;
+                    }
+                }
+                for (std::function<void()>& fn : work)
+                {
+                    fn();
+                }
+                work.clear();
+                for (LLAudioChannelOpenAL* channel : mChannels)
+                {
+                    channel->fsRefreshState();
+                }
+            }
+        }
+
+        std::thread mThread;
+        std::mutex mMutex;
+
+        std::condition_variable mCv;
+        std::deque<std::function<void()>> mQueue;
+        bool mStop = false;
+        std::atomic<bool> mRunning{ false };
+        std::vector<LLAudioChannelOpenAL*> mChannels; // audio thread
+    };
+
+    // Deliberately leaked: an exit that skipped the engine's shutdown destroyed the thread joinable (std::terminate),
+    // and the running thread would have used its destroyed queue
+    //FSAudioThread sFSAudioThread;
+    FSAudioThread& sFSAudioThread = *new FSAudioThread;
+}
+
+bool fs_audio_threaded()
+{
+    return sFSAudioThread.running();
+}
+
+void fs_audio_run(std::function<void()> fn)
+{
+    if (sFSAudioThread.running())
+    {
+        sFSAudioThread.post(std::move(fn));
+    }
+    else
+    {
+        fn();
+    }
+}
 
 // Result of reading a WAV file on a worker thread. Shared with the job so a buffer destroyed
 // while its file is still being read doesn't leave the job writing into freed memory.
@@ -84,6 +220,8 @@ LLAudioEngine_OpenAL::~LLAudioEngine_OpenAL()
 }
 
 // virtual
+static void fs_start_audio_thread(); // <FS:Trish/> FSPerfAudioThread
+
 bool LLAudioEngine_OpenAL::init(void* userdata, const std::string &app_title)
 {
     mWindGen = NULL;
@@ -177,10 +315,22 @@ bool LLAudioEngine_OpenAL::init(void* userdata, const std::string &app_title)
             << "a viewer restart will be needed to pick up default device changes" << LL_ENDL;
     }
 
+    fs_start_audio_thread(); // <FS:Trish/> FSPerfAudioThread
     return true;
 }
 
 // virtual
+// <FS:Trish> FSPerfAudioThread: started once OpenAL is up (see the end of init)
+static void fs_start_audio_thread()
+{
+    if (LLAudioEngine_OpenAL::sFSUseAudioThread && !sFSAudioThread.running())
+    {
+        sFSAudioThread.start();
+        LL_INFOS("AudioEngine") << "FSPerfAudioThread: OpenAL calls run on the audio thread" << LL_ENDL;
+    }
+}
+// </FS:Trish>
+
 std::string LLAudioEngine_OpenAL::getDriverName(bool verbose)
 {
     ALCdevice *device = alcGetContextsDevice(alcGetCurrentContext());
@@ -224,6 +374,33 @@ void LLAudioEngine_OpenAL::idle()
 {
     LLAudioEngine::idle();
 
+    // <FS:Trish> FSPerfAudioThread: the device queries on the audio thread, and the sounds a reopen
+    // stopped restarted here once it has finished there
+    //pollDeviceChanges(); // <FS:Trish/> Output device recovery fallback
+    if (fs_audio_threaded())
+    {
+        // pollDeviceChanges() keeps its own once a second timer, on the audio thread
+        static LLFrameTimer s_poll_timer;
+        if (s_poll_timer.checkExpirationAndReset(0.5f))
+        {
+            fs_audio_run([this]() { pollDeviceChanges(); });
+        }
+        if (mFSResumeChannels.exchange(false))
+        {
+            for (LLAudioChannel* channel : mChannels)
+            {
+                if (LLAudioChannelOpenAL* openal_channel = dynamic_cast<LLAudioChannelOpenAL*>(channel))
+                {
+                    openal_channel->resumeAfterDeviceReopen();
+                }
+            }
+        }
+    }
+    else
+    {
+        pollDeviceChanges(); // <FS:Trish/> Output device recovery fallback
+    }
+    // </FS:Trish>
 
     if (mDefaultDeviceChanged)
     {
@@ -260,6 +437,7 @@ void LLAudioEngine_OpenAL::pollDeviceChanges()
     const std::string current_default = ll_safe_string(alcGetString(nullptr,
         mHasEnumerateAllExt ? ALC_DEFAULT_ALL_DEVICES_SPECIFIER : ALC_DEFAULT_DEVICE_SPECIFIER));
     // The poll runs on the audio thread: the UUID itself is written on the main thread
+    const bool default_changed = mFSFollowsDefault.load() && !current_default.empty()
         && current_default != mDefaultDeviceSpecifier;
 
     if (device_lost || default_changed)
@@ -348,6 +526,8 @@ void LLAudioEngine_OpenAL::shutdown()
 {
     LL_INFOS() << "About to LLAudioEngine::shutdown()" << LL_ENDL;
 
+    sFSAudioThread.stop(); // <FS:Trish/> FSPerfAudioThread: runs what is queued; the rest of shutdown runs here
+
     if (mHasReopenExt && mHasSystemEventsExt && mEventControlSOFT && mEventCallbackSOFT)
     {
         // <FS:Ansariel> Output device selection
@@ -418,7 +598,8 @@ LLAudioChannel *LLAudioEngine_OpenAL::createChannel()
 void LLAudioEngine_OpenAL::setInternalGain(F32 gain)
 {
     //LL_INFOS() << "LLAudioEngine_OpenAL::setInternalGain() Gain: " << gain << LL_ENDL;
-    alListenerf(AL_GAIN, gain);
+    //alListenerf(AL_GAIN, gain);
+    fs_audio_run([gain]() { alListenerf(AL_GAIN, gain); }); // <FS:Trish/> FSPerfAudioThread
 }
 
 LLAudioChannelOpenAL::LLAudioChannelOpenAL()
@@ -426,26 +607,107 @@ LLAudioChannelOpenAL::LLAudioChannelOpenAL()
     mALSource(AL_NONE),
     mLastSamplePos(0)
 {
+    // <FS:Trish> FSPerfAudioThread: created and from then on used on the audio thread
+    //alGenSources(1, &mALSource);
+    if (fs_audio_threaded())
+    {
+        fs_audio_run([this]()
+            {
+                alGenSources(1, &mALSource);
+                sFSAudioThread.addChannel(this);
+            });
+        return;
+    }
     alGenSources(1, &mALSource);
+    // </FS:Trish>
 }
 
 LLAudioChannelOpenAL::~LLAudioChannelOpenAL()
 {
+    // <FS:Trish> FSPerfAudioThread: torn down there, and waited for, as the commands queued for it
+    // point at this channel
+    if (fs_audio_threaded())
+    {
+        mCurrentBufferp = NULL;
+        // Blocks on the result rather than spinning a core until the audio thread gets to it (it may first run a
+        // queue of buffer uploads). stop() runs everything queued before it ends, so the wait always finishes.
+        std::shared_ptr<std::promise<void>> done = std::make_shared<std::promise<void>>();
+        std::future<void> finished = done->get_future();
+        fs_audio_run([this, done]()
+            {
+                sFSAudioThread.removeChannel(this);
+                alSourceStop(mALSource);
+                alSourcei(mALSource, AL_BUFFER, AL_NONE);
+                alDeleteSources(1, &mALSource);
+                done->set_value();
+            });
+        finished.wait();
+        return;
+    }
+    // </FS:Trish>
     cleanup();
     alDeleteSources(1, &mALSource);
 }
 
+// <FS:Trish> FSPerfAudioThread
+void LLAudioChannelOpenAL::fsRun(std::function<void()> fn, bool state_change, bool expect_playing)
+{
+    if (!fs_audio_threaded())
+    {
+        fn();
+        return;
+    }
+    if (!state_change)
+    {
+        fs_audio_run(std::move(fn));
+        return;
+    }
+    const U32 serial = ++mFSSerial;
+    mFSExpectPlaying = expect_playing;
+    fs_audio_run([this, fn = std::move(fn), serial]()
+        {
+            fn();
+            fsRefreshState();
+            mFSDoneSerial.store(serial, std::memory_order_release);
+        });
+}
+
+void LLAudioChannelOpenAL::fsRefreshState()
+{
+    if (mALSource == AL_NONE)
+    {
+        return;
+    }
+    ALint state = AL_INITIAL;
+    ALint offset = 0;
+    alGetSourcei(mALSource, AL_SOURCE_STATE, &state);
+    alGetSourcei(mALSource, AL_SAMPLE_OFFSET, &offset);
+    mFSState.store(state, std::memory_order_relaxed);
+    mFSSampleOffset.store(offset, std::memory_order_relaxed);
+}
+// </FS:Trish>
+
 void LLAudioChannelOpenAL::cleanup()
 {
-    alSourceStop(mALSource);
-    alSourcei(mALSource, AL_BUFFER, AL_NONE);
+    // <FS:Trish> FSPerfAudioThread
+    //alSourceStop(mALSource);
+    //alSourcei(mALSource, AL_BUFFER, AL_NONE);
+    fsRun([this]()
+        {
+            alSourceStop(mALSource);
+            alSourcei(mALSource, AL_BUFFER, AL_NONE);
+        }, true, false);
+    // </FS:Trish>
 
     mCurrentBufferp = NULL;
 }
 
 void LLAudioChannelOpenAL::play()
 {
-    if (mALSource == AL_NONE)
+    // <FS:Trish> FSPerfAudioThread: the source is the audio thread's, created there before anything else
+    //if (mALSource == AL_NONE)
+    if (!fs_audio_threaded() && mALSource == AL_NONE)
+    // </FS:Trish>
     {
         LL_WARNS() << "Playing without a mALSource, aborting" << LL_ENDL;
         return;
@@ -453,7 +715,8 @@ void LLAudioChannelOpenAL::play()
 
     if(!isPlaying())
     {
-        alSourcePlay(mALSource);
+        //alSourcePlay(mALSource);
+        fsRun([this]() { alSourcePlay(mALSource); }, true, true); // <FS:Trish/>
         getSource()->setPlayedOnce(true);
     }
 }
@@ -464,6 +727,21 @@ void LLAudioChannelOpenAL::playSynced(LLAudioChannel *channelp)
     {
         LLAudioChannelOpenAL *masterchannelp =
             (LLAudioChannelOpenAL*)channelp;
+        // <FS:Trish> FSPerfAudioThread: read and set the offset there, where the sources live
+        if (fs_audio_threaded())
+        {
+            fsRun([this, masterchannelp]()
+                {
+                    if (mALSource != AL_NONE && masterchannelp->mALSource != AL_NONE)
+                    {
+                        ALfloat master_offset = 0.f;
+                        alGetSourcef(masterchannelp->mALSource, AL_SEC_OFFSET, &master_offset);
+                        alSourcef(mALSource, AL_SEC_OFFSET, master_offset);
+                    }
+                }, false);
+        }
+        else
+        // </FS:Trish>
         if (mALSource != AL_NONE &&
             masterchannelp->mALSource != AL_NONE)
         {
@@ -483,6 +761,16 @@ void LLAudioChannelOpenAL::playSynced(LLAudioChannel *channelp)
 
 bool LLAudioChannelOpenAL::isPlaying()
 {
+    // <FS:Trish> FSPerfAudioThread: the last state the audio thread saw, or the one asked for since
+    if (fs_audio_threaded())
+    {
+        if (mFSDoneSerial.load(std::memory_order_acquire) != mFSSerial)
+        {
+            return mFSExpectPlaying;
+        }
+        return mFSState.load(std::memory_order_relaxed) == AL_PLAYING;
+    }
+    // </FS:Trish>
     if (mALSource != AL_NONE)
     {
         ALint state;
@@ -511,18 +799,36 @@ bool LLAudioChannelOpenAL::updateBuffer()
         // set up the source for a different buffer.
         LLAudioBufferOpenAL *bufferp = (LLAudioBufferOpenAL *)mCurrentSourcep->getCurrentBuffer();
         ALuint buffer = bufferp->getBuffer();
-        alSourcei(mALSource, AL_BUFFER, buffer);
+        // <FS:Trish> FSPerfAudioThread: a buffer made there has its id in its cell by the time this runs
+        //alSourcei(mALSource, AL_BUFFER, buffer);
+        std::shared_ptr<std::atomic<ALuint>> cell = bufferp->mFSBufferCell;
+        fsRun([this, buffer, cell]()
+            {
+                alSourcei(mALSource, AL_BUFFER, cell ? cell->load() : buffer);
+            }, true, false);
+        // </FS:Trish>
         mLastSamplePos = 0;
     }
 
     if (mCurrentSourcep)
     {
-        alSourcef(mALSource, AL_GAIN,
-              mCurrentSourcep->getGain() * getSecondaryGain());
-        alSourcei(mALSource, AL_LOOPING,
-              mCurrentSourcep->isLoop() ? AL_TRUE : AL_FALSE);
-        alSourcef(mALSource, AL_ROLLOFF_FACTOR,
-              gAudiop->mListenerp->getRolloffFactor());
+        // <FS:Trish> FSPerfAudioThread
+        //alSourcef(mALSource, AL_GAIN,
+        //      mCurrentSourcep->getGain() * getSecondaryGain());
+        //alSourcei(mALSource, AL_LOOPING,
+        //      mCurrentSourcep->isLoop() ? AL_TRUE : AL_FALSE);
+        //alSourcef(mALSource, AL_ROLLOFF_FACTOR,
+        //      gAudiop->mListenerp->getRolloffFactor());
+        const F32 gain = mCurrentSourcep->getGain() * getSecondaryGain();
+        const ALint looping = mCurrentSourcep->isLoop() ? AL_TRUE : AL_FALSE;
+        const F32 rolloff = gAudiop->mListenerp->getRolloffFactor();
+        fsRun([this, gain, looping, rolloff]()
+            {
+                alSourcef(mALSource, AL_GAIN, gain);
+                alSourcei(mALSource, AL_LOOPING, looping);
+                alSourcef(mALSource, AL_ROLLOFF_FACTOR, rolloff);
+            }, false);
+        // </FS:Trish>
     }
 
     return true;
@@ -531,7 +837,8 @@ bool LLAudioChannelOpenAL::updateBuffer()
 
 void LLAudioChannelOpenAL::updateLoop()
 {
-    if (mALSource == AL_NONE)
+    //if (mALSource == AL_NONE)
+    if (!fs_audio_threaded() && mALSource == AL_NONE) // <FS:Trish/> FSPerfAudioThread
     {
         return;
     }
@@ -541,7 +848,17 @@ void LLAudioChannelOpenAL::updateLoop()
     // yield false negatives.
     //
     ALint cur_pos;
-    alGetSourcei(mALSource, AL_SAMPLE_OFFSET, &cur_pos);
+    // <FS:Trish> FSPerfAudioThread: as last seen on the audio thread
+    //alGetSourcei(mALSource, AL_SAMPLE_OFFSET, &cur_pos);
+    if (fs_audio_threaded())
+    {
+        cur_pos = mFSSampleOffset.load(std::memory_order_relaxed);
+    }
+    else
+    {
+        alGetSourcei(mALSource, AL_SAMPLE_OFFSET, &cur_pos);
+    }
+    // </FS:Trish>
     if (cur_pos < mLastSamplePos)
     {
         mLoopedThisFrame = true;
@@ -556,20 +873,46 @@ void LLAudioChannelOpenAL::update3DPosition()
     {
         return;
     }
-    if (mCurrentSourcep->isForcedPriority())
+    // <FS:Trish> FSPerfAudioThread: the values taken here, set there
+    //if (mCurrentSourcep->isForcedPriority())
+    //{
+    //    alSource3f(mALSource, AL_POSITION, 0.0, 0.0, 0.0);
+    //    alSource3f(mALSource, AL_VELOCITY, 0.0, 0.0, 0.0);
+    //    alSourcei (mALSource, AL_SOURCE_RELATIVE, AL_TRUE);
+    //} else {
+    //    LLVector3 float_pos;
+    //    float_pos.setVec(mCurrentSourcep->getPositionGlobal());
+    //    alSourcefv(mALSource, AL_POSITION, float_pos.mV);
+    //    alSourcefv(mALSource, AL_VELOCITY, mCurrentSourcep->getVelocity().mV);
+    //    alSourcei (mALSource, AL_SOURCE_RELATIVE, AL_FALSE);
+    //}
+    //
+    //alSourcef(mALSource, AL_GAIN, mCurrentSourcep->getGain() * getSecondaryGain());
+    const bool forced = mCurrentSourcep->isForcedPriority();
+    LLVector3 float_pos;
+    LLVector3 velocity;
+    if (!forced)
     {
-        alSource3f(mALSource, AL_POSITION, 0.0, 0.0, 0.0);
-        alSource3f(mALSource, AL_VELOCITY, 0.0, 0.0, 0.0);
-        alSourcei (mALSource, AL_SOURCE_RELATIVE, AL_TRUE);
-    } else {
-        LLVector3 float_pos;
         float_pos.setVec(mCurrentSourcep->getPositionGlobal());
-        alSourcefv(mALSource, AL_POSITION, float_pos.mV);
-        alSourcefv(mALSource, AL_VELOCITY, mCurrentSourcep->getVelocity().mV);
-        alSourcei (mALSource, AL_SOURCE_RELATIVE, AL_FALSE);
+        velocity = mCurrentSourcep->getVelocity();
     }
-
-    alSourcef(mALSource, AL_GAIN, mCurrentSourcep->getGain() * getSecondaryGain());
+    const F32 gain = mCurrentSourcep->getGain() * getSecondaryGain();
+    fsRun([this, forced, float_pos, velocity, gain]()
+        {
+            if (forced)
+            {
+                alSource3f(mALSource, AL_POSITION, 0.0, 0.0, 0.0);
+                alSource3f(mALSource, AL_VELOCITY, 0.0, 0.0, 0.0);
+                alSourcei (mALSource, AL_SOURCE_RELATIVE, AL_TRUE);
+            }
+            else
+            {
+                alSourcefv(mALSource, AL_POSITION, float_pos.mV);
+                alSourcefv(mALSource, AL_VELOCITY, velocity.mV);
+                alSourcei (mALSource, AL_SOURCE_RELATIVE, AL_FALSE);
+            }
+        }, false);
+    // </FS:Trish>
 }
 
 LLAudioBufferOpenAL::LLAudioBufferOpenAL()
@@ -596,6 +939,24 @@ void LLAudioBufferOpenAL::cleanup()
         mLoadJob->mAbandoned = true;
     }
     mLoadJob.reset();
+    // </FS:Trish>
+
+    // <FS:Trish> FSPerfAudioThread: deleted there, after the commands still using it
+    if (mFSBufferCell)
+    {
+        std::shared_ptr<std::atomic<ALuint>> cell = mFSBufferCell;
+        mFSBufferCell.reset();
+        fs_audio_run([cell]()
+            {
+                ALuint id = cell->load();
+                if (id != AL_NONE)
+                {
+                    alDeleteBuffers(1, &id);
+                }
+            });
+    }
+    mFSReady = false;
+    mFSSizeBytes = 0;
     // </FS:Trish>
 
     if(mALBuffer != AL_NONE)
@@ -684,6 +1045,7 @@ LLAudioBuffer::ELoadState LLAudioBufferOpenAL::getLoadState()
 {
     if (!mLoadJob)
     {
+        return (mALBuffer != AL_NONE || mFSReady) ? LOAD_READY : LOAD_FAILED; // <FS:Trish/> FSPerfAudioThread
     }
 
     ALvoid* data = nullptr;
@@ -740,6 +1102,36 @@ LLAudioBuffer::ELoadState LLAudioBufferOpenAL::getLoadState()
     }
 
     // FSPerfAudioThread: the buffer made and filled there; ready here at once, since the
+    // commands using it run after
+    if (fs_audio_threaded())
+    {
+        std::shared_ptr<std::atomic<ALuint>> cell = std::make_shared<std::atomic<ALuint>>(AL_NONE);
+        const std::string filename = mLoadingFilename;
+        fs_audio_run([cell, data, format, size, frequency, filename]()
+            {
+                ALuint id = AL_NONE;
+                alGetError();
+                alGenBuffers(1, &id);
+                if (alGetError() == AL_NO_ERROR)
+                {
+                    alBufferData(id, format, data, size, (ALsizei)frequency);
+                    const ALenum error = alGetError();
+                    if (error != AL_NO_ERROR)
+                    {
+                        LL_WARNS() << "LLAudioBufferOpenAL::getLoadState() OpenAL error " << error << " for " << filename << LL_ENDL;
+                        alDeleteBuffers(1, &id);
+                        id = AL_NONE;
+                    }
+                }
+                free(data);
+                cell->store(id);
+            });
+        mFSBufferCell = cell;
+        mFSReady = true;
+        mFSSizeBytes = (U32)size;
+        return LOAD_READY;
+    }
+
     alGetError();
     alGenBuffers(1, &mALBuffer);
     if (alGetError() == AL_NO_ERROR)
@@ -765,6 +1157,12 @@ LLAudioBuffer::ELoadState LLAudioBufferOpenAL::getLoadState()
 
 U32 LLAudioBufferOpenAL::getLength()
 {
+    // <FS:Trish> FSPerfAudioThread: from the size it was filled with
+    if (mFSReady)
+    {
+        return mFSSizeBytes / 2;
+    }
+    // </FS:Trish>
     if(mALBuffer == AL_NONE)
     {
         return 0;
@@ -776,7 +1174,22 @@ U32 LLAudioBufferOpenAL::getLength()
 
 // ------------
 
+// <FS:Trish> FSPerfAudioThread: the wind's source, generator and buffer belong to the audio thread, which
+// sets them up, updates and tears them down in order; the main thread only knows whether it is on
 bool LLAudioEngine_OpenAL::initWind()
+{
+    if (fs_audio_threaded())
+    {
+        fs_audio_run([this]() { fsInitWind(); });
+        mFSWindReady = true;
+        return true;
+    }
+    mFSWindReady = fsInitWind();
+    return mFSWindReady;
+}
+
+bool LLAudioEngine_OpenAL::fsInitWind()
+// </FS:Trish>
 {
     ALenum error;
     LL_INFOS() << "LLAudioEngine_OpenAL::initWind() start" << LL_ENDL;
@@ -815,6 +1228,20 @@ void LLAudioEngine_OpenAL::cleanupWind()
 {
     LL_INFOS() << "LLAudioEngine_OpenAL::cleanupWind()" << LL_ENDL;
 
+    // <FS:Trish> FSPerfAudioThread: the source, generator and buffer belong to the audio thread, which
+    // tears them down after the wind updates still queued
+    mFSWindReady = false;
+    if (fs_audio_threaded())
+    {
+        fs_audio_run([this]() { fsDestroyWind(); });
+        return;
+    }
+    fsDestroyWind();
+}
+
+void LLAudioEngine_OpenAL::fsDestroyWind()
+{
+    // </FS:Trish>
     if (mWindSource != AL_NONE)
     {
         // detach and delete all outstanding buffers on the wind source
@@ -846,12 +1273,13 @@ void LLAudioEngine_OpenAL::updateWind(LLVector3 wind_vec, F32 camera_altitude)
     LLVector3 wind_pos;
     F64 pitch;
     F64 center_freq;
-    ALenum error;
+    //ALenum error; // <FS:Trish/> FSPerfAudioThread: in fsUpdateWindAL now
 
     if (!mEnableWind)
         return;
 
-    if(!mWindBuf)
+    //if(!mWindBuf)
+    if (!mFSWindReady) // <FS:Trish/> FSPerfAudioThread: mWindBuf is the audio thread's
         return;
 
     if (mWindUpdateTimer.checkExpirationAndReset(LL_WIND_UPDATE_INTERVAL))
@@ -866,10 +1294,41 @@ void LLAudioEngine_OpenAL::updateWind(LLVector3 wind_vec, F32 camera_altitude)
         pitch = 1.0 + mapWindVecToPitch(wind_vec);
         center_freq = 80.0 * pow(pitch,2.5*(mapWindVecToGain(wind_vec)+1.0));
 
-        mWindGen->mTargetFreq = (F32)center_freq;
-        mWindGen->mTargetGain = (F32)mapWindVecToGain(wind_vec) * mMaxWindGain;
-        mWindGen->mTargetPanGainR = (F32)mapWindVecToPan(wind_vec);
+        // <FS:Trish> FSPerfAudioThread: the generator is the audio thread's, and so are the source and
+        // its buffers: the targets go there with the update
+        //mWindGen->mTargetFreq = (F32)center_freq;
+        //mWindGen->mTargetGain = (F32)mapWindVecToGain(wind_vec) * mMaxWindGain;
+        //mWindGen->mTargetPanGainR = (F32)mapWindVecToPan(wind_vec);
+        const F32 freq = (F32)center_freq;
+        const F32 gain = (F32)mapWindVecToGain(wind_vec) * mMaxWindGain;
+        const F32 pan = (F32)mapWindVecToPan(wind_vec);
+        fs_audio_run([this, freq, gain, pan]()
+            {
+                if (mWindGen)
+                {
+                    mWindGen->mTargetFreq = freq;
+                    mWindGen->mTargetGain = gain;
+                    mWindGen->mTargetPanGainR = pan;
+                }
+                fsUpdateWindAL(true);
+            });
+    }
+    else
+    {
+        fs_audio_run([this]() { fsUpdateWindAL(false); });
+    }
+}
 
+void LLAudioEngine_OpenAL::fsUpdateWindAL(bool set_params)
+{
+    ALenum error;
+    if (!mWindGen || !mWindBuf || mWindSource == AL_NONE)
+    {
+        return;
+    }
+    if (set_params)
+    {
+    // </FS:Trish>
         alSourcei(mWindSource, AL_LOOPING, AL_FALSE);
         alSource3f(mWindSource, AL_POSITION, 0.0, 0.0, 0.0);
         alSource3f(mWindSource, AL_VELOCITY, 0.0, 0.0, 0.0);
@@ -999,10 +1458,36 @@ void LLAudioEngine_OpenAL::changeDevice()
         }
     }
 
+    // <FS:Trish> FSPerfAudioThread: reopening can take a while, there; the sounds it stopped are
+    // restarted here in idle() once it has finished
+    if (fs_audio_threaded())
+    {
+        fs_audio_run([this, device_name]() { changeDeviceAL(device_name); });
+        return;
+    }
+    changeDeviceAL(device_name);
+    if (mFSResumeChannels.exchange(false))
+    for (LLAudioChannel* channel : mChannels)
+    {
+        if (LLAudioChannelOpenAL* openal_channel = dynamic_cast<LLAudioChannelOpenAL*>(channel))
+        {
+            openal_channel->resumeAfterDeviceReopen();
+        }
+    }
+}
+
+void LLAudioEngine_OpenAL::changeDeviceAL(std::optional<std::string> device_name)
+{
+    // </FS:Trish>
     if (mReopenDeviceSOFT(mALDevice, device_name.has_value() ? device_name.value().c_str() : nullptr, nullptr))
     {
         alcMakeContextCurrent(mALContext);
 
+        // <FS:Trish> Output device recovery fallback: restart sounds stopped by a disconnect. The channels' states
+        // are read first: the main thread resumes those not playing, and seeing a playing state from before the
+        // reopen (refreshed only after this batch) it skipped them, looped sounds staying silent.
+        sFSAudioThread.refreshChannels();
+        mFSResumeChannels.store(true); // FSPerfAudioThread: done by changeDevice() or idle()
         // </FS:Trish>
     }
     else
@@ -1035,5 +1520,6 @@ LLAudioEngine_OpenAL::output_device_map_t LLAudioEngine_OpenAL::getDevices()
 void LLAudioEngine_OpenAL::setDevice(const LLUUID& device_uuid)
 {
     mSelectedDeviceUUID = device_uuid;
+    mFSFollowsDefault.store(device_uuid.isNull()); // <FS:Trish/>
     changeDevice();
 }
