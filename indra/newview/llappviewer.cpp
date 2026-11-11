@@ -1960,6 +1960,7 @@ bool LLAppViewer::doFrame()
     {
         static LLCachedControl<bool> gpu_timings(gSavedSettings, "FSRenderGPUTimings", false);
         static LLCachedControl<F32> gpu_timings_interval(gSavedSettings, "FSRenderGPUTimingsInterval", 10.f);
+        FSAvatarCostLog::frame(gpu_timings && LLStartUp::getStartupState() >= STATE_STARTED, gpu_timings_interval);
         LLVertexBuffer::fsSetVAOEnabled(vaos);
         const U32 geometry_store_mb = gGLManager.mVRAM >= 12288 ? 256 : gGLManager.mVRAM >= 8192 ? 128 : 64; // chunk size: smaller chunks leave less unused room on smaller cards
         static LLCachedControl<bool> dsa_binds(gSavedSettings, "FSPerfDSATextureBinds", false);

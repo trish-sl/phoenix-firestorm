@@ -1,3 +1,6 @@
+/**
+ * @file fsavatarcostlog.h
+ * @brief Logs what each nearby avatar puts into the frame (FSRenderGPUTimings)
  *
  * $LicenseInfo:firstyear=2026&license=viewerlgpl$
  * Phoenix Firestorm Viewer Source Code
@@ -22,3 +25,15 @@
  * $/LicenseInfo$
  */
 
+#ifndef FS_AVATARCOSTLOG_H
+#define FS_AVATARCOSTLOG_H
+
+// With the GPU timings on, logs next to them which avatars put the most into the frame: faces and
+// triangles in total and in the alpha (blended) pass, attachments, prims and complexity, so the cost
+// of the alpha pass can be traced to the avatars causing it.
+namespace FSAvatarCostLog
+{
+    void frame(bool enabled, float interval_seconds);
+}
+
+#endif // FS_AVATARCOSTLOG_H
