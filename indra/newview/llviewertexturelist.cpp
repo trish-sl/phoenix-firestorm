@@ -297,6 +297,7 @@ LLViewerTextureList::~LLViewerTextureList()
 void LLViewerTextureList::shutdown()
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_TEXTURE;
+    mShuttingDown = true;
     LL_WARNS() << "Shutdown called" << LL_ENDL;
     fsShutdownLists(); // <FS:Trish/> nothing left waiting with a reference held, textures can outlive the list from here on
     // clear out preloads
@@ -375,6 +376,7 @@ void LLViewerTextureList::shutdown()
     mImageList.clear();
 
     mInitialized = false ; //prevent loading textures again.
+    mShuttingDown = false;
 }
 
 void LLViewerTextureList::dump()
