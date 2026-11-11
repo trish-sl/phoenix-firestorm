@@ -373,6 +373,7 @@ void LLViewerTextureList::onTextureFetchingChanged(LLViewerFetchedTexture* image
 void LLViewerTextureList::shutdown()
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_TEXTURE;
+    mShuttingDown = true;
     LL_WARNS() << "Shutdown called" << LL_ENDL;
     LLViewerFetchedTexture::fsRunDeferredCommits(true); // <FS:Trish/> Nothing left waiting with a reference held
     LLViewerFetchedTexture::fsClearReadbacks(); // <FS:Trish/> likewise
@@ -472,6 +473,7 @@ void LLViewerTextureList::shutdown()
     mImageList.clear();
 
     mInitialized = false ; //prevent loading textures again.
+    mShuttingDown = false;
 }
 
 void LLViewerTextureList::dump()
