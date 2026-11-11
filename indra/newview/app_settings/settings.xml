@@ -29478,16 +29478,16 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <string />
     </map>
-    <key>LastSelectedTree</key>
+    <key>FSPerfPrefetchPreferences</key>
     <map>
       <key>Comment</key>
-      <string>The last selected tree option from the build tools</string>
+      <string>Once logged in, read the layout files of the Preferences window in the background, so the first time it opens in a session it reads them from the system's file cache instead of waiting on the disk.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
-      <string>String</string>
+      <string>Boolean</string>
       <key>Value</key>
-      <string />
+      <integer>1</integer>
     </map>
     <key>GroupSnoozeTime</key>
     <map>

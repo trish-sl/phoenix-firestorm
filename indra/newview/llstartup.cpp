@@ -3419,9 +3419,14 @@ bool idle_startup()
         set_startup_status(1.0, "", "");
         do_startup_frame();
 
+        // <FS:Trish> FSPerfPrefetchPreferences (llfloaterpreference.cpp)
+        extern void fs_prefetch_preferences_files();
+        fs_prefetch_preferences_files();
         // FSPerfDiskThread: list the decoded sounds once (llaudioengine.cpp)
         extern void fs_index_decoded_sounds();
         fs_index_decoded_sounds();
+        // </FS:Trish>
+
         if (!mBenefitsSuccessfullyInit)
         {
             LLNotificationsUtil::add("FailedToGetBenefits", LLSD(), LLSD(), boost::bind(on_benefits_failed_callback, _1, _2));
