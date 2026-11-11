@@ -826,5 +826,26 @@ std::atomic<S32>  sFSUploadPrecinctSize{ 256 };     // Jpeg2000PrecinctsSize
 
 namespace
 {
+    void fs_read_upload_encode_settings()
+    {
+        sFSUploadLossless = gSavedSettings.getBOOL("LosslessJ2CUpload");
+        sFSUploadAdvanced = gSavedSettings.getBOOL("Jpeg2000AdvancedCompression");
+        sFSUploadBlockSize = gSavedSettings.getS32("Jpeg2000BlocksSize");
+        sFSUploadPrecinctSize = gSavedSettings.getS32("Jpeg2000PrecinctsSize");
+    }
+}
+
+//static
+void LLViewerTextureList::fsInitUploadEncodeSettings()
+{
+    fs_read_upload_encode_settings();
+    for (const char* name : { "LosslessJ2CUpload", "Jpeg2000AdvancedCompression", "Jpeg2000BlocksSize", "Jpeg2000PrecinctsSize" })
+    {
+        if (LLControlVariable* control = gSavedSettings.getControl(name))
+        {
+            control->getSignal()->connect([](LLControlVariable*, const LLSD&, const LLSD&) { fs_read_upload_encode_settings(); });
+        }
+    }
+}
 
 // FSTextureBias: what the tracked video memory is made of. With the bias at its cap and

@@ -1764,22 +1764,31 @@ LLPointer<LLImageJ2C> LLViewerTextureList::convertToUploadFile(LLPointer<LLImage
     }
     LLPointer<LLImageJ2C> compressedImage = new LLImageJ2C();
 
+    // <FS:Trish> The setting's copy (fsInitUploadEncodeSettings): gSavedSettings is not for worker threads
+    //if (force_lossless ||
+    //    (gSavedSettings.getBOOL("LosslessJ2CUpload") &&
     if (force_lossless ||
-        (gSavedSettings.getBOOL("LosslessJ2CUpload") &&
+        (sFSUploadLossless.load() && // <FS:Trish/> was gSavedSettings, not on worker threads
+    // </FS:Trish>
             (raw_image->getWidth() * raw_image->getHeight() <= LL_IMAGE_REZ_LOSSLESS_CUTOFF * LL_IMAGE_REZ_LOSSLESS_CUTOFF)))
     {
         compressedImage->setReversible(true);
     }
 
 
-    if (gSavedSettings.getBOOL("Jpeg2000AdvancedCompression"))
+    // <FS:Trish> Copies of the settings, see fsInitUploadEncodeSettings
+    //if (gSavedSettings.getBOOL("Jpeg2000AdvancedCompression"))
+    if (sFSUploadAdvanced.load())
     {
         // This test option will create jpeg2000 images with precincts for each level, RPCL ordering
         // and PLT markers. The block size is also optionally modifiable.
         // Note: the images hence created are compatible with older versions of the viewer.
         // Read the blocks and precincts size settings
-        S32 block_size = gSavedSettings.getS32("Jpeg2000BlocksSize");
-        S32 precinct_size = gSavedSettings.getS32("Jpeg2000PrecinctsSize");
+        //S32 block_size = gSavedSettings.getS32("Jpeg2000BlocksSize");
+        //S32 precinct_size = gSavedSettings.getS32("Jpeg2000PrecinctsSize");
+        S32 block_size = sFSUploadBlockSize.load();
+        S32 precinct_size = sFSUploadPrecinctSize.load();
+        // </FS:Trish>
         LL_INFOS() << "Advanced JPEG2000 Compression: precinct = " << precinct_size << ", block = " << block_size << LL_ENDL;
         compressedImage->initEncode(*raw_image, block_size, precinct_size, 0);
     }

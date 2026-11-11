@@ -3047,6 +3047,18 @@ bool LLAppViewer::initThreads()
         LLImageBase::sFSBufferPoolMB = (U32)llmax(0, value.asInteger());
     });
     // </FS:Trish>
+    // <FS:Trish> FSPerfParallelTextureEncode: threads for one texture encode (uploads)
+    {
+        auto set_encode_threads = []()
+        {
+            const U32 cores = llmax(1U, std::thread::hardware_concurrency());
+            LLImageJ2C::sFSEncodeThreads = gSavedSettings.getBOOL("FSPerfParallelTextureEncode") ? llclamp(cores / 2, 2U, 8U) : 0U;
+        };
+        set_encode_threads();
+        gSavedSettings.getControl("FSPerfParallelTextureEncode")->getSignal()->connect([set_encode_threads](LLControlVariable*, const LLSD&, const LLSD&) { set_encode_threads(); });
+        LLViewerTextureList::fsInitUploadEncodeSettings(); // the encode runs on worker threads too
+    }
+    // </FS:Trish>
 
     LLLFSThread::initClass(enable_threads && true); // TODO: fix crashes associated with this shutdo
 

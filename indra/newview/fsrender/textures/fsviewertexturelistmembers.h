@@ -40,6 +40,9 @@
 
 public:
     // convertToUploadFile runs on worker threads (parallel material map encodes, the mesh
+    // upload thread), where reading gSavedSettings races the main thread on the values' reference counts.
+    // Its settings are copied here instead: once on the main thread at startup, then on every change.
+    static void fsInitUploadEncodeSettings();
 
 public:
     // FSTextureNewlyVisibleFirst: the textures of a drawable the main camera has just started to
