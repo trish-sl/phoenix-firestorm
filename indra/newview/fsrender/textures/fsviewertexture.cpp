@@ -495,8 +495,10 @@ void LLViewerTexture::fsClampDiscardBias(F32& max_bias)
             // At the cap: what is holding the memory. Not only when over the target: held at the cap, usage
             // sits just under it, and that is when it matters what the bias can't shrink.
             if (sDesiredDiscardBias >= max_bias - 0.01f)
+            {
                 LL_INFOS("FSTextureBias") << (sVRAMUsedMegabytes > sVRAMTargetMegabytes ? "At the cap and over target: " : "At the cap: ")
                                           << fs_texture_memory_breakdown() << LL_ENDL;
+            }
         }
     }
     fsVertexMemoryTick(); // FSVertexMemory, FSVBOPoolTightKeepSeconds
