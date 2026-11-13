@@ -208,6 +208,11 @@ void fsAddReservedUniforms(std::vector<std::string>& mReservedUniforms)
     mReservedUniforms.push_back("fs_water_fog_vtw1");
     mReservedUniforms.push_back("fs_water_fog_vtw2");
     // Bent normals and screen-space indirect light
+    mReservedUniforms.push_back("fs_indirect_gi");
+    mReservedUniforms.push_back("fs_indirect_bent");
+    mReservedUniforms.push_back("fs_indirect_gi_history");
+    mReservedUniforms.push_back("fs_indirect_bent_history");
+    mReservedUniforms.push_back("fs_hero_planar"); // planar mirror view
 }
 
 // Parallel shader compile (FSPerfParallelShaderCompile)

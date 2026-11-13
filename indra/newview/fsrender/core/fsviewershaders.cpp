@@ -253,6 +253,8 @@ void add_terrain_anti_tiling(LLGLSLShader* shader)
 }
 
 // Bicubic upsampling (FSRenderBicubicUpsample): the cubic filters of fsBicubicF.glsl for
+// the bloom fetch of the tone mapper) or fetch a history between texels (the projector light and sun shadow
+// temporal passes; the indirect light's reads its history texel by texel now, depth-aware)
 void add_bicubic(LLGLSLShader* shader)
 
 // Soft particles (FSRenderSoftParticles): the depth fade (fsSoftParticlesF.glsl) for the

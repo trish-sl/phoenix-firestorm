@@ -98,8 +98,34 @@ uniform int cube_snapshot;
 uniform float sky_hdr_scale;
 
 #ifdef FS_INDIRECT
+void sampleReflectionProbesFS(inout vec3 ambenv, inout vec3 glossenv,
         vec2 tc, vec3 pos, vec3 norm, vec3 amb_norm, float glossiness, vec3 amblit);
+void sampleReflectionProbesLegacyFS(inout vec3 ambenv, inout vec3 glossenv, inout vec3 legacyenv,
         vec2 tc, vec3 pos, vec3 norm, vec3 amb_norm, float glossiness, float envIntensity, vec3 amblit);
+#endif
+
+#ifdef FS_INDIRECT
+// Bent normals and one bounce of screen-space indirect light (FSRenderBentNormals,
+// FSRenderSSGI), found at half resolution beforehand (fsIndirectHalfF.glsl) and blended with the
+// last frames (fsIndirectTemporalF.glsl). Texel t holds full-resolution pixel 2t:
+//  fs_indirect_gi:   rgb the light bouncing in from nearby surfaces, a the view depth
+//  fs_indirect_bent: xyz how far the open directions lean away from the normal (view space),
+//                    a the view depth
+// Each pixel blends the 2x2 texels around it by distance and by how close their depth is to its
+// own, so neither bleeds across a silhouette.
+uniform sampler2D fs_indirect_gi;
+uniform sampler2D fs_indirect_bent;
+uniform vec4 fs_indirect_params;    // x: indirect light strength (0: off), y: bent normal strength (0: off)
+
+void fsIndirectUpsample(vec3 pos, out vec3 gi, out vec3 bend)
+{
+    gi = vec3(0);
+    bend = vec3(0);
+    if (cube_snapshot != 0)
+    {
+        return; // probe captures: the pass does not run for them
+    }
+    ivec2 hi_max = textureSize(fs_indirect_gi, 0) - 1;
     vec2 c = (gl_FragCoord.xy - 0.5) * 0.5;
     vec2 base_f = floor(c);
     vec2 f = c - base_f;
@@ -107,6 +133,14 @@ uniform float sky_hdr_scale;
 
     float z = max(-pos.z, 1e-4);
     float inv_tol = 1.0 / (0.01 + 0.02 * z);
+
+    vec3 sum_gi = vec3(0);
+    vec3 sum_bend = vec3(0);
+    float sum_w = 0.0;
+    // <FS:Trish> How much of the 2x2 lies on this pixel's surface at all. A pole, wire or strand one pixel wide in
+    // front of a far wall falls between the texels the walk took: all four are the wall's, and normalizing their
+    // tiny weights gave the pole the wall's whole bounced light and bend, a lit outline on thin things. A texel
+    // more than 30 to 60 % of the depth away is another surface (a floor seen at a slant steps less than that
     // from one texel to the next); with none left the pixel keeps no bounce and no bend, as with the feature off.
     //float best_rel = 1e30;
     float sum_support = 0.0;
@@ -115,10 +149,50 @@ uniform float sky_hdr_scale;
     {
         ivec2 o = ivec2(i & 1, i >> 1);
         ivec2 t = clamp(base + o, ivec2(0), hi_max);
+        vec4 g = texelFetch(fs_indirect_gi, t, 0);
+        if (g.a <= 0.0)
+        {
+            continue; // sky under that texel
+        }
+        vec4 b = texelFetch(fs_indirect_bent, t, 0);
+        float rel = abs(g.a - z) * inv_tol;
         vec2 tent = mix(vec2(1.0) - f, f, vec2(o));
         // <FS:Trish> see sum_support
         //float w = tent.x * tent.y / (1.0 + rel * rel * 4.0);
         float support = tent.x * tent.y * (1.0 - smoothstep(0.3, 0.6, abs(g.a - z) / z));
+        float w = support / (1.0 + rel * rel * 4.0);
+        sum_support += support;
+        // </FS:Trish>
+        sum_gi += w * g.rgb;
+        sum_bend += w * b.xyz;
+        sum_w += w;
+        // <FS:Trish> see sum_support
+        //if (rel < best_rel)
+        //{
+        //    best_rel = rel;
+        //    gi = g.rgb;
+        //    bend = b.xyz;
+        //}
+        // </FS:Trish>
+    }
+    // <FS:Trish> see sum_support: eased out as the last texel on this surface leaves, without a jump
+    //if (sum_w > 1e-4)
+    //{
+    //    gi = sum_gi / sum_w;
+    //    bend = sum_bend / sum_w;
+    //}
+    if (sum_w > 0.0)
+    {
+        float keep = smoothstep(0.0, 0.1, sum_support) / sum_w;
+        gi = sum_gi * keep;
+        bend = sum_bend * keep;
+    }
+    // </FS:Trish>
+    gi *= fs_indirect_params.x;
+    bend *= fs_indirect_params.y;
+}
+#endif
+
 void calcHalfVectors(vec3 lv, vec3 n, vec3 v, out vec3 h, out vec3 l, out float nh, out float nl, out float nv, out float vh, out float lightDist);
 float blinnPhongLobe(float nh, float glossiness);
 void calcDiffuseSpecular(vec3 baseColor, float metallic, inout vec3 diffuseColor, inout vec3 specularColor);
@@ -310,10 +384,21 @@ void main()
 #if defined(FS_WEATHER) && !defined(FS_SKIP_WEATHER) // FSDebugSoftenSkip: timing only, no weather layer
     vec3  radiance  = vec3(0);
 
-    if (GET_GBUFFER_FLAG(gb.gbufferFlag, GBUFFER_FLAG_HAS_PBR))
     // Firestorm inputs to the ambient and reflection terms below: the bent normal the
     // irradiance lobe looks along, and the bounced light
+    vec3 fs_amb_norm = gb.normal;
+    vec3 fs_gi = vec3(0);
+    if (needs_atmos)
+    {
 #if defined(FS_INDIRECT) && !defined(FS_SKIP_GI) // <FS:Trish/> FSDebugSoftenSkip: timing only, no GI upsample
+        vec3 fs_bend;
+        fsIndirectUpsample(pos.xyz, fs_gi, fs_bend);
+        // The bend was measured on the depth buffer's surface; added to the shading normal, it
+        // keeps the normal map's detail and leans it the way the open sky is
+        fs_amb_norm = normalize(gb.normal + fs_bend);
+#endif
+    }
+
     if (is_pbr)
     {
         vec3 orm = spec.rgb;
@@ -371,6 +456,8 @@ void main()
         // </FS:Trish>
         // Light through the leaf takes its colour twice, so it comes out more saturated
         color += fs_leaf_light * diffuseColor * diffuseColor / max(dot(diffuseColor, vec3(0.3333)), 0.05);
+        // Light bounced from nearby surfaces, on the diffuse albedo like the ambient light
+        color += fs_gi * diffuseColor;
     }
     else if (GET_GBUFFER_FLAG(gb.gbufferFlag, GBUFFER_FLAG_HAS_HDRI))
     {
@@ -411,6 +498,7 @@ void main()
         sampleReflectionProbesLegacy(irradiance, glossenv, legacyenv, tc, pos.xyz, gb.normal, spec.a, envIntensity, false, amblit_linear);
 
         adjustIrradiance(irradiance, ambocc);
+        irradiance += fs_gi; // light bounced from nearby surfaces (FSRenderSSGI)
 
         // apply lambertian IBL only (see pbrIbl)
         color.rgb = irradiance;

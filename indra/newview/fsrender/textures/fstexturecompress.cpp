@@ -71,9 +71,63 @@
             // no end(): each level's barrier is above, before its copy; the pass unbinds and restores as it goes out of scope
         // only when there is work: an idle frame spends no zone of the frame's budget on it
         LL_PROFILE_GPU_ZONE("texture compress");
+            const FSTextureCompress::Stats st = FSTextureCompress::stats();
+            LL_INFOS("FSTextureCompress") << "FSRenderTextureCompress: " << st.mHeld << " textures held compressed in "
+                                          << (st.mHeldBytes >> 20) << " MB, " << (st.mSavedBytes >> 20)
+                                          << " MB less than uncompressed (colour " << st.mColor << ", normal " << st.mNormal
+                                          << ", metallic-roughness " << st.mOrm << "); all textures "
+                                          << (LLImageGL::getTextureBytesAllocated() >> 20) << " MB; " << sDone
+                                          << " encodes since login, " << sPending.size() << " queued" << LL_ENDL;
                                         &process, &process_active,
                                         { FSFrameHooks::readsWrites(FSFrameResource::TEXTURES, FSGPU::SAMPLED_READ,
                                                                     FSGPU::TEXTURE_TRANSFER) });
+
+    // What is held compressed now, against what the same levels take uncompressed (RGB counted as the RGBA8 the
+    // driver keeps). A walk of every image: worked out at most once a second.
+    Stats stats()
+    {
+        static Stats cached;
+        static F64 last = -1.0;
+        const F64 now = LLTimer::getTotalSeconds();
+        if (last >= 0.0 && now - last < 1.0)
+        {
+            cached.mQueued = (U32)sPending.size();
+            cached.mEncodes = sDone;
+            return cached;
+        }
+        last = now;
+        Stats st;
+        for (LLImageGL* img : LLImageGL::sImageList)
+        {
+            if (!img || !img->mFSCompressedFormat || img->getDiscardLevel() < 0)
+            {
+                continue;
+            }
+            const S32 w = img->getWidth(img->getDiscardLevel());
+            const S32 h = img->getHeight(img->getDiscardLevel());
+            const U64 held = (U64)LLImageGL::dataFormatBytes(img->mFSCompressedFormat, w, h) * 4 / 3;
+            const U64 full = (U64)w * h * 4 * 4 / 3;
+            ++st.mHeld;
+            st.mHeldBytes += held;
+            st.mSavedBytes += full > held ? full - held : 0;
+            if (img->mFSCompressedRole == LLImageGL::FS_ROLE_NORMAL)
+            {
+                ++st.mNormal;
+            }
+            else if (img->mFSCompressedRole == LLImageGL::FS_ROLE_ORM)
+            {
+                ++st.mOrm;
+            }
+            else
+            {
+                ++st.mColor;
+            }
+        }
+        st.mQueued = (U32)sPending.size();
+        st.mEncodes = sDone;
+        cached = st;
+        return st;
+    }
 
 // LLViewerTexture::addFace: what the texture is used as, moved from llviewertexture.cpp
 void LLViewerTexture::fsNoteTextureRole(U32 ch)

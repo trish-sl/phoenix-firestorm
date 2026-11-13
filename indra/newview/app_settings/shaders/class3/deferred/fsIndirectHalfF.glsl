@@ -1,3 +1,6 @@
+/**
+ * @file fsIndirectHalfF.glsl
+ * @brief Bent normals and screen-space indirect light at half resolution (FSRenderBentNormals, FSRenderSSGI)
  *
  * $LicenseInfo:firstyear=2026&license=viewerlgpl$
  * Phoenix Firestorm Viewer Source Code
@@ -22,6 +25,28 @@
  * $/LicenseInfo$
  */
 
+// Runs before the lighting pass, one texel per 2x2 pixels (texel t evaluates full-resolution
+// pixel 2t). Walks the depth buffer the way GTAO does (fsGTAOF.glsl): a few slices around the view
+// vector, and on both sides of the pixel the highest horizon seen within a radius.
+//
+// Bent normal: the middle of the open arc between the two horizons is the direction this pixel
+// sees the most sky in that slice. Its offset from the unoccluded middle (the normal's own
+// direction in the slice), averaged over the slices, is how far the ambient light lookup should
+// lean. In a crease or under an arm it leans out of the crease, so the probe's light from inside
+// the wall stops leaking in. Stored as an offset, so the lighting pass can add it to the shading
+// normal and keep the normal map.
+//
+// Indirect light (FS_SSGI): every sample that raises a horizon hides a part of the arc that the
+// ambient light would have filled, and puts that sample's surface there instead. That surface's
+// colour in the last lit frame (sceneMap) is the light it sends this way, if it faces the pixel.
+// Weighted by the cosine-weighted share of the arc it covers (the same integral GTAO uses for the
+// visibility), the sum is the light that bounces in, in the same units as the ambient irradiance.
+// Because the last frame already holds the last bounce, light keeps bouncing over the frames.
+//
+// Noisy by design (two slices, jittered every frame); fsIndirectTemporalF.glsl blends the frames.
+//
+// Output 0: rgb indirect light, a positive view depth (0 for sky)
+// Output 1: xyz bent normal offset in view space, a positive view depth
 //
 // GTAO from this walk (FS_IND_AO, FSRenderGTAOFromSSGI): the same depth samples also carry GTAO's
 // own horizon search (fsGTAOF.glsl), with its radius, falloff, thickness, angle bias, strength and
@@ -34,10 +59,53 @@
 // map blur to clean up, as the separate pass did, rather than changing every frame.
 //
 // Output 2 (FS_IND_AO): r GTAO visibility, g view depth (negative for sky), ba geometric normal
+
+/*[EXTRA_CODE_HERE]*/
+
 #ifdef FS_IND_AO
 out vec4 frag_data[3];
 #else
+out vec4 frag_data[2];
 #endif
+
+uniform vec2 fs_ind_full_res;   // full resolution in pixels
+uniform mat4 inv_proj;
+uniform sampler2D sceneMap;     // the last frame, lit
+uniform mat4 fs_ind_prev_clip;  // projection * inv_modelview_delta: this frame's view space to the last frame's clip space, one product
+uniform vec4 fs_ind_params;     // x: radius (m), y: max radius in full-resolution pixels, z: frame offset 0-1, w: 1 fixed 4x4 pattern
+// FSRenderSSGIDisocclusionSlices: last frame's blended result (a: its view depth) and how many slices a pixel takes where
+// it has no history to blend with (newly uncovered, or brought in at the edge as the camera turns), so it settles in a
+// frame or two instead of showing the two-slice noise. 0 history: none this frame (every pixel takes the boost).
+uniform sampler2D fs_ind_hist;
+uniform int fs_ind_hist_valid;
+uniform int fs_ind_boost_slices;
+// 1 when sceneMap holds last frame's picture of this place: 0 after a teleport, cut or resize, or when the scene map
+// was not refreshed last frame. Without it the bounce takes no colour (the AO and bent normals stay).
+uniform int fs_ind_scene_valid;
+
+// Whether a bounce sample, at ptc in last frame's image and prev_w from last frame's camera, was what that image
+// showed there, by last frame's blended result's view depth: the colour of whatever stood in front of it (a moving
+// avatar, an object now gone) went into this frame's light, where no history check could take it out again. Without
+// a history bound, as before.
+// The view depth last frame's blended result holds nearest to ptc (last frame's UV). Its texel t was taken at full
+// pixel 2t, as fsIndirectTemporalF.glsl's history read places it: a plain UV read picked a texel half a full pixel off.
+float fsIndHistZ(vec2 ptc)
+{
+    vec2 hp = (ptc * fs_ind_full_res - 0.5) * 0.5;
+    ivec2 ht = clamp(ivec2(floor(hp + 0.5)), ivec2(0), textureSize(fs_ind_hist, 0) - 1);
+    return texelFetch(fs_ind_hist, ht, 0).a;
+}
+
+bool fsIndSenderSeen(vec2 ptc, float prev_w)
+{
+    if (fs_ind_hist_valid == 0)
+    {
+        return true;
+    }
+    float hz = fsIndHistZ(ptc);
+    return hz > 0.0 && abs(hz - prev_w) < 0.1 * prev_w + 0.05;
+}
+
 #ifdef FS_IND_AO
 // As the half-resolution GTAO pass takes them (fsGTAOF.glsl)
 uniform float ssao_max_radius;   // RenderSSAOMaxScale: ceiling on GTAO's search radius in pixels
@@ -50,6 +118,98 @@ uniform float fs_gtao_intensity; // FSRenderGTAOIntensity: exponent on the visib
 #define FS_IND_AO_FALLOFF    0.615
 #define FS_IND_AO_ANGLE_BIAS 0.15
 #endif
+
+float getDepth(vec2 pos_screen);
+bool isFarDepth(float d);
+vec4 getPositionWithDepth(vec2 pos_screen, float depth);
+vec3 fsPositionWithDepthPersp(vec2 pos_screen, float depth); // deferredUtil.glsl: the camera's perspective inverse, seven terms
+vec4 getNorm(vec2 pos_screen);
+vec3 getGeoNorm(vec2 pos_screen);
+
+#ifndef FS_IND_SLICES
+#define FS_IND_SLICES 2
+#endif
+#define FS_IND_STEPS 8
+
+#define FS_IND_PI      3.14159265
+#define FS_IND_HALF_PI 1.57079633
+
+float fsIndAcos(float x)
+{
+    float ax = abs(x);
+    float r = (-0.156583 * ax + FS_IND_HALF_PI) * sqrt(max(1.0 - ax, 0.0));
+    return x >= 0.0 ? r : FS_IND_PI - r;
+}
+
+// The cosine-weighted visible arc from the view vector to horizon angle h on one side of a
+// slice (Jimenez 2016, eq. 10, one side); the difference between two horizons is the share of
+// the hemisphere between them
+float fsIndArc(float h, float n_ang, float cos_n, float sin_n)
+{
+    return 0.25 * (cos_n + 2.0 * h * sin_n - cos(2.0 * h - n_ang));
+}
+
+float fsIndNoise(vec2 frag)
+{
+    return fract(52.9829189 * fract(0.06711056 * frag.x + 0.00583715 * frag.y));
+}
+
+// A 4x4 ordered (Bayer) offset, (0.5 .. 15.5) / 16: every 4x4 block holds all 16, so the temporal pass's 5x5
+// spatial filter averages the fixed pattern evenly where interleaved gradient noise left a residual grain
+float fsIndBayer4(ivec2 p)
+{
+    int x = p.x & 3;
+    int y = p.y & 3;
+    int xy = x ^ y;
+    int idx = ((xy & 1) << 3) | ((y & 1) << 2) | (((xy >> 1) & 1) << 1) | ((y >> 1) & 1);
+    return (float(idx) + 0.5) / 16.0;
+}
+
+// View-space position of a neighbour, false for sky (which unprojects to infinity under reverse-Z)
+bool fsIndNeighbour(vec2 tc, out vec3 p)
+{
+    float d = getDepth(tc);
+    if (isFarDepth(d))
+    {
+        p = vec3(0.0);
+        return false;
+    }
+    p = fsPositionWithDepthPersp(tc, d);
+    return true;
+}
+
+// The surface normal the depth buffer itself describes, as GTAO takes it (fsGTAODepthNormal): on
+// each axis the neighbour whose depth is closer, so a silhouette doesn't bend it. The horizons
+// are measured on this depth surface. A legacy surface's G-buffer normal is its normal-mapped
+// shading normal, and a PBR one's packed geometric normal is a few degrees coarse; with either,
+// a flat floor's own pixels rose above the tilted tangent plane and the floor bounced its own
+// image (reflections and all) onto itself in the pattern of its normal map: lines in shiny floors.
+vec3 fsIndDepthNormal(vec2 tc, vec3 pos, vec3 fallback)
+{
+    vec2 px = 1.0 / fs_ind_full_res;
+    vec3 pr, pl, pu, pd;
+    bool r = fsIndNeighbour(tc + vec2(px.x, 0.0), pr);
+    bool l = fsIndNeighbour(tc - vec2(px.x, 0.0), pl);
+    bool u = fsIndNeighbour(tc + vec2(0.0, px.y), pu);
+    bool d = fsIndNeighbour(tc - vec2(0.0, px.y), pd);
+    if (!(r || l) || !(u || d))
+    {
+        return fallback;
+    }
+    vec3 dr = pr - pos;
+    vec3 dl = pos - pl;
+    vec3 du = pu - pos;
+    vec3 dd = pos - pd;
+    vec3 dx = (r && (!l || abs(dr.z) <= abs(dl.z))) ? dr : dl;
+    vec3 dy = (u && (!d || abs(du.z) <= abs(dd.z))) ? du : dd;
+    vec3 n = cross(dx, dy);
+    float len = length(n);
+    if (!(len > 1e-10))
+    {
+        return fallback;
+    }
+    return n / len;
+}
 
 #ifdef FS_IND_AO
 // One depth sample folded into GTAO's running horizon cosine of a slice side, as fsGTAOHorizon
@@ -78,12 +238,42 @@ vec2 fsIndAOOctEncode(vec3 n)
 }
 #endif
 
+void main()
+{
+    ivec2 full = min(ivec2(gl_FragCoord.xy) * 2, ivec2(fs_ind_full_res) - 1);
+    vec2 tc = (vec2(full) + 0.5) / fs_ind_full_res;
+
+    float depth = getDepth(tc);
+    if (isFarDepth(depth))
+    {
+        frag_data[0] = vec4(0);
+        frag_data[1] = vec4(0);
 #ifdef FS_IND_AO
         frag_data[2] = vec4(1.0, -1.0, 0.0, 0.0); // sky: the upsample skips this texel
 #endif
+        return;
+    }
+
+    vec3 pos = getPositionWithDepth(tc, depth).xyz;
+    float view_depth = max(-pos.z, 1e-4);
+    vec3 v = normalize(-pos);
     vec3 geo_n = normalize(getGeoNorm(tc));
     vec3 n = fsIndDepthNormal(tc, pos, geo_n);
+    if (dot(n, v) < 0.0)
+    {
+        n = -n;
+    }
+
+    // World radius to screen (inv_proj holds 1/P00 and 1/P11), capped in pixels
+    vec2 radius_tc = fs_ind_params.x * 0.5 / (view_depth * vec2(inv_proj[0][0], inv_proj[1][1]));
+    float radius_px = radius_tc.y * fs_ind_full_res.y;
+    float clamp_scale = min(max(fs_ind_params.y, 1.0) / max(radius_px, 1e-4), 1.0);
+    radius_tc *= clamp_scale;
+    radius_px *= clamp_scale;
+    // Under 2 pixels the indirect light and the bend are left at zero
     bool gi_on = radius_px >= 2.0;
+    float radius = fs_ind_params.x * clamp_scale;
+
 #ifdef FS_IND_AO
     // GTAO's own radius, pixel ceiling and falloff on the radius actually searched (fsCalcGTAO)
     vec2 ao_radius_tc = fs_gtao_radius * 0.5 / (view_depth * vec2(inv_proj[0][0], inv_proj[1][1]));
@@ -111,13 +301,86 @@ vec2 fsIndAOOctEncode(vec3 n)
 #endif
 
     if (!gi_on && !ao_on)
+    {
+        frag_data[0] = vec4(0.0, 0.0, 0.0, view_depth);
+        frag_data[1] = vec4(0.0, 0.0, 0.0, view_depth);
 #ifdef FS_IND_AO
         frag_data[2] = vec4(1.0, view_depth, fsIndAOOctEncode(geo_n));
 #endif
+        return;
+    }
+
+    // A different rotation and step offset every frame (golden ratio), so the frames blended
+    // later cover different directions and distances. With GTAO taken from this walk and FSR
+    // off, the offset stays 0: a fixed pattern, as the separate GTAO pass used.
+    vec2 frag_px = gl_FragCoord.xy;
+    float slice_noise = fract(fsIndNoise(frag_px) + fs_ind_params.z);
+    float step_noise = fract(fsIndNoise(frag_px.yx + 17.0) + fs_ind_params.z * 1.618034);
+    if (fs_ind_params.w > 0.5)
+    {   // fixed: two 4x4 ordered patterns, the step's turned and shifted so it doesn't follow the slice's
+        ivec2 ip = ivec2(frag_px);
+        slice_noise = fsIndBayer4(ip);
+        step_noise = fsIndBayer4(ivec2(ip.y + 2, ip.x + 1));
+    }
+    float min_s = 2.0 / radius_px;
+
+    vec3 bend = vec3(0.0);
+    vec3 gi = vec3(0.0);
+
+    // FSRenderSSGIDisocclusionSlices: where this point was last frame, and whether the blended result there is of it
+    int slices = FS_IND_SLICES;
+    if (fs_ind_boost_slices > FS_IND_SLICES)
+    {
+        bool have_history = false;
+        if (fs_ind_hist_valid != 0)
+        {
+            vec4 prev = fs_ind_prev_clip * vec4(pos, 1.0);
+            if (prev.w > 0.0)
+            {
+                vec2 prev_tc = prev.xy / prev.w * 0.5 + 0.5;
+                if (all(greaterThanEqual(prev_tc, vec2(0.0))) && all(lessThanEqual(prev_tc, vec2(1.0))))
+                {
+                    float hist_z = fsIndHistZ(prev_tc);
+                    have_history = hist_z > 0.0 && abs(hist_z - prev.w) < 0.1 * prev.w;
+                }
+            }
+        }
+        if (!have_history)
+        {
+            slices = min(fs_ind_boost_slices, 8);
+        }
+    }
+
+    for (int slice = 0; slice < slices; ++slice)
+    {
+        float phi = (float(slice) + slice_noise) * (FS_IND_PI / float(slices));
+        vec2 omega = vec2(cos(phi), sin(phi));
+
+        vec3 dir = vec3(omega, 0.0);
+        vec3 ortho_dir = normalize(dir - dot(dir, v) * v);
+        vec3 axis = normalize(cross(ortho_dir, v));
+        vec3 proj_n = n - axis * dot(n, axis);
+        float proj_n_len = length(proj_n);
+
+        float sign_n = sign(dot(ortho_dir, proj_n));
+        float cos_n = clamp(dot(proj_n, v) / max(proj_n_len, 1e-4), 0.0, 1.0);
+        float n_ang = sign_n * fsIndAcos(cos_n);
+        float sin_n = sin(n_ang);
+
+        // side 0 runs along +omega (positive angles), side 1 along -omega; each starts at the
+        // tangent plane
+        float h_side[2];
+        h_side[0] = n_ang + FS_IND_HALF_PI;
+        h_side[1] = n_ang - FS_IND_HALF_PI;
 #ifdef FS_IND_AO
         // GTAO's horizons, as cosines from the view vector like fsGTAOF.glsl keeps them
         float ao_hc[2];
 #endif
+
+        for (int side = 0; side < 2; ++side)
+        {
+            float sgn = side == 0 ? 1.0 : -1.0;
+            float h = h_side[side];
             float arc_h = fsIndArc(h, n_ang, cos_n, sin_n);
 #endif
 #ifdef FS_IND_AO
@@ -126,13 +389,31 @@ vec2 fsIndAOOctEncode(vec3 n)
             float ao_low = side == 0 ? -sin_n : sin_n;
             float ao_h = ao_low;
 #endif
+            {
+                s = s * s + min_s;
+                vec2 stc = tc + sgn * omega * radius_tc * s;
+                if (any(lessThan(stc, vec2(0.0))) || any(greaterThan(stc, vec2(1.0))))
+                {
 #ifdef FS_IND_AO
                     // This step and every one after it are off screen. GTAO takes each as an
                     // empty sample that eases the horizon down by the thickness share.
 #endif
+                    break;
+                }
+                // On a texel centre: the depth read there is that texel's, and unprojected anywhere
+                // else in the texel it lands off the surface, by half a pixel's depth step (a lot on
+                // a floor seen at a low angle), above or below it at random
+                stc = (min(floor(stc * fs_ind_full_res), fs_ind_full_res - 1.0) + 0.5) / fs_ind_full_res;
+                float sd = getDepth(stc);
+                if (isFarDepth(sd))
+                {
 #ifdef FS_IND_AO
                     ao_h = mix(ao_h, ao_low, FS_IND_AO_THICKNESS); // sky: an empty sample, as in GTAO
 #endif
+                    continue;
+                }
+                vec3 delta = fsPositionWithDepthPersp(stc, sd) - pos;
+                float dist = length(delta);
 #ifdef FS_IND_AO
                 if (ao_on)
                 {
@@ -141,9 +422,65 @@ vec2 fsIndAOOctEncode(vec3 n)
                 }
 #endif
                 if (!gi_on || dist < 1e-4 || dist > radius)
+                {
+                    continue;
+                }
+                // the sample's angle from the view vector within the slice, clamped to the
+                // normal's hemisphere
+                float sample_h = sgn * fsIndAcos(clamp(dot(delta, v) / dist, -1.0, 1.0));
+                sample_h = n_ang + clamp(sample_h - n_ang, -FS_IND_HALF_PI, FS_IND_HALF_PI);
+                bool raises = side == 0 ? sample_h < h : sample_h > h;
+                if (!raises)
+                {
+                    continue;
+                }
+                // normal depends on that.
+                float arc_s = fsIndArc(sample_h, n_ang, cos_n, sin_n);
+                // A sample that barely rises off this pixel's plane (under about 1 degree) is the
+                // same surface, within the depth buffer's precision: it sends no light this way,
+                // and its colour would only be this surface's own reflection read back. Tested
+                // first, as it is the cheapest.
+                if (dot(delta, n) > 0.02 * dist)
+                {
+                    // the sample is fetched where it was in the last frame's image: at its own place in
+                    // this frame's, the colour bleed smeared behind the camera as it moved. One matrix
+                    // (fs_ind_prev_clip, the product taken on the CPU), not two
+                    vec4 prev = fs_ind_prev_clip * vec4(pos + delta, 1.0);
+                    vec2 ptc = prev.w > 0.0 ? prev.xy / prev.w * 0.5 + 0.5 : vec2(-1.0);
+                    // Off the last frame's image (behind its camera, or past its edge, as camera turns
+                    // bring in every frame): no light from it. Reading this frame's position in last
+                    // frame's image took whatever was there.
+                    if (fs_ind_scene_valid != 0 && all(greaterThanEqual(ptc, vec2(0.0))) && all(lessThanEqual(ptc, vec2(1.0))))
+                    {
+                        vec3 ldir = -delta / dist;
+                        float facing = clamp(dot(getNorm(stc).xyz, ldir), 0.0, 1.0);
+                        // a surface turned away sends nothing this way: no colour fetch for it, nor for one that
+                        // something else stood in front of last frame
+                        if (facing > 0.0 && fsIndSenderSeen(ptc, prev.w))
+                        {
+                            // the share of the arc this sample now hides, and the light its surface
+                            // sends back toward the pixel
+                            float share = abs(arc_h - arc_s);
+                            // fades out toward the edge of the radius, so the bounce has no hard edge there
+                            float falloff = 1.0 - smoothstep(0.6 * radius, radius, dist);
+                            vec3 light = textureLod(sceneMap, ptc, 0.0).rgb;
+                            // a single very bright sample (a lamp, the sun's glint) would speckle the result
+                            float lum = dot(light, vec3(0.2126, 0.7152, 0.0722));
+                            light *= min(1.0, 8.0 / max(lum, 1e-4));
+                            gi += light * (share * facing * falloff * proj_n_len);
+                        }
+                    }
+                }
+                arc_h = arc_s;
+#endif
+                h = sample_h;
+            }
+            h_side[side] = h;
 #ifdef FS_IND_AO
             ao_hc[side] = ao_h;
 #endif
+        }
+
         // fsCalcGTAO's end of a slice: horizon angles clamped to the normal's hemisphere, lowered
         // by the angle bias, and the cosine-weighted visible arc
         float ao_h0 = -fsIndAcos(ao_hc[1]);
@@ -156,6 +493,20 @@ vec2 fsIndAOOctEncode(vec3 n)
         ao_open += proj_n_len * (0.5 * (cos_n + cos(n_ang)) + n_ang * sin_n);
 #endif
 
+        // the middle of the open arc against the middle of the unoccluded one (the normal)
+        float h_mid = 0.5 * (h_side[0] + h_side[1]);
+        vec3 bent_dir = v * cos(h_mid) + ortho_dir * sin(h_mid);
+        vec3 normal_dir = v * cos(n_ang) + ortho_dir * sin_n; // sin_n is sin(n_ang) above
+        bend += (bent_dir - normal_dir) * proj_n_len;
+    }
+
+    // Both sides of each slice already add up to the whole hemisphere's share, so the slices
+    // average
+    gi /= float(slices);
+    bend /= float(slices);
+
+    frag_data[0] = vec4(max(gi, vec3(0.0)), view_depth);
+    frag_data[1] = vec4(bend, view_depth);
 #ifdef FS_IND_AO
     float ao = 1.0;
     if (ao_on)
@@ -166,3 +517,4 @@ vec2 fsIndAOOctEncode(vec3 n)
     }
     frag_data[2] = vec4(ao, view_depth, fsIndAOOctEncode(geo_n));
 #endif
+}

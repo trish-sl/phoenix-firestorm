@@ -301,6 +301,9 @@ public:
     LLRenderTarget          mFSSpotVolumeHistory[2];
     U32                     mFSSpotVolumeHistoryIndex = 0;
     U32                     mFSSpotVolumeHistoryFrame = 0; // frame the history was last written, 0 none
+    LLRenderTarget          mFSIndirectHistory[2];
+    U32                     mFSIndirectHistoryIndex = 0;
+    U32                     mFSIndirectHistoryFrame = 0; // frame the history was last written, 0 none
     static constexpr U32    FS_BLOOM_MAX_LEVELS = 8;
     static constexpr U32    FS_BLOOM_MAX_EXTRA = 3;     // levels above the screen's, for a scene larger than the screen
     LLRenderTarget          mBloomLevels[FS_BLOOM_MAX_LEVELS + FS_BLOOM_MAX_EXTRA];

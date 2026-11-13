@@ -392,6 +392,12 @@ public:
         FS_WATER_FOG_VIEW_TO_WORLD1,        // "fs_water_fog_vtw1"
         FS_WATER_FOG_VIEW_TO_WORLD2,        // "fs_water_fog_vtw2"
         // </FS:Trish>
+        // <FS:Trish> Bent normals and screen-space indirect light (FSRenderBentNormals, FSRenderSSGI)
+        FS_INDIRECT_GI_MAP,                 // "fs_indirect_gi"
+        FS_INDIRECT_BENT_MAP,               // "fs_indirect_bent"
+        FS_INDIRECT_GI_HISTORY,             // "fs_indirect_gi_history"
+        FS_INDIRECT_BENT_HISTORY,           // "fs_indirect_bent_history"
+        // </FS:Trish>
         END_RESERVED_UNIFORMS
     } eGLSLReservedUniforms;
     // clang-format on

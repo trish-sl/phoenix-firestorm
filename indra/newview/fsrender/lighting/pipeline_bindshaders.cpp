@@ -833,6 +833,9 @@ void fs_render_skin_sss(LLRenderTarget* screen, bool tiled)
     LLGLDepthTest depth(GL_FALSE, GL_FALSE);
     LLGLDisable cull(GL_CULL_FACE);
 
+    // The prep target is made or resized before any input is bound: making a target binds its new texture, and that
+    // replaced one of the inputs bound below (the weather pass had the same, fssnowpass.cpp)
+
     // FSPerfTiledSoftenLight: the build over the avatar tiles when the screen was classified
     LLGLSLShader* fs_tile_shader = tiled ? FSTiledSoften::skinProgram(*screen) : nullptr;
     LLGLSLShader& shader = fs_tile_shader ? *fs_tile_shader : gFSSkinSSSProgram;
@@ -1130,6 +1133,13 @@ LLRenderTarget* fs_render_indirect(LLRenderTarget* screen)
     static LLCachedControl<F32> radius(gSavedSettings, "FSRenderSSGIRadius", 2.f);
     const U32 frame = LLFrameTimer::getFrameCount();
     // Not across a teleport, region crossing, camera cut or resize (FSFrameData), nor into or out of a
+    // snapshot: last frame's picture is of somewhere else, and pixels without a history take the extra slices
+    const FSFrameData& fs_fd = FSFrameData::get();
+    history = history && gPipeline.mFSIndirectHistoryFrame != 0 && gPipeline.mFSIndirectHistoryFrame + 1 == frame &&
+              fs_fd.mActive && fs_fd.mHistoryValid;
+    // Last frame's projection for every look-up into last frame (zoom changes it), this frame's for the points
+    // themselves; the same unjittered matrix as get_current_projection (FSFrameData::captureCamera)
+    const glm::mat4 fs_prev_proj = fs_fd.mActive && fs_fd.mHasPrevCamera ? fs_fd.mPrevCamera.mProj : get_current_projection();
 
     LLGLDisable blend(GL_BLEND);
     LLGLDepthTest depth(GL_FALSE, GL_FALSE);
@@ -1146,6 +1156,10 @@ LLRenderTarget* fs_render_indirect(LLRenderTarget* screen)
         // Without FSR to average a moving pattern the walk keeps a fixed one (frame offset 0): a pattern that
         // rotated each frame left the indirect light and bent normals shimmering, and raw 2-slice noise on
         // disocclusions while the history caught up. The AO it can also make (FSRenderGTAOFromSSGI) is read without
+        // any temporal blend, as the separate GTAO pass's fixed pattern was.
+        const bool fixed_noise = !FSFSR::frameActive();
+        shader.uniform4f(s_params, llclamp((F32)radius, 0.25f, 8.f), llmin((F32)full_y * 0.2f, 256.f),
+                         fixed_noise ? 0.f : fmodf((F32)(frame % 4096) * 0.618034f, 1.f), fixed_noise ? 1.f : 0.f);
         if (ao_built)
         {
             // GTAO's own radius and exponent, as fs_render_gtao_half gives them (ssao_factor and ssao_max_radius came
@@ -1157,8 +1171,27 @@ LLRenderTarget* fs_render_indirect(LLRenderTarget* screen)
             shader.uniform1f(s_gtao_radius, llclamp((F32)gtao_radius, 0.05f, 10.f));
             shader.uniform1f(s_gtao_intensity, llclamp((F32)gtao_intensity, 0.1f, 8.f));
         }
+        // FSRenderSSGIDisocclusionSlices: last frame's blended result, on the unit past the program's own, so
+        // pixels without a history take more slices
+        static LLCachedControl<S32> boost_slices(gSavedSettings, "FSRenderSSGIDisocclusionSlices", 6);
+        static LLStaticHashedString s_hist("fs_ind_hist");
+        static LLStaticHashedString s_hist_valid("fs_ind_hist_valid");
+        static LLStaticHashedString s_boost("fs_ind_boost_slices");
+        const S32 fs_hist_unit = shader.mActiveTextureChannels;
+        const bool fs_hist_bound = history && fs_hist_unit < llmin(gGLManager.mNumTextureImageUnits, (S32)LL_NUM_TEXTURE_LAYERS);
+        if (fs_hist_bound)
+        {
+            gGL.getTexUnit(fs_hist_unit)->bindManual(LLTexUnit::TT_TEXTURE,
+                                                     gPipeline.mFSIndirectHistory[gPipeline.mFSIndirectHistoryIndex].getTexture(0));
+            shader.uniform1i(s_hist, fs_hist_unit);
+        }
+        shader.uniform1i(s_hist_valid, fs_hist_bound ? 1 : 0);
         gPipeline.mScreenTriangleVB->setBuffer();
         gPipeline.mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
+        if (fs_hist_bound)
+        {
+            gGL.getTexUnit(fs_hist_unit)->unbind(LLTexUnit::TT_TEXTURE);
+        }
         gPipeline.unbindDeferredShader(shader);
         raw.flush();
     }
@@ -1178,6 +1211,20 @@ LLRenderTarget* fs_render_indirect(LLRenderTarget* screen)
         shader.bindTexture(LLShaderMgr::FS_INDIRECT_GI_MAP, &raw, false, LLTexUnit::TFO_POINT, 0);
         shader.bindTexture(LLShaderMgr::FS_INDIRECT_BENT_MAP, &raw, false, LLTexUnit::TFO_POINT, 1);
         // read texel by texel (the shader's own depth-aware 2x2)
+        shader.bindTexture(LLShaderMgr::FS_INDIRECT_GI_HISTORY, &prev, false, LLTexUnit::TFO_POINT, 0);
+        shader.bindTexture(LLShaderMgr::FS_INDIRECT_BENT_HISTORY, &prev, false, LLTexUnit::TFO_POINT, 1);
+        shader.uniformMatrix4fv(s_inv_proj, 1, GL_FALSE, glm::value_ptr(glm::inverse(proj)));
+        shader.uniformMatrix4fv(s_to_prev, 1, GL_FALSE, glm::value_ptr(gGLInverseDeltaModelView));
+        // last frame's projection (zoom)
+        shader.uniformMatrix4fv(s_proj, 1, GL_FALSE, glm::value_ptr(fs_prev_proj));
+        // the full-resolution pixel each texel was taken from, for its point and its motion vector
+        static LLStaticHashedString s_temporal_full_res("fs_ind_full_res");
+        shader.uniform2f(s_temporal_full_res, (GLfloat)full_x, (GLfloat)full_y);
+        // the cap of the history's weight; each texel's own comes from how long it held still (up to 16 frames)
+        shader.uniform1f(s_history, history ? 0.94f : 0.f);
+        // The walk's fixed 4x4 pattern (no FSR, see fs_ind_params.w above): a 5x5 spatial filter, which
+        // takes in all 16 of its offsets wherever the surface allows
+        static LLStaticHashedString s_fixed("fs_ind_fixed");
         shader.uniform1i(s_fixed, !FSFSR::frameActive() ? 1 : 0);
         // FSRenderTemporalFilter: the motion vectors, on the unit past the program's own
         static LLStaticHashedString s_motion("fs_ind_motion");
@@ -1230,6 +1277,7 @@ LLRenderTarget* fs_render_gtao_from_indirect(LLRenderTarget* light_map, LLRender
     }
 
     indirect = fs_render_indirect(screen);
+    LLRenderTarget& raw = gPipeline.mMainRT.fsIndirectHalf;
     if (!indirect || !raw.isComplete() || raw.getNumTextures() < 3)
     {
         return nullptr;

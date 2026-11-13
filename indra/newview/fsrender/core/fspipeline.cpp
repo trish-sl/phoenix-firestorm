@@ -382,6 +382,10 @@ void LLPipeline::fsReleaseScreenBuffers()
     mSSRBuffer.release();
     mSSRMipTemp.clear();
     // Bent normals and indirect light
+    mMainRT.fsIndirectHalf.release();
+    mFSIndirectHistory[0].release();
+    mFSIndirectHistory[1].release();
+    mFSIndirectHistoryFrame = 0;
     mRlvSphereDepth.release();
     mFSTagDepth.release();
 }

@@ -742,6 +742,7 @@ public:
         LLRenderTarget          waterExclusion;
         // </FS:Trish>
         LLRenderTarget          fsGTAOHalf; // <FS:Trish/> Half-resolution GTAO, allocated on use (main pack only)
+        LLRenderTarget          fsIndirectHalf; // <FS:Trish/> Bent normals and indirect light before the temporal blend, two attachments
 
         //sun shadow map
         LLRenderTarget          shadow[4];

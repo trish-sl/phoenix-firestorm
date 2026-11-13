@@ -1221,6 +1221,7 @@ void tapHeroProbe(inout vec3 glossenv, vec3 pos, vec3 norm, float glossiness)
     w = clamp(w * falloffMult * clipDist, 0, 1);
     w = mix(0, w, clamp(glossiness - 0.75, 0, 1) * 4); // We only generate a quarter of the mips for the hero probes.  Linearly interpolate between normal probes and hero probes based upon glossiness.
     glossenv = mix(glossenv, textureLod(heroProbes, vec4(env_mat * refnormpersp, 0), (1.0-glossiness)*heroMipCount).xyz, w);
+    // </FS:Trish>
 }
 
 #else
@@ -1233,8 +1234,8 @@ void tapHeroProbe(inout vec3 glossenv, vec3 pos, vec3 norm, float glossiness)
 
 
 
-void doProbeSample(inout vec3 ambenv, inout vec3 glossenv,
-        vec2 tc, vec3 pos, vec3 norm, float glossiness, bool transparent, vec3 amblit)
+// fs_amb_norm: the direction the irradiance lobe looks up, the normal itself unless the bent
+// normal (FSRenderBentNormals) leans it toward where the surface sees open sky
 void fsDoProbeSample(inout vec3 ambenv, inout vec3 glossenv,
         vec2 tc, vec3 pos, vec3 norm, vec3 fs_amb_norm, float glossiness, bool transparent, vec3 amblit)
 {
@@ -1329,6 +1330,7 @@ void doProbeSample(inout vec3 ambenv, inout vec3 glossenv,
 
 // sampleReflectionProbes for an opaque surface in the soften pass with the Firestorm input:
 // the irradiance lobe along amb_norm (the bent normal, FSRenderBentNormals)
+void sampleReflectionProbesFS(inout vec3 ambenv, inout vec3 glossenv,
         vec2 tc, vec3 pos, vec3 norm, vec3 amb_norm, float glossiness, vec3 amblit)
 {
     preProbeSample(pos);
@@ -1425,6 +1427,7 @@ void fsSampleReflectionProbesLegacy(inout vec3 ambenv, inout vec3 glossenv, inou
     bool fused = classic_mode == 0 && glossiness > 0.0;
 
     if (classic_mode == 0 && !fused)
+        ambenv = sampleProbeAmbient(pos, fs_amb_norm, amblit);
 
     if (glossiness > 0.0)
     {
@@ -1552,6 +1555,9 @@ void fsSampleReflectionProbesLegacy(inout vec3 ambenv, inout vec3 glossenv, inou
     fsSampleReflectionProbesLegacy(ambenv, glossenv, legacyenv, tc, pos, norm, norm, glossiness, envIntensity, transparent, amblit);
 }
 
+// sampleReflectionProbesLegacy for an opaque surface in the soften pass with the Firestorm
+// inputs; see sampleReflectionProbesFS
+void sampleReflectionProbesLegacyFS(inout vec3 ambenv, inout vec3 glossenv, inout vec3 legacyenv,
         vec2 tc, vec3 pos, vec3 norm, vec3 amb_norm, float glossiness, float envIntensity, vec3 amblit)
 {
     fsSampleReflectionProbesLegacy(ambenv, glossenv, legacyenv, tc, pos, norm, amb_norm, glossiness, envIntensity, false, amblit);
