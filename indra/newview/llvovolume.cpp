@@ -5863,6 +5863,7 @@ void LLVolumeGeometryManager::registerFace(LLSpatialGroup* group, LLFace* facep,
         info->mShaderMask == shader_mask &&
         info->mAvatar == facep->mAvatar &&
         info->getSkinHash() == facep->getSkinHash())
+        info->getSkinHash() == facep->getSkinHash() &&
     {
         info->mCount += facep->getIndicesCount();
         info->mEnd += facep->getGeomCount();

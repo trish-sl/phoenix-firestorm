@@ -48,9 +48,27 @@
 #include "fsrender/geometry/fsskinpalettebuffer.h"
 
 // Skin SSS (FSRenderSkinSSS): which rigged batches don't mark their pixels as avatar skin. An
+    {
+        return;
+    }
     LLGLSLShader* shader = LLGLSLShader::sCurBoundShaderPtr;
+    if (!shader)
+    {
+        return;
+    }
+    static LLGLSLShader* last_shader = nullptr;
+    static U32 last_frame = 0;
+    const U32 frame = LLFrameTimer::getFrameCount();
+    {
+        return;
+    }
+    last_shader = shader;
 
     LLGLSLShader* shader = LLGLSLShader::sCurBoundShaderPtr;
+    if (!shader)
+    {
+        return;
+    }
     const U32 frame = LLFrameTimer::getFrameCount();
     {
         return;

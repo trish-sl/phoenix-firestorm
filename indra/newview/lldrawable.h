@@ -287,6 +287,8 @@ public:
 
     F32             mDistanceWRTCamera;
 
+    // </FS:Trish>
+
     static F32 sCurPixelAngle; //current pixels per radian
 
 private:
