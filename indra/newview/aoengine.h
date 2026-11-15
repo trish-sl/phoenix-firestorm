@@ -285,7 +285,8 @@ protected:
 
     AOSet*              mImportSet;
     std::vector<AOSet*> mOldImportSets;
-    S32                 mImportRetryCount;
+    S32                 mImportRetryCount{ 0 };
+    bool                mImportSetFolderRequested{ false };
 
     // timers of the active state's cycling tracks, and the state
     // whose tracks are currently playing. The pointer stays valid because tracks get

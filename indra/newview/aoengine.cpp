@@ -137,6 +137,8 @@ void AOEngine::clear(bool fromTimer)
     mSets.clear();
 
     mCurrentSet = nullptr;
+    // the default set is one of the sets just retired, update() finds it again by its ":**" marker
+    mDefaultSet = nullptr;
 
     //<ND/> FIRE-3801; We cannot delete any AOSet object if we're called from a timer tick. AOSet is derived from LLEventTimer and destruction will
     // fail in ~LLInstanceTracker when a destructor runs during iteration.
@@ -687,6 +689,13 @@ void AOEngine::checkBelowWater(bool check_underwater)
     // there was no transition, do nothing
     if (mUnderWater == check_underwater)
     {
+        return;
+    }
+
+    // no set loaded (none left, or a reload is still reading inventory), nothing to map
+    if (!mCurrentSet)
+    {
+        mUnderWater = check_underwater;
         return;
     }
 
@@ -1624,6 +1633,7 @@ bool AOEngine::cloneSet(AOSet* sourceSet, std::string_view newName)
     mImportSet->setInventoryUUID(LLUUID::null);
     mTimerCollection.enableImportTimer(true);
     mImportRetryCount = 0;
+    mImportSetFolderRequested = false;
     processImport(false);
     return true;
 }
@@ -3542,6 +3552,14 @@ bool AOEngine::importNotecard(const LLInventoryItem* item)
     if (item)
     {
         LL_INFOS("AOEngine") << "importing AO notecard: " << item->getName() << LL_ENDL;
+
+        // a running import or clone owns mImportSet, starting another one would leak and corrupt it
+        if (mImportSet)
+        {
+            LL_WARNS("AOEngine") << "Set import or clone already running, ignoring import request." << LL_ENDL;
+            return false;
+        }
+
         if (getSetByName(item->getName()))
         {
             LLNotificationsUtil::add("AOImportSetAlreadyExists", LLSD());
@@ -3588,6 +3606,9 @@ bool AOEngine::importNotecard(const LLInventoryItem* item)
 void AOEngine::onNotecardLoadComplete(const LLUUID& assetUUID, LLAssetType::EType type,
                                             void* userdata, S32 status, LLExtStat extStatus)
 {
+    // the asset UUID copy allocated in importNotecard() is not used here, free it
+    delete static_cast<LLUUID*>(userdata);
+
     if (status != LL_ERR_NOERR)
     {
         // AOImportDownloadFailed
@@ -3611,6 +3632,8 @@ void AOEngine::onNotecardLoadComplete(const LLUUID& assetUUID, LLAssetType::ETyp
     else
     {
         delete[] buffer;
+        // cancel the import so the import set is freed and a new import or clone can start
+        AOEngine::instance().parseNotecard(nullptr);
     }
 }
 
@@ -3783,6 +3806,7 @@ void AOEngine::parseNotecard(const char* buffer)
     mImportSet->setInventoryUUID(LLUUID::null);
     mTimerCollection.enableImportTimer(true);
     mImportRetryCount = 0;
+    mImportSetFolderRequested = false;
     processImport(false);
 }
 
@@ -3857,11 +3881,23 @@ void AOEngine::processImport(bool from_timer)
 {
     if (mImportSet->getInventoryUUID().isNull())
     {
-        // create new inventory folder for this AO set, the next timer tick should pick it up
-        addSet(getSetFolderName(mImportSet), [this](const LLUUID& new_cat_id)
+        // create new inventory folder for this AO set, the next timer tick should pick it up.
+        // only ask once, later ticks just wait for the folder; asking again on every tick
+        // made one set folder per tick on a slow inventory server
+        if (!mImportSetFolderRequested)
         {
-            mImportSet->setInventoryUUID(new_cat_id);
-        }, false);
+            // addSet() only creates the folder once the #AO folder exists, otherwise it asks
+            // for #AO to be recreated and we try again on the next tick
+            mImportSetFolderRequested = mAOFolder.notNull();
+            addSet(getSetFolderName(mImportSet), [this, importSet = mImportSet](const LLUUID& new_cat_id)
+            {
+                // the import may have been aborted meanwhile
+                if (mImportSet && mImportSet == importSet)
+                {
+                    mImportSet->setInventoryUUID(new_cat_id);
+                }
+            }, false);
+        }
 
         mImportRetryCount++;
 
@@ -3901,12 +3937,20 @@ void AOEngine::processImport(bool from_timer)
 
             if (state->mInventoryUUID.isNull())
             {
-                gInventory.createNewCategory(mImportSet->getInventoryUUID(), LLFolderType::FT_NONE, getStateFolderName(state), [this, state](const LLUUID& new_cat_id)
+                // only ask once per state, on a slow inventory server every timer tick made
+                // another folder for the same state, and the late ones stayed empty
+                if (!state->mImportFolderRequested)
                 {
-                    LL_DEBUGS("AOEngine") << "new_cat_id: " << new_cat_id << LL_ENDL;
-                    state->mInventoryUUID = new_cat_id;
-                    processImportState(state);
-                });
+                    state->mImportFolderRequested = true;
+                    gInventory.createNewCategory(mImportSet->getInventoryUUID(), LLFolderType::FT_NONE, getStateFolderName(state), [this, state](const LLUUID& new_cat_id)
+                    {
+                        LL_DEBUGS("AOEngine") << "new_cat_id: " << new_cat_id << LL_ENDL;
+                        // let the next timer tick try again if the folder could not be created
+                        state->mImportFolderRequested = new_cat_id.notNull();
+                        state->mInventoryUUID = new_cat_id;
+                        processImportState(state);
+                    });
+                }
             }
             else
             {
@@ -3949,12 +3993,18 @@ void AOEngine::onRegionChange()
 
     // FIRE-35825: Transient animations (ground sit, jump, landing, standing up) are managed by the
     // simulator's own agent state. After a region change, reset to standing to avoid getting stuck.
+    // <FS:Trish> Crouching too: the simulator drives it from the agent's controls. Requested here, the
+    // region kept crouch as an animation of the agent after the crouch ended, and the next region
+    // crossing carried it over, so a teleport while crouching left you crouch walking after a crossing.
     if (mLastMotion == ANIM_AGENT_SIT_GROUND ||
         mLastMotion == ANIM_AGENT_SIT_GROUND_CONSTRAINED ||
         mLastMotion == ANIM_AGENT_PRE_JUMP ||
         mLastMotion == ANIM_AGENT_STANDUP ||
         mLastMotion == ANIM_AGENT_LAND ||
-        mLastMotion == ANIM_AGENT_MEDIUM_LAND)
+        mLastMotion == ANIM_AGENT_MEDIUM_LAND ||
+        mLastMotion == ANIM_AGENT_CROUCH ||
+        mLastMotion == ANIM_AGENT_CROUCHWALK)
+    // </FS:Trish>
     {
         LL_DEBUGS("AOEngine") << "not restarting transient motion " << gAnimLibrary.animationName(mLastMotion) << " on region change" << LL_ENDL;
         setLastMotion(ANIM_AGENT_STAND);

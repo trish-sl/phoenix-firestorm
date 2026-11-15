@@ -114,6 +114,7 @@ public:
         uuid_vec_t                          mCurrentAnimationIDs;
         LLUUID                              mInventoryUUID;
         bool                                mDirty;
+        bool                                mImportFolderRequested{ false }; // set import/clone asked for this state's folder already
     };
 
     const LLUUID& getInventoryUUID() const;
