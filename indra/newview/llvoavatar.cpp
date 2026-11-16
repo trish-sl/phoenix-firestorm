@@ -7227,25 +7227,26 @@ void LLVOAvatar::processAnimationStateChanges()
     // start up all new anims
     if (getOverallAppearance() == AOA_NORMAL)
     {
-        for (anim_it = mSignaledAnimations.begin(); anim_it != mSignaledAnimations.end();)
-        {
-            AnimIterator found_anim = mPlayingAnimations.find(anim_it->first);
-
-            // signaled but not playing, or different sequence id, start motion
-            if (found_anim == mPlayingAnimations.end() || found_anim->second != anim_it->second)
-            {
-                if (processSingleAnimationStateChange(anim_it->first, true))
-                {
-                    mPlayingAnimations[anim_it->first] = anim_it->second;
-                    ++anim_it;
-                    continue;
-                }
-            }
-
-            ++anim_it;
-        }
         // <FS:Trish> Start them in the order the sim started them (its sequence ids), see fsvoavatar.cpp
+        //for (anim_it = mSignaledAnimations.begin(); anim_it != mSignaledAnimations.end();)
+        //{
+        //    AnimIterator found_anim = mPlayingAnimations.find(anim_it->first);
+        //
+        //    // signaled but not playing, or different sequence id, start motion
+        //    if (found_anim == mPlayingAnimations.end() || found_anim->second != anim_it->second)
+        //    {
+        //        if (processSingleAnimationStateChange(anim_it->first, true))
+        //        {
+        //            mPlayingAnimations[anim_it->first] = anim_it->second;
+        //            ++anim_it;
+        //            continue;
+        //        }
+        //    }
+        //
+        //    ++anim_it;
+        //}
         fsStartSignaledAnimations();
+        // </FS:Trish>
     }
 
     // clear source information for animations which have been stopped
