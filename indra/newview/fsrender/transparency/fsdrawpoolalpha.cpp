@@ -323,6 +323,12 @@ static bool fs_glass_face_in_view(LLSpatialGroup* group, LLCamera& camera)
     }
     if (at_cut)
     {
+    // behind fully opaque rigged alpha (a head's BOM skin worn with an alpha layer, a solid hair cap) is hidden as
+    {
+        LL_PROFILE_GPU_ZONE("alpha tag depth cores");
+        forwardRender(true);
+        FSTagDepth::endCores();
+    }
     mHairPass = pass;
 }
 

@@ -553,6 +553,9 @@ public:
     LLRenderTarget& getWaterDisTarget() { return mRT == &mAuxillaryRT ? mRT->waterDis : mWaterDis; }
     // Optional pre-alpha depth snapshot for RLVa sphere post effect.
     LLRenderTarget              mRlvSphereDepth;
+    // (name tags, floating text) so in-world alpha doesn't cut into them
+    LLRenderTarget              mFSTagDepth;
+    U32                         mFSTagDepthFrame = 0;
 
 
 private:

@@ -309,6 +309,14 @@ void LLHUDNameTag::renderText()
     }
     LLGLDepthTest gls_depth(GL_TRUE, GL_FALSE, render_over_water ? GL_ALWAYS : GL_LEQUAL);
 
+    // <FS:Trish> Pill style
+    if (fsPillMode())
+    {
+        fsRenderPill(render_position, x_pixel_vec, y_pixel_vec, bg_color, alpha_factor);
+        return;
+    }
+    // </FS:Trish>
+
     LLRect screen_rect;
     screen_rect.setCenterAndSize(0, static_cast<S32>(lltrunc(-mHeight / 2 + mOffsetY)), static_cast<S32>(lltrunc(mWidth)), static_cast<S32>(lltrunc(mHeight)));
     mRoundedRectImgp->draw3D(render_position, x_pixel_vec, y_pixel_vec, screen_rect, bg_color);
@@ -724,6 +732,7 @@ void LLHUDNameTag::updateSize()
     }
 
     if (fsUpdatePillSize(start_segment, width)) { return; } // <FS:Trish/> Pill style: less padding, round ends, room for the picture or the range dot
+
     width += HORIZONTAL_PADDING;
     height += VERTICAL_PADDING;
 
@@ -742,6 +751,7 @@ void LLHUDNameTag::updateAll()
     sVisibleTextObjects.clear();
 
     fsNameTagPortraitsIdle(); // <FS:Trish/> Pill style name tags: ask for the next profile picture
+
     TextObjectIterator text_it;
     for (text_it = sTextObjects.begin(); text_it != sTextObjects.end(); ++text_it)
     {

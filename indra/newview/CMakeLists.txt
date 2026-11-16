@@ -2006,6 +2006,7 @@ set(viewer_FSRENDER_HEADER_FILES
     fsrender/environment/fswaterppr.h
     fsrender/environment/fswaterripples.h
     fsrender/environment/fswindfield.h
+    fsrender/gbuffer/fstagdepth.h
     fsrender/geometry/fsdrawpool.h
     fsrender/geometry/fsdrawinfomembers.h
     fsrender/geometry/fsmeshlodrebuild.h

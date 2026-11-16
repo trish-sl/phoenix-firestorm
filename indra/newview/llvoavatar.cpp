@@ -4140,6 +4140,7 @@ void LLVOAvatar::idleUpdateNameTagText(bool new_name)
     // </FS:Ansariel>
 
     fsUpdateNameTagPill(chat_range_whisper_squared, chat_range_say_squared, chat_range_shout_squared); // <FS:Trish/> pill style name tags
+
 // [RLVa:KB] - Checked: RLVa-2.0.1
     bool fRlvShowAvName = RlvActions::canShowName(RlvActions::SNC_DEFAULT, getID());
 // [/RLVa:KB]
