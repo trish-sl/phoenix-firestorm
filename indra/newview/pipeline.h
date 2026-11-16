@@ -327,7 +327,10 @@ public:
     void bindDeferredShaderFast(LLGLSLShader& shader, bool fs_uniforms_set = false);
     // </FS:Trish>
     void bindDeferredShader(LLGLSLShader& shader, LLRenderTarget* light_target = nullptr, LLRenderTarget* depth_target = nullptr);
-    void setupSpotLight(LLGLSLShader& shader, LLDrawable* drawablep);
+    // <FS:Trish> fs_rank false: the light was ranked for the shadow slots already (FSPerfBatchedSpotLights)
+    //void setupSpotLight(LLGLSLShader& shader, LLDrawable* drawablep);
+    void setupSpotLight(LLGLSLShader& shader, LLDrawable* drawablep, bool fs_rank = true);
+    // </FS:Trish>
 
     void unbindDeferredShader(LLGLSLShader& shader);
 

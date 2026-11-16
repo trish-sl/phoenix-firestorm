@@ -22,9 +22,30 @@
  * $/LicenseInfo$
  */
 
+//
+// The per light maths is multiPointLightF.glsl's, line for line: the same attenuation, PBR and
+uniform samplerBuffer fs_cl_lights;     // per light: eye space centre + size, linear colour + falloff
+uniform usamplerBuffer fs_cl_lists;     // per cluster: offset, count; then the light indices
+uniform ivec4 fs_cl_dims;               // tiles across, tiles down, depth slices
+uniform vec4 fs_cl_scale;               // tiles per unit of screen coordinate across and down,
+                                        // slices per unit of log depth, log of the first slice's depth
+
+void calcHalfVectors(vec3 lv, vec3 n, vec3 v, out vec3 h, out vec3 l, out float nh, out float nl, out float nv, out float vh, out float lightDist);
+float blinnPhongLobe(float nh, float glossiness);
+void calcDiffuseSpecular(vec3 baseColor, float metallic, inout vec3 diffuseColor, inout vec3 specularColor);
+vec3 clampRadiance(vec3 c);
+float fsMicroShadow(float nl, float ao); // deferredUtil.glsl: normal-map micro-shadows, 1 when off
+float fsGeoHorizon(vec3 geo, vec3 l); // deferredUtil.glsl: no light from below the surface's own plane, part of the micro-shadows
+float unpackRoughness(vec2 p);
+float calcLegacyDistanceAttenuation(float distance, float falloff);
+void pbrPunctual(vec3 diffuseColor, vec3 specularColor,
+                    float perceptualRoughness,
+                    float metallic,
                     vec3 n,
                     vec3 v,
                     vec3 l,
+                    out float nl,
+                    out vec3 diff,
                     out vec3 spec,
                     vec3 ms_comp);
 vec3 fsPbrMultiscatterComp(vec3 specularColor, float perceptualRoughness, vec3 n, vec3 v);
@@ -33,6 +54,7 @@ void fsPbrPunctualSphere(vec3 diffuseColor, vec3 specularColor, float perceptual
                     vec3 n, vec3 v, vec3 lv, float light_radius, out float nl, out vec3 diff, out vec3 spec,
                     vec3 ms_comp);
 #endif
+
 // The surface's position and normal along the agent axes, taken once per pixel (fsPointShadowMapF.glsl)
 vec3 fsPointShadowPosAgent(vec3 pos);
 vec3 fsPointShadowDirAgent(vec3 v);
@@ -41,19 +63,127 @@ vec3 fsPointShadowMapAgent(int slot, vec3 pos_agent, vec3 n_agent, vec3 shading_
 // the pixel's position and normal along the agent axes
 vec3 fsLocalShadow(int idx, vec3 pos_agent, vec3 n_agent, vec3 shading_light)
         return fsPointShadowMapAgent(fs_lls_index[idx], pos_agent, n_agent, shading_light);
+// The cluster of a pixel, as fsclusteredlights.cpp bins them
+{
+    ivec2 tile = clamp(ivec2(tc * fs_cl_scale.xy), ivec2(0), fs_cl_dims.xy - ivec2(1));
+    // nearer than 1 m (where the slices start) is slice 0, past the farthest light the last slice
+    float s = floor((log(max(depth, 1e-6)) - fs_cl_scale.w) * fs_cl_scale.z);
+    int slice = int(clamp(s, 0.0, float(fs_cl_dims.z - 1)));
+    return (slice * fs_cl_dims.y + tile.y) * fs_cl_dims.x + tile.x;
+}
+
+    int first = int(texelFetch(fs_cl_lists, cluster * 2).r);
+    int count = int(texelFetch(fs_cl_lists, cluster * 2 + 1).r);
     // a cluster lists each light at most once: a broken list can't loop for long (a GPU timeout)
     count = min(count, textureSize(fs_cl_lights) / 2);
+
+    vec3 n = gb.normal;
     // Along the agent axes once, not once per shadowed light
     vec3 fs_pos_agent = fsPointShadowPosAgent(pos);
     vec3 fs_n_agent = fsPointShadowDirAgent(n);
 #endif
+
+    vec4 spec    = gb.specular;
+    vec3 diffuse = gb.albedo.rgb;
+
+    vec3  h, l, v = -normalize(pos);
+    float nh, nv, vh, lightDist;
+
+    if (GET_GBUFFER_FLAG(gb.gbufferFlag, GBUFFER_FLAG_HAS_PBR))
+    {
+        vec3 orm = spec.rgb;
+        float perceptualRoughness = unpackRoughness(spec.ga);
+        float metallic = orm.b;
+        vec3 baseColor = diffuse.rgb;
+
+        vec3 diffuseColor;
+        vec3 specularColor;
+        calcDiffuseSpecular(baseColor, metallic, diffuseColor, specularColor);
         // Multiple-scattering factor (FSRenderMultiscatter), the same for every light of the pixel
         vec3 fs_ms_comp = fsPbrMultiscatterComp(specularColor, perceptualRoughness, n, v);
+
+        for (int i = 0; i < count; ++i)
+        {
+            int idx = int(texelFetch(fs_cl_lists, first + i).r);
+            vec4 light = texelFetch(fs_cl_lights, idx * 2);
+            vec4 light_col = texelFetch(fs_cl_lights, idx * 2 + 1);
+
+            vec3  lightColor = light_col.rgb; // linear, see pipeline.cpp: volume->getLightLinearColor()
+            float falloff    = light_col.a;
+            float lightSize  = light.w;
+            vec3  lv         = light.xyz - pos;
+
+            lightDist = length(lv);
+
+            float dist = lightDist / lightSize;
+            // A back-facing light gives NdotL = 0 inside pbrPunctual, so its contribution is
+            // exactly zero -- skip the BRDF rather than evaluate it and multiply by nothing.
+            if (dist <= 1.0 && dot(n, lv) > 0.0)
+            {
+                lv /= max(lightDist, 1e-8);
+
+                float dist_atten = calcLegacyDistanceAttenuation(dist, falloff);
+
+                vec3 intensity = dist_atten * lightColor * PUNCTUAL_LIGHT_SCALE;
+                float nl = 0;
+                vec3 diff = vec3(0);
+                vec3 specPunc = vec3(0);
 #ifdef FS_PHYSICAL_LIGHTS
                 // A sphere light's highlight (FSRenderPhysicalLights), see fsPbrPunctualSphere in deferredUtil.glsl
                 fsPbrPunctualSphere(diffuseColor, specularColor, perceptualRoughness, metallic, n.xyz, v, light.xyz - pos, lightSize, nl, diff, specPunc, fs_ms_comp);
 #else
                 pbrPunctual(diffuseColor, specularColor, perceptualRoughness, metallic, n.xyz, v, lv, nl, diff, specPunc, fs_ms_comp);
 #endif
+                intensity *= fsMicroShadow(nl, orm.r);
+                intensity *= fsGeoHorizon(gb.geoNormal, lv); // the bumps of a surface facing away from the light stay dark
                 intensity *= fsLocalShadow(idx, fs_pos_agent, fs_n_agent, light.xyz);
+                final_color += intensity * clampRadiance(nl * (diff + specPunc));
+            }
+        diffuse = srgb_to_linear(diffuse);
+        spec.rgb = srgb_to_linear(spec.rgb);
+
+        for (int i = 0; i < count; ++i)
+        {
+            int idx = int(texelFetch(fs_cl_lists, first + i).r);
+            vec4 light = texelFetch(fs_cl_lights, idx * 2);
+            vec4 light_col = texelFetch(fs_cl_lights, idx * 2 + 1);
+
+            vec3  lv   = light.xyz - pos;
+            float dist = length(lv);
+            dist /= light.w;
+            if (dist <= 1.0)
+            {
+                float nl = dot(n, lv);
+                if (nl > 0.0)
+                {
+                    float lightDist;
+                    calcHalfVectors(lv, n, v, h, l, nh, nl, nv, vh, lightDist);
+
+                    float fa         = light_col.a;
+                    float dist_atten = calcLegacyDistanceAttenuation(dist, fa);
+
+                    float lit = nl * dist_atten;
+
+                    vec3 col = light_col.rgb * lit * diffuse;
+
+                    if (spec.a > 0.0)
+                    {
+                        lit        = min(nl * 6.0, 1.0) * dist_atten;
+                        float f = 1 - vh;
+                        float f2 = f * f;
+                        float fres = (f2 * f2 * f) * 0.4 + 0.5;
+
+                        float gtdenom = 2 * nh;
+                        float gt      = max(0, min(gtdenom * nv / vh, gtdenom * nl / vh));
+
+                        if (nh > 0.0)
+                        {
+                            float scol = fres * blinnPhongLobe(nh, spec.a) * gt / (nh * max(nl, 1e-6));
+                            col += lit * scol * light_col.rgb * spec.rgb;
+                        }
+                    }
+
+                    // Bounded per light, as the stock passes do
                     final_color += clampRadiance(col) * fsLocalShadow(idx, fs_pos_agent, fs_n_agent, light.xyz);
+                    final_color += clampRadiance(col);
+                }

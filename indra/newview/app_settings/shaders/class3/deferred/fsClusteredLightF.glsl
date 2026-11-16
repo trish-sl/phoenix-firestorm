@@ -1,3 +1,6 @@
+/**
+ * @file class3/deferred/fsClusteredLightF.glsl
+ * @brief Every local point light of a pixel's cluster in one full screen pass (FSRenderClusteredLights)
  *
  * $LicenseInfo:firstyear=2026&license=viewerlgpl$
  * Phoenix Firestorm Viewer Source Code
@@ -22,3 +25,47 @@
  * $/LicenseInfo$
  */
 
+// fsclusteredlights.cpp sorts the point lights into clusters (64 pixel screen tiles by depth
+// slices spaced evenly in log depth) and uploads two buffer textures: the lights, and a header
+// of (offset, count) per cluster followed by the clusters' lists of light indices. Each pixel
+// finds its cluster and lights itself with that list only.
+//
+
+/*[EXTRA_CODE_HERE]*/
+
+out vec4 frag_color;
+
+uniform int fs_cl_debug;                // 1: add a heat map of the lights per cluster
+
+uniform int classic_mode;
+
+in vec4 vary_fragcoord;
+
+vec2 getScreenCoord(vec4 clip);
+GBufferInfo getGBuffer(vec2 screenpos);
+// Weather: the rain's wetness and puddles and the lying snow or sand, from the weather pass's layer
+
+vec3 heatColor(float t)
+{
+    t = clamp(t, 0.0, 1.0);
+    return clamp(vec3(t * 3.0 - 1.0, 1.5 - abs(t * 3.0 - 1.5), 1.0 - t * 3.0), vec3(0.0), vec3(1.0));
+}
+
+void main()
+{
+    vec2 tc          = getScreenCoord(vary_fragcoord);
+    // The sky has no surface to light. It fell in the last depth slice, so it walked that
+    // slice's lights only to find every one out of range (or a far plane at infinity). The
+
+
+    if (count <= 0)
+    {
+    }
+
+    // Debug view: blue for one light in the cluster, through green to red at 32 or more
+    vec3 heat = fs_cl_debug != 0 ? heatColor(float(count) / 32.0) * 0.25 : vec3(0.0);
+
+    GBufferInfo gb = getGBuffer(tc);
+
+    frag_color.a   = 0.0;
+}

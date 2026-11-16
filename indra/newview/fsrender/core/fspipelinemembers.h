@@ -247,6 +247,8 @@ public:
 
     bool mFSPassUniformsSet = false;    // bindReflectionProbes: skip the uniforms, bind the textures
 
+    void fsRankSpotShadowCandidate(LLDrawable* drawablep);     // setupSpotLight's shadow slot ranking
+    bool fsHasSpotShadowSlot(const LLDrawable* drawablep) const; // in mShadowSpotLight[0, fsSpotShadowCount())
 
     // Reflection probe faces share two sun cascades fitted around the probe instead of
     // culling and rendering their own pair for each of the 12 faces. Returns false to use the normal path.

@@ -610,6 +610,8 @@ void FSGDDArena::beginFrame(U32 frame)
         // and give back what the arena grew to but no longer uses. Here, before this frame's first
         // lookup: no command of this frame refers to it yet, and the driver keeps the buffers the last
         // frame's commands read alive until they are drawn.
+        const F64 now = LLFrameTimer::getElapsedSeconds();
+        // The most it used lately, kept for FS_GDD_RECENT_PEAK_SECONDS, then taken again from the use now
         if (now - mRecentPeakSince >= FS_GDD_RECENT_PEAK_SECONDS)
         {
             mRecentPeakVerts = mVerts.used();

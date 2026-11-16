@@ -1,3 +1,5 @@
+ * Phoenix Firestorm Viewer Source Code
+ * Copyright (C) 2026, Trish
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -19,6 +21,9 @@
  */
 
 #include "fsrender/avatars/fsavatarocclusion.h"
+#include "llenvironment.h"
+#include "llgl.h"
+#include "llglheaders.h"
 #include "llglslshader.h"
 #include "llglstates.h"
 #include "llrender.h"

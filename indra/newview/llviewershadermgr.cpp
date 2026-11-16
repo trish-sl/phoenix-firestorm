@@ -1885,6 +1885,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
     }
 
     fsLoadClusteredLights(*this, success); // <FS:Trish/>
+
     if (success)
     {
         gDeferredSpotLightProgram.mName = "Deferred SpotLight Shader";
@@ -1929,6 +1930,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
     }
 
     fsLoadBatchedSpotLights(*this, success); // <FS:Trish/>
+
     if (success)
     {
         std::string fragment;

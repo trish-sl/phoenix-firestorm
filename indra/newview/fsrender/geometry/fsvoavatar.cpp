@@ -831,6 +831,7 @@ bool LLVOAvatar::fsShouldImpostorByRank(const F32 rank_factor)
     const bool wanted = mFSRankImpostor ? past_cut : well_past_cut;
     if (wanted != mFSRankImpostor)
     {
+        const F64 now = LLFrameTimer::getElapsedSeconds();
         if (now - mFSRankImpostorChanged >= HOLD_SECONDS)
         {
             mFSRankImpostor = wanted;

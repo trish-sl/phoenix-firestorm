@@ -214,6 +214,7 @@ void main()
 
     int light_index[FS_VFOG_COLUMN_LIGHTS];
     vec2 light_span[FS_VFOG_COLUMN_LIGHTS];
+    float light_score[FS_VFOG_COLUMN_LIGHTS];
     int light_count = 0;
     float froxel_angle = 2.0 / (fs_vfog_grid.x * fs_vfog_proj.x);
     int count = min(fs_vfog_light_count, FS_VFOG_MAX_LIGHTS);

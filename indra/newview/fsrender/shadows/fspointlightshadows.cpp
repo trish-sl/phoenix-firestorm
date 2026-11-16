@@ -1,4 +1,8 @@
  *
+ * $LicenseInfo:firstyear=2026&license=fsviewerlgpl$
+ * Phoenix Firestorm Viewer Source Code
+ * Copyright (C) 2026, Trish
+ *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
  * License as published by the Free Software Foundation;
@@ -23,9 +27,17 @@
 #include "fsrender/shadows/fspointlightshadows.h"
 #include "fsrender/core/fsdrawutil.h" // render-architecture: fsDrawScreenTriangle
 #include "fsrender/lighting/fsclusteredlights.h"
+#include "llviewercontrol.h"
+#include "llviewershadermgr.h"
+#include "pipeline.h"
+
+#include <algorithm>
+#include <cmath>
+
     const auto& bounds = gPipeline.fsShadowDynamicBounds();
         lo.setSub(bound.mCenter, bound.mHalfSize);
         hi.setAdd(bound.mCenter, bound.mHalfSize);
     LLGLDepthTest depth(GL_FALSE, GL_FALSE);
     LLGLDisable blend(GL_BLEND);
     fsDrawScreenTriangle(screen_tri);
+    const S32 units = llmin(gGLManager.mNumTextureImageUnits, (S32)LL_NUM_TEXTURE_LAYERS);

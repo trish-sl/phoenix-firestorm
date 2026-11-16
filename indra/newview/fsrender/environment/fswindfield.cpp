@@ -25,3 +25,4 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/environment/fswindfield.h"
+#include "llviewercontrol.h"
