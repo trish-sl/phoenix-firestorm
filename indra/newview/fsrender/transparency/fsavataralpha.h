@@ -22,3 +22,4 @@
  * $/LicenseInfo$
  */
 
+    void noteDraw(const LLVOAvatar* avatar, S32 flags, U32 draws = 1);

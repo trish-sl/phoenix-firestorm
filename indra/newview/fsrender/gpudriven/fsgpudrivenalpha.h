@@ -51,16 +51,52 @@ void fsGDDAlphaReleaseGL();
 
 // The programs built, for LLDrawPoolAlpha::renderPostDeferred to prepare as it prepares the stock ones
 void fsGDDAlphaPrograms(std::vector<LLGLSLShader*>& programs);
+// pass; prepared as the others, set up by LLDrawPoolAlpha::setWBOITOutput for the splat. Both lists hold the
+// rigged copies too (LLDrawPoolAlpha::setHairUniforms and, in the hybrid OIT, setWBOITOutput set them up).
 
 // The bind of a program, as LLDrawPoolAlpha::renderAlpha binds its stock programs (fs_bind_program there:
 // bindDeferredShaderFast, the pass's uniforms once)
 typedef std::function<void(LLGLSLShader&)> fs_gdd_alpha_bind_t;
 
+// The passes of LLDrawPoolAlpha::renderAlpha the multi-draws may take (it decides which one a pass is); the
+// statistics are kept per kind
+enum EFSGDDAlphaPass
+{
+    FS_GDD_ALPHA_PASS_NONE = -1,    // stays stock: HUDs, impostors, probes, depth of field, the WBOIT residual,
+                                    // FSRenderAlphaPlainCorePrepass's depth pass
+    FS_GDD_ALPHA_PASS_FORWARD = 0,  // the plain sorted pass, rigged or not
+    FS_GDD_ALPHA_PASS_PREPASS,      // hybrid OIT, FSRenderAlphaCorePrepass: depth only (fs_hair_pass 4)
+    FS_GDD_ALPHA_PASS_CORE,         // hybrid OIT: the solid cores (fs_hair_pass 1)
+    FS_GDD_ALPHA_PASS_FRINGE,       // hybrid OIT: the fringe drawn sorted, when the WBOIT targets can't be had (2)
+    FS_GDD_ALPHA_PASS_SPLAT,        // FSRenderAlphaVBOIT splat, of the WBOIT pass or the hybrid's fringe (2)
+    FS_GDD_ALPHA_PASS_ACCUMULATE,   // the VBOIT accumulation, of the WBOIT pass or the hybrid's fringe (2)
+    FS_GDD_ALPHA_PASS_DEPTH,        // depth only: the hybrid's depth pass (fs_hair_pass 3) and its WBOIT depth phase
+    FS_GDD_ALPHA_PASS_COUNT
+};
+
+// renderAlpha's rule for the draws the WBOIT accumulation, its depth phase and the hybrid OIT's core and prepass
+// take: plain source-over blending, and a legacy material only in blend mode. The residual phase draws the rest.
+bool fsGDDAlphaAccumulated(const LLDrawInfo& params);
+
 // LLDrawPoolAlpha::renderAlpha, before its group loop. False when the pass stays stock: the feature off, or
+// a pass it doesn't take (the caller passes FS_GDD_ALPHA_PASS_NONE for those, and doesn't call this);
 // simple and fullbright are the pass's stock programs, which must be gDeferredAlphaProgram and
 // gDeferredFullbrightAlphaMaskAlphaProgram. alpha_s/alpha_d: the pass's alpha blend factors, minimum_alpha
 // what the pass sets on its programs.
+// accumulation and splat), plain source-over otherwise.
+// The splat (FS_GDD_ALPHA_PASS_SPLAT) is drawn with the copies of the stock programs' splat copies
+// (fsGDDAlphaSplatPrograms); a draw whose slot has none is left to the stock loop. The splat and the accumulation
 // are taken only while FSVBOIT::gpuDriven (GPU-driven drawing).
+// hair: a pass of the hybrid OIT with a hair pass (LLDrawPoolAlpha::mHairPass not HAIR_OFF): only draws the stock
+// loop splits (their program has fs_hair_pass) go into multi-draws, and every run's program gets the pass's
+// fs_hair_pass at its bind (the caller's bind does it).
+// accumulated_only: the loop draws only fsGDDAlphaAccumulated draws in this pass (the caller passes it for the hybrid
+// OIT's passes); the others don't end a run.
+bool fsGDDAlphaBeginPass(EFSGDDAlphaPass kind, bool rigged, LLGLSLShader* simple, LLGLSLShader* fullbright,
+                         LLRender::eBlendFactor alpha_s, LLRender::eBlendFactor alpha_d, F32 minimum_alpha, bool no_discard,
+                         LLRender::eBlendFactor color_s, LLRender::eBlendFactor color_d, bool hair, bool accumulated_only);
+// Statistics: a group of particles in a pass taken, its draws drawn the stock way.
+void fsGDDAlphaNoteParticles(size_t draws);
 // any does. palettes_moved: the palette buffer got new storage meanwhile, so a palette range the stock loop
 // remembers as bound (its last avatar and mesh) is gone.
 bool fsGDDAlphaBeginGroup(const std::vector<LLPointer<LLDrawInfo>>& draws, bool& palettes_moved);
@@ -70,6 +106,11 @@ S32 fsGDDAlphaCommand(size_t index);
 // first if this one can't extend it.
 void fsGDDAlphaQueue(S32 command, const fs_gdd_alpha_bind_t& bind);
 void fsGDDAlphaFlush(const fs_gdd_alpha_bind_t& bind);
+// After a true fsGDDAlphaBeginGroup: when every draw the pass doesn't skip is a command, and all belong to one wearer
+// (or none), the last of those draws, and how many there are; else nullptr. The caller may then queue them all with
+// fsGDDAlphaQueueGroup instead of walking the draws.
+LLDrawInfo* fsGDDAlphaWholeGroup(U32& commands);
+void fsGDDAlphaQueueGroup(const fs_gdd_alpha_bind_t& bind);
 void fsGDDAlphaEndPass();
 
 #endif // FS_GPUDRIVENALPHA_H

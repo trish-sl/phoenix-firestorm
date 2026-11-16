@@ -382,6 +382,8 @@ void fs_render_held_overlays(LLPipeline& pipe, bool debug_alpha)
 // between the under and above water alpha.
 bool LLPipeline::canUseWBOIT()
 {
+    static LLCachedControl<bool> hybrid(gSavedSettings, "FSRenderAlphaHybridOIT", false); // its fringes accumulate here
+    if (!(hybrid || FSVBOIT::standalone()) || !gFSAlphaWBOITShaders || !gFSWBOITCompositeProgram.isComplete())
     {
         if (mWBOITTarget.isComplete() && !mWBOITTarget.isBoundInStack())
         {

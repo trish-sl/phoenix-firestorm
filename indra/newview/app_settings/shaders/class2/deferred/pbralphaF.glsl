@@ -302,6 +302,9 @@ void main()
 // its depth pass (3) and the core prepass (4)
 #ifdef FS_HAIR
     // FSRenderAlphaGlassScattering: a glass-like fragment is fringe, whatever its alpha
+    // FSRenderAlphaCorePrepass: 4, depth only, the core's fully opaque fragments
+    if ((fs_hair_pass == 1 && !fs_hair_core) || (fs_hair_pass == 2 && fs_hair_core) ||
+        (fs_hair_pass == 4 && (!fs_hair_core || (fs_hair_opaque_at_cut == 0 && basecolor.a * vertex_color.a < 0.998))))
     {
         discard;
     }

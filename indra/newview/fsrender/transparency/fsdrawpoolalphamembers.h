@@ -39,12 +39,23 @@ private:
         HAIR_CORE,      // coverage at or above the threshold only, blended, writes depth
         HAIR_FRINGE,    // coverage below the threshold only, blended over the core, no depth writes
         HAIR_DEPTH,     // depth only, every fragment the stock pass would have written
+        HAIR_OPAQUE,    // FSRenderAlphaCorePrepass: depth only, the fully opaque part of the core, ahead of the core pass
     };
+    // FSRenderAlphaCorePrepass: the core's fully opaque fragments as depth first, so the layers they hide are
+    // rejected before the core pass lights them
     void setHairUniforms(F32 threshold, bool reset);
     // FSPerfAlphaCorePrepassAtCut: the hair programs' prepass cut, the threshold (true) or fully opaque only (false)
     void setHairOpaqueAtCut(bool at_cut);
     void fsHairPrograms(std::vector<LLGLSLShader*>& out);   // every program setHairUniforms sets
     EHairPass mHairPass = HAIR_OFF;
+    // Hybrid order-independent transparency (FSRenderAlphaHybridOIT): solid cores of all blended alpha
+    // depth sorted, the soft rest accumulated by WBOIT. False when it doesn't run (then the plain passes draw).
+    bool renderHybridOIT();
+    bool mFSHybridOIT = false;          // inside renderHybridOIT
+    // FSRenderAlphaHybridOITDistance: which groups renderAlpha takes while the hybrid OIT splits them by distance
+    enum EFSDistanceSplit : U8 { FS_SPLIT_ALL, FS_SPLIT_NEAR, FS_SPLIT_FAR };
+    EFSDistanceSplit mFSDistanceSplit = FS_SPLIT_ALL;
+    F32 mFSSplitDistance = 0.f;         // metres from the camera to the group's box
 
     // Whether the current forwardRender pass writes depth (FSPerfAlphaGlowSkip)
     bool mFSWriteDepth = false;

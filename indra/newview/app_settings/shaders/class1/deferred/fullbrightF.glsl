@@ -114,6 +114,8 @@ void main()
 // <FS:Trish> FSRenderAlphaHybridOIT and FSRenderAlphaCorePrepass: the core and fringe split (fs_hair_pass 1, 2),
 // its depth pass (3) and the core prepass (4)
 #ifdef FS_HAIR
+    if ((fs_hair_pass == 1 && final_alpha < fs_hair_cut) || (fs_hair_pass == 2 && final_alpha >= fs_hair_cut) ||
+        (fs_hair_pass == 4 && (final_alpha < fs_hair_cut || (fs_hair_opaque_at_cut == 0 && final_alpha < 0.998))))
     {
         discard;
     }

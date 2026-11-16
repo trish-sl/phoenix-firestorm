@@ -297,6 +297,10 @@ bool fsFinishOptionalPrograms(LLShaderMgr& mgr, bool success)
 void add_fs_vboit(LLGLSLShader& shader)
 
 // FS_HAIR goes on the rigged world alpha shaders, and the static shader keeps it too (make_rigged_variant copies
+// the defines): every user of the split needs it on both.
+// Hybrid order-independent transparency (FSRenderAlphaHybridOIT, see LLDrawPoolAlpha::renderHybridOIT)
+// needs both on every world alpha shader, rigged and not: FS_HAIR for the core and fringe split,
+// FS_WBOIT for the fringe accumulation.
 bool fs_use_fs_hair()
 {
     return gFSAlphaHybridOITShaders || fs_plain_core_prepass_shaders(); // FSRenderAlphaVBOIT on its own: the hybrid's shaders
@@ -310,7 +314,11 @@ bool make_rigged_variant_fs_hair(LLGLSLShader& shader, LLGLSLShader& riggedShade
     {
         shader.addPermutation("FS_HAIR", "1");
     }
+    if (hybrid)
+    {   // the caller adds it back for the static shader, as without the hybrid
+        shader.addPermutation("FS_WBOIT", "1");
         add_fs_vboit(shader); // FSRenderAlphaVBOIT
+    }
     bool success = make_rigged_variant(shader, riggedShader);
     FSVBOIT::noteSplatSource(riggedShader); // FSRenderAlphaVBOIT: its splat copy, with the hybrid OIT
     if (hybrid)
@@ -1537,6 +1545,9 @@ void fs_add_rigged_material_permutations(LLGLSLShader& shader, U32 alpha_mode)
                 {
                     shader.addPermutation("FS_HAIR", "1");
                 }
+                // Hybrid OIT: the rigged fringe accumulates too
+                if (alpha_mode == LLMaterial::DIFFUSE_ALPHA_MODE_BLEND && gFSAlphaHybridOITShaders)
+                {
                     shader.addPermutation("FS_WBOIT", "1");
                     add_fs_vboit(shader); // FSRenderAlphaVBOIT
                 }

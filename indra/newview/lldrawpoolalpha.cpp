@@ -214,6 +214,8 @@ void LLDrawPoolAlpha::renderPostDeferred(S32 pass)
     LLGLSLShader::unbind();
 
     fsBeginLowResParticles(); // <FS:Trish/> FSRenderLowResParticles
+    // <FS:Trish> Hybrid order-independent transparency, when FSRenderAlphaHybridOIT is on; otherwise
+    // the passes below, as without it
     // The pre-water pool always takes the sorted passes, without the hybrid OIT or the WBOIT accumulation. What it
     // draws is cut at the water plane (waterSign) and seen through the water fog, where the layering those fix
     // barely shows, yet they cost it a voxel splat and integration, the WBOIT clears, a second glass copy with mips
@@ -224,6 +226,8 @@ void LLDrawPoolAlpha::renderPostDeferred(S32 pass)
     const bool fs_sorted_only = getType() == LLDrawPool::POOL_ALPHA_PRE_WATER;
     //if (!renderHybridOIT())
     if (fs_sorted_only || !renderHybridOIT())
+    {
+    // </FS:Trish>
     if (!LLPipeline::sRenderingHUDs)
     {
         // first pass, render rigged objects only and render to depth buffer
@@ -257,6 +261,8 @@ void LLDrawPoolAlpha::renderPostDeferred(S32 pass)
         forwardRender();
     }
     // </FS:Trish>
+    } // <FS:Trish/> hybrid OIT
+
 
     // final pass, render to depth for depth of field effects
     if (!LLPipeline::sImpostorRender && LLPipeline::RenderDepthOfField && !gCubeSnapshot && !LLPipeline::sRenderingHUDs && getType() == LLDrawPool::POOL_ALPHA_POST_WATER)
@@ -320,6 +326,8 @@ void LLDrawPoolAlpha::forwardRender(bool rigged, EWBOITPhase wboit_phase)
 
     // <FS:Trish> Two-pass rigged alpha: once, before the first pass
     //if (rigged && mType == LLDrawPool::POOL_ALPHA_POST_WATER)
+    if (rigged && mType == LLDrawPool::POOL_ALPHA_POST_WATER &&
+        (mHairPass == HAIR_CORE || (mHairPass == HAIR_OFF && !mFSHybridOIT && mFSDistanceSplit != FS_SPLIT_FAR))) // the hybrid's first rigged pass is its core
     // </FS:Trish>
     { // draw GLTF scene to depth buffer before rigged alpha
         LL::GLTFSceneManager::instance().render(false, false);
@@ -333,12 +341,15 @@ void LLDrawPoolAlpha::forwardRender(bool rigged, EWBOITPhase wboit_phase)
     // <FS:Trish> WBOIT phase
     //renderAlpha(getVertexDataMask() | LLVertexBuffer::MAP_TEXTURE_INDEX | LLVertexBuffer::MAP_TANGENT | LLVertexBuffer::MAP_TEXCOORD1 | LLVertexBuffer::MAP_TEXCOORD2, false, rigged);
     renderAlpha(getVertexDataMask() | LLVertexBuffer::MAP_TEXTURE_INDEX | LLVertexBuffer::MAP_TANGENT | LLVertexBuffer::MAP_TEXCOORD1 | LLVertexBuffer::MAP_TEXCOORD2,
+        wboit_phase == WBOIT_DEPTH || mHairPass == HAIR_DEPTH || mHairPass == HAIR_OPAQUE, rigged, wboit_phase);
     // </FS:Trish>
 
     gGL.setColorMask(true, false);
 
     // <FS:Trish> WBOIT: highlights go on the scene once, with the residual pass
     //if (!rigged && (LLPipeline::sRenderingHUDs || getType() == LLDrawPoolAlpha::POOL_ALPHA_POST_WATER))
+    if (!rigged && (wboit_phase == WBOIT_OFF || wboit_phase == WBOIT_RESIDUAL) && mHairPass == HAIR_OFF &&
+        mFSDistanceSplit != FS_SPLIT_FAR && // FSRenderAlphaHybridOITDistance: drawn once, with the residual pass
         (LLPipeline::sRenderingHUDs || getType() == LLDrawPoolAlpha::POOL_ALPHA_POST_WATER))
     // </FS:Trish>
     { //render "highlight alpha" on final non-rigged pass for non-HUDs (HUDs only run pre-water alpha pass)
@@ -689,8 +700,18 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
 
     const auto [fs_no_discard, fs_accumulated_only, fs_gdd, fs_gdd_glow] = fsGDDAlphaPassFlags(depth_only, rigged, wboit_phase, fs_lrp_only, MINIMUM_ALPHA); // <FS:Trish/> the GPU-driven alpha pass, FSRenderAlphaRiggedNoDiscard (fsdrawpoolalpha.cpp)
     // The GPU-driven alpha pass in a hybrid OIT hair pass: a run holds split draws only, which the loop draws with the
+    // pass's fs_hair_pass; their program (one of the copies, which setHairUniforms leaves at HAIR_OFF) takes it here
+    const bool fs_gdd_hair = fs_gdd && mHairPass != HAIR_OFF;
+    const fs_gdd_alpha_bind_t fs_gdd_bind = !fs_avatar_pass && !fs_gdd_hair ? fs_gdd_alpha_bind_t(fs_bind_program) :
+                if (fs_avatar_pass)
+                {
+                    FSParticleRender::apply(shader, fs_gdd_run_flags);
+                }
+                if (fs_gdd_hair)
                 {
                     static LLStaticHashedString fs_hair_pass("fs_hair_pass");
+                    shader.uniform1i(fs_hair_pass, (S32)mHairPass);
+                }
     // </FS:Trish>
 
     LLCullResult::sg_iterator begin;
@@ -750,6 +771,7 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
             }
 
             if (fsOutsideDistanceSplit(ext)) { continue; } // <FS:Trish/> FSRenderAlphaHybridOITDistance (fsdrawpoolalpha.cpp)
+
             static std::vector<LLDrawInfo*> emissives;
             static std::vector<LLDrawInfo*> rigged_emissives;
             static std::vector<LLDrawInfo*> pbr_emissives;
@@ -786,7 +808,6 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
 
             LLSpatialGroup::drawmap_elem_t& draw_info = rigged ? group->mDrawMap[LLRenderPass::PASS_ALPHA_RIGGED] : group->mDrawMap[LLRenderPass::PASS_ALPHA];
 
-            for (LLSpatialGroup::drawmap_elem_t::iterator k = draw_info.begin(); k != draw_info.end(); ++k)
             // <FS:Trish> Face culling stays off across consecutive double sided draws instead of
             // being switched off and back on around each of them. Nothing is drawn between two
             // draws, and culling is back on before the glow pass.
@@ -795,7 +816,26 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
 
             bool fs_gdd_group = fs_gdd_begin_group(fs_gdd, is_particle_or_hud_particle, draw_info, lastAvatar, lastAvatarShader); // <FS:Trish/> the GPU-driven alpha pass (fsdrawpoolalpha.cpp)
 
+            // <FS:Trish> The GPU-driven alpha pass: a group whose every draw is in multi-draws, in a pass that queues no glow
+            // for them, is queued whole, without walking its draws (what the loop below does for each of them, once)
+            U32 fs_whole_count = 0;
+            LLDrawInfo* fs_whole = fs_gdd_group && !fs_gdd_glow ? fsGDDAlphaWholeGroup(fs_whole_count) : nullptr;
+            if (fs_whole)
+            {
+                LLRenderPass::applyModelMatrix(*fs_whole);
+                initialized_lighting = true;
+                light_enabled = !fs_whole->mFullbright;
+                const LLVOAvatar* fs_avatar = fs_whole->mAvatar.notNull() ? fs_whole->mAvatar.get() : fs_group_avatar;
                     fsGDDAlphaFlush(fs_gdd_bind);
+                if (!depth_only)
+                {
+                    FSAvatarAlpha::noteDraw(fs_avatar, fs_gdd_run_flags, fs_whole_count);
+                }
+                fsGDDAlphaQueueGroup(fs_gdd_bind);
+            }
+            //for (LLSpatialGroup::drawmap_elem_t::iterator k = draw_info.begin(); k != draw_info.end(); ++k)
+            for (LLSpatialGroup::drawmap_elem_t::iterator k = fs_whole ? draw_info.end() : draw_info.begin(); k != draw_info.end(); ++k)
+            // </FS:Trish>
             {
                 LLDrawInfo& params = **k;
                 if ((bool)params.mAvatar != rigged)
@@ -811,8 +851,13 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                 // <FS:Trish> WBOIT: only plain source-over blending can be accumulated. The
                 // residual phase draws the rest and queues the glow of the accumulated draws
                 // (the model matrix above is what the glow pass below draws them with).
+                // Hybrid OIT: its core pass takes the same draws as its accumulation; the rest are
+                // drawn sorted by its residual pass
+                // FSRenderAlphaCorePrepass: its pass takes the core's draws
                 // (fs_accumulated_only; the rule is shared with the GPU-driven alpha pass's run planning)
+                if (fs_accumulated_only)
                 {
+                    const bool accumulated = fsGDDAlphaAccumulated(params);
                     if (wboit_phase == WBOIT_RESIDUAL && accumulated)
                     {
                         if (!depth_only && getType() != LLDrawPool::POOL_ALPHA_PRE_WATER &&
@@ -839,13 +884,20 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
 
                 // <FS:Trish> The GPU-driven alpha pass: a draw of a run joins it. What the code below does for it
                 // besides drawing: culling back on (it is never double sided), the lighting state it tracks, and
+                // its glow, drawn with the group's as before (where it queues a split draw's, fs_gdd_glow). In a
+                // hair pass the run's draws are all split ones (fsGDDAlphaBeginPass), so the pass's fs_hair_pass
                 {
                     if (fs_command >= 0)
                     {
                         double_sided_cull.reset();
                         initialized_lighting = true;
                         light_enabled = !params.mFullbright;
+                            if (!depth_only) // as the stock draw below notes it
+                            {
+                                FSAvatarAlpha::noteDraw(fs_avatar, fs_avatar_flags);
+                            }
                         fsGDDAlphaQueue(fs_command, fs_gdd_bind);
+                        if (fs_gdd_glow && getType() != LLDrawPool::POOL_ALPHA_PRE_WATER &&
                             params.mVertexBuffer->hasDataType(LLVertexBuffer::TYPE_EMISSIVE) && needs_glow(params))
                         {
                             (params.mAvatar != nullptr ? rigged_emissives : emissives).push_back(&params);
@@ -1027,6 +1079,7 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                 // </FS:Trish>
                     // <FS:Trish> Two-pass rigged alpha: a split draw's glow goes with its fringe pass
                     (mHairPass == HAIR_OFF || hair_split == (mHairPass == HAIR_FRINGE)) &&
+                    !(mFSHybridOIT && mHairPass == HAIR_CORE) && // the hybrid's residual pass queues it
                     // </FS:Trish>
                     // <FS:Trish> FSPerfAlphaGlowSkip
                     //params.mVertexBuffer->hasDataType(LLVertexBuffer::TYPE_EMISSIVE))
@@ -1075,6 +1128,7 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
 
             // render emissive faces into alpha channel for bloom effects
             // <FS:Trish> WBOIT: not into the accumulation targets
+            // FSRenderAlphaVBOIT: nor the splat's
             //if (!depth_only)
             // </FS:Trish>
             {
