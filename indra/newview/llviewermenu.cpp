@@ -61,6 +61,7 @@
 #include "llattachmentsmgr.h"
 // [/SL:KB]
 #include "llcompilequeue.h"
+#include "fsfloaterscriptprofiler.h" // <FS:Trish/>
 #include "fscameralinks.h" // <FS:Trish/>
 #include "llfloatertopobjects.h" // <FS:Trish/> Top Scripts in the Build menu
 // <FS:Trish>
@@ -13476,6 +13477,7 @@ void initialize_menus()
     view_listener_t::addMenu(new LLToolsEnableReleaseKeys(), "Tools.EnableReleaseKeys");
     commit.add("Tools.LookAtSelection", boost::bind(&handle_look_at_selection, _2));
     commit.add("Tools.ScriptInfo",boost::bind(&handle_script_info));
+    commit.add("Tools.ScriptProfilerAdd", boost::bind(&FSFloaterScriptProfiler::addSelection)); // <FS:Trish/>
     commit.add("View.CopyCameraLink", boost::bind(&FSCameraLinks::copyCurrentViewLink)); // <FS:Trish/>
     commit.add("Tools.ShowTopScripts", [](LLUICtrl*, const LLSD&) { LLFloaterTopObjects::showTopScripts(); }); // <FS:Trish/>
     commit.add("Tools.BuyOrTake", boost::bind(&handle_buy_or_take));

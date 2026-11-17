@@ -537,7 +537,12 @@ bool FSLSLBridge::lslToViewer(std::string_view message, const LLUUID& fromID, co
                 ++scriptInfoArrayCount;
             }
 
-            if (scriptInfoArrayCount == 6 || scriptInfoArrayCount == 27)
+            // an answer the script profiler asked for goes to it, not to chat
+            //if (scriptInfoArrayCount == 6 || scriptInfoArrayCount == 27)
+            if (FSFloaterScriptProfiler::handleBridgeReply(scriptInfoArray, scriptInfoArrayCount))
+            {
+            }
+            else if (scriptInfoArrayCount == 6 || scriptInfoArrayCount == 27)
             {
                 LLStringUtil::format_map_t args;
                 args["OBJECT_NAME"] = scriptInfoArray[0].asString();
