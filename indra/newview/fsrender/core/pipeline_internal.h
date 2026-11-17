@@ -139,6 +139,7 @@
 #include "llerror.h"
 #include "fsrender/budget/fsdynamicresolution.h" // <FS:Trish/> Dynamic resolution
 #include "fsrepresentativefragment.h" // <FS:Trish/> Representative fragment test for occlusion queries
+#include "fstoolmeasure.h" // <FS:Trish/> Measuring tool
 #include "fsrender/environment/fsfoginterior.h" // <FS:Trish/> height fog kept out of interiors
 #include "fsrender/environment/fswindfield.h" // <FS:Trish/> FSRenderWindEffects
 #include "fsrender/transparency/fssoftparticles.h" // <FS:Trish/> FSRenderSoftParticles

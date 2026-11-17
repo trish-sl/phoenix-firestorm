@@ -141,6 +141,7 @@ set(viewer_SOURCE_FILES
     fsfloaterimport.cpp
     fsfloaterim.cpp
     fsfloaterimcontainer.cpp
+    fsfloatermeasure.cpp
     fsfloaternearbychat.cpp
     fsfloaterpartialinventory.cpp
     fsfloaterplacedetails.cpp
@@ -208,6 +209,7 @@ set(viewer_SOURCE_FILES
     fsscrolllistctrl.cpp
     fsslurlcommand.cpp
     fstoolhudmove.cpp
+    fstoolmeasure.cpp
     fsvirtualtrackpad.cpp
     fsworldmapmessage.cpp
     lggbeamcolormapfloater.cpp
@@ -1152,6 +1154,7 @@ set(viewer_HEADER_FILES
     fsfloaterimport.h
     fsfloaterim.h
     fsfloaterimcontainer.h
+    fsfloatermeasure.h
     fsfloaternearbychat.h
     fsnativepopout.h
     fsnativepopoutpolicy.h
@@ -1225,6 +1228,7 @@ set(viewer_HEADER_FILES
     fsslurl.h
     fsslurlcommand.h
     fstoolhudmove.h
+    fstoolmeasure.h
     fsvirtualtrackpad.h
     fsworldmapmessage.h
     lggbeamcolormapfloater.h
