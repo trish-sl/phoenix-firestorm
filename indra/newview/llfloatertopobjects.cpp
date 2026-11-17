@@ -56,6 +56,8 @@
 #include "llavataractions.h"
 
 // <FS:Trish> Right click menu: zoom to, edit
+#include "lllistcontextmenu.h"
+#include "llmenugl.h"
 #include "llselectmgr.h"
 #include "llviewermenu.h"
 #include "rlvactions.h"
@@ -66,6 +68,12 @@ namespace
     {
     public:
         explicit FSTopObjectsMenu(const LLHandle<LLFloaterTopObjects>& floater) : mFloater(floater) {}
+
+    protected:
+        LLContextMenu* createMenu() override
+        {
+            LLUICtrl::CommitCallbackRegistry::ScopedRegistrar registrar;
+            LLUICtrl::EnableCallbackRegistry::ScopedRegistrar enable_registrar;
             const LLHandle<LLFloaterTopObjects> floater = mFloater;
             registrar.add("TopObjects.MenuAction", [floater](LLUICtrl*, const LLSD& param)
             {
@@ -77,6 +85,8 @@ namespace
             enable_registrar.add("TopObjects.MenuEnable", [floater](LLUICtrl*, const LLSD& param)
             {
                 LLFloaterTopObjects* instance = floater.get();
+                return instance && instance->onMenuEnable(param.asString());
+            });
             return createFromFile("menu_fs_top_objects.xml");
         }
 
