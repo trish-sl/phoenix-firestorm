@@ -82,12 +82,6 @@
    tool_tip="Click to choose a pbr material"
    caption_text.font="DejaVu"
    caption_text.font.size="LSmall">
-   <texture_picker.mouseenter_callback
-      function="BuildTool.ShowFindAllButton"
-      parameter="btn_select_same_gltf"/>
-   <texture_picker.mouseleave_callback
-      function="BuildTool.HideFindAllButton"
-      parameter="btn_select_same_gltf"/>
 </texture_picker>
 
 <texture_picker
