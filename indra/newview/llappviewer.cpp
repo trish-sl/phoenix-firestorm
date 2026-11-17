@@ -2693,6 +2693,7 @@ bool LLAppViewer::cleanup()
     //  gDXHardware.cleanup();
     //#endif // LL_WINDOWS
 
+    FSVolumePrebuild::cleanup(); // <FS:Trish/> FSPerfThreadedGeometry, before the volume manager goes
     LLVolumeMgr* volume_manager = LLPrimitive::getVolumeManager();
     if (!volume_manager->cleanup())
     {
@@ -7187,6 +7188,7 @@ void LLAppViewer::idle()
         if (!(logoutRequestSent() && hasSavedFinalSnapshot()))
         {
             LLPerfStats::tunedAvatars=0; // <FS:Beq> reset the number of avatars that have been tweaked.
+            FSVolumePrebuild::onFrame(); // <FS:Trish/> FSPerfThreadedGeometry, drop shapes nobody took
             gObjectList.update(gAgent);
             LL::GLTFSceneManager::instance().update();
         }

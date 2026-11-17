@@ -174,6 +174,7 @@ set(viewer_SOURCE_FILES
     fsnearbychatcontrol.cpp
     fsnearbychathub.cpp
     fsnearbychatvoicemonitor.cpp
+    fsobjectupdatedecoder.cpp
     fspanelblocklist.cpp
     fspanelcontactsets.cpp
     fsbuildhistory.cpp
@@ -1185,6 +1186,7 @@ set(viewer_HEADER_FILES
     fsnearbychatcontrol.h
     fsnearbychathub.h
     fsnearbychatvoicemonitor.h
+    fsobjectupdatedecoder.h
     fspanelblocklist.h
     fspanelcontactsets.h
     fsbuildhistory.h
