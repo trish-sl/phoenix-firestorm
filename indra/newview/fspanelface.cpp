@@ -3913,6 +3913,13 @@ void FSPanelFace::onSelectPbr()
 {
     LLSelectMgr::getInstance()->saveSelectedObjectTextures();
     onCommitPbr();
+
+    // Recent textures and materials. Recorded here, on the picker's OK, and not in
+    // onCommitPbr, which also runs for every live preview while the picker is open.
+    if (!mMaterialCtrlPBR->getTentative() && !mMaterialCtrlPBR->isImageLocal())
+    {
+        FSRecentAppliedAssets::instance().record(FSRecentAppliedAssets::KIND_MATERIAL, mMaterialCtrlPBR->getImageAssetID(), mMaterialCtrlPBR->getImageItemID());
+    }
 }
 
 void FSPanelFace::onCommitPbr(const LLUICtrl* pbr_ctrl)
@@ -4208,6 +4215,13 @@ void FSPanelFace::onSelectTexture()
 
     LLSelectMgr::getInstance()->saveSelectedObjectTextures();
     sendTexture();
+
+    // Recent textures and materials. Recorded here, on the picker's OK, and not in
+    // sendTexture, which also runs for every live preview while the picker is open.
+    if (!mTextureCtrl->getTentative() && !mTextureCtrl->isImageLocal())
+    {
+        FSRecentAppliedAssets::instance().record(FSRecentAppliedAssets::KIND_TEXTURE, mTextureCtrl->getImageAssetID(), mTextureCtrl->getImageItemID());
+    }
 
     LLGLenum image_format;
     bool identical_image_format = false;
