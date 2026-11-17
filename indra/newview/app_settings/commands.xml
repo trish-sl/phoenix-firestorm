@@ -705,6 +705,8 @@
         execute_function="Avatar.FaceNearest"
          />
 
+  <!-- </FS:Trish> -->
+
   <command name="camera_bookmarks"
         available_in_toybox="true"
         icon="Command_CameraBookmarks_Icon"

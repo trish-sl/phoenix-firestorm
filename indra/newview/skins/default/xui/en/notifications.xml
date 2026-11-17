@@ -4155,6 +4155,11 @@ You can either check your Internet connection and try again in a few minutes, cl
        index="2"
        name="Teleport"
        text="Teleport"/>
+       index="0"
+       name="OK"
+       text="OK"/>
+      <button
+       index="1"
     </form>
   </notification>
 
@@ -16045,4 +16050,6 @@ Set the camera bookmark "[NAME]" to the current camera view? Its old view is rep
   <notification
   </notification>
   <notification
+    <tag>fail</tag>
+  </notification>
 </notifications>
