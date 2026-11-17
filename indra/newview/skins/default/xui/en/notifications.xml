@@ -15780,6 +15780,8 @@ The selected part is now the root of its [COUNT]-part linkset.
   <notification
   </notification>
   <notification
+    <tag>fail</tag>
+  </notification>
   <!-- </FS:Trish> -->
   </notification>
   <notification
@@ -16046,10 +16048,45 @@ Set the camera bookmark "[NAME]" to the current camera view? Its old view is rep
      yestext="Replace"/>
   </notification>
   <!-- </FS:Trish> -->
+  <!-- <FS:Trish> Build checkpoints -->
+  <notification
+   icon="alertmodal.tga"
+   label="Build Checkpoint"
+   name="FSBuildCheckpointName"
+Name of the build checkpoint:
+    <tag>confirm</tag>
+    <form name="form">
+       index="1"
+       name="Cancel"
+       text="Cancel"/>
+    </form>
   </notification>
   <notification
+   icon="alertmodal.tga"
+   name="FSBuildCheckpointDelete"
+   type="alertmodal">
+Delete the build checkpoint "[NAME]"?
+    <tag>confirm</tag>
+    <usetemplate
   </notification>
   <notification
+   icon="alertmodal.tga"
+   name="FSBuildCheckpointRestore"
+   type="alertmodal">
+Put the [COUNT] objects of the build checkpoint "[NAME]" back where they were when it was saved?
+    <tag>confirm</tag>
+    <usetemplate
+     ignoretext="Confirm before restoring a build checkpoint"
+     name="okcancelignore"
+     notext="Cancel"
+     yestext="Restore"/>
+  </notification>
+  <notification
+   icon="notifytip.tga"
+   name="FSBuildCheckpointNothingSelected"
+   type="notifytip">
+Select the objects to save in a build checkpoint first. Attachments and HUDs can't be saved.
     <tag>fail</tag>
   </notification>
+  <!-- </FS:Trish> -->
 </notifications>
