@@ -453,7 +453,12 @@ void LLPipeline::renderSpotVolumetrics()
     static LLCachedControl<F32> anisotropy(gSavedSettings, "FSRenderSpotVolumetricAnisotropy", 0.3f);
     static LLCachedControl<bool> dust_motes(gSavedSettings, "FSRenderDustMotes", false); // Dust motes
     static LLCachedControl<bool> temporal_setting(gSavedSettings, "FSRenderSpotVolumetricTemporal", false);
+    // Point lights glowing in fog (FSRenderPointLightScatter): drawn into the same map
+    // before the projectors, so they share its resolution, temporal resolve and composite
+    static LLCachedControl<F32> point_strength(gSavedSettings, "FSRenderPointLightScatterStrength", 1.f);
+    static LLCachedControl<S32> point_max_lights(gSavedSettings, "FSRenderPointLightScatterMaxLights", 16);
     static LLCachedControl<bool> spot_height_fog(gSavedSettings, "FSRenderSpotVolumetricUseHeightFog", true);
+    const bool fs_points = FSClusteredLights::scatterWanted();
 
     if (!enabled && !fs_points)
     {
@@ -466,6 +471,9 @@ void LLPipeline::renderSpotVolumetrics()
     }
 
     // The projector cones only when their own settings ask for them (with the height
+    // fog's air, their density setting is not used)
+    const bool fs_spots = enabled && strength > 0.f && (density > 0.f || spot_height_fog);
+    if ((!fs_spots && !fs_points) || gSnapshotNoPost || sUnderWaterRender ||
         !gFSSpotVolumetricProgram.isComplete() || !gFSSpotVolumetricCompositeProgram.isComplete())
     {
         return;
@@ -562,6 +570,8 @@ void LLPipeline::renderSpotVolumetrics()
     s_weights.swap(weights);
     lights.swap(drawn);
     // The point light glow's lists, from the light pass's lights
+    const bool fs_points_drawn = fs_points && gFSClusteredLights.prepareScatter(point_max_lights);
+    if (lights.empty() && !fs_points_drawn)
     {
         return;
     }
@@ -606,6 +616,14 @@ void LLPipeline::renderSpotVolumetrics()
         gGL.setSceneBlendType(LLRender::BT_ADD);
 
         // The point light glow first, writing the distances into alpha for the map
+        bool fs_glow_drawn = false;
+        if (fs_points_drawn)
+        {
+            gGL.setColorMask(true, true);
+            fs_glow_drawn = gFSClusteredLights.drawScatter(mRT->deferredScreen, mScreenTriangleVB,
+                                                           (F32)point_strength / (fs_spots ? (F32)strength : 1.f),
+                                                           (F32)anisotropy, point_max_lights);
+        }
 
         shader.bind();
         shader.bindTexture(LLShaderMgr::DEFERRED_DEPTH, &mRT->deferredScreen, true);

@@ -21,6 +21,7 @@
  */
 
 #include "fsrender/geometry/fsskinpalettebuffer.h"
+#include "llworld.h"
 #include "pipeline.h"
 
 #include <algorithm>

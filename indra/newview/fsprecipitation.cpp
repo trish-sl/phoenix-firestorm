@@ -24,6 +24,7 @@
 #include "llglstates.h"
 #include "llrender.h"
 #include "llvertexbuffer.h"
+#include "llviewercamera.h"
 #include "llviewercontrol.h"
 #include "llviewershadermgr.h"
 #include "glm/gtc/type_ptr.hpp"

@@ -25,6 +25,7 @@
 #include "llglstates.h"
 #include "llrender.h"
 #include "llvertexbuffer.h"
+#include "llviewercamera.h"
 #include "llviewercontrol.h"
 #include "llviewerregion.h"
                     && FSSnowTrails::instance().target() != nullptr;

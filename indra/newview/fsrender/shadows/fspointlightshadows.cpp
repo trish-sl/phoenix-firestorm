@@ -27,6 +27,7 @@
 #include "fsrender/shadows/fspointlightshadows.h"
 #include "fsrender/core/fsdrawutil.h" // render-architecture: fsDrawScreenTriangle
 #include "fsrender/lighting/fsclusteredlights.h"
+#include "llviewercamera.h"
 #include "llviewercontrol.h"
 #include "llviewershadermgr.h"
 #include "pipeline.h"
