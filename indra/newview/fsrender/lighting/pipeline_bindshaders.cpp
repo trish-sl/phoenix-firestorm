@@ -132,11 +132,14 @@ static void fs_bind_skin_lighting(LLGLSLShader& shader)
     static LLCachedControl<F32> warm(gSavedSettings, "FSRenderSkinWarmShadowStrength", 0.5f);
     static LLCachedControl<F32> radius(gSavedSettings, "FSRenderSkinSSSRadius", 1.5f);
     static LLCachedControl<F32> tint(gSavedSettings, "FSRenderSkinSSSTint", 1.0f);
+    static LLCachedControl<F32> hair_filter(gSavedSettings, "FSRenderSkinHairFilter", 1.0f);
     static LLStaticHashedString s_tone_match("sss_tone_match");
     static LLStaticHashedString s_tone_range("fs_skin_tone_range");
+    static LLStaticHashedString s_spec_mix("fs_skin_spec_mix");
     static LLStaticHashedString s_radius("sss_radius");
     static LLStaticHashedString s_tint("sss_tint");
     static LLStaticHashedString s_translucency("sss_translucency");
+    static LLStaticHashedString s_hair_filter("fs_skin_hair_filter");
     static LLCachedControl<bool> bakes_only(gSavedSettings, "FSRenderSkinBakesOnly", true);
     static LLStaticHashedString s_bakes_only("fs_skin_bakes_only");
     const F32 values[10] = {

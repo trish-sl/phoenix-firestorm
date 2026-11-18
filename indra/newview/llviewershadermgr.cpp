@@ -1851,6 +1851,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         gDeferredLightProgram.clearPermutations();
 
         add_common_permutations(&gDeferredLightProgram);
+        fs_add_skin_lighting(gDeferredLightProgram, false); // <FS:Trish/>
 
         success = gDeferredLightProgram.createShader();
         success = fs_create_light_program(*this, gDeferredLightProgram); // <FS:Trish/>
@@ -1877,6 +1878,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
             gDeferredMultiLightProgram[i].addPermutation("LIGHT_COUNT", llformat("%d", i+1));
 
             add_common_permutations(&gDeferredMultiLightProgram[i]);
+            fs_add_skin_lighting(gDeferredMultiLightProgram[i], false); // <FS:Trish/>
 
             success = gDeferredMultiLightProgram[i].createShader();
             success = fs_create_light_program(*this, gDeferredMultiLightProgram[i]); // <FS:Trish/>
@@ -1902,6 +1904,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
 
         add_common_permutations(&gDeferredSpotLightProgram);
         fs_add_spot_shadow_extra(gDeferredSpotLightProgram); // <FS:Trish/>
+        fs_add_skin_lighting(gDeferredSpotLightProgram, false); // <FS:Trish/>
 
         success = gDeferredSpotLightProgram.createShader();
         llassert(success);
@@ -1924,6 +1927,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
 
         add_common_permutations(&gDeferredMultiSpotLightProgram);
         fs_add_spot_shadow_extra(gDeferredMultiSpotLightProgram); // <FS:Trish/>
+        fs_add_skin_lighting(gDeferredMultiSpotLightProgram, false); // <FS:Trish/>
 
         success = gDeferredMultiSpotLightProgram.createShader();
         llassert(success);

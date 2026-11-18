@@ -89,6 +89,15 @@ void fsPbrPunctualSphere(vec3 diffuseColor, vec3 specularColor, float perceptual
 // </FS:Trish>
 
 GBufferInfo getGBuffer(vec2 screenpos);
+// <FS:Trish> Avatar skin lighting (fsSkinUtil.glsl)
+#ifdef FS_SKIN_LIGHTING
+float fsSkinWeightGB(GBufferInfo gb, vec2 tc);
+#endif
+#ifdef FS_SKIN_DUAL_SPEC
+vec3 fsSkinDualLobe(vec3 n, vec3 v, vec3 l, float perceptualRoughness);
+vec3 fsSkinLegacySpecular(vec3 n, vec3 v, vec3 l, vec4 spec);
+#endif
+// </FS:Trish>
 // The surface's position and normal along the agent axes, taken once per pixel
 vec3 fsPointShadowPosAgent(vec3 pos);
 vec3 fsPointShadowDirAgent(vec3 v);
@@ -105,6 +114,11 @@ void main()
     }
 
     GBufferInfo gb = getGBuffer(tc);
+    // <FS:Trish> How much of this pixel is avatar skin (fsSkinUtil.glsl), 0 elsewhere
+#ifdef FS_SKIN_LIGHTING
+    float fs_skin = fsSkinWeightGB(gb, tc);
+#endif
+    // </FS:Trish>
 
     vec3 n = gb.normal;
     // <FS:Trish> Along the agent axes once, not once per shadowed light
@@ -158,8 +172,6 @@ void main()
                 float nl = 0;
                 vec3 diff = vec3(0);
                 vec3 specPunc = vec3(0);
-                pbrPunctual(diffuseColor, specularColor, perceptualRoughness, metallic, n.xyz, v, lv, nl, diff, specPunc);
-                final_color += intensity * clamp(nl * (diff + specPunc), vec3(0), vec3(10));
                 // <FS:Trish> The pixel's multiple-scattering factor, taken once before the loop
                 //pbrPunctual(diffuseColor, specularColor, perceptualRoughness, metallic, n.xyz, v, lv, nl, diff, specPunc);
 #ifdef FS_PHYSICAL_LIGHTS
@@ -167,6 +179,14 @@ void main()
                 fsPbrPunctualSphere(diffuseColor, specularColor, perceptualRoughness, metallic, n.xyz, v, light[ light_idx ].xyz - pos, lightSize, nl, diff, specPunc, fs_ms_comp);
 #else
                 pbrPunctual(diffuseColor, specularColor, perceptualRoughness, metallic, n.xyz, v, lv, nl, diff, specPunc, fs_ms_comp);
+#endif
+                // </FS:Trish>
+                // <FS:Trish> Skin: the two-lobe specular in place of the single lobe (FSRenderSkinDualSpecular)
+#ifdef FS_SKIN_DUAL_SPEC
+                if (fs_skin > 0.0)
+                {
+                    specPunc = mix(specPunc, fsSkinDualLobe(n, v, lv, perceptualRoughness), fs_skin);
+                }
 #endif
                 // </FS:Trish>
                 intensity *= fsMicroShadow(nl, orm.r);
@@ -214,13 +234,25 @@ void main()
 
                         if (nh > 0.0)
                         {
-                            float scol = fres * texture(lightFunc, vec2(nh, spec.a)).r * gt / (nh * nl);
                             float scol = fres * blinnPhongLobe(nh, spec.a) * gt / (nh * max(nl, 1e-6));
+                            // <FS:Trish> Skin takes the two-lobe specular instead (FSRenderSkinDualSpecular)
+#ifdef FS_SKIN_DUAL_SPEC
+                            col += lit * scol * light_col[i].rgb * spec.rgb * (1.0 - fs_skin);
+#else
                             col += lit * scol * light_col[i].rgb * spec.rgb;
+#endif
+                            // </FS:Trish>
                         }
                     }
+                    // <FS:Trish> Skin: the two-lobe specular, also where the legacy material has none
+#ifdef FS_SKIN_DUAL_SPEC
+                    if (fs_skin > 0.0)
+                    {
+                        col += fsSkinLegacySpecular(n, v, l, spec) * light_col[i].rgb * (dist_atten * fs_skin);
+                    }
+#endif
+                    // </FS:Trish>
 
-                    final_color += col;
                     // Bounded the same way the PBR branch above is. The specular term divides
                     // by two cosines that calcHalfVectors only floors at 1e-6, and the
                     // Blinn-Phong LUT carries a normalization of its own on top -- at grazing

@@ -330,8 +330,35 @@ bool make_rigged_variant_fs_hair(LLGLSLShader& shader, LLGLSLShader& riggedShade
 }
 
 // Avatar skin lighting in the deferred light passes (fsSkinUtil.glsl), on the avatar
+// marking of FSRenderSkinSSS. sun: the sun light program (softenLightF.glsl); otherwise a local
+// light program. Each takes the options it implements; with none of them on, the program is
+// built exactly as before. Tunables are uniforms (fs_bind_skin_lighting in pipeline.cpp).
 void fs_add_skin_lighting(LLGLSLShader& shader, bool sun)
 {
+    static LLCachedControl<bool> dual_spec(gSavedSettings, "FSRenderSkinDualSpecular", false);
+    static LLCachedControl<bool> detect_material(gSavedSettings, "FSRenderSkinDetectMaterial", false);
+    if (!LLGLSLShader::sGlobalDefines.count("FS_SKIN_SSS"))
+    {
+        return;
+    }
+
+    bool any = false;
+    if (dual_spec)
+    {
+        shader.addPermutation("FS_SKIN_DUAL_SPEC", "1"); // sun and local lights
+        any = true;
+    }
+    if (!any)
+    {
+        return;
+    }
+    shader.addPermutation("FS_SKIN_LIGHTING", "1");
+    if (detect_material)
+    {
+        shader.addPermutation("FS_SKIN_DETECT_MATERIAL", "1");
+    }
+    shader.mShaderFiles.push_back(make_pair("deferred/fsSkinUtil.glsl", GL_FRAGMENT_SHADER));
+}
 
 // Projector shadow slots past the first two (FSRenderSpotShadowCount above 2) are
 // sampled by the projector programs themselves, see fsSpotShadowExtraF.glsl. At the stock two the

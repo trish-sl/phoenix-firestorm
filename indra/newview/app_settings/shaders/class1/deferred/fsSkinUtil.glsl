@@ -29,6 +29,13 @@
  * 1, so the tone alone decides there, as without the option.
  * It multiplies a relaxed tone score (fs_skin_tone_range): with the material doing the work of
  * keeping cloth out, the tone window can open up to pale, very dark and fantasy skins.
+ *
+ * Painted hair (FSRenderSkinHairFilter, fs_skin_hair_filter): a Bakes on Mesh hair base, brows
+ * or lashes are painted into the head's bake, so they are the same surface as the skin and carry
+ * no material of their own. Natural hair colours sit in skin's own hue band (both are melanin),
+ * so colour alone cannot tell brown or blonde hair from skin; what gives it away is its strands,
+ * fine light and dark lines that skin does not have (fsSkinHair). The weight the lighting and
+ * the scattering use fades out there, so painted hair gets no sheen, skin highlight or red glow.
  */
 
 /*[EXTRA_CODE_HERE]*/
@@ -37,7 +44,9 @@ uniform float sss_tone_match;       // 0: every avatar surface, 1: skin coloured
 #ifdef FS_SKIN_DETECT_MATERIAL
 uniform float fs_skin_tone_range;   // 0: the human tone window, 1: any hue, pale and dark
 #endif
+uniform float fs_skin_hair_filter;  // 0: painted hair counts as skin, 1: it does not (fsSkinHair)
 uniform float fs_skin_bakes_only;   // 1: only faces showing an avatar bake are marked (FSRenderSkinBakesOnly)
+uniform sampler2D diffuseRect;      // g-buffer albedo, for the strand test
 
 bool fsIsNaN(float v); bvec2 fsIsNaN(vec2 v); bvec3 fsIsNaN(vec3 v); bvec4 fsIsNaN(vec4 v); // globalF.glsl: isnan that AMD keeps
 bool fsIsInf(float v); bvec2 fsIsInf(vec2 v); bvec3 fsIsInf(vec3 v); bvec4 fsIsInf(vec4 v); // globalF.glsl: isinf that AMD keeps
@@ -45,6 +54,7 @@ bool fsIsInf(float v); bvec2 fsIsInf(vec2 v); bvec3 fsIsInf(vec3 v); bvec4 fsIsI
 vec3 linear_to_srgb(vec3 cl);
 vec3 srgb_to_linear(vec3 cs);
 float unpackRoughness(vec2 p);
+vec4 getNormRaw(vec2 screenpos);
 
 #define FS_SKIN_FLAG_BIAS 0.05
 #define FS_SKIN_MIN_ALBEDO 0.02     // linear; darker albedo is floored before dividing by it
@@ -181,7 +191,90 @@ float fsSkinWeightRaw(int surface, vec4 base, vec4 spec, float env, out vec3 alb
     return fsSkinWeightParts(surface, base, spec, env, albedo, material, tone);
 }
 
+// Brightness of a stored albedo on a perceptual scale: legacy stores sRGB, PBR linear, for which
+// the square root stands in for the sRGB curve
+float fsSkinPerceptualLum(int surface, vec3 stored)
+{
+    float y = dot(stored, vec3(0.2126, 0.7152, 0.0722));
+    return surface == 2 ? sqrt(max(y, 0.0)) : y;
+}
+
+// One neighbour of the strand test: its contrast to the centre's brightness lc, counted only on
+// the avatar (the background or clothing beside it is not texture)
+void fsSkinHairTap(vec2 tc, float lc, inout float sum, inout float n)
+{
+    int surface = fsSkinSurface(getNormRaw(tc).a);
+    if (surface != 0)
+    {
+        float l = fsSkinPerceptualLum(surface, texture(diffuseRect, tc).rgb);
+        sum += abs(l - lc) / (l + lc + 0.04);
+        n += 1.0;
+    }
+}
+
+// How much an avatar pixel looks like painted hair rather than skin, in [0, 1]. surface from
+// fsSkinSurface (not 0), stored its g-buffer albedo as stored. Two signs:
+// - Strands: the mean contrast to the albedo 2 pixels away on each side (Michelson, on a
+//   perceptual scale). Skin, pores and mottling included, stays under about 0.03; painted hair,
+//   with its strands and streaks, sits well above, from the bake's full size down to a head
+//   about a hundred pixels tall. Colours unlike skin (near grey, off the skin hue band, neon)
+//   need less of it, so a grey, black or dyed hair base goes out sooner, while flat fantasy
+//   skin, with no strands, stays skin.
+// - Near black: no skin is this dark (the darkest human tones are about 0.16 in sRGB), black hair
+//   and lashes are. Without this, a dark paint takes the sheen and highlight, whose strength does
+//   not follow the albedo, about as bright as its own colour: the glossy look.
+// The thresholds were checked against skin tones from very pale to very dark (the Monk scale),
+// natural and dyed hair colours, and synthetic skin and hair textures at several distances.
+float fsSkinHair(vec2 tc, int surface, vec3 stored)
+{
+    vec3 srgb = surface == 2 ? linear_to_srgb(stored) : stored;
+    vec3 hsv = fsSkinHSV(srgb);
+    float dark = 1.0 - smoothstep(0.06, 0.13, hsv.z);
+
+    float grey = (1.0 - smoothstep(0.04, 0.09, hsv.y)) * (1.0 - smoothstep(0.70, 0.85, hsv.z));
     float wh = smoothstep(-25.0, -5.0, hsv.x) * (1.0 - smoothstep(45.0, 65.0, hsv.x));
+    float off_hue = (1.0 - wh) * smoothstep(0.08, 0.16, hsv.y); // a hue only with some colour
+    float neon = smoothstep(0.72, 0.88, hsv.y);
+    float unlike = max(grey, max(off_hue, neon));
+
+    float lc = fsSkinPerceptualLum(surface, stored);
+    vec2 px = 2.0 / screen_res;
+    float sum = 0.0;
+    float n = 0.0;
+    fsSkinHairTap(tc + vec2(px.x, 0.0), lc, sum, n);
+    fsSkinHairTap(tc - vec2(px.x, 0.0), lc, sum, n);
+    fsSkinHairTap(tc + vec2(0.0, px.y), lc, sum, n);
+    fsSkinHairTap(tc - vec2(0.0, px.y), lc, sum, n);
+    float detail = n > 0.0 ? sum / n : 0.0;
+    float strands = smoothstep(0.035, 0.09, detail * (1.0 + unlike));
+    float hair = max(dark, strands);
+    return (fsIsNaN(hair) || fsIsInf(hair)) ? 0.0 : clamp(hair, 0.0, 1.0);
+}
+
+// What the painted hair test leaves of a pixel's skin weight: 1 with the filter off
+float fsSkinHairKeepFrom(vec2 tc, int surface, vec3 stored)
+{
+    float f = clamp(fs_skin_hair_filter, 0.0, 1.0);
+    if (f <= 0.0)
+    {
+        return 1.0;
+    }
+    return 1.0 - f * fsSkinHair(tc, surface, stored);
+}
+
+// The same for the g-buffer pixel at tc (1 when it is not an avatar surface)
+float fsSkinHairKeep(vec2 tc)
+{
+    int surface = fsSkinSurface(getNormRaw(tc).a);
+    if (surface == 0 || fs_skin_hair_filter <= 0.0)
+    {
+        return 1.0;
+    }
+    return fsSkinHairKeepFrom(tc, surface, texture(diffuseRect, tc).rgb);
+}
+
+// Skin weight of a g-buffer pixel at tc for the lighting passes: 0 when not avatar or not skin
+float fsSkinWeightGB(GBufferInfo gb, vec2 tc)
 {
     int surface = fsSkinSurface(gb.gbufferFlag);
     if (surface == 0)
@@ -189,7 +282,77 @@ float fsSkinWeightRaw(int surface, vec4 base, vec4 spec, float env, out vec3 alb
         return 0.0;
     }
     vec3 albedo;
+    float w = clamp(fsSkinWeightRaw(surface, gb.albedo, gb.specular, gb.envIntensity, albedo), 0.0, 1.0);
+    if (w > 0.0)
+    {
+        w *= fsSkinHairKeepFrom(tc, surface, gb.albedo.rgb);
+    }
+    return w;
 }
+
+#ifdef FS_SKIN_DUAL_SPEC
+// Two-lobe skin specular (FSRenderSkinDualSpecular). Skin's oily surface film gives a sharp
+// highlight, its fine wrinkles and pores a broad sheen around it; one GGX lobe can show only one
+// of them. After Jimenez et al. / Activision's character shading: a sharp lobe at 0.75 x the
+// material's roughness and a broad one at 1.75 x, mixed fs_skin_spec_mix (0.85) to the rest.
+// Each GGX lobe is normalised, so the mix reflects the same energy as one lobe would, at skin's
+// measured F0 of 0.028 (index of refraction about 1.4) in place of the generic dielectric 0.04.
+uniform float fs_skin_spec_mix;     // share of the sharp lobe
+#define FS_SKIN_F0 0.028
+
+// F * Vis * D of one GGX lobe, term for term pbrPunctual's (deferredUtil.glsl): Schlick Fresnel
+// to 1 at grazing, height-correlated Smith visibility, Trowbridge-Reitz distribution. Same
+// clamps, so the stock lobe it stands for comes out the same.
+vec3 fsSkinGGX(vec3 n, vec3 v, vec3 l, float perceptualRoughness, vec3 f0)
+{
+    float r = max(perceptualRoughness, 0.045); // MIN_PBR_ROUGHNESS
+    float a = r * r;
+    float a2 = a * a;
+    vec3 h = normalize(l + v);
+    float nl = clamp(dot(n, l), 0.0, 1.0);
+    float nv = clamp(abs(dot(n, v)), 0.001, 1.0);
+    float nh = clamp(dot(n, h), 0.0, 1.0);
+    float vh = clamp(dot(v, h), 0.0, 1.0);
+
+    float f = clamp(1.0 - vh, 0.0, 1.0);
+    float f2 = f * f;
+    vec3 fresnel = f0 + (vec3(1.0) - f0) * (f2 * f2 * f);
+
+    float lambda_v = nl * sqrt(nv * nv * (1.0 - a2) + a2);
+    float lambda_l = nv * sqrt(nl * nl * (1.0 - a2) + a2);
+    float lambda = lambda_v + lambda_l;
+    float vis = lambda > 0.0 ? 0.5 / lambda : 0.0;
+
+    float d = (nh * a2 - nh) * nh + 1.0;
+    float dist = a2 / (3.14159265 * d * d);
+    return fresnel * (vis * dist);
+}
+
+// The two-lobe skin specular BRDF (no N.L) for a material roughness
+vec3 fsSkinDualLobe(vec3 n, vec3 v, vec3 l, float perceptualRoughness)
+{
+    float r = clamp(perceptualRoughness, 0.0, 1.0);
+    float m = clamp(fs_skin_spec_mix, 0.0, 1.0);
+    vec3 f0 = vec3(FS_SKIN_F0);
+    return m * fsSkinGGX(n, v, l, r * 0.75, f0) + (1.0 - m) * fsSkinGGX(n, v, l, min(r * 1.75, 1.0), f0);
+}
+
+// Roughness for legacy skin: from the glossiness where the material has one, otherwise (system
+// avatar bakes, legacy mesh without a material) a typical skin value
+float fsSkinLegacyRoughness(vec4 spec)
+{
+    return spec.a > 0.0 ? clamp(1.0 - spec.a, 0.3, 0.9) : 0.55;
+}
+
+// Skin specular on a legacy-shaded pixel from one light, per unit of the light's colour times its
+// attenuation, scaled as the PBR path scales its lobe (N.L, PUNCTUAL_LIGHT_SCALE), so legacy and
+// PBR skin shine alike. Replaces the Blinn-Phong lobe, which the caller scales by 1 - weight.
+vec3 fsSkinLegacySpecular(vec3 n, vec3 v, vec3 l, vec4 spec)
+{
+    float nl = clamp(dot(n, l), 0.0, 1.0);
+    return fsSkinDualLobe(n, v, l, fsSkinLegacyRoughness(spec)) * (nl * PUNCTUAL_LIGHT_SCALE);
+}
+#endif
 
 // Transmittance of the skin profile through s mm (Jimenez et al. 2010): the same six Gaussians,
 // so red carries through far more skin than green and blue
@@ -205,3 +368,5 @@ vec3 fsSkinTransmittance(float s)
 }
 
 uniform float sss_radius;           // profile scale, 1 = measured human skin
+    float nh = clamp(dot(n, h), 0.0, 1.0);
+    float nl = clamp(dot(n, l), 0.0, 1.0);

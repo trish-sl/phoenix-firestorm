@@ -54,6 +54,14 @@ void fsPbrPunctualSphere(vec3 diffuseColor, vec3 specularColor, float perceptual
                     vec3 n, vec3 v, vec3 lv, float light_radius, out float nl, out vec3 diff, out vec3 spec,
                     vec3 ms_comp);
 #endif
+// Avatar skin lighting (fsSkinUtil.glsl)
+#ifdef FS_SKIN_LIGHTING
+float fsSkinWeightGB(GBufferInfo gb, vec2 tc);
+#endif
+#ifdef FS_SKIN_DUAL_SPEC
+vec3 fsSkinDualLobe(vec3 n, vec3 v, vec3 l, float perceptualRoughness);
+vec3 fsSkinLegacySpecular(vec3 n, vec3 v, vec3 l, vec4 spec);
+#endif
 
 // The surface's position and normal along the agent axes, taken once per pixel (fsPointShadowMapF.glsl)
 vec3 fsPointShadowPosAgent(vec3 pos);
@@ -76,6 +84,9 @@ vec3 fsLocalShadow(int idx, vec3 pos_agent, vec3 n_agent, vec3 shading_light)
     int count = int(texelFetch(fs_cl_lists, cluster * 2 + 1).r);
     // a cluster lists each light at most once: a broken list can't loop for long (a GPU timeout)
     count = min(count, textureSize(fs_cl_lights) / 2);
+#ifdef FS_SKIN_LIGHTING
+    float fs_skin = fsSkinWeightGB(gb, tc); // how much of this pixel is avatar skin, 0 elsewhere
+#endif
 
     vec3 n = gb.normal;
     // Along the agent axes once, not once per shadowed light
@@ -134,6 +145,12 @@ vec3 fsLocalShadow(int idx, vec3 pos_agent, vec3 n_agent, vec3 shading_light)
 #else
                 pbrPunctual(diffuseColor, specularColor, perceptualRoughness, metallic, n.xyz, v, lv, nl, diff, specPunc, fs_ms_comp);
 #endif
+#ifdef FS_SKIN_DUAL_SPEC
+                if (fs_skin > 0.0)
+                {
+                    specPunc = mix(specPunc, fsSkinDualLobe(n, v, lv, perceptualRoughness), fs_skin); // skin: two lobes
+                }
+#endif
                 intensity *= fsMicroShadow(nl, orm.r);
                 intensity *= fsGeoHorizon(gb.geoNormal, lv); // the bumps of a surface facing away from the light stay dark
                 intensity *= fsLocalShadow(idx, fs_pos_agent, fs_n_agent, light.xyz);
@@ -179,9 +196,19 @@ vec3 fsLocalShadow(int idx, vec3 pos_agent, vec3 n_agent, vec3 shading_light)
                         if (nh > 0.0)
                         {
                             float scol = fres * blinnPhongLobe(nh, spec.a) * gt / (nh * max(nl, 1e-6));
+#ifdef FS_SKIN_DUAL_SPEC
+                            col += lit * scol * light_col.rgb * spec.rgb * (1.0 - fs_skin); // skin takes the two-lobe specular instead
+#else
                             col += lit * scol * light_col.rgb * spec.rgb;
+#endif
                         }
                     }
+#ifdef FS_SKIN_DUAL_SPEC
+                    if (fs_skin > 0.0) // skin: the two-lobe specular, also where legacy has none
+                    {
+                        col += fsSkinLegacySpecular(n, v, l, spec) * light_col.rgb * (dist_atten * fs_skin);
+                    }
+#endif
 
                     // Bounded per light, as the stock passes do
                     final_color += clampRadiance(col) * fsLocalShadow(idx, fs_pos_agent, fs_n_agent, light.xyz);
