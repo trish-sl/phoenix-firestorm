@@ -45,6 +45,9 @@
  * Realistic Skin Translucency". The thickness is the distance along the light between the
  * receiver (pushed slightly inside the surface) and the nearest caster in the sun's shadow map,
  * are); it goes through the skin profile's transmittance (red survives furthest) times the sun
+ * colour, the albedo and max(0.3 + dot(-N, L), 0), times a forward scattering lobe (strongest
+ * looking into the light through the skin, gathered on rims), with the thickness scaled down
+ * toward silhouettes (fsSkinUtil.glsl).
  *
  * Skin polish (GPU Gems 3 ch. 14), each its own permutation:
  * FS_SKIN_ALBEDO_SPLIT (FSRenderSkinAlbedoSplit): part of the albedo goes in before the blur
@@ -131,6 +134,7 @@ uniform int   classic_mode;
 
 vec4 getNormRaw(vec2 screenpos);
 vec4 getNorm(vec2 screenpos);
+vec3 getGeoNorm(vec2 screenpos);
 vec4 getPosition(vec2 pos_screen);
 vec3 linear_to_srgb(vec3 cl);
 vec3 srgb_to_linear(vec3 cs);
@@ -140,6 +144,9 @@ int fsSkinSurface(float flag);
 float fsSkinWeightRaw(int surface, vec4 base, vec4 spec, float env, out vec3 albedo);
 float fsSkinWeightParts(int surface, vec4 base, vec4 spec, float env, out vec3 albedo, out float material, out float tone);
 float fsSkinHairKeep(vec2 tc);
+vec3 fsSkinTransmittance(float s);
+float fsSkinForwardScatter(vec3 n, vec3 v, vec3 l);
+float fsSkinRimThinning(vec3 n, vec3 v);
 #ifdef FS_SKIN_ENERGY
 float unpackRoughness(vec2 p);
 #endif
@@ -147,6 +154,7 @@ float unpackRoughness(vec2 p);
 #define FS_SKIN_TAPS 7              // per side
 #define FS_SKIN_RANGE_MM 6.0        // reach of the outermost tap at sss_radius 1
 #define FS_SKIN_TRANS_SHRINK 0.002  // m: the receiver is pushed this far inside the surface
+#define FS_SKIN_TRANS_MISS_MM 4.0   // a shadow map tap that misses the caster counts as this far in front
 #define FS_SKIN_TRANS_MM 6.0        // measured thickness (mm) per profile mm at sss_radius 1
 
 // d'Eon/Jimenez skin profile, integrated over each tap's span: rgb = per channel weight
@@ -236,6 +244,7 @@ vec3 fsSkinScatterAlbedo(vec3 albedo)
 // head on, falling toward the silhouette.
 float fsSkinEnergyKeep(vec3 n, vec3 pos, float roughness)
 {
+    vec3 v = -pos * inversesqrt(max(dot(pos, pos), 1e-12));
     float nv = clamp(dot(n, v), 0.0, 1.0);
     const vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022);
     const vec4 c1 = vec4(1.0, 0.0425, 1.04, -0.04);
@@ -308,6 +317,10 @@ vec3 fsSkinClamp(vec3 e, float ceiling, out float f)
 
 // Transmittance through the skin between p (view space) and the sun along l, from one shadow
 // cascade read as raw depth: the depth difference to the nearest caster, over the map's depth
+// per metre along the light at p (right for warped maps too). A texel is a centimetre or two,
+// about the size of an ear, so the thickness is a smooth cubic B-spline over the 4 x 4 texels
+// around p, and the taps' signed thickness is averaged before the profile (see below). Zero
+// when p is outside the cascade.
 vec3 fsSkinCascadeTransmittance(sampler2D depth_map, mat4 m, vec3 p, vec3 l, float scale)
 {
     vec4 sp = m * vec4(p, 1.0);
@@ -322,8 +335,34 @@ vec3 fsSkinCascadeTransmittance(sampler2D depth_map, mat4 m, vec3 p, vec3 l, flo
     // The signed thickness is averaged, then put through the profile once: taps placed symmetrically around p cancel
     // each other's slope error, where averaging the transmittance would let one tap at zero thickness light the whole
     // pixel. Taps that miss the caster count as at most FS_SKIN_TRANS_MISS_MM in front, thinning the rim a little.
+    // The taps are the 4 x 4 texels around p, weighted by a cubic B-spline of p's position between their centres, so
+    // the thickness changes smoothly as p crosses texel borders.
+    ivec2 size = textureSize(depth_map, 0);
+    vec2 t = c.xy * vec2(size) - 0.5;
+    vec2 base = floor(t);
+    vec2 f = t - base;
+    vec2 f2 = f * f;
+    vec2 f3 = f2 * f;
+    vec2 w[4];
+    w[0] = (1.0 - 3.0 * f + 3.0 * f2 - f3) / 6.0;
+    w[1] = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
+    w[2] = (1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3) / 6.0;
+    w[3] = f3 / 6.0;
+    ivec2 lo = ivec2(0);
+    ivec2 hi = size - 1;
+    float mm_per_z = 1000.0 / z_per_m;
+    float thickness_mm = 0.0;
+    for (int y = 0; y < 4; ++y)
     {
+        for (int x = 0; x < 4; ++x)
+        {
+            ivec2 texel = clamp(ivec2(base) + ivec2(x - 1, y - 1), lo, hi);
+            float z_caster = texelFetch(depth_map, texel, 0).r;
+            thickness_mm += w[x].x * w[y].y * max((c.z - z_caster) * mm_per_z, -FS_SKIN_TRANS_MISS_MM);
+        }
     }
+    thickness_mm = max(thickness_mm, 0.0); // the weights sum to 1
+    return fsSkinTransmittance(thickness_mm * scale);
 }
 
 // Sunlight transmitted through thin skin at this pixel, before albedo
@@ -342,8 +381,12 @@ vec3 fsSkinTranslucency(vec3 pos, vec3 n)
         return vec3(0.0);
     }
 
+    vec3 v = -pos * inversesqrt(max(dot(pos, pos), 1e-12));
+    wrap *= fsSkinForwardScatter(n, v, l);
+
     vec3 p = pos - n * FS_SKIN_TRANS_SHRINK;
     float z = -p.z;
+    float scale = fsSkinRimThinning(n, v) / (FS_SKIN_TRANS_MM * max(sss_radius, 0.05));
     vec3 t = vec3(0.0);
     if (z < shadow_clip.x)
     {
@@ -552,6 +595,11 @@ void main()
     {
         if (sss_translucency > 0.0)
         {
+            // The surface's own normal, without its normal map (getGeoNorm: PBR surfaces store it,
+            // legacy ones give their shading normal back): the wrap, the forward lobe and the rim
+            // thinning would otherwise follow every wrinkle and pore, drawn as red stripes at a
+            // grazing angle
+            trans = fsSkinTranslucency(pos, getGeoNorm(tc)) * albedo * (sss_translucency * center_w);
             trans = fsSkinBad(trans) ? vec3(0.0) : max(trans, vec3(0.0));
 #ifdef FS_SKIN_ENERGY
             trans *= energy_keep;

@@ -62,6 +62,11 @@ float fsSkinWeightGB(GBufferInfo gb, vec2 tc);
 vec3 fsSkinDualLobe(vec3 n, vec3 v, vec3 l, float perceptualRoughness);
 vec3 fsSkinLegacySpecular(vec3 n, vec3 v, vec3 l, vec4 spec);
 #endif
+#ifdef FS_SKIN_TRANS_LOCAL
+float fsSkinThickness(vec2 tc, vec3 pos, vec3 n);
+vec3 fsSkinLocalTranslucency(vec3 albedo, vec3 n, vec3 l, float thickness_mm, float w, vec3 pos);
+vec3 fsSkinAlbedo(GBufferInfo gb);
+#endif
 
 // The surface's position and normal along the agent axes, taken once per pixel (fsPointShadowMapF.glsl)
 vec3 fsPointShadowPosAgent(vec3 pos);
@@ -86,6 +91,11 @@ vec3 fsLocalShadow(int idx, vec3 pos_agent, vec3 n_agent, vec3 shading_light)
     count = min(count, textureSize(fs_cl_lights) / 2);
 #ifdef FS_SKIN_LIGHTING
     float fs_skin = fsSkinWeightGB(gb, tc); // how much of this pixel is avatar skin, 0 elsewhere
+#endif
+#ifdef FS_SKIN_TRANS_LOCAL
+    // Skin: how thick it is where lights may shine through it from behind, once for every light
+    float fs_thick = fs_skin > 0.0 ? fsSkinThickness(tc, pos, gb.normal) : 0.0;
+    vec3 fs_albedo = fsSkinAlbedo(gb);
 #endif
 
     vec3 n = gb.normal;
@@ -156,6 +166,10 @@ vec3 fsLocalShadow(int idx, vec3 pos_agent, vec3 n_agent, vec3 shading_light)
                 intensity *= fsLocalShadow(idx, fs_pos_agent, fs_n_agent, light.xyz);
                 final_color += intensity * clampRadiance(nl * (diff + specPunc));
             }
+#ifdef FS_SKIN_TRANS_LOCAL
+            else if (fs_thick > 0.0 && dist <= 1.0) // skin: light through it from behind
+            {
+                               lightColor * calcLegacyDistanceAttenuation(dist, falloff);
         diffuse = srgb_to_linear(diffuse);
         spec.rgb = srgb_to_linear(spec.rgb);
 
@@ -214,3 +228,7 @@ vec3 fsLocalShadow(int idx, vec3 pos_agent, vec3 n_agent, vec3 shading_light)
                     final_color += clampRadiance(col) * fsLocalShadow(idx, fs_pos_agent, fs_n_agent, light.xyz);
                     final_color += clampRadiance(col);
                 }
+#ifdef FS_SKIN_TRANS_LOCAL
+                else if (fs_thick > 0.0) // skin: light through it from behind
+                {
+                                   light_col.rgb * calcLegacyDistanceAttenuation(dist, light_col.a);
