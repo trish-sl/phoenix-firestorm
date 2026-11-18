@@ -48,6 +48,32 @@
 #include "fsrender/geometry/fsskinpalettebuffer.h"
 
 // Skin SSS (FSRenderSkinSSS): which rigged batches don't mark their pixels as avatar skin. An
+// animesh (attached ears, tails, wings) never does; with FSRenderSkinBakesOnly only faces showing one of
+// the avatar's bakes (Bakes on Mesh) do, so mesh clothing, hair and jewellery stay out whatever their colour.
+// static
+bool LLRenderPass::fsSkinExcluded(const LLDrawInfo& params)
+{
+    static LLCachedControl<bool> skin_sss(gSavedSettings, "FSRenderSkinSSS", false);
+    static LLCachedControl<bool> bakes_only(gSavedSettings, "FSRenderSkinBakesOnly", true);
+    if (!skin_sss)
+    {
+        return false;
+    }
+    const LLVOAvatar* avatar = params.mAvatar.get();
+    if (avatar && avatar->isControlAvatar())
+    {
+        return true;
+    }
+    return bakes_only && !params.mFSSkinBake;
+}
+
+// The rigged g-buffer programs take the skin bias back off through fs_skin_exclude (LLShaderMgr::loadShaderFile).
+// Set for every rigged batch, so no value is left over from another batch of the same palette or program.
+// static
+void LLRenderPass::fsApplySkinExclude(const LLDrawInfo& params)
+{
+    static LLCachedControl<bool> skin_sss(gSavedSettings, "FSRenderSkinSSS", false);
+    if (!skin_sss || params.mAvatar.isNull())
     {
         return;
     }
@@ -56,13 +82,24 @@
     {
         return;
     }
+    const F32 exclude = fsSkinExcluded(params) ? 1.f : 0.f;
+
+    // Runs of batches share the value, so the program is only touched when the value or the program
+    // changes (once a frame at least, in case a program was rebuilt and lost it)
     static LLGLSLShader* last_shader = nullptr;
+    static F32 last_exclude = 0.f;
     static U32 last_frame = 0;
     const U32 frame = LLFrameTimer::getFrameCount();
+    if (shader == last_shader && exclude == last_exclude && frame == last_frame)
     {
         return;
     }
     last_shader = shader;
+    last_exclude = exclude;
+    last_frame = frame;
+    static LLStaticHashedString s_skin_exclude("fs_skin_exclude");
+    shader->uniform1f(s_skin_exclude, exclude);
+}
 
     LLGLSLShader* shader = LLGLSLShader::sCurBoundShaderPtr;
     if (!shader)

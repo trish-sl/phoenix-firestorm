@@ -44,9 +44,12 @@ uint fsGDDSkinBase();   // the program's vertex shader: its draw record's palett
 
 mat3x4 fsGDDSkinJoint(int i)
 {
+    uint at = FS_GDD_SKIN_BASE + 1u + 3u * uint(i);
     return mat3x4(fs_gdd_skin[at], fs_gdd_skin[at + 1u], fs_gdd_skin[at + 2u]);
 }
 #define FS_SKIN_JOINT(i) fsGDDSkinJoint(i)
+#define matrixPaletteSize int(fs_gdd_skin[FS_GDD_SKIN_BASE].w)
+#define skin_origin (fs_gdd_skin[FS_GDD_SKIN_BASE].xyz)
 // </FS:Trish>
 #elif defined(FS_SKIN_PALETTE_BUFFER)
 // <FS:Trish> The palette buffer: the palette is a range of one buffer written once a frame

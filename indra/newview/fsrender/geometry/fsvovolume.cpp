@@ -324,9 +324,16 @@ bool fs_is_internal_media_url(const std::string& url)
 // composited bake (LLViewerObject::refreshBakeTexture swaps only the image); PBR uses its base colour.
 bool fs_face_skin_bake(bool rigged, const LLGLTFMaterial* gltf_mat, const LLTextureEntry* te)
 {
+    bool skin_bake = false;
+    if (rigged)
+    {
+        const LLUUID& bake_id = gltf_mat ? gltf_mat->mTextureId[LLGLTFMaterial::GLTF_TEXTURE_INFO_BASE_COLOR] : te->getID();
+        skin_bake = LLAvatarAppearanceDefines::LLAvatarAppearanceDictionary::isBakedImageId(bake_id);
+    }
     return skin_bake;
 }
 
+        const LLUUID& bake_id = gltf_mat ? gltf_mat->mTextureId[LLGLTFMaterial::GLTF_TEXTURE_INFO_BASE_COLOR] : te->getID();
 // LLVOVolume::animateTextures, in place of its test for a live drawable: true when this call animates nothing. The
 // texture matrix and render batch are prepared once even while off-screen, the animation runs only while visible.
 bool fs_texture_anim_skipped(LLVOVolume* vol, bool& mTextureAnimWasVisible, bool& mTextureAnimPrepared)

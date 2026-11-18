@@ -31,6 +31,10 @@
  * Which pixels: with the feature on, rigged (HAS_SKIN) and system avatar g-buffer writers bias
  * their g-buffer flag by FS_SKIN_FLAG_BIAS (see LLShaderMgr::loadShaderFile), which marks
  * "drawn as part of an avatar" without disturbing GET_GBUFFER_FLAG's 0.1 tolerance. Inside
+ * that, a skin weight (fsSkinUtil.glsl: a tone test on the albedo, with
+ * FSRenderSkinDetectMaterial also a material test) keeps the blur off most clothing.
+ *
+ * Debug view (sss_debug, FSRenderSkinDebug): pass 1 alone tints avatar pixels by that weight.
  *
  * Translucency (sss_translucency > 0, vertical pass only): sunlight transmitted through thin
  * skin lit from behind (ears, fingers, nostrils, rims), after Jimenez et al. 2010, "Real-Time
@@ -70,6 +74,10 @@ out vec4 frag_color;
 in vec2 vary_fragcoord;
 
 uniform sampler2D diffuseRect;      // g-buffer albedo
+#ifdef FS_SKIN_DETECT_MATERIAL
+uniform sampler2D specularRect;     // g-buffer specular / ORM, for the material score
+#endif
+uniform sampler2D altDiffuseMap;    // the lit screen (pass 0 and 2) or the scratch (pass 1)
 uniform sampler2D exposureMap;
 // Pass 2 (prep) writes each pixel's clamped irradiance times its skin weight (rgb) and the skin weight (a, 0 off
 // the skin) once; with fs_skin_prep_on the taps of passes 0 and 1 read them here, linearly filtered (on the
@@ -89,6 +97,7 @@ uniform float sss_tone_match;       // 0: every avatar surface, 1: skin coloured
 uniform float sss_max_px;           // cap on the kernel reach in pixels
 uniform float exposure;             // RenderExposure, as the tone mapper uses it
 uniform float sss_translucency;     // strength of the light transmitted through thin skin, 0 off
+uniform int sss_debug;              // 1: pass 1 only tints avatar pixels by their skin weight
 #ifdef FS_SKIN_ALBEDO_SPLIT
 uniform float fs_skin_albedo_split; // 0: albedo after the blur only, 1: half before (sqrt), half after
 #endif
@@ -122,9 +131,14 @@ vec4 getPosition(vec2 pos_screen);
 vec3 linear_to_srgb(vec3 cl);
 vec3 srgb_to_linear(vec3 cs);
 
+// fsSkinUtil.glsl
+int fsSkinSurface(float flag);
+float fsSkinWeightRaw(int surface, vec4 base, vec4 spec, float env, out vec3 albedo);
+float fsSkinWeightParts(int surface, vec4 base, vec4 spec, float env, out vec3 albedo, out float material, out float tone);
 #ifdef FS_SKIN_ENERGY
 float unpackRoughness(vec2 p);
 #endif
+
 #define FS_SKIN_TAPS 7              // per side
 #define FS_SKIN_RANGE_MM 6.0        // reach of the outermost tap at sss_radius 1
 #define FS_SKIN_TRANS_SHRINK 0.002  // m: the receiver is pushed this far inside the surface
@@ -179,13 +193,24 @@ bool fsSkinBad(float v)
     return (floatBitsToUint(v) & 0x7F800000u) == 0x7F800000u;
 }
 
+// Skin weight of a pixel in [0,1], or -1 when it is not an avatar surface (fsSkinUtil.glsl).
+// albedo: the linear diffuse albedo the lighting multiplied by (legacy albedo is stored sRGB, PBR
+// linear), floored.
 float fsSkinSample(vec2 tc, out vec3 albedo)
 {
     albedo = vec3(1.0);
+    vec4 norm_raw = getNormRaw(tc);
+    int surface = fsSkinSurface(norm_raw.a);
     if (surface == 0)
     {
         return -1.0;
     }
+#ifdef FS_SKIN_DETECT_MATERIAL
+    vec4 spec = texture(specularRect, tc);
+#else
+    vec4 spec = vec4(0.0); // only the material score reads it
+#endif
+    return fsSkinWeightRaw(surface, texture(diffuseRect, tc), spec, norm_raw.b, albedo);
 }
 
 // The part of the albedo the light is divided by before the blur and multiplied by after it:
@@ -219,6 +244,8 @@ float fsSkinEnergyKeep(vec3 n, vec3 pos, float roughness)
 // typical value; as the skin specular takes it (fsSkinLegacyRoughness, fsSkinUtil.glsl)
 float fsSkinEnergyRoughness(vec2 tc, int surface)
 {
+#ifdef FS_SKIN_DETECT_MATERIAL
+    vec4 spec = texture(specularRect, tc);
     if (surface == 2)
     {
         return clamp(unpackRoughness(spec.ga), 0.045, 1.0);
@@ -423,6 +450,32 @@ vec3 fsSkinTap(vec2 stc, float x_px, vec2 dir, bool straddle, vec3 center, float
 void main()
 {
     vec2 tc = vary_fragcoord.xy;
+
+    if (sss_debug != 0)
+    {
+        // Debug view (FSRenderSkinDebug), pass 1 only: avatar pixels tinted green as far as they
+        vec4 norm_raw = getNormRaw(tc);
+        int surface = fsSkinSurface(norm_raw.a);
+        if (surface == 0)
+        {
+            discard;
+        }
+#ifdef FS_SKIN_DETECT_MATERIAL
+        vec4 spec = texture(specularRect, tc);
+#else
+        vec4 spec = vec4(0.0);
+#endif
+        vec3 d_albedo;
+        float material;
+        float tone;
+        float w = clamp(fsSkinWeightParts(surface, texture(diffuseRect, tc), spec, norm_raw.b, d_albedo, material, tone), 0.0, 1.0);
+        float tone_w = mix(1.0, tone, clamp(sss_tone_match, 0.0, 1.0));
+        vec3 rejected = material < tone_w ? vec3(0.1, 0.25, 1.0) : vec3(1.0, 0.1, 0.05);
+        vec3 c = mix(rejected, vec3(0.1, 1.0, 0.2), w) * (0.25 * fsSkinDiffuseCeiling());
+        const float a = 0.8;
+        frag_color = vec4(c * a, a);
+        return;
+    }
 
     vec3 albedo;
     float center_w = fsSkinSample(tc, albedo);

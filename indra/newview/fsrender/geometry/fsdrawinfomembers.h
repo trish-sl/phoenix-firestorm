@@ -35,6 +35,9 @@ public:
     // False means unknown.
     bool mFSGlowFree = false;
     // FSRenderAlphaRiggedNoDiscard: every face of this batch has a face colour alpha of at least 0.01,
+    // avatar's bakes (Bakes on Mesh: an IMG_USE_BAKED_* diffuse, or PBR base colour), set by registerFace,
+    // which never puts bake and other faces in one batch
+    bool mFSSkinBake = false;
     // the index it went to there, so later cascades add their bit to that entry instead of a duplicate
     U32 mFSShadowSPStamp = 0;
     U32 mFSShadowSPIndex = 0;

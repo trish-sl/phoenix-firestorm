@@ -66,6 +66,8 @@ uint fsGDDSkinBase()        // objectSkinV.glsl (FS_GDD_RIGGED): the palette's f
     return fs_gdd_draw.w;
 }
 // Skin SSS: the record's top bit (FS_GDD_SKIN_EXCLUDE_BIT), 1 for a batch that doesn't mark its
+// pixels as avatar skin; the fragment shader reads it in place of fs_skin_exclude (LLShaderMgr::loadShaderFile)
+flat out float fs_gdd_skin_exclude;
 #endif
 // </FS:Trish>
 #else
@@ -129,10 +131,8 @@ void main()
     fs_gdd_diffuse = fs_gdd_tex[fs_gdd_draw.z + 1u + fs_gdd_index];
     // </FS:Trish>
 #ifdef HAS_SKIN
-    mat4 trans = getObjectSkinnedTransform();
-    trans = modelview_matrix * trans;
-
-    pos = trans * vec4(position.xyz, 1.0);
+    fs_gdd_skin_exclude = float(fs_gdd_draw.w >> 31u); // <FS:Trish/> skin SSS
+#endif
 #endif
 
     //transform vertex

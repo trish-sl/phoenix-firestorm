@@ -5819,6 +5819,7 @@ void LLVolumeGeometryManager::registerFace(LLSpatialGroup* group, LLFace* facep,
     }
 
     bool skin_bake = fs_face_skin_bake(rigged, gltf_mat, te); // <FS:Trish/> skin SSS (FSRenderSkinBakesOnly)
+
     bool batchable = false;
 
     U32 shader_mask = 0xFFFFFFFF; //no shader
@@ -5918,6 +5919,7 @@ void LLVolumeGeometryManager::registerFace(LLSpatialGroup* group, LLFace* facep,
         draw_info->mBump  = bump;
         draw_info->mShiny = shiny;
         draw_info->mFSGlowFree = glow_free; // <FS:Trish/>
+        draw_info->mFSSkinBake = skin_bake; // <FS:Trish/> skin SSS
 
         static const float alpha[4] =
         {

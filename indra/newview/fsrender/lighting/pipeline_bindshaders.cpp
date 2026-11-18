@@ -133,6 +133,7 @@ static void fs_bind_skin_lighting(LLGLSLShader& shader)
     static LLCachedControl<F32> radius(gSavedSettings, "FSRenderSkinSSSRadius", 1.5f);
     static LLCachedControl<F32> tint(gSavedSettings, "FSRenderSkinSSSTint", 1.0f);
     static LLStaticHashedString s_tone_match("sss_tone_match");
+    static LLStaticHashedString s_tone_range("fs_skin_tone_range");
     static LLStaticHashedString s_radius("sss_radius");
     static LLStaticHashedString s_tint("sss_tint");
     static LLStaticHashedString s_translucency("sss_translucency");
@@ -774,6 +775,9 @@ void fs_unbind_sun_shadow_extras(LLGLSLShader& shader)
 // is on (see LLShaderMgr::loadShaderFile); a skin-tone weight on the albedo keeps it off most
 // and before alpha, with the screen target bound, and leaves it bound.
 // FSRenderSkinSSSTranslucency adds sunlight transmitted through thin backlit skin in the
+// FSRenderSkinDetectMaterial adds a material test to the skin weight (fsSkinUtil.glsl), which
+// reads the g-buffer's specular attachment; FSRenderSkinDebug replaces both passes with a tint
+// of the avatar pixels by that weight.
 
 void fs_render_skin_sss(LLRenderTarget* screen, bool tiled)
 {

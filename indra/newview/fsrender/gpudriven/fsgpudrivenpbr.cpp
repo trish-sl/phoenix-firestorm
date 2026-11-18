@@ -1837,6 +1837,8 @@ namespace
             const bool double_sided = w.mDoubleSided;   // mat->mDoubleSided
             fsGDDLap(FS_GDD_STAGE_TEXTURES);
             const U32 model_matrix = sMatrices.modelIndex(w.mModelMatrix, proj, view);
+            // skin SSS: the skin exclusion rides in the palette offset's top bit (assign_palettes keeps it)
+            const U32 skin_exclude = sRiggedPass && LLRenderPass::fsSkinExcluded(params) ? FS_GDD_SKIN_EXCLUDE_BIT : 0;
             fsGDDLap(FS_GDD_STAGE_MATRICES);
                 sArenaUses.push_back({ w.mVB, entry->mVertex, entry->mIndex, entry->mSource });
 

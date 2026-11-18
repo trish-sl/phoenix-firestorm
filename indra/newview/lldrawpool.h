@@ -356,6 +356,12 @@ public:
     static void applyModelMatrix(const LLDrawInfo& params);
     // For rendering that doesn't use LLDrawInfo for some reason
     static void applyModelMatrix(const LLMatrix4* model_matrix);
+    // <FS:Trish> Skin SSS (FSRenderSkinSSS): whether a rigged batch is kept out of the skin marking (an animesh, or with
+    // FSRenderSkinBakesOnly a face that doesn't show one of the avatar's bakes), and its upload to the bound
+    // program's fs_skin_exclude uniform, which applyModelMatrix(params) does for every rigged batch. GPU-driven
+    // rigged passes carry it in their draw records instead (FS_GDD_SKIN_EXCLUDE_BIT, fsskinpalettebuffer.h).
+    static bool fsSkinExcluded(const LLDrawInfo& params);
+    static void fsApplySkinExclude(const LLDrawInfo& params);
     // </FS:Trish>
     void pushBatches(U32 type, bool texture = true, bool batch_textures = false);
     void pushUntexturedBatches(U32 type);

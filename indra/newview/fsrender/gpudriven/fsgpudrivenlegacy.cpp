@@ -792,6 +792,7 @@ namespace
             ++sStatDrawn;
             const U32 command = (U32)sCommands.size();
             sCommands.push_back({ params.mCount, 1, entry->mIndex + params.mOffset, (GLint)entry->mVertex, command });
+            sRecords.push_back({ model_matrix, tex_matrix, tex_first,
             sCommandParams.push_back(&params);
             if (cache)
             {
