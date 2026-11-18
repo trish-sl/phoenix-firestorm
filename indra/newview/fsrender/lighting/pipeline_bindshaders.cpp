@@ -136,6 +136,7 @@ static void fs_bind_skin_lighting(LLGLSLShader& shader)
     static LLStaticHashedString s_tone_match("sss_tone_match");
     static LLStaticHashedString s_tone_range("fs_skin_tone_range");
     static LLStaticHashedString s_spec_mix("fs_skin_spec_mix");
+    static LLStaticHashedString s_warm("fs_skin_warm");
     static LLStaticHashedString s_radius("sss_radius");
     static LLStaticHashedString s_tint("sss_tint");
     static LLStaticHashedString s_translucency("sss_translucency");
