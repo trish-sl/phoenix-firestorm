@@ -37,7 +37,13 @@ void main()
 {
     float alpha = texture(diffuseMap,vary_texcoord0.xy).a * vertex_color.a;
 
+    // <FS:Trish> FSRenderAlphaCoverage: distant leaves keep their coverage (FS_ALPHA_SCALE, LLShaderMgr::loadShaderFile),
+    // except in the weather shelter map's pass, whose point sample (fs_shelter_lod_bias < 0) needs no scale
+#ifdef FS_ALPHA_COVERAGE
+#else
     if (alpha < minimum_alpha)
+#endif
+    // </FS:Trish>
     {
         discard;
     }

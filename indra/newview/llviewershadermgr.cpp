@@ -858,6 +858,13 @@ void LLViewerShaderMgr::setShaders()
 
     finalizeShaderList();
 
+    // <FS:Trish> FSRenderAlphaCoverage: the shadow casters aren't in mShaderList
+    if (LLGLSLShader::sGlobalDefines.count("FS_ALPHA_COVERAGE"))
+    {
+        fsMarkAllUniformsDirty();
+    }
+    // </FS:Trish>
+
     fsAfterShaderLoad(loaded); // <FS:Trish/> per-program setup now, not at each program's first draw
     fsEndLoadStats(); // <FS:Trish/>
 
