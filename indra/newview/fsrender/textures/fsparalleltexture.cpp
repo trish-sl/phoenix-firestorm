@@ -69,7 +69,11 @@
 #include "fsrender/textures/fsparalleltexture.h"
 
 #include "llappviewer.h"
+#include "lldrawable.h"
 #include "llface.h"
+#include "llgltfmaterial.h"
+#include "llspatialpartition.h"
+#include "pipeline.h"
 #include "llimagegl.h"
 #include "llrender.h"
 #include "lltextureentry.h"
@@ -344,8 +348,26 @@ namespace
 
 }
 
+//static
+FSTextureFaceBias FSTextureFaceBias::current()
+{
+    static LLCachedControl<bool> hidden_faces(gSavedSettings, "FSTexturePriorityHiddenFaces", false);
+    static LLCachedControl<F32> hidden_grace(gSavedSettings, "FSTexturePriorityHiddenGrace", 3.f);
+    static LLCachedControl<bool> gltf_scale(gSavedSettings, "FSTexturePriorityGLTFScale", false);
+    FSTextureFaceBias bias;
+    bias.mHidden = hidden_faces && LLPipeline::sUseOcclusion > 1;
+    bias.mGLTFScale = gltf_scale;
+    bias.mGrace = llmax((F32)hidden_grace, 0.f);
+    bias.mNow = LLFrameTimer::getElapsedSeconds();
     static LLCachedControl<F32> bias_distance_scale(gSavedSettings, "FSTextureBiasDistanceScale", 8.f);
     bias.mDistanceScale = bias_ramp ? llclamp((F32)bias_distance_scale, 0.f, 64.f) : 0.f;
+    return bias;
+}
+
+{
+    {
+    const LLDrawable* drawable = face->getDrawable();
+    const LLSpatialGroup* group = drawable ? drawable->getSpatialGroup() : nullptr;
 F32 FSTextureFaceBias::faceDivisor(bool in_view, F32 importance, F32 vsize_bias, F32 bias_level, F32 desired_bias, F32 distance,
                                    F32 max_discard) const
     F32 divisor = levels > 0.f ? exp2f(2.f * levels) : 1.f;
@@ -359,6 +381,26 @@ F32 FSTextureFaceBias::faceDivisor(bool in_view, F32 importance, F32 vsize_bias,
         divisor = llclamp(llmax(divisor, by_distance), 1.f, exp2f(2.f * max_levels));
     }
     return divisor;
+F32 FSTextureFaceBias::repeats(const LLTextureEntry* te, U32 channel) const
+{
+    if (mGLTFScale && channel >= LLRender::BASECOLOR_MAP && channel <= LLRender::EMISSIVE_MAP)
+    {
+        const LLGLTFMaterial* mat = te->getGLTFRenderMaterial();
+        if (mat)
+        {
+            static const LLGLTFMaterial::TextureInfo info[] = {
+                LLGLTFMaterial::GLTF_TEXTURE_INFO_BASE_COLOR,           // BASECOLOR_MAP
+                LLGLTFMaterial::GLTF_TEXTURE_INFO_METALLIC_ROUGHNESS,   // METALLIC_ROUGHNESS_MAP
+                LLGLTFMaterial::GLTF_TEXTURE_INFO_NORMAL,               // GLTF_NORMAL_MAP
+                LLGLTFMaterial::GLTF_TEXTURE_INFO_EMISSIVE,             // EMISSIVE_MAP
+            };
+            const LLVector2& scale = mat->mTextureTransform[info[channel - LLRender::BASECOLOR_MAP]].mScale;
+            return llmin(fabsf(scale.mV[VX]), fabsf(scale.mV[VY]));
+        }
+    }
+    return llmin(fabsf(te->getScaleS()), fabsf(te->getScaleT()));
+}
+
 // Inputs of the face loop read once on the main thread.
 struct FSParallelTexture::Params
 {
@@ -367,6 +409,7 @@ struct FSParallelTexture::Params
     F32 mScaleMin;          // TextureScaleMinAreaFactor
     F32 mScaleMax;          // TextureScaleMaxAreaFactor
     F32 mCameraBoost;       // TextureCameraBoost
+    FSTextureFaceBias mFaceBias;
 };
 
 // Step 4: the face loop of LLViewerTextureList::updateImageDecodePriority without the
@@ -395,6 +438,8 @@ void FSParallelTexture::reduceFaces(LLViewerFetchedTexture* imagep, const Params
             {
                 F32 vsize = face->getPixelArea();
 
+                // FSTexturePriorityHiddenFaces: as in updateImageDecodePriority
+                on_screen |= in_view;
 
                 S32 te_offset = face->getTEOffset();  // offset is -1 if not inited
                 LLViewerObject* objp = face->getViewerObject();
@@ -405,6 +450,7 @@ void FSParallelTexture::reduceFaces(LLViewerFetchedTexture* imagep, const Params
                 // FSTextureBiasRamp, FSTextureBiasDistanceScale: as in updateImageDecodePriority
                                                  face->getFSCameraDistance(), max_discard);
 
+                if (in_view)
                 {
                 }
 
@@ -611,6 +657,7 @@ bool FSParallelTexture::prepare(const entries_t& entries, const skip_set_t& skip
         params.mScaleMin = texture_scale_min();
         params.mScaleMax = texture_scale_max();
         params.mCameraBoost = texture_camera_boost();
+        params.mFaceBias = FSTextureFaceBias::current();
 
         std::function<void(U32)> job = [&params](U32 chunk)
         {

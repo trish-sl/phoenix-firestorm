@@ -985,6 +985,10 @@ void LLViewerTextureList::updateImageDecodePriority(LLViewerFetchedTexture* imag
         //// convert bias into a vsize scaler
         // </FS:Trish>
 
+        // <FS:Trish> FSTexturePriorityHiddenFaces, FSTexturePriorityGLTFScale (the face loop of
+        // FSParallelTexture::reduceFaces makes the same corrections)
+        const FSTextureFaceBias face_bias = fs_pre ? FSTextureFaceBias() : FSTextureFaceBias::current();
+        // </FS:Trish>
 
         LL_PROFILE_ZONE_SCOPED_CATEGORY_TEXTURE;
         // <FS:Trish> FSPerfParallelTexturePriority
@@ -1015,6 +1019,11 @@ void LLViewerTextureList::updateImageDecodePriority(LLViewerFetchedTexture* imag
                     F32 vsize = face->getPixelArea();
 
                     on_screen |= face->mInFrustum;
+                    // <FS:Trish> FSTexturePriorityHiddenFaces: a face hidden by the occlusion test for a while
+                    // counts as off screen
+                    //on_screen |= face->mInFrustum;
+                    on_screen |= in_view;
+                    // </FS:Trish>
 
                     // Scale desired texture resolution higher or lower depending on texture scale
                     //
@@ -1027,8 +1036,11 @@ void LLViewerTextureList::updateImageDecodePriority(LLViewerFetchedTexture* imag
                     S32 te_offset = face->getTEOffset();  // offset is -1 if not inited
                     LLViewerObject* objp = face->getViewerObject();
                     const LLTextureEntry* te = (te_offset < 0 || te_offset >= objp->getNumTEs()) ? nullptr : objp->getTE(te_offset);
-                    F32 min_scale = te ? llmin(fabsf(te->getScaleS()), fabsf(te->getScaleT())) : 1.f;
-                    min_scale = llclamp(min_scale * min_scale, texture_scale_min(), texture_scale_max());
+                    // <FS:Trish> FSTexturePriorityGLTFScale (the GLTF texture transform's repeats for PBR channels)
+                    // and texture animations (they screw up their own resolution): one formula with
+                    // FSParallelTexture::reduceFaces (FSTextureFaceBias::scale)
+                    //F32 min_scale = te ? llmin(fabsf(te->getScaleS()), fabsf(te->getScaleT())) : 1.f;
+                    //min_scale = llclamp(min_scale * min_scale, texture_scale_min(), texture_scale_max());
                     F32 min_scale = face_bias.scale(objp, te, te_offset, i, texture_scale_min(), texture_scale_max());
                     // </FS:Trish>
                     vsize /= min_scale;
@@ -1039,11 +1051,16 @@ void LLViewerTextureList::updateImageDecodePriority(LLViewerFetchedTexture* imag
                     {
                         vsize /= bias;
                     }
+                    //if (!face->mInFrustum || LLViewerTexture::sDesiredDiscardBias > 1.9f + face->mImportanceToCamera / 2.f)
                     // FSTextureBiasDistanceScale: far faces give memory back first (the Alchemy viewer's rule)
                                                    LLViewerTexture::sDesiredDiscardBias, face->getFSCameraDistance(), max_discard);
+                    // </FS:Trish>
 
                     // boost resolution of textures that are important to the camera
-                    if (face->mInFrustum)
+                    // <FS:Trish> FSTexturePriorityHiddenFaces
+                    //if (face->mInFrustum)
+                    if (in_view)
+                    // </FS:Trish>
                     {
                         static LLCachedControl<F32> texture_camera_boost(gSavedSettings, "TextureCameraBoost", 8.f);
                         vsize *= llmax(face->mImportanceToCamera*texture_camera_boost, 1.f);
