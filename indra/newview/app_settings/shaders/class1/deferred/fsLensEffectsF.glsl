@@ -36,6 +36,12 @@ uniform float grain_strength;
 uniform float grain_size;       // in pixels
 uniform float grain_seed;       // changes every frame
 
+// FSRenderMergePostPasses: the vignette pass (exoVignetteF) in this one. Its setting, x 0 for none; the levels
+// of the targets the two passes stored the image in, x after this pass, y after the vignette (255 for 8 bit,
+// 0 for none or float), so it rounds as they did
+uniform vec3 vignette;
+uniform vec2 vignette_quantize;
+
 vec3 fsDeband(vec3 c);
 
 float viewDepth(vec2 tc)
@@ -159,4 +165,26 @@ void main()
     // stays exactly as it came, so the dither is not doubled.
     if (fs_deband > 0.0)
     {
+        vec3 change = abs(c - diff.rgb) * 255.0;
+        float changed = clamp(max(change.r, max(change.g, change.b)) * 8.0, 0.0, 1.0);
+        c = mix(c, fsDeband(clamp(c, 0.0, 1.0)), changed);
+    }
+
+    vec4 result = vec4(clamp(c, 0.0, 1.0), diff.a);
+    if (vignette.x > 0.0)
+    {
+        if (vignette_quantize.x > 0.0)
+        {
+            result = floor(result * vignette_quantize.x + 0.5) / vignette_quantize.x;
+        }
+        // as exoVignetteF
+        float vignette_val = 1.0 - dot(vt, vt);
+        // max: a negative vignette.z (RenderVignette's third value) made the base negative, NaN on AMD
+        result.rgb *= clamp(pow(max(mix(1.0, vignette_val * vignette_val * vignette_val * vignette_val * vignette.z, vignette.x), 0.0), vignette.y), 0.0, 1.0);
+        if (vignette_quantize.y > 0.0)
+        {
+            result = floor(result * vignette_quantize.y + 0.5) / vignette_quantize.y;
+        }
+    }
+    frag_color = result;
 }

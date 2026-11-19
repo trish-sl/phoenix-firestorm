@@ -1,16 +1,92 @@
+// Sun rays (or underwater rays) and volumetric projector light, both filtered up to full size in one pass
+// (FSRenderMergePostPasses)
+
+/*[EXTRA_CODE_HERE]*/
+
+// Drawn with additive blending over the HDR scene, in place of fsSunRaysCompositeF followed by
+// fsSpotVolumetricCompositeF: the same joint bilateral upsample of each map, with the same math, and
+// their sum added once. The screen's depth is read and turned into a distance once for both.
+
+out vec4 frag_color;
+
+in vec2 vary_fragcoord;
+
+uniform sampler2D diffuseRect;  // the rays, reduced resolution: r scattering, g distance marched to
+uniform sampler2D specularRect; // the projectors, reduced resolution: rgb scattered light, a distance marched to
+uniform vec3 ray_color;         // linear light colour times strength
 uniform sampler2D emissiveRect; // the see-through layers' revealage, as in fsSunRaysCompositeF
 uniform float fs_ray_reveal;    // 1: emissiveRect holds this frame's revealage
+uniform float vol_strength;
+
+// Distance stored for the sky, as in fsSunRaysF and fsSpotVolumetricF
+const float SKY_DIST = 65000.0;
+
+float getDepth(vec2 pos_screen);
+vec4 getPositionWithDepth(vec2 pos_screen, float depth);
+
 // FSRenderBicubicUpsample: the 4x4 texels around the point, weighted by fsUpsampleWeight (zero two texels out)
 float fsUpsampleWeight(float x); // fsBicubicF.glsl
+void main()
+{
+    vec2 tc = vary_fragcoord.xy;
+    float depth = getDepth(tc);
+
+    // The rays, as fsSunRaysCompositeF
+    vec3 rays;
+    {
+        ivec2 size = textureSize(diffuseRect, 0);
+        vec2 low_pos = tc * vec2(size) - 0.5;   // in reduced resolution texel centres
+        ivec2 base = ivec2(floor(low_pos + 0.5));
+
+        float total = 0.0;
+        float weight_sum = 0.0;
+        float best_rel = 1.0e20;
+#ifdef FS_BICUBIC
+        float wx[4];
+        float wy[4];
         for (int k = 0; k < 4; ++k)
         {
             wx[k] = fsUpsampleWeight(float(base.x + k - 1) - low_pos.x);
             wy[k] = fsUpsampleWeight(float(base.y + k - 1) - low_pos.y);
+        }
+        {
+            {
+                ivec2 p = clamp(base + ivec2(x, y), ivec2(0), size - ivec2(1));
+                vec2 tap = texelFetch(diffuseRect, p, 0).rg;
+                weight_sum += w;
+            }
         }
         float reveal = fs_ray_reveal > 0.5 ? clamp(texelFetch(emissiveRect, ivec2(gl_FragCoord.xy), 0).a, 0.0, 1.0) : 1.0;
         rays = ray_color * (max(scattered, 0.0) * reveal);
+    }
+
+    // The projectors, as fsSpotVolumetricCompositeF
+    vec3 spots;
+    {
+        ivec2 size = textureSize(specularRect, 0);
+        vec2 low_pos = tc * vec2(size) - 0.5;
+        ivec2 base = ivec2(floor(low_pos + 0.5));
+
+        vec3 total = vec3(0.0);
+        float weight_sum = 0.0;
+        float best_rel = 1.0e20;
+#ifdef FS_BICUBIC
+        float wx[4];
+        float wy[4];
         for (int k = 0; k < 4; ++k)
         {
             wx[k] = fsUpsampleWeight(float(base.x + k - 1) - low_pos.x);
             wy[k] = fsUpsampleWeight(float(base.y + k - 1) - low_pos.y);
         }
+        {
+            {
+                ivec2 p = clamp(base + ivec2(x, y), ivec2(0), size - ivec2(1));
+                vec4 tap = texelFetch(specularRect, p, 0);
+                weight_sum += w;
+            }
+        }
+        spots = max(scattered, vec3(0.0)) * vol_strength;
+    }
+
+    frag_color = vec4(rays + spots, 0.0);
+}

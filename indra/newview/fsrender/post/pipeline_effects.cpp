@@ -291,6 +291,8 @@ void LLPipeline::renderSunRays()
         fsDrawScreenTriangle(mScreenTriangleVB);
         unbind_ray_revealage(gFSSunRaysCompositeProgram, reveal);
         gFSSunRaysCompositeProgram.unbind();
+        mFSDustSunColor = light * (1.f / (F32)strength); // Dust motes
+        mFSDustSunValid = true; // Dust motes
 
         gGL.setSceneBlendType(LLRender::BT_ALPHA);
         gGL.setColorMask(true, true);
@@ -864,6 +866,17 @@ void LLPipeline::renderSpotVolumetrics()
         gGL.setSceneBlendType(LLRender::BT_ADD);
 
         // FSRenderMergePostPasses: the rays renderSunRays or renderUnderwaterRays held back, in the same pass
+        if (sFSPendingRayMap)
+        {
+            static LLStaticHashedString s_ray_color("ray_color");
+            LLGLSLShader& merged = gFSVolumetricCompositeProgram;
+            merged.bind();
+            merged.bindTexture(LLShaderMgr::DEFERRED_DIFFUSE, sFSPendingRayMap, false, LLTexUnit::TFO_POINT);
+            merged.bindTexture(LLShaderMgr::DEFERRED_SPECULAR, fs_volume, false, LLTexUnit::TFO_POINT);
+            merged.bindTexture(LLShaderMgr::DEFERRED_DEPTH, &mRT->deferredScreen, true);
+            merged.uniform2f(LLShaderMgr::DEFERRED_SCREEN_RES, (GLfloat)mRT->screen.getWidth(), (GLfloat)mRT->screen.getHeight());
+            merged.uniform3fv(s_ray_color, 1, sFSPendingRayColor.mV);
+            merged.uniform1f(s_vol_strength, fs_spots ? (F32)strength : 1.f);
             const bool reveal = bind_ray_revealage(merged);
             fsDrawScreenTriangle(mScreenTriangleVB);
             unbind_ray_revealage(merged, reveal);
