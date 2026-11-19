@@ -139,3 +139,7 @@ firestorm.code-workspace
 .github/release.yaml
 
 checks.json
+
+# Local shader regression harness and its standalone GPU probes
+/shadertests/
+/scripts/testing/render_*_gl.py

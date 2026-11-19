@@ -46,7 +46,12 @@ float getDepth(vec2 pos_screen);
 bool isFarDepth(float d);
 
 float sampleDirectionalShadow(vec3 pos, vec3 norm, vec2 pos_screen);
-float sampleSpotShadow(vec3 pos, vec3 norm, int index, vec2 pos_screen);
+// <FS:Trish> FSRenderShadowSlopeBias: the surface's normal from the depth buffer (fsShadowSlopeF.glsl)
+#if defined(FS_SHADOW_DEPTH_SLOPE)
+vec3 fsDepthSlopeNormal(vec2 tc, vec3 pos, vec3 fallback, out float radius);
+float fsSampleDirectionalShadowCurved(vec3 pos, vec3 norm, vec2 pos_screen, float radius); // shadowUtil.glsl
+#endif
+// </FS:Trish>
 float fsSunShadowExtras(float shadow, vec3 pos, vec3 norm); // fsShadowExtrasF.glsl
 #endif
 
@@ -67,7 +72,18 @@ void main()
     vec4 norm       = getNorm(pos_screen);
 
     vec4 col;
+    // <FS:Trish> FSRenderShadowSlopeBias: the sun shadow's bias and offset follow the surface as
+    // drawn, not its normal map
+    //col.r = sampleDirectionalShadow(pos.xyz, norm.xyz, pos_screen);
+#if defined(FS_SHADOW_DEPTH_SLOPE)
+    // and its curvature, so a curved receiver's bias stays within how far it can rise toward the sun
+    float fs_radius;
+    vec3 fs_slope_norm = fsDepthSlopeNormal(pos_screen, pos.xyz, norm.xyz, fs_radius);
+    col.r = fsSampleDirectionalShadowCurved(pos.xyz, fs_slope_norm, pos_screen, fs_radius);
+#else
     col.r = sampleDirectionalShadow(pos.xyz, norm.xyz, pos_screen);
+#endif
+    // </FS:Trish>
     col.r = fsSunShadowExtras(col.r, pos.xyz, norm.xyz);
 #endif
     col.g = 1.0f;

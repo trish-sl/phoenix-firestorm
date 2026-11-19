@@ -1197,6 +1197,14 @@ void tapHeroProbe(inout vec3 glossenv, vec3 pos, vec3 norm, float glossiness)
         return;
     }
 
+    // <FS> 2026-12-20: A disabled or fully faded view has no valid
+    // contribution. Even a zero-weight mix can propagate a non-finite tap.
+    if (fs_hero_planar_params.x < -0.5 || fs_hero_planar_params.x == 1.0)
+    {
+        return;
+    }
+#endif
+    // </FS>
     float clipDist = dot(pos.xyz, clipPlane.xyz) + clipPlane.w;
     float w = 0;
     float dw = 0;
@@ -1221,6 +1229,16 @@ void tapHeroProbe(inout vec3 glossenv, vec3 pos, vec3 norm, float glossiness)
     w = clamp(w * falloffMult * clipDist, 0, 1);
     w = mix(0, w, clamp(glossiness - 0.75, 0, 1) * 4); // We only generate a quarter of the mips for the hero probes.  Linearly interpolate between normal probes and hero probes based upon glossiness.
     glossenv = mix(glossenv, textureLod(heroProbes, vec4(env_mat * refnormpersp, 0), (1.0-glossiness)*heroMipCount).xyz, w);
+    // <FS> 2026-12-20: Most of the screen is outside the mirror volume.
+    if (w <= 0.0)
+    {
+        return;
+    }
+    // </FS>
+        if (fs_fade <= 0.0)
+        {
+            return;
+        }
     // </FS:Trish>
 }
 
@@ -1549,7 +1567,16 @@ void fsSampleReflectionProbesLegacy(inout vec3 ambenv, inout vec3 glossenv, inou
 #endif
 
     tapHeroProbe(glossenv, pos, norm, glossiness);
-    tapHeroProbe(legacyenv, pos, norm, 1.0);
+    // <FS> 2026-12-20: The sharp lobe is unused without environment shine.
+    //tapHeroProbe(legacyenv, pos, norm, 1.0);
+    if (envIntensity > 0.0)
+    {
+        tapHeroProbe(legacyenv, pos, norm, 1.0);
+    }
+    // </FS>
+}
+
+void sampleReflectionProbesLegacy(inout vec3 ambenv, inout vec3 glossenv, inout vec3 legacyenv,
         vec2 tc, vec3 pos, vec3 norm, float glossiness, float envIntensity, bool transparent, vec3 amblit)
 {
     fsSampleReflectionProbesLegacy(ambenv, glossenv, legacyenv, tc, pos, norm, norm, glossiness, envIntensity, transparent, amblit);
@@ -1565,6 +1592,13 @@ void sampleReflectionProbesLegacyFS(inout vec3 ambenv, inout vec3 glossenv, inou
 
 
     glossenv = clamp(glossenv, vec3(0), vec3(10));
+    // <FS> 2026-12-20: The sharp lobe is unused without environment shine.
+    //tapHeroProbe(legacyenv, pos, norm, 1.0);
+    if (envIntensity > 0.0)
+    {
+        tapHeroProbe(legacyenv, pos, norm, 1.0);
+    }
+    // </FS>
 }
 
 void applyGlossEnv(inout vec3 color, vec3 glossenv, vec4 spec, vec3 pos, vec3 norm)
@@ -1574,7 +1608,11 @@ void applyGlossEnv(inout vec3 color, vec3 glossenv, vec4 spec, vec3 pos, vec3 no
     fresnel *= fresnel;
     fresnel *= spec.a;
     glossenv *= spec.rgb*fresnel;
-    glossenv *= vec3(1.0) - color; // fake energy conservation
+    // <FS> 2026-12-20: An HDR channel above white has no remaining
+    // headroom. A negative multiplier turned bright reflections black.
+    //glossenv *= vec3(1.0) - color; // fake energy conservation
+    glossenv *= max(vec3(1.0) - color, vec3(0.0));
+    // </FS>
     color.rgb += glossenv*0.5;
 }
 
@@ -1588,4 +1626,3 @@ void applyGlossEnv(inout vec3 color, vec3 glossenv, vec4 spec, vec3 pos, vec3 no
     reflected_color *= (envIntensity*fresnel);
     color = mix(color.rgb, reflected_color*0.5, envIntensity);
  }
-

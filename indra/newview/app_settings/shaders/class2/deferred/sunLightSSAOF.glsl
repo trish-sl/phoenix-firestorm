@@ -40,7 +40,12 @@ bool isFarDepth(float d);
 vec4 getNorm(vec2 pos_screen);
 
 float sampleDirectionalShadow(vec3 shadow_pos, vec3 norm, vec2 pos_screen);
-float sampleSpotShadow(vec3 shadow_pos, vec3 norm, int index, vec2 pos_screen);
+// <FS:Trish> FSRenderShadowSlopeBias: the surface's normal from the depth buffer (fsShadowSlopeF.glsl)
+#if defined(FS_SHADOW_DEPTH_SLOPE)
+vec3 fsDepthSlopeNormal(vec2 tc, vec3 pos, vec3 fallback, out float radius);
+float fsSampleDirectionalShadowCurved(vec3 pos, vec3 norm, vec2 pos_screen, float radius); // shadowUtil.glsl
+#endif
+// </FS:Trish>
 float fsSunShadowExtras(float shadow, vec3 pos, vec3 norm); // fsShadowExtrasF.glsl
 #endif
 float calcAmbientOcclusion(vec4 pos, vec3 norm, vec2 pos_screen);
@@ -76,12 +81,41 @@ void main()
     // one for getNorm and one per getGeoNorm below
     //vec4 norm = getNorm(pos_screen);
     vec3 fs_geo_norm;
+    vec4 norm = getNormAndGeoNorm(pos_screen, fs_geo_norm);
+    // </FS:Trish>
 
     vec4 col;
+    // <FS:Trish> FSRenderShadowSlopeBias: the sun shadow's bias and offset follow the surface as
+    // drawn, not its normal map
+    //col.r = sampleDirectionalShadow(pos.xyz, norm.xyz, pos_screen);
+    // FSPerfSunShadowSkipBackFaces: a surface whose geometry faces well away from the sun, and whose shading normal
+    // faces away from it too, gets no direct sunlight in the lighting pass (both its diffuse and its specular follow
+    // the shading normal's N.L): no cascade lookup (up to 25 taps per cascade). Both normals, because a strong normal
+    // map can turn the shading normal toward the sun on a face whose geometry points away, and that pixel is lit.
+    // Plain surfaces only: skin (flag + 0.05) and alpha masked foliage (flag - 0.05) take the sun's shadow on their
+    // back faces for the light passing through.
+    float fs_flag = getNormRaw(pos_screen).w;
+    bool fs_plain = abs(fs_flag - GBUFFER_FLAG_HAS_ATMOS) < 0.02 || abs(fs_flag - GBUFFER_FLAG_HAS_PBR) < 0.02;
+    vec3 fs_sun = normalize(sun_up_factor == 1 ? sun_dir : moon_dir);
+    if (fs_sun_back_skip != 0 && fs_plain && dot(fs_geo_norm, fs_sun) < -0.3 && dot(norm.xyz, fs_sun) < 0.0)
+    {
+        col.r = 0.0;
+    }
+    else
+    {
+#if defined(FS_SHADOW_DEPTH_SLOPE)
+    // and its curvature, so a curved receiver's bias stays within how far it can rise toward the sun
+    float fs_radius;
+    vec3 fs_slope_norm = fsDepthSlopeNormal(pos_screen, pos.xyz, norm.xyz, fs_radius);
+    col.r = fsSampleDirectionalShadowCurved(pos.xyz, fs_slope_norm, pos_screen, fs_radius);
+#else
     col.r = sampleDirectionalShadow(pos.xyz, norm.xyz, pos_screen);
     col.g = calcAmbientOcclusion(pos, norm.xyz, pos_screen);
     col.b = sampleSpotShadow(pos.xyz, norm.xyz, 0, pos_screen);
     col.a = sampleSpotShadow(pos.xyz, norm.xyz, 1, pos_screen);
+#endif
+    }
+    // </FS:Trish>
     col.r = fsSunShadowExtras(col.r, pos.xyz, norm.xyz);
 #endif
     // Geometric normal, not the shading one. The occlusion test compares neighbouring depths

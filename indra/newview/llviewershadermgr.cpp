@@ -1959,6 +1959,8 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         gDeferredSunProgram.mShaderLevel = mShaderLevel[SHADER_DEFERRED];
 
         add_common_permutations(&gDeferredSunProgram);
+        fs_add_shadow_slope_bias(gDeferredSunProgram); // <FS:Trish/>
+
 
         success = gDeferredSunProgram.createShader();
         llassert(success);
@@ -1976,6 +1978,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         gDeferredSunProbeProgram.mShaderLevel = mShaderLevel[SHADER_DEFERRED];
 
         add_common_permutations(&gDeferredSunProbeProgram);
+        fs_add_shadow_slope_bias(gDeferredSunProbeProgram); // <FS:Trish/> also draws the main view (SSAO at 0)
 
         success = gDeferredSunProbeProgram.createShader();
         llassert(success);

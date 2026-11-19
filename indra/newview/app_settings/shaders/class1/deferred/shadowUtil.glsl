@@ -59,21 +59,28 @@ uniform int sun_up_factor;
 uniform int fs_shadow_no_fade;
 // </FS:Trish>
 
+float fs_rpdb_radius = 0.0;     // metres: the receiver's radius of curvature, 0 for flat or unknown
+        // edge on to the light, or no normal at all (water passes zero): that one gets no slope
+        return norm == vec3(0.0) ? vec2(0.0) : vec2(g_max);
+    }
+    return clamp(pl.xy / pl.z, vec2(-g_max), vec2(g_max));
+}
+// </FS:Trish>
 
 float pcfShadow(sampler2DShadow shadowMap, vec3 norm, vec4 stc, float bias_mul, vec2 pos_screen, vec3 light_dir)
 {
 #if defined(SUN_SHADOW)
     float offset = shadow_bias * bias_mul;
+    float fs_rpdb_max = 1.0;
+    if (fs_rpdb_radius > 0.0)
+    {
+        float fs_w = abs(stc.w) > 1.0e-6 ? stc.w : 1.0e-6;
+        vec4 fs_dl = m * vec4(light_dir, 0.0);
+        float fs_zm = abs(fs_dl.z * fs_w - stc.z * fs_dl.w) / (fs_w * fs_w);                // depth units per metre along the light
+        float fs_mu = abs(fs_w) / max(length(vec3(m[0][0], m[1][0], m[2][0])), 1.0e-12); // metres across per uv
+    }
+    // </FS:Trish>
     stc.xyz /= stc.w;
-    stc.z += offset * 2.0;
-    stc.x = floor(stc.x*shadow_res.x + fract(pos_screen.y*shadow_res.y))/shadow_res.x; // add some chaotic jitter to X sample pos according to Y to disguise the snapping going on here
-    float cs = texture(shadowMap, stc.xyz);
-    float shadow = cs * 4.0;
-    shadow += texture(shadowMap, stc.xyz+vec3( 1.5/shadow_res.x,  0.5/shadow_res.y, 0.0));
-    shadow += texture(shadowMap, stc.xyz+vec3( 0.5/shadow_res.x, -1.5/shadow_res.y, 0.0));
-    shadow += texture(shadowMap, stc.xyz+vec3(-1.5/shadow_res.x, -0.5/shadow_res.y, 0.0));
-    shadow += texture(shadowMap, stc.xyz+vec3(-0.5/shadow_res.x,  1.5/shadow_res.y, 0.0));
-    return clamp(shadow * 0.125, 0.0, 1.0);
     if (cube_snapshot != 0)
     {
         return texture(shadowMap, stc.xyz);
@@ -82,7 +89,65 @@ float pcfShadow(sampler2DShadow shadowMap, vec3 norm, vec4 stc, float bias_mul, 
     // Each map's own size: the far cascades can be smaller than the near ones
     vec2 res = vec2(textureSize(shadowMap, 0));
     vec2 texel = 1.0 / res;
+    // <FS:Trish> 2026-12-19: the signed plane slope tells us which
+    // corner of each bilinear footprint is nearest the light. Taking
+    // absolute offsets biased both sides as if they ran uphill.
+    vec2 f = fract(stc.xy * res - 0.5);
+    // <FS:Trish> 2026-12-21: Water passes zero for the receiver normal. It has no
+    // deferred shadow blur, and bright glints expose gaps in the rotated kernel.
+    // Filter with [1 4 6 4 1] on each axis. Pair the six interpolated weights
+    // into three bilinear coordinates per axis, all at the same receiver depth.
+    if (all(equal(norm, vec3(0.0))))
+    {
+        vec2 lo = 5.0 - 4.0 * f;
+        vec2 hi = 1.0 + 4.0 * f;
+        vec2 base = stc.xy - f * texel;
+        vec2 a = base - (1.0 + (1.0 - f) / lo) * texel;
+        vec2 b = base + (0.4 + 0.2 * f) * texel;
+        vec2 c = base + (2.0 + f / hi) * texel;
+#define FS_WATER_ROW(ycoord) (lo.x * texture(shadowMap, vec3(a.x, ycoord, stc.z)) + 10.0 * texture(shadowMap, vec3(b.x, ycoord, stc.z)) + hi.x * texture(shadowMap, vec3(c.x, ycoord, stc.z)))
+        return (lo.y * FS_WATER_ROW(a.y) + 10.0 * FS_WATER_ROW(b.y) + hi.y * FS_WATER_ROW(c.y)) / 256.0;
+#undef FS_WATER_ROW
+    }
+    // </FS:Trish>
+    vec2 slope = grad * texel;
+    vec2 corner = step(vec2(0.0), slope);
+    float centre = dot(slope, corner - f);
+    // Never push a tap behind the receiver on an uncertain normal.
+    // 2026-12-19: At texel centres the diagonal probes have zero weight
+    // on the axes. Even off-centre, sloped taps use different references.
+    // Only combine taps with a common reference. Group the separable tent
+    // weights (1-f, 2-f, 1+f, f) in pairs for four bilinear comparisons.
+#if defined(FS_SHADOW_SMOOTH_PCF) && defined(FS_SHADOW_FAST_PCF)
+    if (all(equal(slope, vec2(0.0))))
+    {
+        vec2 lo = 3.0 - 2.0 * f;
+        vec2 hi = 1.0 + 2.0 * f;
+        vec2 a = stc.xy - (f + (1.0 - f) / lo) * texel;
+        vec2 b = stc.xy + (1.0 - f + f / hi) * texel;
+        return (lo.x * lo.y * texture(shadowMap, vec3(a, stc.z))
+              + hi.x * lo.y * texture(shadowMap, vec3(b.x, a.y, stc.z))
+              + lo.x * hi.y * texture(shadowMap, vec3(a.x, b.y, stc.z))
+              + hi.x * hi.y * texture(shadowMap, vec3(b, stc.z))) * 0.0625;
+    }
 #endif
+    float cs = texture(shadowMap, vec3(stc.xy, FS_PCF_REF(centre)));
+#define FS_PCF_TAP(o) texture(shadowMap, vec3(stc.xy + (o) * texel, FS_PCF_REF(centre + dot(slope, o))))
+    float corners = FS_PCF_TAP(vec2(1.0, 1.0)) + FS_PCF_TAP(vec2(-1.0, -1.0))
+                  + FS_PCF_TAP(vec2(1.0, -1.0)) + FS_PCF_TAP(vec2(-1.0, 1.0));
+    float tent = cs * 4.0 + corners
+               + 2.0 * (FS_PCF_TAP(vec2(1.0, 0.0)) + FS_PCF_TAP(vec2(-1.0, 0.0)) +
+                        FS_PCF_TAP(vec2(0.0, 1.0)) + FS_PCF_TAP(vec2(0.0, -1.0)));
+    return tent * 0.0625;
+    float outer = dot(slope, corner - fract(f + 0.5));
+#define FS_ROTATED_TAP(o) texture(shadowMap, vec3(stc.xy + (o) * texel, FS_PCF_REF(outer + dot(slope, o))))
+    float shadow = 2.0 * cs + FS_ROTATED_TAP(vec2(1.5, 0.5)) + FS_ROTATED_TAP(vec2(-1.5, -0.5))
+                 + FS_ROTATED_TAP(vec2(0.5, -1.5)) + FS_ROTATED_TAP(vec2(-0.5, 1.5));
+#undef FS_ROTATED_TAP
+    return shadow / 6.0;
+#endif
+#undef FS_PCF_REF
+    // </FS:Trish>
 #else
     return 1.0;
 #endif
@@ -239,6 +304,23 @@ float fsShadowEdgeFade(float shadow, float z);
 #define FS_CASCADE_FADE_IN(f) (f)
 #endif
 
+// <FS> 2026-12-19: Fade normalized visibility toward full light only once.
+// Adding the ramp before normalization could nearly double direct sunlight.
+#if defined(SUN_SHADOW) && !defined(FS_SHADOW_EDGE_FADE)
+float fsShadowLinearFade(float shadow, float z)
+{
+    //shadow += max((pos.z+shadow_clip.z)/(shadow_clip.z-shadow_clip.w)*2.0-1.0, 0.0);
+    if (fs_shadow_no_fade != 0)
+    {
+        return shadow;
+    }
+    float span = max(shadow_clip.w - shadow_clip.z, 1.0e-6);
+    float fade = clamp(1.0 - 2.0 * (z + shadow_clip.w) / span, 0.0, 1.0);
+    return mix(shadow, 1.0, fade);
+}
+#endif
+// </FS>
+
 float sampleDirectionalShadow(vec3 pos, vec3 norm, vec2 pos_screen)
 {
 #if defined(SUN_SHADOW)
@@ -366,6 +448,8 @@ float sampleDirectionalShadow(vec3 pos, vec3 norm, vec2 pos_screen)
         // few frames old ended the shadows at a hard line across the ground.
         shadow = fsShadowEdgeFade(shadow, spos.z); // replaces the linear ramp over the far half of cascade 3
         // </FS:Trish>
+#else
+        shadow = fsShadowLinearFade(shadow, spos.z); // <FS/>
 #endif
     }
     else
@@ -379,21 +463,15 @@ float sampleDirectionalShadow(vec3 pos, vec3 norm, vec2 pos_screen)
 #endif
 }
 
-float sampleSpotShadow(vec3 pos, vec3 norm, int index, vec2 pos_screen)
+// <FS:Trish> sampleDirectionalShadow for a receiver of known curvature: radius in metres, 0 for flat or
+float fsSampleDirectionalShadowCurved(vec3 pos, vec3 norm, vec2 pos_screen, float radius)
 {
-#if defined(SPOT_SHADOW)
-    float shadow = 0.0f;
-    pos += norm * spot_shadow_offset;
-
-    vec4 spos = vec4(pos,1.0);
-    if (spos.z > -shadow_clip.w)
-    {
-        vec4 lpos;
-
-        vec4 near_split = shadow_clip*-0.75;
-        vec4 far_split = shadow_clip*-1.25;
-        vec4 transition_domain = near_split-far_split;
-        float weight = 0.0;
+    fs_rpdb_radius = radius;
+    float shadow = sampleDirectionalShadow(pos, norm, pos_screen);
+    fs_rpdb_radius = 0.0;
+    return shadow;
+}
+// </FS:Trish>
 
         {
             float w = 1.0;
@@ -421,6 +499,8 @@ float sampleSpotShadow(vec3 pos, vec3 norm, int index, vec2 pos_screen)
     }
 #if defined(FS_SHADOW_EDGE_FADE)
     shadow = fsShadowEdgeFade(shadow, spos.z); // kept while the fit cuts the range, as there
+#else
+    shadow = fsShadowLinearFade(shadow, spos.z);
 #else
     return 1.0;
 #endif

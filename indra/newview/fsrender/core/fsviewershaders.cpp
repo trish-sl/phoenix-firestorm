@@ -184,7 +184,15 @@ static bool load_fs_colored_shadow_casters(S32 shader_level)
 }
 
 // FSRenderShadowSlopeBias: the deferred sun programs give the sun shadow lookup the
+// surface's normal from the depth buffer (fsShadowSlopeF.glsl)
 void fs_add_shadow_slope_bias(LLGLSLShader& shader)
+{
+    if (gSavedSettings.getBOOL("FSRenderShadowSlopeBias") && gSavedSettings.getS32("RenderShadowDetail") > 0)
+    {
+        shader.mShaderFiles.push_back(make_pair("deferred/fsShadowSlopeF.glsl", GL_FRAGMENT_SHADER));
+        shader.addPermutation("FS_SHADOW_DEPTH_SLOPE", "1");
+    }
+}
 
 // Cloud shadows: an extra term of the deferred sun shadow, in
 void add_sun_shadow_extras(LLGLSLShader& shader)
