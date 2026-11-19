@@ -299,8 +299,10 @@ void HttpCoroHandler::onCompleted(LLCore::HttpHandle handle, LLCore::HttpRespons
         else
         {
             // No query in the log: a signed download URL carries a short-lived key there
+            const std::string& url = response->getRequestURL();
             LL_WARNS("CoreHTTP")
                 << "Possible failure [" << status.toTerseString() << "] cannot "<< response->getRequestMethod()
+                << " url '" << url.substr(0, url.find('?'))
                 << "' because " << status.toString()
                 << LL_ENDL;
         }
