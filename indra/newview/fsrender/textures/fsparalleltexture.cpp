@@ -361,7 +361,23 @@ FSTextureFaceBias FSTextureFaceBias::current()
     bias.mNow = LLFrameTimer::getElapsedSeconds();
     static LLCachedControl<F32> bias_distance_scale(gSavedSettings, "FSTextureBiasDistanceScale", 8.f);
     bias.mDistanceScale = bias_ramp ? llclamp((F32)bias_distance_scale, 0.f, 64.f) : 0.f;
+    static LLCachedControl<bool> avatar_small_parts(gSavedSettings, "FSTextureAvatarSmallParts", false);
+    static LLCachedControl<U32> avatar_small_parts_size(gSavedSettings, "FSTextureAvatarSmallPartsSize", 128);
+    if (avatar_small_parts)
+    {
+        const F32 side = (F32)llclamp((U32)avatar_small_parts_size, 16U, 512U);
+        bias.mAvatarFloor = side * side;
+    }
     return bias;
+}
+
+F32 FSTextureFaceBias::avatarFloor(const LLViewerObject* objp, F32 vsize) const
+{
+    if (mAvatarFloor <= vsize || !objp || !objp->isAttachment() || objp->isHUDAttachment())
+    {
+        return vsize; // HUDs have their own boost
+    }
+    return mAvatarFloor;
 }
 
 {
@@ -452,6 +468,7 @@ void FSParallelTexture::reduceFaces(LLViewerFetchedTexture* imagep, const Params
 
                 if (in_view)
                 {
+                    vsize = p.mFaceBias.avatarFloor(objp, vsize); // FSTextureAvatarSmallParts: as in updateImageDecodePriority
                 }
 
                 max_vsize = llmax(max_vsize, vsize);
