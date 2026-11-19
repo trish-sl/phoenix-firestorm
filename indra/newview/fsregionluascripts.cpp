@@ -89,6 +89,7 @@ namespace
             const LLUUID& asset_id, const std::string& target, bool running,
             const LLUUID& experience, // keep the script's experience
             taskUploadFinish_f finish, uploadFailed_f failed) :
+            LLScriptAssetUpload(task_id, item_id, target, running, experience,
                 std::string(), finish, failed)
         {
             setAssetId(asset_id);
@@ -101,6 +102,12 @@ namespace
     };
 
     // Each request waits on its own mail drop: a reply that comes after its wait timed out must not
+    // wake a later wait (a mail drop keeps events nobody took).
+    std::string ownPumpName(const char* prefix)
+    {
+        return std::string(prefix) + LLUUID::generateNewID().asString();
+    }
+
     void uploadSucceeded(const std::string& pump_name, const LLSD& result)
     {
         LLEventPumps::instance().post(pump_name, result);
@@ -127,6 +134,7 @@ namespace
         }
 
         LLEventMailDrop own(ownPumpName("FSScriptAsset-"), true);
+        std::string* pump_name = new std::string(own.getName());
         // Match the compile queue's proven retrieval path. Passing the object
         // simulator here can route the transfer to a host that does not serve
         // task inventory assets on every grid.
@@ -135,6 +143,7 @@ namespace
             object->getID(), item->getUUID(), item->getAssetUUID(), item->getType(),
             &assetFetched, pump_name, true);
 
+        LLSD result = llcoro::suspendUntilEventOnWithTimeout(own, INVENTORY_FETCH_TIMEOUT,
             LLSDMap("timeout", LLSD::Boolean(true)));
         if (result.has("timeout"))
         {
@@ -280,7 +289,9 @@ namespace
         }
 
         LLEventMailDrop own(ownPumpName("FSPrimInventory-"), true);
+        InventoryFetcher::ptr_t fetcher = std::make_shared<InventoryFetcher>(own, object);
         fetcher->fetch();
+        LLSD result = llcoro::suspendUntilEventOnWithTimeout(own, INVENTORY_FETCH_TIMEOUT,
             LLSDMap("timeout", LLSD::Boolean(true)));
         if (result.has("timeout"))
         {
@@ -292,6 +303,7 @@ namespace
     }
 
     bool compileScript(LLViewerObject* object, const LLViewerInventoryItem* item,
+        const std::string& target, const LLUUID& experience, LLEventPump& pump, LLSD& result)
     {
         if (!object || !item || !object->getRegion() || item->getAssetUUID().isNull())
         {
@@ -306,8 +318,12 @@ namespace
 
         LLEventMailDrop own(ownPumpName("FSScriptCompile-"), true);
         LLResourceUploadInfo::ptr_t upload_info = std::make_shared<ExistingScriptAssetUpload>(
+            object->getID(), item->getUUID(), item->getAssetUUID(), target, false, experience,
+            boost::bind(&uploadSucceeded, own.getName(), _4),
+            boost::bind(&uploadFailed, own.getName(), _3, _4));
         LLViewerAssetUpload::EnqueueInventoryUpload(url, upload_info);
 
+        result = llcoro::suspendUntilEventOnWithTimeout(own, SCRIPT_UPLOAD_TIMEOUT,
             LLSDMap("timeout", LLSD::Boolean(true)));
         return !result.has("timeout") && result["compiled"].asBoolean() &&
             result["new_asset"].asUUID().notNull();
@@ -720,6 +736,10 @@ void FSRegionLuaScripts::substitutionCoro()
         {
             FSCommon::report_to_nearby_chat("\"Lua Script Source\" is gone or the region changed; substitution stopped.");
             finishOperation();
+            return true;
+        }
+        return false;
+    };
 
     LLInventoryObject::object_list_t source_inventory;
     const bool fetched_source = fetchInventory(source_object, pump, source_inventory);
@@ -902,18 +922,28 @@ void FSRegionLuaScripts::substitutionCoro()
             // The swap itself is shared with the Script Repositories window
             const std::string original_name = old_script->getName();
             bool original_removed = false;
+            std::string error;
+            if (substituteScript(object, toScanned(info), old_script, source->second, "lsl-luau", "luau", true,
+                LLUUID::null, pump, original_removed, error))
             {
                 ++replacements;
                 prim_changed = true;
             }
             else
             {
+                ++failures;
+                if (error == "removal")
                 {
                     FSCommon::report_to_nearby_chat(std::string(
                         "Warning: could not confirm removal of script \"") + original_name +
                         "\" from other-owned object \"" + info.name + "\"; replacement was not added.");
                 }
+                else
                 {
+                    FSCommon::report_to_nearby_chat(std::string("Warning: Lua substitution failed for object \"") +
+                        toScanned(info).root_name + "\", link \"" + info.name + "\", script \"" + original_name +
+                        (original_removed ? "\"; the original script had already been removed. " :
+                            "\"; the original script was kept. ") + error);
                 }
             }
             llcoro::suspend();
@@ -936,16 +966,115 @@ void FSRegionLuaScripts::substitutionCoro()
 }
 
 // Shared with the Script Repositories window
+namespace
+{
     // Every wait for a script's running state, by object and item; one reply wakes them all
     std::multimap<std::pair<LLUUID, LLUUID>, std::string> sRunningWaiters;
+}
+
+FSRegionLuaScripts::ScannedPrim FSRegionLuaScripts::toScanned(const ObjectInfo& info) const
+{
+    ScannedPrim prim;
+    prim.id = info.id;
+    prim.root_id = info.root_id;
+    prim.owner_id = info.owner_id;
+    prim.name = info.name;
+    prim.root_name = info.name;
+    auto root = mObjects.find(info.root_id);
+    if (root != mObjects.end() && root->second.received)
+    {
+        prim.root_name = root->second.name;
+    }
+    prim.permissions = info.permissions;
+    prim.scripted = info.scripted;
+    return prim;
+}
+
+bool FSRegionLuaScripts::lockForWindow()
+{
+    if (mOperation != Operation::NONE || mWindowLock)
+    {
+        return false;
+    }
+    mWindowLock = true;
+    return true;
+}
+
+bool FSRegionLuaScripts::fetchPrimInventory(LLViewerObject* object, LLEventPump& pump,
+    LLInventoryObject::object_list_t& inventory)
+{
+        object->dirtyInventory();
+    return fetchInventory(object, pump, inventory);
+}
+
+bool FSRegionLuaScripts::fetchScriptText(LLViewerObject* object, const LLViewerInventoryItem* item, LLEventPump& pump,
+    std::string& text)
+{
+    LLUUID asset_id;
+    S32 status = LL_ERR_NOERR;
+    if (!fetchScriptAsset(object, item, pump, asset_id, status))
+    {
+        return false;
+    }
+    LLFileSystem file(asset_id, LLAssetType::AT_LSL_TEXT, LLFileSystem::READ);
+    const S32 size = file.getSize();
+    if (size <= 0)
+    {
+        return false;
+    }
+    text.assign((size_t)size, '\0');
+    if (!file.read(reinterpret_cast<U8*>(text.data()), size))
+    {
+        return false;
+    }
+    // Script assets end with a NUL
+    while (!text.empty() && text.back() == '\0')
+    {
+        text.pop_back();
+    }
+    return true;
+}
+
+bool FSRegionLuaScripts::queryScriptRunning(LLViewerObject* object, const LLUUID& item_id, LLEventPump& pump,
+    bool& running, std::string& target)
+{
+    if (!object || !object->getRegion())
+    {
+        return false;
+    }
     // Own mail drop per wait: two waits for the same script must both get the reply
     LLEventMailDrop reply("FSScriptRunning-" + LLUUID::generateNewID().asString(), true);
     const auto waiter = sRunningWaiters.emplace(std::make_pair(object->getID(), item_id), reply.getName());
 
     LLMessageSystem* msg = gMessageSystem;
+    msg->newMessageFast(_PREHASH_GetScriptRunning);
+    msg->nextBlockFast(_PREHASH_Script);
+    msg->addUUIDFast(_PREHASH_ObjectID, object->getID());
+    msg->addUUIDFast(_PREHASH_ItemID, item_id);
+    msg->sendReliable(object->getRegion()->getHost());
+
+    LLSD result = llcoro::suspendUntilEventOnWithTimeout(reply, 15.f, LLSDMap("timeout", LLSD::Boolean(true)));
     sRunningWaiters.erase(waiter);
+    if (result.has("timeout"))
+    {
+        return false;
+    }
+    running = result["running"].asBoolean();
+    target = result["target"].asString();
+    return true;
+}
+
+void FSRegionLuaScripts::onScriptRunningReply(const LLUUID& object_id, const LLUUID& item_id, bool running, bool mono,
+    bool luau, bool luau_language)
+{
     const auto waiters = sRunningWaiters.equal_range(std::make_pair(object_id, item_id));
     if (waiters.first == waiters.second)
+    {
+        return;
+    }
+    LLSD result;
+    result["running"] = running;
+    result["target"] = luau ? (luau_language ? "luau" : "lsl-luau") : (mono ? "mono" : "lsl2");
     // Names first: a post can resume a waiting coroutine, which then erases its entry
     std::vector<std::string> names;
     for (auto it = waiters.first; it != waiters.second; ++it)
@@ -956,6 +1085,75 @@ void FSRegionLuaScripts::substitutionCoro()
     {
         LLEventPumps::instance().post(name, result);
     }
+}
+
+bool FSRegionLuaScripts::substituteScript(LLViewerObject* object, const ScannedPrim& prim,
+    LLViewerInventoryItem* old_script, const LLViewerInventoryItem* agent_source, const std::string& target,
+    const std::string& fallback_target, bool running, const LLUUID& experience, LLEventPump& pump,
+    bool& original_removed, std::string& error)
+{
+    original_removed = false;
+    if (!object || !old_script || !agent_source || !object->getRegion())
+    {
+        error = "Nothing to substitute.";
+        return false;
+    }
+    // Held across every suspend below; a teleport or the object's removal stops the swap at the next step
+    LLPointer<LLViewerObject> keep(object);
+    const LLUUID region_id = object->getRegion()->getRegionID();
+    auto gone = [&keep, &region_id, &error]()
+    {
+        if (keep->isDead() || !keep->getRegion() || keep->getRegion()->getRegionID() != region_id)
+        {
+            error = "The object is gone or the region changed.";
+            return true;
+        }
+        return false;
+    };
+
+    LLPointer<LLViewerInventoryItem> replacement = new LLViewerInventoryItem(agent_source);
+    const std::string original_name = old_script->getName();
+    const bool can_rename_task_inventory = prim.owner_id == gAgent.getID();
+    // Read fresh: an earlier swap in the same prim added an item the caller's list does not have
+    LLInventoryObject::object_list_t inventory_before_add;
+    if (!fetchInventory(object, pump, inventory_before_add))
+    {
+        error = "The object's contents could not be read.";
+        return false;
+    }
+    if (gone())
+    {
+        return false;
+    }
+
+    if (can_rename_task_inventory)
+    {
+        replacement->rename(std::string("__FS_LUA_SWAP_") + replacement->getUUID().asString());
+    }
+    else
+    {
+        // Delegated edit rights permit task inventory add/remove but
+        // not rename. Remove the collision first, confirm the server
+        // inventory changed, then add the replacement with its final
+        // name directly.
+        replacement->rename(original_name);
+        object->removeInventory(old_script->getUUID());
+        if (!fetchInventoryAfterRemoval(object, old_script->getUUID(), pump, inventory_before_add))
+        {
+            error = "removal";
+            return false;
+        }
+        original_removed = true;
+        if (gone())
+        {
+            return false;
+        }
+    }
+
+    object->saveScript(replacement, false, true, LLUUID::null);
+    LLInventoryObject::object_list_t staged_inventory;
+    LLPointer<LLViewerInventoryItem> staged_item;
+    // Stopping once the staged copy is in the prim left it there (a script not running, under its staging
     // name): while the prim is still known it is removed, else the error names it
     auto abandon_staged = [&]()
     {
@@ -972,8 +1170,89 @@ void FSRegionLuaScripts::substitutionCoro()
             error += " A copy named \"" + staged_item->getName() + "\" may be left in the object.";
         }
     };
+    for (S32 attempt = 0; attempt < 10 && !staged_item; ++attempt)
+    {
+        // saveScript() adds an optimistic local item using the agent
+        // inventory UUID. Force a server refresh so we see the actual
+        // task item UUID assigned by the simulator.
+        object->dirtyInventory();
+        staged_inventory.clear();
+        if (fetchInventory(object, pump, staged_inventory))
+        {
+        }
+        if (!staged_item)
+        {
             llcoro::suspendUntilTimeout(0.25f);
         }
+        if (gone())
+        {
+            abandon_staged();
+            return false;
+        }
+    }
+
+    LLUUID staged_asset_id;
+    S32 staged_fetch_status = LL_ERR_NOERR;
+    const bool staged_asset_fetched = staged_item &&
+        fetchScriptAsset(object, staged_item, pump, staged_asset_id, staged_fetch_status);
+    if (staged_asset_fetched)
+    {
+        staged_item->setAssetUUID(staged_asset_id);
+    }
+
+    LLSD compile_result;
+    bool compiled = staged_asset_fetched && compileScript(object, staged_item, target, experience, pump, compile_result);
+    if (staged_asset_fetched && !compiled && !fallback_target.empty() && !gone())
+    {
+        compiled = compileScript(object, staged_item, fallback_target, experience, pump, compile_result);
+    }
+    if (gone())
+    {
+        abandon_staged();
+        return false;
+    }
+
+    if (compiled)
+    {
+        if (can_rename_task_inventory)
+        {
+            object->removeInventory(old_script->getUUID());
+            LLPointer<LLViewerInventoryItem> renamed_item = new LLViewerInventoryItem(staged_item.get());
+            renamed_item->setAssetUUID(compile_result["new_asset"].asUUID());
+            renamed_item->rename(original_name);
+            object->updateInventory(renamed_item, TASK_INVENTORY_ITEM_KEY, false);
+        }
+        if (running)
+        {
+            setScriptRunning(object, staged_item->getUUID(), true);
+        }
+        return true;
+    }
+
+    if (staged_item)
+    {
+        object->removeInventory(staged_item->getUUID());
+    }
+    if (!staged_item)
+    {
+        error = "The staged task item could not be identified.";
+    }
+    else if (!staged_asset_fetched)
+    {
+        error = llformat("The staged source could not be downloaded (asset status %d).", staged_fetch_status);
+    }
+    else if (!fallback_target.empty())
+    {
+        error = "LSL-Luau and Lua compilation both failed.";
+    }
+    else
+    {
+        const LLSD& errors = compile_result["errors"];
+        error = errors.isArray() && errors.size() > 0 ? errors[0].asString() : std::string("It does not compile.");
+    }
+    return false;
+}
+
 void FSRegionLuaScripts::finishOperation()
 {
     mScanning = false;

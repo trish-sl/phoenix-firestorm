@@ -112,6 +112,7 @@ private:
     LLButton* mRefreshOccurrencesButton{ nullptr };
 
     FSRegionObjectScanner mScanner;
+    std::map<LLUUID, ObjectInfo>& mObjects{ mScanner.objects() };
     std::map<LLUUID, boost::signals2::connection> mNameCacheConnections;
     std::map<LLUUID, uuid_vec_t> mCreatorObjectIDs;
     std::map<LLUUID, uuid_vec_t> mOwnerObjectIDs;

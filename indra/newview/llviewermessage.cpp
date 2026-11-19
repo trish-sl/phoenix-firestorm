@@ -79,6 +79,7 @@
 // <FS:Ansariel> [FS communication UI]
 //#include "llfloaterimnearbychat.h"
 #include "fsfloaternearbychat.h"
+#include "fsregionobjectscanner.h" // <FS:Trish/>
 #include "fsobjectnames.h" // <FS:Trish/>
 #include "fsregionluascripts.h"
 // </FS:Trish>
@@ -4946,6 +4947,8 @@ void process_object_properties(LLMessageSystem *msg, void**user_data)
     // <FS:Trish>
     FSRegionLuaScripts::instance().processObjectProperties(msg);
     // </FS:Trish>
+    FSRegionObjectScanner::dispatchObjectProperties(msg); // <FS:Trish/> Mass Object Edit, Script Repositories
+
 
     AnimationExplorer* explorer = LLFloaterReg::findTypedInstance<AnimationExplorer>("animation_explorer");
     if (explorer)

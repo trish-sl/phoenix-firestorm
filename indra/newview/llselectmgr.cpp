@@ -111,6 +111,8 @@
 #include "llworld.h"
 // </FS:CR> Aurora Sim
 #include "fsareasearch.h"
+#include "fsregionobjectscanner.h" // <FS:Trish/>
+// <FS:Trish> Mass Object Edit
 #include "fsregionluascripts.h"
 // </FS:Trish>
 #include "llglheaders.h"
@@ -6296,6 +6298,8 @@ void LLSelectMgr::processObjectProperties(LLMessageSystem* msg, void** user_data
             //if (!area_search_floater || !area_search_floater->isActive()) // Don't spam the log when areasearch is active.
             if ((!area_search_floater || !area_search_floater->isActive()) &&
                 !FSRegionLuaScripts::instance().isScanning() &&
+                !FSRegionObjectScanner::anyScanning()) // Don't spam the log for background property scans.
+            // </FS:Trish>
             {
             // </FS:Techwolf Lupindo>
             LL_WARNS() << "Couldn't find object " << id << " selected." << LL_ENDL;

@@ -139,6 +139,7 @@ namespace
     }
 
     // Each request waits on its own mail drop: a reply that comes after its wait timed out must not
+    // wake a later wait (a mail drop keeps events nobody took).
     std::string ownPumpName(const char* prefix)
     {
         return std::string(prefix) + LLUUID::generateNewID().asString();
@@ -405,8 +406,19 @@ bool FSMassObjectEdit::postBuild()
     mTargetList->sortByColumn("name", true);
     mOccurrenceList->sortByColumn("name", true);
     mProgressBar->setValue(0.0);
+
+    // The region scan reports back through these
+    mScanner.onReady = [this]() { refreshObjects(); };
+    mScanner.onObjectReceived = [this](const LLUUID& id)
+    {
         mTargetRebuildIDs.push_back(id);
         gIdleCallbacks.addFunction(onIdle, this);
+    };
+    mScanner.onScanFinished = [this]() { finishObjectScan(); };
+    mScanner.onStatus = [this](const std::string& status) { setStatus(status); };
+    mScanner.onStateChanged = [this]() { updateButtons(); };
+    mScanner.isReconcilePaused = [this]() { return mBusy; }; // no late-object pass while prims change
+
     updateButtons();
     return LLFloater::postBuild();
 }
@@ -430,11 +442,13 @@ void FSMassObjectEdit::draw()
 void FSMassObjectEdit::onOpen(const LLSD&)
 {
     // 360 interest list, waiting for it and region changes: FSRegionObjectScanner
+    mScanner.open();
     updateButtons();
 }
 
 void FSMassObjectEdit::onClose(bool app_quitting)
 {
+    mScanner.close(app_quitting);
     LLFloater::onClose(app_quitting);
 }
 
@@ -452,6 +466,7 @@ void FSMassObjectEdit::updateButtons()
     const bool targets = !operation_targets.empty();
     const bool source = mSourceList && !mSourceList->getAllSelected().empty();
     const bool contents = mTargetContentsList && !mTargetContentsList->getAllSelected().empty();
+    const bool ready = !mBusy && !mScanner.isScanning() && !mScanner.isWaiting() && !mTargetRebuildPending &&
         !mTargetFilterRefreshPending && !mContentFilterRefreshPending &&
         !mTargetContentsRebuildPending && !mOccurrenceRebuildPending;
     getChild<LLButton>("refresh_btn")->setEnabled(ready);
@@ -480,6 +495,7 @@ void FSMassObjectEdit::updateButtons()
 
 void FSMassObjectEdit::refreshObjects()
 {
+    if (mBusy || mScanner.isScanning() || mScanner.isWaiting() || mTargetRebuildPending)
     {
         return;
     }
@@ -531,6 +547,7 @@ void FSMassObjectEdit::refreshObjects()
 
     // FSRegionObjectScanner sends the property requests and calls finishObjectScan()
     gIdleCallbacks.addFunction(onIdle, this);
+    mScanner.refresh();
     updateButtons();
 }
 
@@ -571,6 +588,7 @@ void FSMassObjectEdit::onIdle(void* userdata)
         self->mCreatorRefreshPending = false;
         self->rebuildTargetList();
     }
+    if (!self->mScanner.isScanning() && !self->mCreatorRefreshPending &&
         !self->mTargetFilterRefreshPending && !self->mContentFilterRefreshPending &&
         !self->mTargetRebuildPending && !self->mTargetContentsRebuildPending &&
         !self->mOccurrenceRebuildPending)
@@ -780,8 +798,10 @@ void FSMassObjectEdit::processTargetListRebuild()
         return;
     }
 
+    if (mScanner.isScanning())
     {
         setStatus(llformat("Discovering target prims: %d/%d replies, %d editable shown...",
+            static_cast<S32>(mObjects.size()) - mScanner.getPendingProperties(),
             static_cast<S32>(mObjects.size()), mTargetRebuildEditableCount));
         return;
     }
@@ -950,6 +970,7 @@ void FSMassObjectEdit::fetchSourceInventoryCoro(LLUUID source_id, U32 generation
 void FSMassObjectEdit::scanTargetContents()
 {
     const uuid_vec_t targets = getSelectedTargets();
+    if (mBusy || mScanner.isScanning() || mTargetRebuildPending || targets.empty())
     {
         return;
     }
@@ -1014,6 +1035,9 @@ void FSMassObjectEdit::scanTargetContentsCoro(uuid_vec_t targets, bool refresh_e
     // Worker pool and retries: FSRegionObjectScanner::fetchContents. Its callbacks use this window, which
     // closing destroys: the scan stops with it (cancelled is checked before every callback)
     LLHandle<LLFloater> handle = getHandle();
+    const FSRegionObjectScanner::ContentsResult result = FSRegionObjectScanner::fetchContents(targets,
+        refresh_existing,
+        [this, refresh_existing](const LLUUID& id, const LLInventoryObject::object_list_t& inventory)
         {
             if (refresh_existing)
             {
@@ -1037,17 +1061,28 @@ void FSMassObjectEdit::scanTargetContentsCoro(uuid_vec_t targets, bool refresh_e
                     content.count = static_cast<S32>(content.targets.size());
                 }
             }
+        },
+        [this](S32 processed, S32 total, S32 failed)
         {
+            mTargetScanProcessed = processed;
+            mTargetScanFailed = failed;
+            mTargetScanSucceeded = processed - failed;
             updateTargetScanProgress();
+        },
+        [this](S32 count, S32 attempt, S32 max_attempts)
         {
             refreshTargetContentsList();
             setStatus(llformat("Retrying %d unavailable target inventories (attempt %d/%d)...",
+                count, attempt, max_attempts));
         },
         [handle]() { return handle.isDead(); });
     if (handle.isDead())
     {
         return;
     }
+    mTargetScanFailed = result.failed;
+    mTargetScanSucceeded = result.succeeded;
+    const S32 retries_used = result.retries_used;
 
     refreshTargetContentsList();
     mProgressBar->setValue(100.0);
@@ -1330,6 +1365,7 @@ void FSMassObjectEdit::updateTargetScanProgress()
 
 void FSMassObjectEdit::selectAllTargets()
 {
+    if (mScanner.isScanning() || mTargetRebuildPending)
     {
         return;
     }
@@ -1342,6 +1378,7 @@ void FSMassObjectEdit::selectAllTargets()
 
 void FSMassObjectEdit::clearTargetSelection()
 {
+    if (mScanner.isScanning() || mTargetRebuildPending)
     {
         return;
     }
