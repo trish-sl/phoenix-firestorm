@@ -255,8 +255,19 @@ void add_specular_aa(LLGLSLShader* shader)
 }
 
 // Terrain anti-tiling (FSRenderTerrainAntiTiling): 0 off, 1 macro variation, 2 hex tiling
+static S32 fs_terrain_anti_tiling_mode()
+{
+    static LLCachedControl<S32> mode(gSavedSettings, "FSRenderTerrainAntiTiling", 0);
+    return llclamp((S32)mode, 0, 2);
+}
+
+// Every program that links a terrain fragment shader (legacy, PBR, and the paint map bake, which links
+// pbrterrainUtilF.glsl) gets the functions it calls while the global define is set
 void add_terrain_anti_tiling(LLGLSLShader* shader)
 {
+    if (LLGLSLShader::sGlobalDefines.count("FS_TERRAIN_ANTI_TILING"))
+    {
+        shader->mShaderFiles.push_back(make_pair("deferred/fsTerrainAntiTilingF.glsl", GL_FRAGMENT_SHADER));
     }
 }
 
@@ -1608,6 +1619,17 @@ void LLViewerShaderMgr::uploadValueUniforms(LLGLSLShader& shader)
     }
 
     fs_upload_height_fog_uniforms(shader);
+
+    // FSRenderTerrainAntiTiling: strength, hex tiling distance, cell rotation
+    if (LLGLSLShader::sGlobalDefines.count("FS_TERRAIN_ANTI_TILING"))
+    {
+        static LLCachedControl<F32> strength(gSavedSettings, "FSRenderTerrainAntiTilingStrength", 0.75f);
+        static LLCachedControl<F32> distance(gSavedSettings, "FSRenderTerrainAntiTilingHexDistance", 48.f);
+        static LLCachedControl<bool> no_rotation(gSavedSettings, "FSRenderTerrainAntiTilingNoRotation", false);
+        static LLStaticHashedString sAntiTiling("fs_terrain_anti_tiling");
+        shader.uniform4f(sAntiTiling, llclamp((F32)strength, 0.f, 1.f), llclamp((F32)distance, 4.f, 512.f), no_rotation ? 0.f : 1.f, 0.f);
+    }
+}
 
 // The shadow, GPU-driven and other programs outside mShaderList only take the value
 // uniforms when something marks them dirty. Marks every program, so each one runs

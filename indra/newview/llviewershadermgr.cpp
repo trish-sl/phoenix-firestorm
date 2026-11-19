@@ -1784,6 +1784,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
 
             add_common_permutations(shader);
             add_specular_aa(shader); // <FS:Trish/>
+            add_terrain_anti_tiling(shader); // <FS:Trish/>
 
             success = success && shader->createShader();
             llassert(success);
@@ -2634,6 +2635,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         gDeferredTerrainProgram.mShaderFiles.push_back(make_pair("deferred/terrainF.glsl", GL_FRAGMENT_SHADER));
 
         add_common_permutations(&gDeferredTerrainProgram);
+        add_terrain_anti_tiling(&gDeferredTerrainProgram); // <FS:Trish/>
 
         gDeferredTerrainProgram.mShaderLevel = mShaderLevel[SHADER_DEFERRED];
         success = gDeferredTerrainProgram.createShader();
@@ -3728,18 +3730,18 @@ bool LLViewerShaderMgr::loadShadersInterface()
         success = gCopyProgram.createShader();
     }
 
-    if (success)
-    {
-        gCopyDepthProgram.mName = "Copy Depth Shader";
-        gCopyDepthProgram.mShaderFiles.clear();
-        gCopyDepthProgram.mShaderFiles.push_back(make_pair("interface/copyV.glsl", GL_VERTEX_SHADER));
-        gCopyDepthProgram.mShaderFiles.push_back(make_pair("interface/copyF.glsl", GL_FRAGMENT_SHADER));
-        gCopyDepthProgram.clearPermutations();
-        gCopyDepthProgram.addPermutation("COPY_DEPTH", "1");
-        gCopyDepthProgram.mShaderLevel = mShaderLevel[SHADER_INTERFACE];
-        success = gCopyDepthProgram.createShader();
-    }
-
+    // if (success)
+    // {
+    //     gCopyDepthProgram.mName = "Copy Depth Shader";
+    //     gCopyDepthProgram.mShaderFiles.clear();
+    //     gCopyDepthProgram.mShaderFiles.push_back(make_pair("interface/copyV.glsl", GL_VERTEX_SHADER));
+    //     gCopyDepthProgram.mShaderFiles.push_back(make_pair("interface/copyF.glsl", GL_FRAGMENT_SHADER));
+    //     gCopyDepthProgram.clearPermutations();
+    //     gCopyDepthProgram.addPermutation("COPY_DEPTH", "1");
+    //     gCopyDepthProgram.mShaderLevel = mShaderLevel[SHADER_INTERFACE];
+    //     success = gCopyDepthProgram.createShader();
+    // }
+    // </FS:Trish>
     if (success)
     {
         gDrawColorProgram.mName = "Draw Color Shader";
@@ -3768,6 +3770,7 @@ bool LLViewerShaderMgr::loadShadersInterface()
             shader->mShaderLevel = mShaderLevel[SHADER_INTERFACE];
             const U32 value_range = (1 << bit_depth) - 1;
             shader->addPermutation("TERRAIN_PAINT_PRECISION", llformat("%d", value_range));
+            add_terrain_anti_tiling(shader); // <FS:Trish/>
             success = success && shader->createShader();
             //llassert(success);
             if (!success)
