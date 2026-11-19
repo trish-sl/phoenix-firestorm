@@ -110,6 +110,8 @@ float sampleDirectionalShadow(vec3 pos, vec3 norm, vec2 pos_screen);
 float getAmbientClamp();
 float blinnPhongLobe(float nh, float glossiness);
 void applyGlossEnv(inout vec3 color, vec3 glossenv, vec4 spec, vec3 pos, vec3 norm);
+void fsSampleReflectionProbesLegacyCheap(inout vec3 ambenv, inout vec3 glossenv, inout vec3 legacyenv,
+        vec3 pos, vec3 norm, float glossiness, float envIntensity, vec3 amblit); // reflectionProbeF.glsl
 
 void mirrorClip(vec3 pos);
 
@@ -224,6 +226,8 @@ vec4 fsSoftParticleApply(vec4 color, float fade);
 uniform int fs_particle;
 float fsSampleDirectionalShadowCheap(vec3 pos, vec3 norm); // shadowUtil.glsl
 vec3 fsSampleProbeAmbientCheap(vec3 pos, vec3 norm, vec3 amblit); // reflectionProbeF.glsl
+float fsProbeIndoor(vec3 pos, vec3 norm); // reflectionProbeF.glsl
+vec3 fsSampleProbeAmbientRoom(vec3 pos, vec3 norm, vec3 amblit); // reflectionProbeF.glsl
 // </FS:Trish>
 // <FS:Trish> FSRenderAlphaFroxelLighting: the cheap tier's sun shadow and local lights from the froxel grid
 #if defined(FS_VOLUMETRIC_FOG) && defined(FS_HEIGHT_FOG)
@@ -383,12 +387,24 @@ void main()
     vec3 irradiance = amblit;
     vec3 glossenv = vec3(0.0);
     vec3 legacyenv = vec3(0.0);
-    sampleReflectionProbesLegacy(irradiance, glossenv, legacyenv, frag, pos.xyz, norm.xyz, 0.0, 0.0, true, amblit_linear);
     // <FS:Trish> Cheap particles: the sky probe's ambient alone, without the walk over the probes
     //sampleReflectionProbesLegacy(irradiance, glossenv, legacyenv, frag, pos.xyz, norm.xyz, 0.0, 0.0, true, amblit_linear);
     if (fs_cheap)
     {
         irradiance = fsSampleProbeAmbientCheap(pos.xyz, norm.xyz, amblit_linear);
+        // Indoors the room's own light (FSRenderProbeInteriorMask), from the grid where it has it
+        float fs_indoor = classic_mode == 0 ? fsProbeIndoor(pos.xyz, norm.xyz) : 0.0;
+        if (fs_indoor > 0.0)
+        {
+            vec3 fs_room;
+#ifdef FS_ALPHA_AMBIENT_GRID
+            if (!fsAlphaAmbient(pos.xyz, norm.xyz, amblit_linear, fs_room))
+#endif
+            {
+                fs_room = fsSampleProbeAmbientRoom(pos.xyz, norm.xyz, amblit_linear);
+            }
+            irradiance = mix(irradiance, fs_room, fs_indoor);
+        }
     }
     else
     {

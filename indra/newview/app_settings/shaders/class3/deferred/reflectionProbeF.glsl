@@ -865,9 +865,87 @@ vec3 fsSampleProbeAmbientCheap(vec3 pos, vec3 norm, vec3 amblit)
     float dw = 0.0;
     return tapIrradianceMap(pos, norm, w, dw, refSphere[0].xyz, 0, amblit);
 }
+
+// FSRenderProbeInteriorMask for the cheap lighting: 0 in the open to 1 indoors, where the room's own light replaces the
+// sky probe's. Lit by the sky probe alone there, hair and smoke glowed beside a body in the room's dimmer light.
+// Sets fs_interior_k for the walks below. One fetch in the open.
+float fsProbeIndoor(vec3 pos, vec3 norm)
+{
+    fs_interior_k = refmapCount > 0 ? clamp(fsProbeInteriorMask(pos, norm) * fs_probe_interior.x, 0.0, 1.0) : 0.0;
+    return min(fs_interior_k * 4.0, 1.0);
+}
+
+vec3 sampleProbes(vec3 pos, vec3 dir, float lod);
+vec3 sampleProbeAmbient(vec3 pos, vec3 dir, vec3 amblit);
+
+// The room's ambient light, as the full path walks the probes for it. After fsProbeIndoor.
+vec3 fsSampleProbeAmbientRoom(vec3 pos, vec3 norm, vec3 amblit)
+{
+    preProbeSample(pos);
+    return sampleProbeAmbient(pos, norm, amblit);
+}
+
+// Cheap avatar alpha (FSRenderCheapAvatarAlpha, pbralphaF.glsl and materialF.glsl): as above, and the
+// reflection from the sky probe alone too, without the walk over the local probes, the screen-space
+// reflection and the mirror probe. Same lobe directions and mips as the full paths.
+vec3 fsTapSkyProbeCheap(vec3 pos, vec3 dir, float lod)
+{
+    if (refmapCount < 1)
+    {
+        return vec3(0.0);
+    }
+    float w = 0.0;
+    float dw = 0.0;
+    return tapRefMap(pos, dir, w, dw, lod, refSphere[0].xyz, 0);
+}
+
+// for sampleReflectionProbes (PBR)
+void fsSampleReflectionProbesCheap(inout vec3 ambenv, inout vec3 glossenv, vec3 pos, vec3 norm, float glossiness, vec3 amblit)
+{
     float perceptualRoughness = 1.0 - glossiness;
+    vec3 refnormpersp = getSpecularDominantDir(norm.xyz, normalize(reflect(pos.xyz, norm.xyz)), perceptualRoughness);
+    ambenv = fsSampleProbeAmbientCheap(pos, norm, amblit);
+    glossenv = fsTapSkyProbeCheap(pos, refnormpersp, perceptualRoughness * max_probe_lod);
+    float indoor = fsProbeIndoor(pos, norm);
+    if (indoor > 0.0)
+    {
+        vec3 room = fsSampleProbeAmbientRoom(pos, norm, amblit);
+        ambenv = classic_mode == 0 ? mix(ambenv, room, indoor) : ambenv;
+        glossenv = mix(glossenv, sampleProbes(pos, refnormpersp, perceptualRoughness * max_probe_lod), indoor);
+    }
+}
+
+// for sampleReflectionProbesLegacy
+void fsSampleReflectionProbesLegacyCheap(inout vec3 ambenv, inout vec3 glossenv, inout vec3 legacyenv,
+        vec3 pos, vec3 norm, float glossiness, float envIntensity, vec3 amblit)
+{
+    vec3 refnormpersp = reflect(pos.xyz, norm.xyz);
+    ambenv = fsSampleProbeAmbientCheap(pos, norm, amblit);
+    float indoor = fsProbeIndoor(pos, norm);
+    if (indoor > 0.0)
+    {
+        vec3 room = fsSampleProbeAmbientRoom(pos, norm, amblit);
+        ambenv = classic_mode == 0 ? mix(ambenv, room, indoor) : ambenv;
+    }
+    if (glossiness > 0.0)
+    {
         float perceptualRoughness = 1.0 - glossiness;
         vec3 dominantDir = getSpecularDominantDir(norm.xyz, normalize(refnormpersp), perceptualRoughness);
+        glossenv = fsTapSkyProbeCheap(pos, dominantDir, perceptualRoughness * max_probe_lod);
+        if (indoor > 0.0)
+        {
+            glossenv = mix(glossenv, sampleProbes(pos, dominantDir, perceptualRoughness * max_probe_lod), indoor);
+        }
+    }
+    if (envIntensity > 0.0)
+    {
+        legacyenv = fsTapSkyProbeCheap(pos, normalize(refnormpersp), 0.0);
+        if (indoor > 0.0)
+        {
+            legacyenv = mix(legacyenv, sampleProbes(pos, normalize(refnormpersp), 0.0), indoor);
+        }
+    }
+}
 // </FS:Trish>
 
 vec3 sampleProbes(vec3 pos, vec3 dir, float lod)

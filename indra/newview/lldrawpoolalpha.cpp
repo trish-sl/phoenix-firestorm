@@ -715,10 +715,22 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
     // </FS:Trish>
 
     const auto [fs_no_discard, fs_accumulated_only, fs_gdd, fs_gdd_glow] = fsGDDAlphaPassFlags(depth_only, rigged, wboit_phase, fs_lrp_only, MINIMUM_ALPHA); // <FS:Trish/> the GPU-driven alpha pass, FSRenderAlphaRiggedNoDiscard (fsdrawpoolalpha.cpp)
+
+    // <FS:Trish> FSRenderCheapAvatarAlpha (fsavataralpha.cpp): whether this pass may light the alpha of distant
+    // avatars cheaply. A GPU-driven run is drawn with one bind of its program, so its draws share one lighting:
+    // the run's flags go on the program as it binds, and a draw of another lighting starts a new run. With GPU
+    // timings on, a rigged pass is the zone "alpha avatars" whole.
+    const bool fs_avatar_pass = FSAvatarAlpha::beginPass();
+    S32 fs_gdd_run_flags = 0;
     // The GPU-driven alpha pass in a hybrid OIT hair pass: a run holds split draws only, which the loop draws with the
     // pass's fs_hair_pass; their program (one of the copies, which setHairUniforms leaves at HAIR_OFF) takes it here
     const bool fs_gdd_hair = fs_gdd && mHairPass != HAIR_OFF;
     const fs_gdd_alpha_bind_t fs_gdd_bind = !fs_avatar_pass && !fs_gdd_hair ? fs_gdd_alpha_bind_t(fs_bind_program) :
+        fs_gdd_alpha_bind_t([&](LLGLSLShader& shader)
+        {
+            fs_bind_program(shader);
+            if (LLGLSLShader::sCurBoundShaderPtr == &shader)
+            {
                 if (fs_avatar_pass)
                 {
                     FSParticleRender::apply(shader, fs_gdd_run_flags);
@@ -728,6 +740,13 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                     static LLStaticHashedString fs_hair_pass("fs_hair_pass");
                     shader.uniform1i(fs_hair_pass, (S32)mHairPass);
                 }
+            }
+        });
+    std::optional<LLFSGPUZone::Scope> fs_rigged_zone;
+    if (rigged && LLFSGPUZone::sActive.load(std::memory_order_relaxed))
+    {
+        fs_rigged_zone.emplace("alpha avatars");
+    }
     // </FS:Trish>
 
     // <FS:Trish> Soft particles: whether this pass can fade them (main view, no rigged or depth only pass)
@@ -827,7 +846,10 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
             std::optional<LLFSGPUZone::Scope> fs_particle_zone;
             const bool fs_particle_group = fs_begin_particle_group(group, depth_only, fs_particle_zone);
             const LLVOAvatar* fs_group_avatar = nullptr;
+            std::optional<LLFSGPUZone::Scope> fs_attachment_zone;
             const bool fs_attachment_group = fs_begin_attachment_group(group, rigged, fs_avatar_pass, fs_group_avatar, fs_attachment_zone);
+            // </FS:Trish>
+
             bool disable_cull = is_particle_or_hud_particle;
             LLGLDisable cull(disable_cull ? GL_CULL_FACE : 0);
 
@@ -917,10 +939,19 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                         double_sided_cull.reset();
                         initialized_lighting = true;
                         light_enabled = !params.mFullbright;
+                        // FSRenderCheapAvatarAlpha: the pending run is drawn first when this draw is lit otherwise
+                        {
+                            const LLVOAvatar* fs_avatar = params.mAvatar.notNull() ? params.mAvatar.get() : fs_group_avatar;
+                            if (fs_avatar_flags != fs_gdd_run_flags)
+                            {
+                                fsGDDAlphaFlush(fs_gdd_bind);
+                                fs_gdd_run_flags = fs_avatar_flags;
+                            }
                             if (!depth_only) // as the stock draw below notes it
                             {
                                 FSAvatarAlpha::noteDraw(fs_avatar, fs_avatar_flags);
                             }
+                        }
                         fsGDDAlphaQueue(fs_command, fs_gdd_bind);
                         if (fs_gdd_glow && getType() != LLDrawPool::POOL_ALPHA_PRE_WATER &&
                             params.mVertexBuffer->hasDataType(LLVertexBuffer::TYPE_EMISSIVE) && needs_glow(params))
@@ -1097,12 +1128,19 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
 
                     // <FS:Trish> Particle draws: the early-out only where a discarded fragment changes
                     // nothing, source alpha blending in a colour pass that writes no depth
+                    // FSRenderCheapAvatarAlpha: the draws of avatars carry their avatar's flags, every other
                     {
+                        const LLVOAvatar* fs_avatar = params.mAvatar.notNull() ? params.mAvatar.get() : fs_group_avatar;
                         const S32 fs_particle_flags = fs_particle_group ?
+                            FSParticleRender::flags(params.mBlendFuncSrc == LLRender::BF_SOURCE_ALPHA && !depth_only && !mFSWriteDepth) : fs_avatar_flags;
                         FSParticleRender::apply(*current_shader, fs_particle_flags);
                         if (fs_particle_group)
                         {
                             FSParticleRender::noteDraw(fs_particle_flags, params.mCount);
+                        }
+                        else if (!depth_only)
+                        {
+                            FSAvatarAlpha::noteDraw(fs_avatar, fs_avatar_flags);
                         }
                     }
                     // </FS:Trish>
@@ -1236,6 +1274,7 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
     }
 
     fs_end_alpha_pass(fs_gdd); // <FS:Trish/> the GPU-driven alpha pass, FSRenderCheapAvatarAlpha
+
     // <FS:Trish> The pass ends with the program the stock loop would leave bound
     if (fs_glow_return)
     {

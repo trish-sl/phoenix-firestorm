@@ -181,6 +181,14 @@ vec3 pbrCalcPointLightOrSpotLight(vec3 diffuseColor, vec3 specularColor,
 vec3 fsPbrMultiscatterComp(vec3 specularColor, float perceptualRoughness, vec3 n, vec3 v);
 // </FS:Trish>
 
+// <FS:Trish> Cheap avatar alpha (fsavataralpha.cpp, FSRenderCheapAvatarAlpha): the per draw flag of the
+// legacy alpha program (class2 alphaF.glsl, named for its first use there, particles), 0 for every other
+// draw. Bit 2: cheap lighting, as alphaF takes it: one sun shadow tap, the sky probe alone and the four
+// nearest local lights; fog as before. Uniform per draw: the branches are coherent.
+uniform int fs_particle;
+float fsSampleDirectionalShadowCheap(vec3 pos, vec3 norm); // shadowUtil.glsl
+void fsSampleReflectionProbesCheap(inout vec3 ambenv, inout vec3 glossenv, vec3 pos, vec3 norm, float glossiness, vec3 amblit); // reflectionProbeF.glsl
+// </FS:Trish>
 // <FS:Trish> FSRenderAlphaFroxelLighting: the cheap tier's sun shadow and local lights from the froxel grid
 #if defined(FS_VOLUMETRIC_FOG) && defined(FS_HEIGHT_FOG)
 bool fsFroxelSurfaceLight(vec3 pos, out vec4 light); // fsHeightFogF.glsl
@@ -316,6 +324,13 @@ void main()
 #endif
 // </FS:Trish>
 
+    bool fs_cheap = (fs_particle & 2) != 0; // <FS:Trish/> cheap avatar alpha
+    // <FS:Trish> FSPerfAlphaVBOITCheapHidden
+#ifdef FS_VBOIT
+    // FSPerfAlphaVBOITCheapHidden: a layer the ones in front of it nearly hide takes the cheap tier's lighting,
+    // as it shows too faintly for its shadows to matter; the accumulation weight below reuses this read
+    float fs_vboit_t = 1.0;
+    if (fs_wboit == 3)
     {
         fs_vboit_t = fsVBOITTransmittance();
         fs_cheap = fs_cheap || fs_vboit_t < fsVBOITCheapBelow();
@@ -358,6 +373,8 @@ void main()
     }
     else if (dot(norm.xyz, light_dir) > 0.0)
     {
+        //scol = sampleDirectionalShadow(pos.xyz, norm.xyz, frag);
+        scol = fs_cheap ? fsSampleDirectionalShadowCheap(pos.xyz, norm.xyz) : sampleDirectionalShadow(pos.xyz, norm.xyz, frag); // cheap avatar alpha: one tap
     }
     // </FS:Trish>
 #endif
@@ -366,11 +383,21 @@ void main()
     float gloss      = 1.0 - perceptualRoughness;
     vec3  irradiance = amblit;
     vec3  radiance  = vec3(0);
-    sampleReflectionProbes(irradiance, radiance, vary_position.xy*0.5+0.5, pos.xyz, norm.xyz, gloss, true, amblit);
     // frag, not a rescaled vary_position: the tc argument is a screen UV. It reaches
     // tapScreenSpaceReflection, where it drives the screen-edge vignette and the per-pixel
     // ray jitter, and vary_position is an eye-space metre offset -- outside [0,1] for all but
     // a sliver of the frame, so the vignette never fades and the jitter stops decorrelating.
+    // <FS:Trish> Cheap avatar alpha: the sky probe alone, no walk over the probes, no screen-space reflection
+    //sampleReflectionProbes(irradiance, radiance, frag, pos.xyz, norm.xyz, gloss, true, amblit);
+    if (fs_cheap)
+    {
+        fsSampleReflectionProbesCheap(irradiance, radiance, pos.xyz, norm.xyz, gloss, amblit);
+    }
+    else
+    {
+        sampleReflectionProbes(irradiance, radiance, frag, pos.xyz, norm.xyz, gloss, true, amblit);
+    }
+    // </FS:Trish>
 
     // A normal map can aim the reflection below the surface it sits on, where the probe happily
     // returns radiance arriving through the geometry. vary_normal is the untouched interpolated
@@ -414,9 +441,15 @@ void main()
     LIGHT_LOOP(4)
     }
     // </FS:Trish>
+    // <FS:Trish> Cheap avatar alpha: the four lights nearest the camera (the list is sorted by distance)
+    if (!fs_cheap)
+    {
+    // </FS:Trish>
     LIGHT_LOOP(5)
     LIGHT_LOOP(6)
     LIGHT_LOOP(7)
+    } // <FS:Trish/>
+
 
     color.rgb += light.rgb;
 

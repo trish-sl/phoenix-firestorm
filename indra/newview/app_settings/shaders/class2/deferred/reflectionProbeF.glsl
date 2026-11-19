@@ -62,6 +62,17 @@ vec3 fsSampleProbeAmbientCheap(vec3 pos, vec3 norm, vec3 amblit)
 {
     return mix(amblit, vec3(reflection_probe_ambiance * 0.25), reflection_probe_ambiance);
 }
+
+// class 3 takes the room's light indoors (FSRenderProbeInteriorMask); there are no probes here
+float fsProbeIndoor(vec3 pos, vec3 norm)
+{
+    return 0.0;
+}
+
+vec3 fsSampleProbeAmbientRoom(vec3 pos, vec3 norm, vec3 amblit)
+{
+    return fsSampleProbeAmbientCheap(pos, norm, amblit);
+}
 // </FS:Trish>
 
 void sampleReflectionProbesLegacy(inout vec3 ambenv, inout vec3 glossenv, inout vec3 legacyenv,
@@ -76,6 +87,20 @@ void sampleReflectionProbesLegacy(inout vec3 ambenv, inout vec3 glossenv, inout 
 
     glossenv = legacyenv;
 }
+
+// <FS:Trish> Cheap avatar alpha (FSRenderCheapAvatarAlpha, pbralphaF.glsl and materialF.glsl): without
+// reflection probes the full paths are one environment map tap already, so they are taken as they are
+void fsSampleReflectionProbesCheap(inout vec3 ambenv, inout vec3 glossenv, vec3 pos, vec3 norm, float glossiness, vec3 amblit)
+{
+    sampleReflectionProbes(ambenv, glossenv, vec2(0.0), pos, norm, glossiness, true, amblit);
+}
+
+void fsSampleReflectionProbesLegacyCheap(inout vec3 ambenv, inout vec3 glossenv, inout vec3 legacyenv,
+        vec3 pos, vec3 norm, float glossiness, float envIntensity, vec3 amblit)
+{
+    sampleReflectionProbesLegacy(ambenv, glossenv, legacyenv, vec2(0.0), pos, norm, glossiness, envIntensity, true, amblit);
+}
+// </FS:Trish>
 
 void applyGlossEnv(inout vec3 color, vec3 glossenv, vec4 spec, vec3 pos, vec3 norm)
 {

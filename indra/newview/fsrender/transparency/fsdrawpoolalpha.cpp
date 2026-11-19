@@ -707,6 +707,11 @@ void fs_end_alpha_pass(bool fs_gdd)
     }
 
     // FSRenderCheapAvatarAlpha: no program keeps an avatar's flag past this pass (the rigged and
+    // PBR programs draw elsewhere too, the GLTF scene for one)
+    if (FSAvatarAlpha::endPass())
+    {
+        FSParticleRender::resetAll();
+    }
 }
 
 // renderPostDeferred, after the water clip test
