@@ -210,6 +210,13 @@ vec3 calcLegacyPointLightDiffuse(vec3 diffuse,
                     vec3 lp, vec3 ld, vec3 lightColor,
                     float lightSize, float falloff, float is_pointlight);
 
+// <FS:Trish> Soft particles (FSRenderSoftParticles)
+#ifdef FS_SOFT_PARTICLES
+float fsSoftParticleFade(vec3 pos); // fsSoftParticlesF.glsl
+vec4 fsSoftParticleApply(vec4 color, float fade);
+#endif
+// </FS:Trish>
+
 // <FS:Trish> FSRenderAlphaFroxelLighting: the cheap tier's sun shadow and local lights from the froxel grid
 #if defined(FS_VOLUMETRIC_FOG) && defined(FS_HEIGHT_FOG)
 bool fsFroxelSurfaceLight(vec3 pos, out vec4 light); // fsHeightFogF.glsl
@@ -310,6 +317,9 @@ void main()
 #endif
 // </FS:Trish>
 
+#ifdef FS_SOFT_PARTICLES
+    final_alpha *= fsSoftParticleFade(vary_position);
+#ifdef FS_SOFT_PARTICLES
     // <FS:Trish> FSRenderAlphaFroxelLighting: the cheap tier within the froxel grid's range takes the sun's
     // visibility (a) and the local lights' irradiance (rgb) from it
     vec4 fs_froxel = vec4(0.0, 0.0, 0.0, 1.0);
@@ -427,6 +437,15 @@ void main()
 #endif
 
     color.rgb *= final_scale;
+    // <FS:Trish> max() lets a NaN through on AMD (and keeps an infinity), and under WBOIT one such
+    // fragment poisons the pixel's sums. Every finite value is kept as it was.
+    //frag_color = max(color, vec4(0));
+    frag_color = max(vec4(fsScrubNaN(color.rgb), color.a), vec4(0));
+    // </FS:Trish>
+    // <FS:Trish> Soft particles: fade where the particle meets the scene, before WBOIT weighs the alpha
+#ifdef FS_SOFT_PARTICLES
+#endif
+    // </FS:Trish>
 #ifdef FS_WBOIT
     fs_wboit_weight = vec4(0.0);
     if (fs_wboit != 0)

@@ -408,6 +408,7 @@ U32 sFSTagDepthHazeFrame = U32_MAX;  // frame whose snapshot the water haze may 
 // Soft particles (FSRenderSoftParticles, fssoftparticles.cpp) fade against the same copy.
 void fs_take_tag_depth(LLPipeline& pipe)
 {
+    const bool soft_particles = FSSoftParticles::enabled();
         !LLPipeline::sRenderingHUDs && !LLPipeline::sImpostorRender && !pipe.isAvatarOnlyRender())
     {
         LLRenderTarget& src = pipe.mRT->deferredScreen;     // shares its depth with mRT->screen
@@ -429,6 +430,10 @@ void fs_take_tag_depth(LLPipeline& pipe)
             pipe.mRT->screen.bindTarget();
             // the water haze and the shoreline foam read this copy instead of taking their own of the same depth
             // a moment later
+            if (soft_particles)
+            {
+                FSSoftParticles::noteDepthTaken();
+            }
         }
     }
 }

@@ -22,3 +22,4 @@
  * $/LicenseInfo$
  */
 
+// Main thread only, like the rest of the render pipeline.

@@ -266,7 +266,16 @@ void add_terrain_anti_tiling(LLGLSLShader* shader)
 void add_bicubic(LLGLSLShader* shader)
 
 // Soft particles (FSRenderSoftParticles): the depth fade (fsSoftParticlesF.glsl) for the
+// programs particles are drawn with: world alpha, fullbright alpha and glow, never the rigged or HUD
+// ones. Call after make_rigged_variant, so the skinned copy stays as it was.
 void add_soft_particles(LLGLSLShader* shader)
+{
+    if (FSSoftParticles::enabled())
+    {
+        shader->addPermutation("FS_SOFT_PARTICLES", "1");
+        shader->mShaderFiles.push_back(make_pair("deferred/fsSoftParticlesF.glsl", GL_FRAGMENT_SHADER));
+    }
+}
 
 // FSRenderAlphaVBOIT (fsvboit.cpp): every program that gets FS_WBOIT gets FS_VBOIT and the transmittance
 

@@ -594,6 +594,12 @@ void LLDrawPoolAlpha::renderEmissives(std::vector<LLDrawInfo*>& emissives)
 {
     emissive_shader->bind();
     emissive_shader->uniform1f(LLShaderMgr::EMISSIVE_BRIGHTNESS, 1.f);
+    // <FS:Trish> Soft particles: the glow fades with the particle
+    if (sFSSoftOn)
+    {
+        FSSoftParticles::apply(*emissive_shader, sFSSoftGroup, false);
+    }
+    // </FS:Trish>
 
     for (LLDrawInfo* draw : emissives)
     {
@@ -601,6 +607,15 @@ void LLDrawPoolAlpha::renderEmissives(std::vector<LLDrawInfo*>& emissives)
         drawEmissive(draw);
         RestoreTexSetup(tex_setup);
     }
+
+    // <FS:Trish> Soft particles: the program is the glow pool's too, which draws every glowing face
+    // with it next frame and would fade them all against the depth they sit on: it leaves here with
+    // no fade (the glow pool clears it too; this keeps the program clean for any other user)
+    if (sFSSoftOn && sFSSoftGroup)
+    {
+        FSSoftParticles::apply(*emissive_shader, false, false);
+    }
+    // </FS:Trish>
 }
 
 void LLDrawPoolAlpha::renderPbrEmissives(std::vector<LLDrawInfo*>& emissives)
@@ -695,6 +710,7 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
     static std::vector<LLGLSLShader*> fs_pass_programs;    // fully bound in this pass (kept between passes, cleared)
     fs_pass_programs.clear();
     LLGLSLShader* fs_glow_return = nullptr;         // the program the glow pass interrupted
+    bool fs_glow_rebind = false;
     auto fs_bind_program = [&](LLGLSLShader& shader) { fsBindProgram(shader, fs_pass_programs, fs_glow_return, fs_glow_rebind); };
     // </FS:Trish>
 
@@ -712,6 +728,12 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                     static LLStaticHashedString fs_hair_pass("fs_hair_pass");
                     shader.uniform1i(fs_hair_pass, (S32)mHairPass);
                 }
+    // </FS:Trish>
+
+    // <FS:Trish> Soft particles: whether this pass can fade them (main view, no rigged or depth only pass)
+    sFSSoftOn = FSSoftParticles::enabled();
+    const bool fs_soft_pass = sFSSoftOn && !depth_only && !rigged && FSSoftParticles::beginPass();
+    sFSSoftGroup = false;
     // </FS:Trish>
 
     LLCullResult::sg_iterator begin;
@@ -793,6 +815,8 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                 continue;
             }
             // </FS:LO>
+
+            sFSSoftGroup = fs_soft_pass && group->getSpatialPartition()->mPartitionType == LLViewerRegion::PARTITION_PARTICLE; // <FS:Trish/>
 
             {
                 fsGDDAlphaFlush(fs_gdd_bind);
@@ -1062,6 +1086,13 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                         reset_minimum_alpha = true;
                     }
 
+
+                    // <FS:Trish> Soft particles: additive draws (source factor one) fade their colour too
+                    if (sFSSoftOn)
+                    {
+                        FSSoftParticles::apply(*current_shader, sFSSoftGroup, params.mBlendFuncSrc == LLRender::BF_ONE);
+                    }
+                    // </FS:Trish>
 
                     params.mVertexBuffer->setBuffer();
                     params.mVertexBuffer->drawRange(LLRender::TRIANGLES, params.mStart, params.mEnd, params.mCount, params.mOffset);

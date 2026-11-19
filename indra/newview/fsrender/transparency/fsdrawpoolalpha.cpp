@@ -559,6 +559,8 @@ void LLDrawPoolAlpha::renderLowResParticles()
 // The rest of this file holds parts of LLDrawPoolAlpha's passes, moved out of lldrawpoolalpha.cpp and called from there.
 
 // Soft particles (FSRenderSoftParticles): set by renderAlpha for the group being drawn, read
+// by renderEmissives for its glow. With the setting on, every draw sets the fade (off for all but
+// particles), so no program keeps a particle's fade into another draw or pass.
 bool sFSSoftOn = false;      // the setting, for this renderAlpha call
 bool sFSSoftGroup = false;   // the group is in-world particles and the pass can fade them
 

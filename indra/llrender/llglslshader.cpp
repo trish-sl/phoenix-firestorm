@@ -469,9 +469,17 @@ bool LLGLSLShader::createShader()
 
         //compile new source
         vector< pair<string, GLenum> >::iterator fileIter = mShaderFiles.begin();
+        // <FS:Trish> Indexed texture lookups (diffuseLookup) are generated into the first fragment
+        // file only: a program with extra fragment files (e.g. soft particles) would define them twice
+        bool fs_lookup_done = false;
+        // </FS:Trish>
         for (; fileIter != mShaderFiles.end(); fileIter++)
         {
-            GLuint shaderhandle = LLShaderMgr::instance()->loadShaderFile((*fileIter).first, mShaderLevel, (*fileIter).second, &mDefines, mFeatures.mIndexedTextureChannels);
+            // <FS:Trish>
+            //GLuint shaderhandle = LLShaderMgr::instance()->loadShaderFile((*fileIter).first, mShaderLevel, (*fileIter).second, &mDefines, mFeatures.mIndexedTextureChannels);
+            const S32 fs_channels = fsIndexedChannelsFor((*fileIter).second, mFeatures.mIndexedTextureChannels, fs_lookup_done);
+            GLuint shaderhandle = LLShaderMgr::instance()->loadShaderFile((*fileIter).first, mShaderLevel, (*fileIter).second, &mDefines, fs_channels);
+            // </FS:Trish>
             LL_DEBUGS("ShaderLoading") << "SHADER FILE: " << (*fileIter).first << " mShaderLevel=" << mShaderLevel << LL_ENDL;
             if (shaderhandle)
             {

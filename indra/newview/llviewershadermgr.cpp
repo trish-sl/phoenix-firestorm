@@ -2285,6 +2285,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
             gDeferredFullbrightAlphaMaskAlphaProgram.addPermutation("FS_WBOIT", "1");
         }
         // </FS:Trish>
+        add_soft_particles(&gDeferredFullbrightAlphaMaskAlphaProgram); // <FS:Trish/>
         success = success && gDeferredFullbrightAlphaMaskAlphaProgram.createShader();
         llassert(success);
     }
@@ -2371,6 +2372,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         add_common_permutations(&gDeferredEmissiveProgram);
 
         success = make_rigged_variant(gDeferredEmissiveProgram, gDeferredSkinnedEmissiveProgram);
+        add_soft_particles(&gDeferredEmissiveProgram); // <FS:Trish/>
         success = success && gDeferredEmissiveProgram.createShader();
         llassert(success);
     }

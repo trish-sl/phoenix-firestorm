@@ -101,6 +101,13 @@ vec4 applySkyAndWaterFog(vec3 pos, vec3 additive, vec3 atten, vec4 color);
 
 void mirrorClip(vec3 pos);
 
+// <FS:Trish> Soft particles (FSRenderSoftParticles)
+#ifdef FS_SOFT_PARTICLES
+float fsSoftParticleFade(vec3 pos); // fsSoftParticlesF.glsl
+vec4 fsSoftParticleApply(vec4 color, float fade);
+#endif
+// </FS:Trish>
+
 void main()
 {
     mirrorClip(vary_position);
@@ -146,6 +153,8 @@ void main()
 #endif
 // </FS:Trish>
 
+#ifdef FS_SOFT_PARTICLES
+    final_alpha *= fsSoftParticleFade(vary_position);
 #endif
 
     color.rgb *= vertex_color.rgb;
@@ -169,7 +178,17 @@ void main()
 
 #endif
 
+    // every fullbright program links deferredUtil.glsl's fsScrubNaN.
+    //frag_color = max(color, vec4(0));
+    color.rgb = min(mix(color.rgb, vec3(0.0), fsIsNaN(color.rgb)), vec3(65504.0));
+    color.a = fsIsNaN(color.a) ? 0.0 : color.a;
     frag_color = max(color, vec4(0));
+    // </FS:Trish>
+    // <FS:Trish> Soft particles: fade where the particle meets the scene, before WBOIT weighs the alpha
+#ifdef FS_SOFT_PARTICLES
+    frag_color = fsSoftParticleApply(frag_color, fsSoftParticleFade(vary_position));
+#endif
+    // </FS:Trish>
 #ifdef FS_WBOIT
     fs_wboit_weight = vec4(0.0);
     if (fs_wboit != 0)

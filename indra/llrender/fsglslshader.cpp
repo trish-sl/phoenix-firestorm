@@ -40,6 +40,9 @@ bool LLGLSLShader::sFSLazyTextureEnable = false;
 bool LLGLSLShader::sFSHeightFog = false;
 
 // LLShaderMgr::loadShaderFile generates diffuseLookup (and its samplers) into every
+// fragment file it is given indexed texture channels for. A program has one definition of it, so
+// only the program's first fragment file gets the channels; later fragment files (helpers such as
+// fsSoftParticlesF.glsl) and other stages get 0.
 S32 fsIndexedChannelsFor(GLenum type, S32 channels, bool& lookup_done)
 {
     if (type != GL_FRAGMENT_SHADER || channels <= 0 || lookup_done)
@@ -81,6 +84,8 @@ bool LLGLSLShader::fsSubmitShader()
     bool fs_lookup_done = false; // diffuseLookup into the first fragment file only
     for (const auto& file : mShaderFiles)
     {
+        //GLuint handle = mgr->loadShaderFile(file.first, mShaderLevel, file.second, &mDefines, mFeatures.mIndexedTextureChannels);
+        GLuint handle = mgr->loadShaderFile(file.first, mShaderLevel, file.second, &mDefines, fsIndexedChannelsFor(file.second, mFeatures.mIndexedTextureChannels, fs_lookup_done));
         if (handle)
         {
             attachObject(handle);

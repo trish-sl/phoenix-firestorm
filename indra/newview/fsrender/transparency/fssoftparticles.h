@@ -1,3 +1,6 @@
+/**
+ * @file fssoftparticles.h
+ * @brief Soft particles: particles fade where they meet the scene (FSRenderSoftParticles)
  *
  * $LicenseInfo:firstyear=2026&license=viewerlgpl$
  * Phoenix Firestorm Viewer Source Code
@@ -22,3 +25,32 @@
  * $/LicenseInfo$
  */
 
+#ifndef FS_SOFTPARTICLES_H
+#define FS_SOFTPARTICLES_H
+
+class LLGLSLShader;
+
+// Particles fade out over a short distance in front of opaque surfaces and the water instead of
+// cutting hard lines into them (GPU Gems 3 ch. 23). The world alpha, fullbright alpha and glow
+// programs get fsSoftParticlesF.glsl (FS_SOFT_PARTICLES) when the setting is on; the alpha pool
+// sets its uniforms before each draw of a particle group. The scene depth is the pre-alpha copy
+// LLPipeline takes for name tags (fs_take_tag_depth), which it then also takes for this.
+// Main thread only, like the rest of the render pipeline.
+namespace FSSoftParticles
+{
+    // FSRenderSoftParticles: whether the programs get the permutation and the depth copy is wanted
+    bool enabled();
+
+    // The pre-alpha depth copy (LLPipeline::mFSTagDepth) was just taken for the main view
+    void noteDepthTaken();
+
+    // At the start of an alpha pass: true when particles drawn in it can fade (main view, depth taken
+    // this frame, not HUDs, impostors, probes or mirrors). Takes the pass's projection.
+    bool beginPass();
+
+    // Before a draw in a pass beginPass accepted: the fade for a particle, none for anything else.
+    // A no-op for programs without the permutation.
+    void apply(LLGLSLShader& shader, bool particle, bool additive);
+}
+
+#endif // FS_SOFTPARTICLES_H
