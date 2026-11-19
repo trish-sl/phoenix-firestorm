@@ -64,6 +64,12 @@ uniform int fs_ind_use_motion;
 uniform vec2 fs_ind_prev_jitter;            // last frame's jitter less this frame's, in texture coordinates (FSR)
 
 #define FS_IND_MAX_FRAMES 16.0
+
+// A value that isn't a finite number (a zero-length normalize upstream, or garbage read from a
+// texture) would stay in the history for good, mix(x, NaN, 0) being NaN still, and spread through
+// the neighbourhood averages. Such values are left out instead.
+bool fsFinite4(vec4 v)
+{
     // By the exponent bits (all ones for NaN and Inf): isnan and isinf can be compiled out where the compiler
     // assumes no NaN occurs (AMD), which let a NaN into the history for good
     return all(notEqual(floatBitsToUint(v) & uvec4(0x7F800000u), uvec4(0x7F800000u)));

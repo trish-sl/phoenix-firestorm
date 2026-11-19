@@ -261,9 +261,18 @@ void add_terrain_anti_tiling(LLGLSLShader* shader)
 }
 
 // Bicubic upsampling (FSRenderBicubicUpsample): the cubic filters of fsBicubicF.glsl for
+// the programs that filter a reduced resolution buffer up (sun ray and projector light composites,
 // the bloom fetch of the tone mapper) or fetch a history between texels (the projector light and sun shadow
 // temporal passes; the indirect light's reads its history texel by texel now, depth-aware)
 void add_bicubic(LLGLSLShader* shader)
+{
+    static LLCachedControl<bool> enabled(gSavedSettings, "FSRenderBicubicUpsample", false);
+    if (enabled)
+    {
+        shader->addPermutation("FS_BICUBIC", "1");
+        shader->mShaderFiles.push_back(make_pair("deferred/fsBicubicF.glsl", GL_FRAGMENT_SHADER));
+    }
+}
 
 // Soft particles (FSRenderSoftParticles): the depth fade (fsSoftParticlesF.glsl) for the
 // programs particles are drawn with: world alpha, fullbright alpha and glow, never the rigged or HUD

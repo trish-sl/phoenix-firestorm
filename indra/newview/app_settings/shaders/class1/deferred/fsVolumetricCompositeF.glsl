@@ -24,8 +24,14 @@ const float SKY_DIST = 65000.0;
 float getDepth(vec2 pos_screen);
 vec4 getPositionWithDepth(vec2 pos_screen, float depth);
 
+#ifdef FS_BICUBIC
 // FSRenderBicubicUpsample: the 4x4 texels around the point, weighted by fsUpsampleWeight (zero two texels out)
 float fsUpsampleWeight(float x); // fsBicubicF.glsl
+#define FS_UP_LAST 2
+#else
+#define FS_UP_LAST 1
+#endif
+
 void main()
 {
     vec2 tc = vary_fragcoord.xy;
@@ -36,7 +42,11 @@ void main()
     {
         ivec2 size = textureSize(diffuseRect, 0);
         vec2 low_pos = tc * vec2(size) - 0.5;   // in reduced resolution texel centres
+#ifdef FS_BICUBIC
+        ivec2 base = ivec2(floor(low_pos));     // taps -1 to +2
+#else
         ivec2 base = ivec2(floor(low_pos + 0.5));
+#endif
 
         float total = 0.0;
         float weight_sum = 0.0;
@@ -49,7 +59,10 @@ void main()
             wx[k] = fsUpsampleWeight(float(base.x + k - 1) - low_pos.x);
             wy[k] = fsUpsampleWeight(float(base.y + k - 1) - low_pos.y);
         }
+#endif
+        for (int y = -1; y <= FS_UP_LAST; ++y)
         {
+            for (int x = -1; x <= FS_UP_LAST; ++x)
             {
                 ivec2 p = clamp(base + ivec2(x, y), ivec2(0), size - ivec2(1));
                 vec2 tap = texelFetch(diffuseRect, p, 0).rg;
@@ -65,7 +78,11 @@ void main()
     {
         ivec2 size = textureSize(specularRect, 0);
         vec2 low_pos = tc * vec2(size) - 0.5;
+#ifdef FS_BICUBIC
+        ivec2 base = ivec2(floor(low_pos));     // taps -1 to +2
+#else
         ivec2 base = ivec2(floor(low_pos + 0.5));
+#endif
 
         vec3 total = vec3(0.0);
         float weight_sum = 0.0;
@@ -78,7 +95,10 @@ void main()
             wx[k] = fsUpsampleWeight(float(base.x + k - 1) - low_pos.x);
             wy[k] = fsUpsampleWeight(float(base.y + k - 1) - low_pos.y);
         }
+#endif
+        for (int y = -1; y <= FS_UP_LAST; ++y)
         {
+            for (int x = -1; x <= FS_UP_LAST; ++x)
             {
                 ivec2 p = clamp(base + ivec2(x, y), ivec2(0), size - ivec2(1));
                 vec4 tap = texelFetch(specularRect, p, 0);

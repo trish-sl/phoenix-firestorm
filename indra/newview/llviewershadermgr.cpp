@@ -2778,6 +2778,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         gDeferredPostTonemapProgram.mShaderFiles.push_back(make_pair("deferred/postDeferredNoTCV.glsl", GL_VERTEX_SHADER));
         gDeferredPostTonemapProgram.mShaderFiles.push_back(make_pair("deferred/postDeferredTonemap.glsl", GL_FRAGMENT_SHADER));
         gDeferredPostTonemapProgram.mShaderLevel = mShaderLevel[SHADER_DEFERRED];
+        add_bicubic(&gDeferredPostTonemapProgram); // <FS:Trish/> the bloom fetch
         success = gDeferredPostTonemapProgram.createShader();
         llassert(success);
     }
@@ -2811,6 +2812,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         gDeferredPostTonemapGammaCorrectProgram.mShaderFiles.push_back(make_pair("deferred/postDeferredTonemap.glsl", GL_FRAGMENT_SHADER));
         gDeferredPostTonemapGammaCorrectProgram.mShaderFiles.push_back(make_pair("deferred/fsDebandF.glsl", GL_FRAGMENT_SHADER)); // <FS:Trish/> Debanding dither
         gDeferredPostTonemapGammaCorrectProgram.mShaderLevel = mShaderLevel[SHADER_DEFERRED];
+        add_bicubic(&gDeferredPostTonemapGammaCorrectProgram); // <FS:Trish/> the bloom fetch
         success = gDeferredPostTonemapGammaCorrectProgram.createShader();
         llassert(success);
     }
@@ -2847,6 +2849,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         gDeferredPostTonemapLegacyGammaCorrectProgram.mShaderFiles.push_back(make_pair("deferred/postDeferredTonemap.glsl", GL_FRAGMENT_SHADER));
         gDeferredPostTonemapLegacyGammaCorrectProgram.mShaderFiles.push_back(make_pair("deferred/fsDebandF.glsl", GL_FRAGMENT_SHADER)); // <FS:Trish/> Debanding dither
         gDeferredPostTonemapLegacyGammaCorrectProgram.mShaderLevel = mShaderLevel[SHADER_DEFERRED];
+        add_bicubic(&gDeferredPostTonemapLegacyGammaCorrectProgram); // <FS:Trish/> the bloom fetch
         success = gDeferredPostTonemapLegacyGammaCorrectProgram.createShader();
         llassert(success);
     }
