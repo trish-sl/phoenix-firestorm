@@ -54,6 +54,11 @@ uniform float spot_shadow_offset;
 uniform mat4 inv_proj;
 uniform vec2 screen_res;
 uniform int sun_up_factor;
+// <FS:Trish> FSRenderShadowFitDepth: non-zero while the sun shadow range was cut short to the
+// farthest thing in view, so no shadow in view lies in the fade at its end; 0 otherwise
+uniform int fs_shadow_no_fade;
+// </FS:Trish>
+
 
 float pcfShadow(sampler2DShadow shadowMap, vec3 norm, vec4 stc, float bias_mul, vec2 pos_screen, vec3 light_dir)
 {
@@ -358,6 +363,9 @@ float sampleDirectionalShadow(vec3 pos, vec3 norm, vec2 pos_screen)
 #if defined(FS_SHADOW_EDGE_FADE)
         // <FS:Trish> FSRenderShadowFitDepth: the fade is kept while the fit cuts the range, shortened to start
         // past what is in view (fs_shadow_fade_length, FSShadowDepthFit::fadeLength). Skipped, a read back a
+        // few frames old ended the shadows at a hard line across the ground.
+        shadow = fsShadowEdgeFade(shadow, spos.z); // replaces the linear ramp over the far half of cascade 3
+        // </FS:Trish>
 #endif
     }
     else

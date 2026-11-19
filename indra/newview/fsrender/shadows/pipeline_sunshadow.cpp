@@ -275,6 +275,7 @@ static void fs_update_shadow_camera_motion(const LLCamera& camera)
 {
     static LLCachedControl<F32> far_caster_scale(gSavedSettings, "FSRenderShadowFarCascadeMinCasterScale", 1.f);
     F32 scale = cascade >= 2 ? llclamp((F32)far_caster_scale, 1.f, 16.f) : 1.f;
+        const LLViewerCamera* camera = LLViewerCamera::getInstance();
     if (sFSShadowCameraMoving && cascade >= 1 && !gCubeSnapshot)
     {
         scale *= 4.f;
