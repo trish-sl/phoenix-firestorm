@@ -24,6 +24,13 @@
 #include "llviewercontrol.h"
 #include "llviewerobjectlist.h"
 #include "llviewerregion.h"
+#include <vector>
+
+extern bool gCubeSnapshot;
+
+namespace
+{
+    constexpr F32 AVATAR_RANGE_M = 30.f; // at least; the trail range at high weather quality reaches further
     const LLVector3 camera = LLViewerCamera::getInstance()->getOrigin();
     const LLVector3 camera = LLViewerCamera::getInstance()->getOrigin();
         const F64 now = LLFrameTimer::getElapsedSeconds();

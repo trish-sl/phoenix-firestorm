@@ -59,6 +59,9 @@ S32 fsIndexedChannelsFor(GLenum type, S32 channels, bool& lookup_done)
 // Called from LLGLSLShader::mapUniforms.
 void fsBindUniformBlocks(GLuint program_object)
 {
+    static const std::pair<const char*, GLuint> fs_ubos[] =
+    {
+        { "FSAvatarCapsules", 13 }, // FSAvatarOcclusion::UBO_BINDING (fsavatarocclusion.h)
     };
     for (const auto& fs_ubo : fs_ubos)
     {

@@ -20,3 +20,5 @@
  * $/LicenseInfo$
  */
 
+    // Release the GL objects (LLPipeline::cleanup)
+    void release();
