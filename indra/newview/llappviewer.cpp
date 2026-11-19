@@ -1983,6 +1983,7 @@ bool LLAppViewer::doFrame()
         static LLCachedControl<bool> gpu_timings(gSavedSettings, "FSRenderGPUTimings", false);
         static LLCachedControl<F32> gpu_timings_interval(gSavedSettings, "FSRenderGPUTimingsInterval", 10.f);
         FSAvatarCostLog::frame(gpu_timings && LLStartUp::getStartupState() >= STATE_STARTED, gpu_timings_interval);
+        FSParticleRender::frame(gpu_timings && LLStartUp::getStartupState() >= STATE_STARTED, gpu_timings_interval);
         if (LLStartUp::getStartupState() >= STATE_STARTED)
         {
             FSGPUWorkDiag::frame(); // FSDiagnosticsGPUWork

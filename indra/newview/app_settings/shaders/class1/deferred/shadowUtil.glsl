@@ -473,38 +473,53 @@ float fsSampleDirectionalShadowCurved(vec3 pos, vec3 norm, vec2 pos_screen, floa
 }
 // </FS:Trish>
 
-        {
-            float w = 1.0;
-            w -= max(spos.z-far_split.z, 0.0)/transition_domain.z;
+// <FS:Trish> Cheap particles (FSRenderCheapParticles, alphaF.glsl): the sun shadow of a particle from
+// one hardware filtered tap (2x2 compare) of the cascade the point lies in, instead of the PCF taps
+// over up to two cascades. Soft fog needs the shade, not its edge: an unshadowed fog bank would glow
+// in the shadow of a building. The offset, bias and range end are those of sampleDirectionalShadow.
+float fsSampleDirectionalShadowCheap(vec3 pos, vec3 norm)
+{
+#if defined(SUN_SHADOW)
+    vec3 light_dir = normalize((sun_up_factor == 1) ? sun_dir : moon_dir);
+    float dp_directional_light = clamp(dot(norm.xyz, light_dir), 0.0, 1.0);
+    vec4 spos = vec4(pos.xyz + light_dir * (1.0 - dp_directional_light) * shadow_offset * 2.0, 1.0);
 
-            if (index == 0)
-            {
-                lpos = shadow_matrix[4]*spos;
-                shadow += pcfSpotShadow(shadowMap4, lpos, 0.8, spos.xy)*w;
-            }
-            else
-            {
-                lpos = shadow_matrix[5]*spos;
-                shadow += pcfSpotShadow(shadowMap5, lpos, 0.8, spos.xy)*w;
-            }
-            weight += w;
-            shadow += max((pos.z+shadow_clip.z)/(shadow_clip.z-shadow_clip.w)*2.0-1.0, 0.0);
-        }
+    if (spos.z <= -shadow_clip.w)
+    {
+        return 1.0; // lit beyond the far split, as there
+    }
 
-        shadow /= weight;
+    // the cascade whose blend weight is largest at this depth: the transitions are centred on the splits
+    vec4 lpos;
+    float shadow;
+    if (spos.z > -shadow_clip.x)
+    {
+        lpos = shadow_matrix[0] * spos;
+    }
+    else if (spos.z > -shadow_clip.y)
+    {
+        lpos = shadow_matrix[1] * spos;
+    }
+    else if (spos.z > -shadow_clip.z)
+    {
+        lpos = shadow_matrix[2] * spos;
     }
     else
     {
         shadow = 1.0f;
+        lpos = shadow_matrix[3] * spos;
     }
 #if defined(FS_SHADOW_EDGE_FADE)
     shadow = fsShadowEdgeFade(shadow, spos.z); // kept while the fit cuts the range, as there
 #else
     shadow = fsShadowLinearFade(shadow, spos.z);
+#endif
+    return clamp(shadow, 0.0, 1.0);
 #else
     return 1.0;
 #endif
 }
+// </FS:Trish>
 
     //vec4 spos = vec4(pos,1.0);
     float lit = 1.0;

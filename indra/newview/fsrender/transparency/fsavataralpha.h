@@ -22,4 +22,8 @@
  * $/LicenseInfo$
  */
 
+// Main thread only, like the rest of the render pipeline.
     void noteDraw(const LLVOAvatar* avatar, S32 flags, U32 draws = 1);
+
+    // Main thread, every frame (llappviewer.cpp, with FSGPUTimers): stats on or off, logged every interval
+    void frame(bool enabled, F32 interval_seconds);

@@ -824,6 +824,7 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
             // </FS:Trish>
 
             // <FS:Trish> Particle draws and FSRenderCheapAvatarAlpha: the group's kind, its wearer and its GPU zone (fsdrawpoolalpha.cpp)
+            std::optional<LLFSGPUZone::Scope> fs_particle_zone;
             const bool fs_particle_group = fs_begin_particle_group(group, depth_only, fs_particle_zone);
             const LLVOAvatar* fs_group_avatar = nullptr;
             const bool fs_attachment_group = fs_begin_attachment_group(group, rigged, fs_avatar_pass, fs_group_avatar, fs_attachment_zone);
@@ -1091,6 +1092,18 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                     if (sFSSoftOn)
                     {
                         FSSoftParticles::apply(*current_shader, sFSSoftGroup, params.mBlendFuncSrc == LLRender::BF_ONE);
+                    }
+                    // </FS:Trish>
+
+                    // <FS:Trish> Particle draws: the early-out only where a discarded fragment changes
+                    // nothing, source alpha blending in a colour pass that writes no depth
+                    {
+                        const S32 fs_particle_flags = fs_particle_group ?
+                        FSParticleRender::apply(*current_shader, fs_particle_flags);
+                        if (fs_particle_group)
+                        {
+                            FSParticleRender::noteDraw(fs_particle_flags, params.mCount);
+                        }
                     }
                     // </FS:Trish>
 
