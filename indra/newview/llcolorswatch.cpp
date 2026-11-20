@@ -203,7 +203,7 @@ bool LLColorSwatchCtrl::handleMouseUp(S32 x, S32 y, MASK mask)
 void LLColorSwatchCtrl::draw()
 {
     // If we're in a focused floater, don't apply the floater's alpha to the color swatch (STORM-676).
-    F32 alpha = getTransparencyType() == TT_ACTIVE ? 1.0f : getCurrentTransparency();
+    F32 alpha = getEffectiveTransparencyType() == TT_ACTIVE ? 1.0f : getCurrentTransparency(); // <FS:Trish/> was getTransparencyType
 
     mBorder->setKeyboardFocusHighlight(hasFocus());
 

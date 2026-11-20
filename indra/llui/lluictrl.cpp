@@ -1076,7 +1076,11 @@ F32 LLUICtrl::getCurrentTransparency()
 {
     F32 alpha = 0.f;
 
-    switch(mTransparencyType)
+    // <FS:Trish> The floater's type, looked up here
+    //switch(mTransparencyType)
+    const ETypeTransparency transparency_type = getEffectiveTransparencyType();
+    switch(transparency_type)
+    // </FS:Trish>
     {
     case TT_DEFAULT:
         alpha = getDrawContext().mAlpha;
@@ -1105,7 +1109,7 @@ F32 LLUICtrl::getCurrentTransparency()
     // <FS:TJ> Allow any UICtrl to override the transparency with a callback
     if (mTransparencyOverrideCallback)
     {
-        return mTransparencyOverrideCallback(mTransparencyType, alpha);
+        return mTransparencyOverrideCallback(transparency_type, alpha); // <FS:Trish/> was mTransparencyType
     }
     // </FS:TJ>
 
@@ -1116,6 +1120,29 @@ void LLUICtrl::setTransparencyType(ETypeTransparency type)
 {
     mTransparencyType = type;
 }
+
+// <FS:Trish>
+LLUICtrl::ETypeTransparency LLUICtrl::getEffectiveTransparencyType() const
+{
+    // Floaters set the type on themselves only (LLFloater::updateTransparency()),
+    // and everything inside one follows it. The outermost one wins, so the
+    // contents of a hosted floater follow its host, as they did when the host
+    // pushed its type down to every control it contained.
+    ETypeTransparency type = mTransparencyType;
+    for (const LLView* view = getParent(); view; view = view->getParent())
+    {
+        if (view->isCtrl())
+        {
+            const ETypeTransparency view_type = static_cast<const LLUICtrl*>(view)->mTransparencyType;
+            if (view_type != TT_DEFAULT)
+            {
+                type = view_type;
+            }
+        }
+    }
+    return type;
+}
+// </FS:Trish>
 
 boost::signals2::connection LLUICtrl::setCommitCallback(const CommitCallbackParam& cb)
 {

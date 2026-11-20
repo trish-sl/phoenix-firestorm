@@ -238,6 +238,10 @@ public:
 
     void                setTransparencyType(ETypeTransparency type);
     ETypeTransparency   getTransparencyType() const {return mTransparencyType;}
+    // <FS:Trish> The type it is drawn with: the one set on its outermost ancestor that has
+    // one, which is its floater (or the floater hosting that), else its own
+    ETypeTransparency   getEffectiveTransparencyType() const;
+    // </FS:Trish>
 
     // <FS:TJ> Allow any UICtrl to override the transparency with a callback
     std::function<F32(ETypeTransparency, F32)> mTransparencyOverrideCallback;

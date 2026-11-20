@@ -486,7 +486,7 @@ private:
 
     static void     updateActiveFloaterTransparency();
     static void     updateInactiveFloaterTransparency();
-    void            updateTransparency(LLView* view, ETypeTransparency transparency_type);
+    //void            updateTransparency(LLView* view, ETypeTransparency transparency_type); // <FS:Trish/> see the .cpp
 
 public:
     static const F32 CONTEXT_CONE_IN_ALPHA;

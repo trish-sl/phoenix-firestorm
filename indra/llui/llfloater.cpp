@@ -2304,26 +2304,40 @@ void    LLFloater::drawShadow(LLPanel* panel)
         ll_round(shadow_offset));
 }
 
-void LLFloater::updateTransparency(LLView* view, ETypeTransparency transparency_type)
-{
-    if (view)
-    {
-        if (view->isCtrl())
-        {
-            static_cast<LLUICtrl*>(view)->setTransparencyType(transparency_type);
-        }
-
-        for (LLView* pChild : *view->getChildList())
-        {
-            if ( (pChild->getChildCount()) || (pChild->isCtrl()) )
-                updateTransparency(pChild, transparency_type);
-        }
-    }
-}
+// <FS:Trish> Only the floater keeps the type: the controls inside look it up when they draw
+// (LLUICtrl::getEffectiveTransparencyType), instead of each one being set by a walk over the whole floater at
+// every focus change, which took up to a second with a large inventory
+//void LLFloater::updateTransparency(LLView* view, ETypeTransparency transparency_type)
+//{
+//    if (view)
+//    {
+//        if (view->isCtrl())
+//        {
+//            static_cast<LLUICtrl*>(view)->setTransparencyType(transparency_type);
+//        }
+//
+//        for (LLView* pChild : *view->getChildList())
+//        {
+//            if ( (pChild->getChildCount()) || (pChild->isCtrl()) )
+//                updateTransparency(pChild, transparency_type);
+//        }
+//    }
+//}
+// </FS:Trish>
 
 void LLFloater::updateTransparency(ETypeTransparency transparency_type)
 {
-    updateTransparency(this, transparency_type);
+    // <FS:Trish>
+    //updateTransparency(this, transparency_type);
+    setTransparencyType(transparency_type);
+    // A hosted floater draws with its host's type. Opening an IM gives its tab the focus without going through
+    // the host, which would leave the focused window drawn as an inactive one.
+    LLMultiFloater* host = getHost();
+    if (host && transparency_type == TT_ACTIVE && host->hasFocus())
+    {
+        host->setTransparencyType(TT_ACTIVE);
+    }
+    // </FS:Trish>
 }
 
 void    LLFloater::setCanMinimize(bool can_minimize)

@@ -116,6 +116,10 @@ public:
 };
 LLObjectIMHandler gObjectIMHandler;
 
+// A message header and separator are built from a layout file for every chat message. Reading
+// and parsing the file (and its language overrides) each time made chat spam drop frames, so each
+// file is parsed once and later builds take a copy (they may modify the nodes they're given).
+// The skin and language only change with a restart. Main thread only.
 static LLXMLNodePtr getCachedChatHistoryXMLNode(const std::string& filename)
 {
     typedef std::map<std::string, LLXMLNodePtr> xml_node_cache_t;
@@ -130,7 +134,7 @@ static LLXMLNodePtr getCachedChatHistoryXMLNode(const std::string& filename)
     LLXMLNodePtr root;
     if (!LLUICtrlFactory::getLayeredXMLNode(filename, root) || root.isNull())
     {
-        return LLXMLNodePtr();
+        return LLXMLNodePtr(); // not cached: tried again next time, with the warning each time
     }
 
     sCache[filename] = root->deepCopy();
@@ -172,17 +176,57 @@ public:
     {
         FSChatHistoryHeader* pInstance = new FSChatHistoryHeader;
         // Chat can trigger frequently, cache the node.
-        LLXMLNodePtr root = getCachedChatHistoryXMLNode(file_name);
-        if (root.notNull())
-        {
-            pInstance->initPanelXML(root, NULL, NULL, LLPanel::getDefaultParams());
-            pInstance->setXMLFilename(file_name);
-        }
-        else
-        {
-            LL_WARNS() << "Couldn't parse chat history header from: " << file_name << LL_ENDL;
-        }
+        // As LLPanel::buildFromFile does: with the factory map and the callback
+        // registrar scopes pushed, and the file name on the factory's stack
+        //LLXMLNodePtr root = getCachedChatHistoryXMLNode(file_name);
+        //if (root.notNull())
+        //{
+        //    pInstance->initPanelXML(root, NULL, NULL, LLPanel::getDefaultParams());
+        //    pInstance->setXMLFilename(file_name);
+        //}
+        //else
+        //{
+        //    LL_WARNS() << "Couldn't parse chat history header from: " << file_name << LL_ENDL;
+        //}
+        pInstance->buildFromCachedFile(file_name);
         return pInstance;
+    }
+
+    // LLPanel::buildFromFile with the layout parsed once per session instead of read from disk
+    // and parsed for every message header (getCachedChatHistoryXMLNode)
+    bool buildFromCachedFile(const std::string& filename)
+    {
+        LLXMLNodePtr root = getCachedChatHistoryXMLNode(filename);
+        if (root.isNull() || !root->hasName("panel"))
+        {
+            LL_WARNS() << "Couldn't parse chat header panel from: " << filename << LL_ENDL;
+            return false;
+        }
+
+        bool did_post = false;
+        LLUICtrlFactory::instance().pushFileName(filename);
+        {
+            if (!getFactoryMap().empty())
+            {
+                sFactoryStack.push_back(&getFactoryMap());
+            }
+            getCommitCallbackRegistrar().pushScope();
+            getEnableCallbackRegistrar().pushScope();
+
+            did_post = initPanelXML(root, NULL, NULL, getDefaultParams());
+
+            getCommitCallbackRegistrar().popScope();
+            getEnableCallbackRegistrar().popScope();
+
+            setXMLFilename(filename);
+
+            if (!getFactoryMap().empty())
+            {
+                sFactoryStack.pop_back();
+            }
+        }
+        LLUICtrlFactory::instance().popFileName();
+        return did_post;
     }
 
     ~FSChatHistoryHeader()
