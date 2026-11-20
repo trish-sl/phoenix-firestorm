@@ -356,6 +356,8 @@ FSTextureFaceBias FSTextureFaceBias::current()
     static LLCachedControl<bool> gltf_scale(gSavedSettings, "FSTexturePriorityGLTFScale", false);
     FSTextureFaceBias bias;
     bias.mHidden = hidden_faces && LLPipeline::sUseOcclusion > 1;
+    static LLCachedControl<bool> occluded_discard(gSavedSettings, "FSTextureOccludedDiscard", false);
+    bias.mOccludedDiscard = occluded_discard && LLPipeline::sUseOcclusion > 1;
     bias.mGLTFScale = gltf_scale;
     bias.mGrace = llmax((F32)hidden_grace, 0.f);
     bias.mNow = LLFrameTimer::getElapsedSeconds();
@@ -382,8 +384,12 @@ F32 FSTextureFaceBias::avatarFloor(const LLViewerObject* objp, F32 vsize) const
 
 {
     {
+    }
     const LLDrawable* drawable = face->getDrawable();
     const LLSpatialGroup* group = drawable ? drawable->getSpatialGroup() : nullptr;
+}
+
+// static
 F32 FSTextureFaceBias::faceDivisor(bool in_view, F32 importance, F32 vsize_bias, F32 bias_level, F32 desired_bias, F32 distance,
                                    F32 max_discard) const
     F32 divisor = levels > 0.f ? exp2f(2.f * levels) : 1.f;
@@ -436,6 +442,8 @@ void FSParallelTexture::reduceFaces(LLViewerFetchedTexture* imagep, const Params
     F32 max_vsize = 0.f;
     bool on_screen = false;
     U32 face_count = 0;
+    bool any_in_frustum = false;    // FSTextureOccludedDiscard: as in updateImageDecodePriority
+    bool any_unoccluded = false;
 
     // get adjusted bias based on image resolution, as a vsize scaler
     LLImageGL* img = imagep->getGLTexture();
@@ -456,6 +464,12 @@ void FSParallelTexture::reduceFaces(LLViewerFetchedTexture* imagep, const Params
 
                 // FSTexturePriorityHiddenFaces: as in updateImageDecodePriority
                 on_screen |= in_view;
+                // FSTextureOccludedDiscard: as in updateImageDecodePriority
+                if (face->mInFrustum)
+                {
+                    any_in_frustum = true;
+                    any_unoccluded |= !occluded;
+                }
 
                 S32 te_offset = face->getTEOffset();  // offset is -1 if not inited
                 LLViewerObject* objp = face->getViewerObject();
@@ -469,6 +483,10 @@ void FSParallelTexture::reduceFaces(LLViewerFetchedTexture* imagep, const Params
                 if (in_view)
                 {
                     vsize = p.mFaceBias.avatarFloor(objp, vsize); // FSTextureAvatarSmallParts: as in updateImageDecodePriority
+                }
+                if (occluded)
+                {
+                    vsize *= FSTextureFaceBias::OCCLUDED_VSIZE_SCALE;
                 }
 
                 max_vsize = llmax(max_vsize, vsize);
@@ -491,6 +509,7 @@ void FSParallelTexture::reduceFaces(LLViewerFetchedTexture* imagep, const Params
     out.mMaxVSize = max_vsize;
     out.mOnScreen = on_screen;
     out.mFaceCount = face_count;
+    out.mOnlyOccluded = any_in_frustum && !any_unoccluded;
 }
 
 // Step 3 check: recompute a few parallel calcPixelArea results on the main thread.

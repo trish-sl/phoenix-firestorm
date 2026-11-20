@@ -971,6 +971,10 @@ void LLViewerTextureList::updateImageDecodePriority(LLViewerFetchedTexture* imag
         U32 face_count = 0;
         U32 max_faces_to_check = 1024;
 
+        // <FS:Trish> FSTextureOccludedDiscard: faces in the frustum, and whether any of them isn't occluded
+        bool fs_any_in_frustum = false;
+        bool fs_any_unoccluded = false;
+        // </FS:Trish>
         fs_take_precomputed_faces(fs_pre, max_vsize, on_screen, face_count); // <FS:Trish/> FSPerfParallelTexturePriority: face pass already done on workers
 
         // get adjusted bias based on image resolution
@@ -1018,11 +1022,17 @@ void LLViewerTextureList::updateImageDecodePriority(LLViewerFetchedTexture* imag
 
                     F32 vsize = face->getPixelArea();
 
-                    on_screen |= face->mInFrustum;
                     // <FS:Trish> FSTexturePriorityHiddenFaces: a face hidden by the occlusion test for a while
                     // counts as off screen
                     //on_screen |= face->mInFrustum;
                     on_screen |= in_view;
+                    // </FS:Trish>
+                    // <FS:Trish> FSTextureOccludedDiscard (FSParallelTexture::reduceFaces does the same)
+                    if (face->mInFrustum)
+                    {
+                        fs_any_in_frustum = true;
+                        fs_any_unoccluded |= !fs_occluded;
+                    }
                     // </FS:Trish>
 
                     // Scale desired texture resolution higher or lower depending on texture scale
@@ -1066,6 +1076,12 @@ void LLViewerTextureList::updateImageDecodePriority(LLViewerFetchedTexture* imag
                         vsize *= llmax(face->mImportanceToCamera*texture_camera_boost, 1.f);
                         vsize = face_bias.avatarFloor(objp, vsize); // <FS:Trish/> FSTextureAvatarSmallParts
                     }
+                    // <FS:Trish> FSTextureOccludedDiscard: a face in an occluded group counts one level smaller
+                    if (fs_occluded)
+                    {
+                        vsize *= FSTextureFaceBias::OCCLUDED_VSIZE_SCALE;
+                    }
+                    // </FS:Trish>
 
                     max_vsize = llmax(max_vsize, vsize);
 
@@ -1085,6 +1101,9 @@ void LLViewerTextureList::updateImageDecodePriority(LLViewerFetchedTexture* imag
             }
         }
 
+        // <FS:Trish> FSTextureOccludedDiscard: every face in the frustum is occluded
+        const bool fs_only_occluded = fs_pre ? fs_pre->mOnlyOccluded : fs_any_in_frustum && !fs_any_unoccluded;
+        // </FS:Trish>
         fsNoteVisibleFirst(imagep, on_screen); // <FS:Trish/> FSTextureVisibleFirstMax
         fs_report_serial_faces(fs_out, max_vsize, on_screen, face_count, fs_only_occluded); // <FS:Trish/> FSPerfParallelTexturePriorityVerify
 
@@ -1099,8 +1118,15 @@ void LLViewerTextureList::updateImageDecodePriority(LLViewerFetchedTexture* imag
           // this is an alternative to decaying mMaxVirtualSize over time
           // that keeps textures from continously downrezzing and uprezzing in the background
 
+            // <FS:Trish> FSTextureOccludedDiscard: a texture shown only on occluded faces is reconsidered
+            // too, at any bias, or the larger size it had while visible would hold (a texture on more faces
+            // than are checked has no faces looked at, so it is never one of them)
+            //if (LLViewerTexture::sDesiredDiscardBias > BIAS_TRS_OUT_OF_SCREEN ||
+            //    (!on_screen && LLViewerTexture::sDesiredDiscardBias > BIAS_TRS_ON_SCREEN))
             if (LLViewerTexture::sDesiredDiscardBias > BIAS_TRS_OUT_OF_SCREEN ||
-                (!on_screen && LLViewerTexture::sDesiredDiscardBias > BIAS_TRS_ON_SCREEN))
+                (!on_screen && LLViewerTexture::sDesiredDiscardBias > BIAS_TRS_ON_SCREEN) ||
+                (fs_only_occluded && face_count <= max_faces_to_check))
+            // </FS:Trish>
             {
                 imagep->mMaxVirtualSize = 0.f;
                 // <FS:Trish> Scene demand is held separately (updateSceneTextureStats)
