@@ -98,6 +98,15 @@ namespace
     F64 sLiveMs = 0.0;
     LLTimer sLiveTimer;
 
+    // The settings tuner's capture: the same sums over the whole measurement. A frame whose GPU time alone is
+    // over the tuner's hitch limit (a driver shader build, VRAM paging) is left out, as the tuner leaves out the
+    // hitch frames of the main thread: in, it outweighed the frames around it and the GPU looked the limit.
+    constexpr U64 CAPTURE_HITCH_NS = 250000000ULL;  // fssettingstuner.cpp HITCH_SECONDS
+    bool sCapture = false;
+    std::unordered_map<std::string, Total> sCapTotals;
+    U64 sCapFrameNs = 0;
+    U32 sCapFrames = 0;
+
     GLuint takeQuery()
     {
         if (sFreeQueries.empty())
@@ -215,6 +224,9 @@ namespace
     void collect(Frame& f)
     {
         U64 t0 = 0;
+        U64 t1 = 0;
+        bool capture = sCapture;
+        if (timestamp(f.mFrameBegin, t0) && timestamp(f.mFrameEnd, t1) && t1 > t0)
         {
             if (sLive)
             {
@@ -228,6 +240,11 @@ namespace
                 return; // only for the live reading
             }
             sFrameNs += t1 - t0;
+            capture = capture && t1 - t0 <= CAPTURE_HITCH_NS;
+            if (capture)
+            {
+                sCapFrameNs += t1 - t0;
+            }
         }
         if (!f.mZones)
         {
@@ -248,8 +265,18 @@ namespace
             Total& total = sTotals[nameOf(r.mName)];
             total.mNs += e > b ? e - b : 0;
             ++total.mCalls;
+            if (capture)
+            {
+                Total& cap = sCapTotals[nameOf(r.mName)];
+                cap.mNs += e > b ? e - b : 0;
+                ++cap.mCalls;
+            }
         }
         ++sFrames;
+        if (capture)
+        {
+            ++sCapFrames;
+        }
     }
 
     void logTotals()
@@ -322,6 +349,8 @@ namespace FSGPUTimers
             LLFSGPUZone::sBegin = &zoneBegin;
             LLFSGPUZone::sEnd = &zoneEnd;
         }
+        // A capture times frames without logging them
+        const bool log = enabled;
         const bool zones = enabled || (sCapture && gGLManager.mInited);
         enabled = zones || (live_frame && gGLManager.mInited);
 #if LL_WINDOWS // elsewhere these are prototypes, not loaded pointers
@@ -352,6 +381,18 @@ namespace FSGPUTimers
         if (enabled && sLogTimer.getElapsedTimeF32() >= llmax(interval_seconds, 1.f))
         {
             sLogTimer.reset();
+            if (log)
+            {
+                logTotals();
+            }
+            else
+            {   // capturing only: the log's sums are not wanted, only kept from growing
+                sTotals.clear();
+                sFrameNs = 0;
+                sFrames = 0;
+                sDropped = 0;
+                sDroppedZones = 0;
+            }
         }
 
         if (!enabled && sEnabled)
@@ -398,6 +439,7 @@ namespace FSGPUTimers
         }
         sFreeQueries.clear();
     }
+
     bool getLiveFrameMs(F64& ms)
     {
         if (!sLive || !sLiveValid || sLiveTimer.getElapsedTimeF32() > 2.f)
@@ -408,4 +450,35 @@ namespace FSGPUTimers
         return true;
     }
 
+    void startCapture()
+    {
+        sCapture = true;
+        sCapTotals.clear();
+        sCapFrameNs = 0;
+        sCapFrames = 0;
+    }
+
+    void stopCapture()
+    {
+        sCapture = false;
+    }
+
+    void getCapture(std::vector<std::pair<std::string, F64>>& zones_ms, F64& frame_ms, U32& frames)
+    {
+        zones_ms.clear();
+        frames = sCapFrames;
+        frame_ms = 0.0;
+        if (!sCapFrames)
+        {
+            return;
+        }
+        const F64 per_frame = 1.0 / (F64)sCapFrames / 1.0e6;
+        frame_ms = (F64)sCapFrameNs * per_frame;
+        zones_ms.reserve(sCapTotals.size());
+        for (const auto& [name, total] : sCapTotals)
+        {
+            zones_ms.emplace_back(name, (F64)total.mNs * per_frame);
+        }
+        std::sort(zones_ms.begin(), zones_ms.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+    }
 }

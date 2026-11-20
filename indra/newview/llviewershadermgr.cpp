@@ -564,6 +564,7 @@ void LLViewerShaderMgr::setShaders()
         return;
     }
 
+    FSSettingsTuner::noteShaderReload(); // <FS:Trish/> its frames and what it changes are not the scene's cost
     mShaderList.clear();
 
     if (!gGLManager.mHasRequirements)

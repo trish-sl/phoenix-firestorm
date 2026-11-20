@@ -378,6 +378,7 @@ void process_deferred_shader_reload()
         // Every setting changed since the last load is back at the value it loaded with (switched off and
         // on again before it loaded, a reload already run for it): the loaded
         // shaders are the ones these settings want
+        sShaderReloadPending = false;
         sShaderReloadUnnoted = false;
         LL_INFOS("Shader") << "Shader reload skipped: the settings that asked for it are back at their loaded values"
                            << (changes.empty() ? std::string() : " (" + changes + ")") << LL_ENDL;
@@ -746,11 +747,77 @@ static bool handleRenderDynamicLODChanged(const LLSD& newvalue)
     return true;
 }
 
+// <FS:Trish> Settings batches (the settings tuner's Apply and Undo): the probe settings below rebuild
+// the GL buffers and the shaders at once, so three of them set together cost three full rebuilds.
+// Within a batch they only note that it is due, and the end of the batch runs it once.
+static S32 sFSSettingsBatch = 0;
+static bool sFSProbeChangePending = false;
+
+// The probes and the GL buffers made again for the new settings; the shaders are loaded by the caller
+static void fs_reset_probe_buffers()
+{
+    gPipeline.mReflectionMapManager.refreshSettings();
+    if (gPipeline.isInit())
+    {
+        LLPipeline::refreshCachedSettings();
+        gPipeline.mReflectionMapManager.reset();
+        gPipeline.mHeroProbeManager.reset();
+        gPipeline.releaseGLBuffers();
+        gPipeline.createGLBuffers();
+    }
+}
+
+void fs_begin_settings_batch()
+{
+    ++sFSSettingsBatch;
+}
+
+void fs_end_settings_batch()
+{
+    if (sFSSettingsBatch <= 0 || --sFSSettingsBatch > 0)
+    {
+        return;
+    }
+    if (!sFSProbeChangePending)
+    {
+        return; // other shader settings coalesce on their own (handleSetShaderChanged)
+    }
+    sFSProbeChangePending = false;
+    fs_reset_probe_buffers();
+    if (!gPipeline.isInit())
+    {
+        return;
+    }
+    if (sShaderReloadPending)
+    {
+        // The batch also changed settings that reload the shaders: that reload, now, loads them for
+        // the probe settings as well, in one go
+        sShaderReloadPending = false;
         sShaderReloadUnnoted = false;
         LLTimer reload_time;
+        sShaderReloadRunning = true;
+        handleSetShaderChanged(LLSD());
+        sShaderReloadRunning = false;
         FSViewerDisplay::shaderReloadDone(reload_time.getElapsedTimeF32()); // FSRenderShaderReloadBanner
+    }
+    else
+    {
+        LLViewerShaderMgr::instance()->setShaders();
+    }
+}
+// </FS:Trish>
+
 static bool handleReflectionProbeDetailChanged(const LLSD& newvalue)
+// <FS:Trish>
 {
+// </FS:Trish>
+    // <FS:Trish> Settings batches: once, at the end
+    if (sFSSettingsBatch > 0)
+    {
+        sFSProbeChangePending = true;
+        return true;
+    }
+    // </FS:Trish>
     gPipeline.mReflectionMapManager.refreshSettings();
     if (gPipeline.isInit())
     {

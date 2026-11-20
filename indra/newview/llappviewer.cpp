@@ -1727,6 +1727,9 @@ static void fs_log_profile()
     static std::unordered_map<const LLTrace::BlockTimerStatHandle*, std::tuple<std::string, F64, F64>> s_self_ms;
     static U32 s_frames = 0;
     static LLTimer s_timer;
+    // The settings tuner's measurement reads the same timers, logged or not
+    const bool tuner = FSSettingsTuner::wantCPUZones();
+    if ((interval <= 0.f && !tuner) || LLStartUp::getStartupState() < STATE_STARTED)
     {
         s_self_ms.clear();
         s_frames = 0;
@@ -1739,6 +1742,11 @@ static void fs_log_profile()
         LLTrace::BlockTimerStatHandle& timer = static_cast<LLTrace::BlockTimerStatHandle&>(base);
         const F64 self_ms = F64Milliseconds(rec.getSum(timer.selfTime())).value();
         const F64 total_ms = F64Milliseconds(rec.getSum(timer)).value();
+        if (tuner && (self_ms > 0.0 || total_ms > 0.0))
+        {
+            FSSettingsTuner::addCPUZone(&timer, timer.getName(), self_ms, total_ms);
+        }
+        if (interval > 0.f && (self_ms > 0.0 || total_ms > 0.0))
         {
             auto& entry = s_self_ms[&timer];
             if (std::get<0>(entry).empty())
@@ -1748,6 +1756,10 @@ static void fs_log_profile()
             std::get<1>(entry) += self_ms;
             std::get<2>(entry) += total_ms;
         }
+    }
+    if (interval <= 0.f)
+    {
+        return; // measuring for the tuner only
     }
     ++s_frames;
     const F64 elapsed = s_timer.getElapsedTimeF64();
@@ -2013,6 +2025,7 @@ bool LLAppViewer::doFrame()
         static LLCachedControl<F32> gpu_timings_interval(gSavedSettings, "FSRenderGPUTimingsInterval", 10.f);
         static LLCachedControl<bool> show_frame_times(gSavedSettings, "FSStatusBarShowFrameTimes", false);
         static LLCachedControl<bool> show_fps(gSavedSettings, "FSStatusBarShowFPS", true);
+        FSSettingsTuner::frame(); // Suggest settings: its measurement, which turns the GPU timers on for itself
         FSGPUTimers::frame(gpu_timings && gGLManager.mInited, gpu_timings_interval, show_frame_times && show_fps);
         FSAvatarCostLog::frame(gpu_timings && LLStartUp::getStartupState() >= STATE_STARTED, gpu_timings_interval);
         FSParticleRender::frame(gpu_timings && LLStartUp::getStartupState() >= STATE_STARTED, gpu_timings_interval);
