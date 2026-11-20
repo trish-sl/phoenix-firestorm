@@ -31,6 +31,7 @@ public:
     void release(U32 offset, U32 size);
     U32 capacity() const    { return mCapacity; }
     U32 used() const        { return mUsed; }
+    U32 largestFree() const { return mFreeBySize.empty() ? 0 : mFreeBySize.rbegin()->first; }
 
 private:
     void insertFree(U32 offset, U32 size);

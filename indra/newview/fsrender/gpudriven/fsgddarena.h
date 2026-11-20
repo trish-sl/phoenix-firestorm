@@ -73,7 +73,11 @@ public:
     // types: the LLVertexBuffer::AttributeType values held. limit_mb: the size limit in MB on a card with 16 GB
     // or more of video memory, less on smaller cards (limits); index_share: indices get 1 / index_share of it
     // until the copies show the split (limits). optional_mask: held types (1 << type) a buffer may lack; they are
+    // copied when it has them (FSGDDArenaEntry::mTypeMask says which).
+    // first_share: with FSAutoSizeResources and no peak remembered from an earlier session, the first
+    // allocation is the usual first size divided by this (for arenas that usually hold little).
     FSGDDArena(const char* name, const std::vector<U32>& types, S32 limit_mb, U32 index_share,
+               U32 optional_mask = 0, U32 first_share = 1);
 
     // The entry of vb, copied in now if needed and possible; nullptr (and why in reason) otherwise.
     FSGDDArenaEntry* find(LLVertexBuffer* vb, U32 frame, U32* reason = nullptr);
@@ -165,6 +169,13 @@ private:
     void setBufferBytes(U64& buffer_bytes, U64 bytes);
     void fail(U32 reason, U32* out);
     void noteFull(U32 frame);
+    // FSAutoSizeResources (fsgddarena.cpp): the size of the first allocation, from the peak use remembered
+    // from the last session; this session's peak, remembered for the next; and the shrink to fit while video
+    // memory is tight
+    void firstSize(U32& verts, U32& indices);
+    void loadHistory();
+    void notePeak(F64 now);
+    void fitWhenTight(F64 now);
     // Lets go of the copies of buffers destroyed since the last frame (fsgddarena.cpp)
     void releaseFreed(U32 frame);
     // The frames a copy may go undrawn before a growth drops it, fewer at the texture bias cap (fsgddarena.cpp)
@@ -198,6 +209,20 @@ private:
     U32 mStride = 0;                // sum of the types' sizes
     S32 mLimitMB = 256;             // the size limit on a 16 GB card
     U32 mIndexShare = 4;
+    // FSAutoSizeResources
+    U32 mFirstShare = 1;            // the first size without history is divided by this
+    bool mHistoryLoaded = false;
+    U32 mHistoryVerts = 0;          // peak use of the last session (vertices, indices), 0 when none
+    U32 mHistoryIndices = 0;
+    U32 mPeakVerts = 0;             // this session's peak use, as seen at the sweeps
+    U32 mPeakIndices = 0;
+    U32 mSavedPeakVerts = 0;        // what was last written to FSGDDArenaPeaks
+    U32 mSavedPeakIndices = 0;
+    F64 mActiveSince = -1.0;        // first sweep that found it in use (seconds)
+    U64 mStableRef = 0;             // use when mStableSince started (bytes)
+    F64 mStableSince = 0.0;
+    F64 mFitRefillUntil = -1.0;     // after a shrink to fit: until then the refill waits for room rather than giving up
+    U32 mStaleEvictFrame = U32_MAX; // frame an allocation last dropped stale copies before growing, at most once per frame
     // releaseFreed: how far this arena read the destroyed buffers' notes (LLVertexBuffer::fsTakeArenaDeaths);
     // the copies let go for them since memorySummary last read it, and their bytes
     U64 mDeadRead = ~0ull;          // past the end: the first read starts at what the notes still hold

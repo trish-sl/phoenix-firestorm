@@ -30599,39 +30599,27 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>1</integer>
     </map>
-    <key>FSPaymentConfirmationThreshold</key>
+    <key>FSAutoSizeResources</key>
     <map>
       <key>Comment</key>
-      <string>Threshold when payment confirmation dialogs are triggered</string>
+      <string>Size internal memory to the graphics card and to what the scene actually uses, instead of fixed sizes: the GPU-driven draw arenas start at about their peak use of the last session, drop copies no pass drew for 120 frames before growing, grow by half rather than doubling once over 128 MB, and give back what they hold beyond their use when it has been steady for a few minutes while video memory is tight; the GPU-driven upload ring is sized for the most a frame needed in the last minute; and FSTextureVRAMReserveMB left at 0 is sized from the card. Nothing here changes what is drawn. Off: the fixed sizes as before.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
-      <string>S32</string>
+      <string>Boolean</string>
       <key>Value</key>
-      <integer>200</integer>
+      <integer>1</integer>
     </map>
-    <key>FSEnabledLanguages</key>
+    <key>FSGDDArenaPeaks</key>
     <map>
       <key>Comment</key>
-      <string>Languages that are enabled and can be used in this install.</string>
+      <string>Written by the viewer (FSAutoSizeResources): the peak use, in vertices and indices, of each GPU-driven draw arena in the last session, for the size of its first allocation in the next.</string>
       <key>Persist</key>
-      <integer>0</integer>
+      <integer>1</integer>
       <key>Type</key>
       <string>LLSD</string>
       <key>Value</key>
-      <array>
-        <string>az</string>
-        <string>de</string>
-        <string>en</string>
-        <string>es</string>
-        <string>fr</string>
-        <string>it</string>
-        <string>ja</string>
-        <string>pl</string>
-        <string>pt</string>
-        <string>ru</string>
-        <string>zh</string>
-      </array>
+      <map />
     </map>
     <key>FSRememberUsername</key>
     <map>
