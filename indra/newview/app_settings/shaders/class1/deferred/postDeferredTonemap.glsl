@@ -33,6 +33,7 @@ in vec2 vary_fragcoord;
 
 #ifdef GAMMA_CORRECT
 uniform float gamma;
+uniform vec3 fs_vignette; // <FS:Trish/> FSRenderVignetteInTonemap: exoVignetteF's vignette, x 0 = off
 #endif
 
 bool fsIsInf(float v); bvec2 fsIsInf(vec2 v); bvec3 fsIsInf(vec3 v); bvec4 fsIsInf(vec4 v); // globalF.glsl: isinf that AMD keeps
@@ -282,6 +283,14 @@ void main()
 #ifdef LEGACY_GAMMA
     diff.rgb = legacyGamma(diff.rgb);
 #endif
+
+    // <FS:Trish> FSRenderVignetteInTonemap: exoVignetteF.glsl's vignette, on the same display
+    // encoded values it would get, but before the dither below
+    if (fs_vignette.x > 0.0)
+    {
+        float vignette_val = 1.0 - dot(vt, vt);
+    }
+    // </FS:Trish>
 
 #endif
 
