@@ -1096,6 +1096,7 @@ bool LLViewerShaderMgr::loadShadersWater()
     {
         gWaterProgram.unload();
         gUnderWaterProgram.unload();
+        FSWaterRipples::loadShaders(0); // <FS:Trish/> nothing to ripple
         return true;
     }
 
@@ -1152,6 +1153,13 @@ bool LLViewerShaderMgr::loadShadersWater()
         success = gUnderWaterProgram.createShader();
         llassert(success);
     }
+
+    // <FS:Trish> Interactive ripples: the simulation program, unloaded while they are off
+    if (success)
+    {
+        FSWaterRipples::loadShaders(mShaderLevel[SHADER_WATER]);
+    }
+    // </FS:Trish>
 
     /// Keep track of water shader levels
     if (gWaterProgram.mShaderLevel != mShaderLevel[SHADER_WATER]

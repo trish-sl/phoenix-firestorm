@@ -265,6 +265,13 @@ static void fs_bind_water_glints(LLGLSLShader* shader)
 void fs_update_water_simulations()
 {
     // Interactive ripples: one simulation step a frame for the main view, before the
+    // water shader is bound (it binds its own program and targets). Only when water is in view:
+    // with none queued, nothing would show the ripples, and after a pause of over a second the
+    // simulation starts over flat anyway.
+    if (fs_water_will_draw())
+    {
+        FSWaterRipples::update(gPipeline.mScreenTriangleVB.get());
+        FSShoreSwells::update(); // shore swells' field, likewise only while water is in view
     }
 }
 
@@ -288,6 +295,11 @@ void fs_unbind_water_units(S32 fs_foam_unit, S32 fs_ripple_unit, S32 fs_swell_un
         gGL.getTexUnit(fs_foam_unit)->unbind(LLTexUnit::TT_TEXTURE);
     }
     // Interactive ripples' map, likewise
+    if (fs_ripple_unit >= 0)
+    {
+        gGL.getTexUnit(fs_ripple_unit)->unbind(LLTexUnit::TT_TEXTURE);
+    }
+    // Shore swells' field, likewise
 }
 
 // GCP: the water's screen-space reflection, traced into the SSR buffer before the

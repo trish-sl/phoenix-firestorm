@@ -324,6 +324,9 @@ void LLDrawPoolWater::renderPostDeferred(S32 pass)
     }
 
     const S32 fs_foam_unit = fs_bind_water_foam(shader, water_dis); // <FS:Trish/>
+    // <FS:Trish> Interactive ripples, on the unit after the foam's
+    const S32 fs_ripple_unit = FSWaterRipples::bind(*shader, fs_foam_unit >= 0 ? fs_foam_unit + 1 : shader->mActiveTextureChannels);
+    // </FS:Trish>
     fs_bind_water_view_extras(shader); // <FS:Trish/> foam depth reset, sun glints, Snell's window
 
     LLGLDisable cullface(GL_CULL_FACE);

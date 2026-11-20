@@ -31,6 +31,8 @@
 
 #include <algorithm>
 #include <cmath>
+        LLGLDepthTest depth(GL_FALSE, GL_FALSE);
+        LLGLDisable blend(GL_BLEND);
         gPipeline.mScreenTriangleVB->setBuffer();
         gPipeline.mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
     LLGLDepthTest depth(GL_FALSE, GL_FALSE);

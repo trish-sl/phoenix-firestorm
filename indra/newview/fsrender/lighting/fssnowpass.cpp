@@ -28,3 +28,10 @@
 #include "llglstates.h"
 #include "llrender.h"
     const LLRenderTarget& gbuffer = gPipeline.mRT->deferredScreen;
+
+        gGL.flush();
+        LLGLDepthTest depth(GL_FALSE, GL_FALSE);
+        LLGLDisable blend(GL_BLEND);
+        LLGLDisable scissor(GL_SCISSOR_TEST);
+        gGL.setColorMask(true, true);
+

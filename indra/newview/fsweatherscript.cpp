@@ -20,3 +20,4 @@
  * $/LicenseInfo$
  */
 
+    const F64 now = LLFrameTimer::getElapsedSeconds();

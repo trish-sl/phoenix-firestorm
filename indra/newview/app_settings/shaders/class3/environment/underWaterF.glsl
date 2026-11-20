@@ -61,6 +61,13 @@ in vec3 vary_normal;
 float fsWaterFoam(vec2 screen_tc, vec3 pos, vec3 up, vec2 view_offset);
 #endif
 
+// <FS:Trish> Interactive ripples (fsWaterRipplesF.glsl)
+#ifdef FS_WATER_RIPPLES
+vec2 fsWaterRipples(vec2 view_offset, out float foam);
+#endif
+// </FS:Trish>
+
+// <FS:Trish> Detailed foam (fsWaterFoamF.glsl, linked for the shoreline foam)
 #ifdef FS_WATER_FOAM
 #define FS_FOAM_DETAIL
 vec4 fsWaterFoamDetail(vec2 view_offset, float cover, vec2 flow, float footprint);
@@ -101,6 +108,15 @@ void main()
     vec3 wave3 = texture(bumpMap, littleWave.zw).xyz*2.0-1.0;
     vec3 wavef = normalize(wave1+wave2+wave3);
 
+    // <FS:Trish> Interactive ripples tilt the underside too: the refraction of the world above
+    // and the rim of Snell's window ripple around whatever moves through the surface
+#ifdef FS_WATER_RIPPLES
+    float fs_ripple_waterline = 0.0; // the touch of white around still objects (FSRenderWaterRippleWaterline)
+    vec2 fs_ripple_slope = fsWaterRipples(view.xy, fs_ripple_waterline);
+    wavef = normalize(wavef - vec3(fs_ripple_slope * wavef.z, 0.0));
+#endif
+    // </FS:Trish>
+
     // <FS:Trish> Detailed foam: the pixel's size on the water (a derivative, so taken in uniform
     // control flow) and the tilt of the waves and ripples, which the foam rides
 #ifdef FS_FOAM_DETAIL
@@ -121,8 +137,20 @@ void main()
     vec4 fb = vec4(waterFogColorLinear, 0.0);
 #endif
 
+    // <FS:Trish> The water line touch from the ripples shares the
+    // shoreline foam's look
+#if defined(FS_WATER_FOAM) || defined(FS_WATER_RIPPLES)
     // Shoreline foam seen from below (fsWaterFoamF.glsl): it scatters the light coming down
     // through it, so it shows as a pale, washed out patch on the underside of the surface
+    float foam = 0.0;
+#ifdef FS_WATER_FOAM
+    foam = fsWaterFoam(screen_tc, vary_position, normalize(vary_normal), view.xy);
+#endif
+#ifdef FS_WATER_RIPPLES
+    foam = max(foam, fs_ripple_waterline);
+#endif
+    foam *= water_mask;
+    // </FS:Trish>
     if (foam > 0.0)
     {
         float luma = dot(fb.rgb, vec3(0.2126, 0.7152, 0.0722));

@@ -26803,6 +26803,160 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>1</integer>
     </map>
+    <key>FSRenderWaterRipples</key>
+    <map>
+      <key>Comment</key>
+      <string>Interactive water: avatars and moving objects in the water make ripples, wakes and splashes, simulated on a grid around the camera. Rebuilds the water shaders when changed.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSRenderWaterRipplesStrength</key>
+    <map>
+      <key>Comment</key>
+      <string>How strongly the ripples tilt the water surface (0 to 4).</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>1.0</real>
+    </map>
+    <key>FSRenderWaterRipplesSpeed</key>
+    <map>
+      <key>Comment</key>
+      <string>Speed of the ripples in metres per second (0.1 to 10). Very fine grids hold it down to stay stable.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>1.4</real>
+    </map>
+    <key>FSRenderWaterRipplesDamping</key>
+    <map>
+      <key>Comment</key>
+      <string>How fast ripples die out: the fraction of their height lost each second (0 to 0.99).</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>0.6</real>
+    </map>
+    <key>FSRenderWaterRipplesSplash</key>
+    <map>
+      <key>Comment</key>
+      <string>Strength of the splash when an avatar or a moving object enters the water (0 to 4, 0 is none).</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>1.0</real>
+    </map>
+    <key>FSRenderWaterRipplesMaxSources</key>
+    <map>
+      <key>Comment</key>
+      <string>Most avatars and moving objects making ripples at once, the nearest to the camera (1 to 64).</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>S32</string>
+      <key>Value</key>
+      <integer>32</integer>
+    </map>
+    <key>FSRenderWaterRipplesGridSize</key>
+    <map>
+      <key>Comment</key>
+      <string>Width in metres of the square around the camera where water ripples (16 to 256).</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>64.0</real>
+    </map>
+    <key>FSRenderWaterRipplesResolution</key>
+    <map>
+      <key>Comment</key>
+      <string>Cells across the ripple grid (128 to 1024). With the grid size it sets the finest ripple: 64 m over 512 cells is 12.5 cm.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>S32</string>
+      <key>Value</key>
+      <integer>512</integer>
+    </map>
+    <key>FSRenderWaterWindStrength</key>
+    <map>
+      <key>Comment</key>
+      <string>How much the region wind moves the interactive water (0 to 2): gusty patches of fine ripples sweeping downwind, and wakes and wake foam carried downwind. Needs FSRenderWaterRipples and FSRenderWindEffects.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>1.0</real>
+    </map>
+    <key>FSRenderWaterRippleObstacles</key>
+    <map>
+      <key>Comment</key>
+      <string>Interactive water ripples reflect off and bend around what stands in the water (posts, piers, hulls, rocks, the shore) and calm down in shallow water. Static objects and terrain only. Needs FSRenderWaterRipples. Rebuilds the ripple simulation shader when changed.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSRenderWaterRippleObstacleWake</key>
+    <map>
+      <key>Comment</key>
+      <string>When the wind moves the water, objects standing in it shed a faint wake downstream. Needs FSRenderWaterRippleObstacles, FSRenderWindEffects and FSRenderWaterWindStrength above 0.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSRenderWaterRippleWaterline</key>
+    <map>
+      <key>Comment</key>
+      <string>Still objects standing in the water (posts, beams, hulls, rocks, the shore) have the water lapping against them, also in still air: separate laps at random spots and moments, each sending a small ring out that the current carries off. In a breeze they lap more often, most on the sides facing into the current and least in its lee. A faint touch of white marks where the water meets them and flashes up as a lap climbs the edge (left to the shoreline foam when FSRenderWaterFoam is on). Needs FSRenderWaterRippleObstacles. Uniforms only, no shader rebuild.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSRenderWaterRippleWaterlineStrength</key>
+    <map>
+      <key>Comment</key>
+      <string>How strong the lapping and the touch of white around still objects in the water are (FSRenderWaterRippleWaterline), 0 to 3. 1 is subtle, 3 about twice that; 0 turns it off.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>1.0</real>
+    </map>
+    <key>FSRenderWaterRippleStats</key>
+    <map>
+      <key>Comment</key>
+      <string>Debug: logs (FSWaterRipples) each time the ripple obstacle mask is drawn (why, the faces gathered and left out, the cells marked solid and the time; the cells are counted from a copy read back once the GPU is done with it, without waiting), and every 10 seconds whether the obstacles are active, when the mask was last drawn and how often the simulation read it.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
     <key>FSRenderBloomLensDirt</key>
     <map>
       <key>Comment</key>
