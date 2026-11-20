@@ -60,6 +60,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/gpudriven/fsgpudrivendraws.h"
+#include "fsreversez.h"
 
 #include "fsrender/gpudriven/fsgddarena.h"
 #include "fsrender/gpudriven/fsgddcommon.h"
@@ -388,6 +389,7 @@ namespace
         sDraws = k.mDraws;
         sSegments = k.mSegments;
         sUploads = 0;
+        const glm::mat4 proj = FSReverseZ::rasterProjection(gGL.getProjectionMatrix()); // as LLRender::syncMatrices gives the shaders (FSRenderReverseZ)
         const glm::mat4 view = get_current_modelview();
         sMatrices.begin(proj, view, false);
         if (!sMatrices.replay(kept->mMatrices, proj, view, sRemap))
@@ -473,6 +475,7 @@ namespace
 
         const U32 frame = LLFrameTimer::getFrameCount();
         sArena.beginFrame(frame);
+        const glm::mat4 proj = FSReverseZ::rasterProjection(gGL.getProjectionMatrix()); // as LLRender::syncMatrices gives the shaders (FSRenderReverseZ)
         const glm::mat4 view = get_current_modelview();
         sMatrices.begin(proj, view, false);
         if (record)

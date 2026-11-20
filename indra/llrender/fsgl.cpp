@@ -158,6 +158,13 @@ void LLGLManager::fsInitExtensions()
     LL_INFOS("RenderInit") << "Bindless textures available: " << (mFSBindlessProcs[0] != nullptr) << LL_ENDL;
 
     // Reverse-Z depth (FSRenderReverseZ): glClipControl is core in OpenGL 4.5 (loaded with
+    // the rest below), and GL_ARB_clip_control gives older contexts the same entry point
+#if LL_GL_FUNC_POINTER
+    if (mGLVersion < 4.49f && mGLExtensions.contains("GL_ARB_clip_control"))
+    {
+        glClipControl = (PFNGLCLIPCONTROLPROC)LL_GET_PROC_ADDRESS("glClipControl");
+    }
+#endif
 }
 
 // Called by LLGLManager::initExtensions() once the OpenGL 4.5 entry points are loaded.

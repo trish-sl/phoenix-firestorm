@@ -28,6 +28,8 @@
 
 #include "llviewerdisplay.h"
 #include "fsrender/lighting/fsmirrorplanar.h" // <FS:Trish/>
+#include "fsreversez.h" // <FS:Trish/> FSRenderReverseZ
+#include "fsrender/post/fsjitter.h" // <FS:Trish/> FSRenderFSR's camera jitter
 #include "fsrender/core/fsframedata.h" // <FS:Trish/> render-architecture
 #include "fsrender/core/fsframehooks.h" // <FS:Trish/> render-architecture
 
@@ -862,6 +864,11 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
     // Actually push all of our triangles to the screen.
     //
 
+    // <FS:Trish> FSRenderReverseZ: the clip convention, depth clear value and depth function before anything
+    // draws this frame (dynamic textures, mirrors), not only before the main view: after a context restore the
+    // mirror faces were drawn once with GL's defaults
+    FSReverseZ::applyState();
+    // </FS:Trish>
     // do render-to-texture stuff here
     if (gPipeline.hasRenderDebugFeatureMask(LLPipeline::RENDER_DEBUG_FEATURE_DYNAMIC_TEXTURES))
     {
@@ -985,6 +992,8 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
 
             gGL.setColorMask(true, true);
             glClearColor(0.f, 0.f, 0.f, 0.f);
+
+            FSViewerDisplay::beginFrame(for_snapshot); // <FS:Trish/> FSRenderReverseZ, render-architecture, FSR's jitter, FSRenderPhotoShadows
 
             LLGLState::checkStates();
 

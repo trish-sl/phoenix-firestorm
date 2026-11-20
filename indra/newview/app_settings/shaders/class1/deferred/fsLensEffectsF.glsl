@@ -46,7 +46,11 @@ vec3 fsDeband(vec3 c);
 
 float viewDepth(vec2 tc)
 {
+#ifdef REVERSE_Z
+    float z = texture(depthMap, tc).r; // the NDC depth itself
+#else
     float z = texture(depthMap, tc).r * 2.0 - 1.0;
+#endif
     vec4 p = inv_proj * vec4(0.0, 0.0, z, 1.0);
     return p.z / p.w;
 }

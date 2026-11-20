@@ -93,6 +93,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/gpudriven/fsgpudrivenalpha.h"
+#include "fsreversez.h"
 
 #include "fsrender/transparency/fsavataralpha.h"
 #include "fsrender/gpudriven/fsgddarena.h"
@@ -992,6 +993,7 @@ namespace
     LL_PROFILE_ZONE_SCOPED_CATEGORY_DRAWPOOL;
 
     const U32 frame = LLFrameTimer::getFrameCount();
+    const glm::mat4 proj = FSReverseZ::rasterProjection(gGL.getProjectionMatrix()); // as LLRender::syncMatrices gives the shaders (FSRenderReverseZ)
     const glm::mat4 view = get_current_modelview();
     sMatrices.begin(proj, view, true);   // texture matrix 0: identity
 
@@ -1012,6 +1014,7 @@ bool fsGDDAlphaBeginGroup(const std::vector<LLPointer<LLDrawInfo>>& draws, bool&
 
     const U32 start_generation = FSSkinPaletteBuffer::generation();
     const U32 frame = LLFrameTimer::getFrameCount();
+    const glm::mat4 proj = FSReverseZ::rasterProjection(gGL.getProjectionMatrix()); // as LLRender::syncMatrices gives the shaders (FSRenderReverseZ)
     const glm::mat4 view = get_current_modelview();
     sMatrices.begin(proj, view, true);   // texture matrix 0: identity
 

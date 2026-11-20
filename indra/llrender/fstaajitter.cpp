@@ -22,3 +22,10 @@
  * $/LicenseInfo$
  */
 
+#include "linden_common.h"
+
+        const LLRender::eMatrixMode mode = gGL.getMatrixMode();
+        gGL.matrixMode(LLRender::MM_PROJECTION);
+        const glm::mat4 proj = gGL.getProjectionMatrix();
+        gGL.loadMatrix((const GLfloat*)&proj[0][0]);
+        gGL.matrixMode(mode);

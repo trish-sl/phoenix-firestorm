@@ -98,6 +98,7 @@ void LLRenderTarget::resize(U32 resx, U32 resy)
         U32 internal_type = LLTexUnit::getInternalType(mUsage);
         // <FS:Trish> FSRenderReverseZ, GCP: the format it was made with, and a depth mip chain for the screen-space
         // reflections' Hi-Z pyramid (fsrendertarget.cpp)
+        //LLImageGL::setManualImage(internal_type, 0, GL_DEPTH_COMPONENT24, mResX, mResY, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, NULL, false);
         //
         //sBytesAllocated += pix_diff*4;
         fsResizeDepth(internal_type, pix_diff);
@@ -112,7 +113,10 @@ bool LLRenderTarget::allocate(U32 resx, U32 resy, U32 color_fmt, bool depth, LLT
     llassert(usage == LLTexUnit::TT_TEXTURE);
     llassert(!isBoundInStack());
 
-    if(mResX == resx && mResY == resy && mUsage == usage && depth == mUseDepth && mGenerateMipMaps == generateMipMaps)
+    // <FS:Trish> FSRenderReverseZ: and a depth buffer of the format the depth convention now wants
+    //if(mResX == resx && mResY == resy && mUsage == usage && depth == mUseDepth && mGenerateMipMaps == generateMipMaps)
+    if(mResX == resx && mResY == resy && mUsage == usage && depth == mUseDepth && mGenerateMipMaps == generateMipMaps &&
+    // </FS:Trish>
     {
         return true;
     }
@@ -325,6 +329,7 @@ bool LLRenderTarget::allocateDepth()
     clear_glerror();
     // <FS:Trish> FSRenderReverseZ, GCP: float depth under reverse-Z, 24 bit fixed point otherwise and for the shadow
     // maps, and a depth mip chain for the screen-space reflections' Hi-Z pyramid (fsrendertarget.cpp)
+    //LLImageGL::setManualImage(internal_type, 0, GL_DEPTH_COMPONENT24, mResX, mResY, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, NULL, false);
     //gGL.getTexUnit(0)->setTextureFilteringOption(LLTexUnit::TFO_POINT);
     //
     //sBytesAllocated += mResX*mResY*4;
@@ -385,6 +390,7 @@ void LLRenderTarget::release()
         LLImageGL::deleteTextures(1, &mDepth);
 
         mDepth = 0;
+        mFSDepthFormat = 0; // <FS:Trish/> FSRenderReverseZ
 
         // <FS:Trish> GCP: a depth mip chain was counted at 1.33x (allocateDepth, resize; fsrendertarget.cpp)
         //sBytesAllocated -= mResX*mResY*4;

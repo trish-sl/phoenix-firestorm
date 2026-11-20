@@ -40,6 +40,7 @@
 #include "fsrender/shadows/fsshadowdepthfit.h"
 #include "fsrender/core/fsdrawutil.h" // render-architecture: fsDrawScreenTriangle
 #include "fsrender/core/fsgpu.h"
+#include "fsreversez.h"
 
 #include "fsglstream.h"
 
@@ -452,6 +453,9 @@ void FSShadowDepthFit::reduce(LLRenderTarget& depth_target, LLVertexBuffer* scre
     {
         gGL.getTexUnit(channel)->bind(&depth_target, true);
     }
+    // the inverse of the projection the depth was written with (FSRenderReverseZ: reversed even here,
+    // inside the shadow passes, which draw with the standard convention)
+    const glm::mat4 inv_proj = glm::inverse(FSReverseZ::depthProjection(get_current_projection()));
     sFirstProgram.uniformMatrix4fv(sInvProj, 1, GL_FALSE, glm::value_ptr(inv_proj));
     sFirstProgram.uniform2i(sSrcSize, (GLint)width, (GLint)height);
     draw_level(sLevels[0], screen_triangle);

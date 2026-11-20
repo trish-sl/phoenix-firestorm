@@ -176,6 +176,7 @@ void LLRenderTarget::copyContents(LLRenderTarget& source, S32 srcX0, S32 srcY0, 
     // GL_DEPTH_COMPONENT24, so the newer Alchemy depth/stencil mismatch
     // fallback is unnecessary here.
     // FSRenderReverseZ: or all as GL_DEPTH_COMPONENT32F, but the shadow maps and their
+    // caches, which only copy among themselves. A depth blit needs both formats alike.
     glBindFramebuffer(GL_READ_FRAMEBUFFER, source.mFBO);
     stop_glerror();
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, mFBO);
@@ -278,6 +279,8 @@ void LLRenderTarget::fsResizeDepth(U32 internal_type, S32 pix_diff)
 void LLRenderTarget::fsAllocateDepthStorage(U32 internal_type)
 {
     // FSRenderReverseZ: float depth under reverse-Z (where its precision is spread evenly
+    // in distance), 24 bit fixed point otherwise and for the shadow maps
+    mFSDepthFormat = (U32)FSReverseZ::depthFormat();
     const U32 depth_type = mFSDepthFormat == GL_DEPTH_COMPONENT32F ? GL_FLOAT : GL_UNSIGNED_INT;
     // GCP: a depth mip chain for the screen-space reflections' Hi-Z pyramid
     if (mGenerateMipMaps != LLTexUnit::TMG_NONE && mMipLevels > 1)

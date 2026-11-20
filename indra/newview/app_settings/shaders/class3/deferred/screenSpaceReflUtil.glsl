@@ -71,11 +71,11 @@ uniform mat4 fs_ssr_prev_inv_proj;
 // 1 - d turns either into the standard convention and back again.
 float ssrStdDepth(float d)
 {
-    vec4 samplePosition = projection_matrix * vec4(pos, 1.f);
-    samplePosition.xy = (samplePosition.xy / samplePosition.w) * 0.5 + 0.5;
-    return samplePosition.xy;
+#ifdef REVERSE_Z
     return 1.0 - d;
+#else
     return d;
+#endif
 }
 // </FS:Trish>
 

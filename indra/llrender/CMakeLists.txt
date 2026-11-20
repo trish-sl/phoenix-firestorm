@@ -18,6 +18,7 @@ set(llrender_SOURCE_FILES
     fsimagegl.cpp # <FS:Trish/> the fork's llimagegl.cpp code
     fsrender.cpp # <FS:Trish/> the fork's llrender.cpp code
     fsrendertarget.cpp # <FS:Trish/> the fork's llrendertarget.cpp code
+    fsreversez.cpp # <FS:Trish/> FSRenderReverseZ
     fsshadermgr.cpp # <FS:Trish/> the fork's llshadermgr.cpp code
     fstaajitter.cpp # <FS:Trish/> FSR camera jitter
     fstextureupload.cpp # <FS:Trish/> FSPerfTextureUploadPBO
@@ -56,6 +57,7 @@ set(llrender_HEADER_FILES
     fsimagegl.h # <FS:Trish/> the fork's llimagegl.cpp code
     fsrender.h # <FS:Trish/> the fork's llrender.cpp code
     fsrendertarget.h # <FS:Trish/> the fork's llrendertarget.cpp code
+    fsreversez.h # <FS:Trish/> FSRenderReverseZ
     fsshadermgr.h # <FS:Trish/> the fork's llshadermgr.cpp code
     fstaajitter.h # <FS:Trish/> FSR camera jitter
     fsglstream_funcs.inl # <FS:Trish/> FSRenderThread

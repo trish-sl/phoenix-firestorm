@@ -1111,6 +1111,7 @@ void LLPipeline::renderDustMotes()
     shader.uniform4fv(s_spot_color, FS_DUST_MAX_SPOTS, spot_color);
     shader.uniformMatrix4fv(s_view_to_world, 1, GL_FALSE, glm::value_ptr(view_to_world));
     // FSRenderReverseZ: the motes are rasterised with it, like everything syncMatrices projects
+    shader.uniformMatrix4fv(s_proj, 1, GL_FALSE, glm::value_ptr(FSReverseZ::rasterProjection(get_current_projection())));
     shader.uniform3fv(s_cam_cell, 1, cam_cell);
     shader.uniform3fv(s_cell_base, 1, cell_base);
     shader.uniform1f(s_cell_size, cell);

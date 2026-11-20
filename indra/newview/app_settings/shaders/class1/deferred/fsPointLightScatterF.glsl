@@ -84,6 +84,7 @@ uniform vec3 fs_scatter_noise_basis[3]; // the world's east, north and up axes i
 const float SKY_DIST = 65000.0;
 
 float getDepth(vec2 pos_screen);
+bool isFarDepth(float d);
 vec4 getPositionWithDepth(vec2 pos_screen, float depth);
 
 // Henyey-Greenstein, scaled so that even scattering is 1 (as in fsSpotVolumetricF)
@@ -172,6 +173,7 @@ void main()
 {
     vec2 tc = vary_fragcoord.xy;
     float depth = getDepth(tc);
+    bool sky = isFarDepth(depth);
 
     vec3 pos = getPositionWithDepth(tc, sky ? 0.5 : depth).xyz;
     vec3 view_dir = normalize(pos);

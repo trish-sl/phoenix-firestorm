@@ -63,7 +63,9 @@ void main()
     vec2 tc = vary_fragcoord.xy;
 
     float z = texture(depthMap, tc).r;
+#ifndef REVERSE_Z // <FS:Trish/> FSRenderReverseZ: the stored depth is the NDC depth itself
     z = z*2.0-1.0;
+#endif // <FS:Trish/>
     vec4 ndc = vec4(0.0, 0.0, z, 1.0);
     vec4 p = inv_proj*ndc;
     float depth = p.z/p.w;
@@ -75,5 +77,9 @@ void main()
     sc = max(sc, -max_cof);
 
     frag_color.rgb = diff.rgb;
-    frag_color.a = sc/max_cof*0.5+0.5;
+    // <FS:Trish> A max CoF of 0 (the Phototools slider's minimum) divided 0 by 0: a NaN in every pixel's
+    // alpha, which dofCombineF's min() then keeps or drops as the driver likes. 0.5 is in focus.
+    //frag_color.a = sc/max_cof*0.5+0.5;
+    frag_color.a = max_cof > 0.0 ? sc/max_cof*0.5+0.5 : 0.5;
+    // </FS:Trish>
 }

@@ -2876,7 +2876,10 @@ LLGLDepthTest::LLGLDepthTest(GLboolean depth_enabled, GLboolean write_enabled, G
     if (depth_func != sDepthFunc)
     {
         gGL.flush();
-        glDepthFunc(depth_func);
+        // <FS:Trish> FSRenderReverseZ: the function for the depth convention in effect
+        //glDepthFunc(depth_func);
+        FSReverseZ::depthFunc(depth_func);
+        // </FS:Trish>
         sDepthFunc = depth_func;
     }
     if (write_enabled != sWriteEnabled)
@@ -2901,7 +2904,10 @@ LLGLDepthTest::~LLGLDepthTest()
     if (sDepthFunc != mPrevDepthFunc)
     {
         gGL.flush();
-        glDepthFunc(mPrevDepthFunc);
+        // <FS:Trish> FSRenderReverseZ: the function for the depth convention in effect
+        //glDepthFunc(mPrevDepthFunc);
+        FSReverseZ::depthFunc(mPrevDepthFunc);
+        // </FS:Trish>
         sDepthFunc = mPrevDepthFunc;
     }
     if (sWriteEnabled != mPrevWriteEnabled )
@@ -2924,7 +2930,10 @@ void LLGLDepthTest::checkState()
 
         if (glIsEnabled(GL_DEPTH_TEST) != sDepthEnabled ||
             sWriteEnabled != mask ||
-            sDepthFunc != func)
+            // <FS:Trish> FSRenderReverseZ: GL holds the function for the depth convention in effect
+            //sDepthFunc != func)
+            FSReverseZ::glDepthFuncFor(sDepthFunc) != (GLenum)func)
+            // </FS:Trish>
         {
             if (gDebugSession)
             {

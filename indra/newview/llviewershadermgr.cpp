@@ -1009,6 +1009,7 @@ std::string LLViewerShaderMgr::loadBasicShaders()
     }
 
     fsAddGlobalDefines(attribs); // <FS:Trish/>
+
     LLGLSLShader::sGlobalDefines = attribs;
 
     // We no longer have to bind the shaders to global glhandles, they are automatically added to a map now.

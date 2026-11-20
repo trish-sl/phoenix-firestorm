@@ -87,6 +87,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/gpudriven/fsgpudrivenpbr.h"
+#include "fsreversez.h"
 
 #include "fsgeometrystore.h"
 #include "fsglretire.h"
@@ -1756,6 +1757,7 @@ namespace
         arena.beginFrame(frame);
         sBuildArenaEpoch = arena.epoch();   // after beginFrame, whose sweep may move it on
         sBuildStoreReleases = FSGeometryStore::releases();
+        const glm::mat4 proj = FSReverseZ::rasterProjection(gGL.getProjectionMatrix()); // as LLRender::syncMatrices gives the shaders (FSRenderReverseZ)
         const glm::mat4 view = get_current_modelview();
             if (kept && !used)
             {

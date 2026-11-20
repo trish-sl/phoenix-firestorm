@@ -19,6 +19,8 @@ float sunVisibility(vec2 sun)
             vec2 p = sun + dir * 0.006 * float(ring);
             if (p.x >= 0.0 && p.x <= 1.0 && p.y >= 0.0 && p.y <= 1.0)
             {
+#ifdef REVERSE_Z
+#endif
             }
         }
     }
