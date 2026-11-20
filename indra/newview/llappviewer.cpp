@@ -7285,6 +7285,7 @@ void LLAppViewer::idle()
     {
         gWindVec.setVec(0.0f, 0.0f, 0.0f);
     }
+    FSWindField::update(); // <FS:Trish/> the region wind, smoothed for the fog and dust effects (FSRenderWindEffects)
 
     //////////////////////////////////////
     //
