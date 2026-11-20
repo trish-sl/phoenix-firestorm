@@ -62,7 +62,50 @@ void main()
 
     c += texture(emissiveRect, tc).rgb;
 
-    float L = lum(c);
-    frag_color = vec4(max(L, 0.0));
+    return lum(c);
+}
+// </FS:Trish>
+
+void main()
+{
+    vec2 tc = vary_fragcoord*0.6+0.2;
+    tc.y -= 0.1; // HACK - nudge exposure sample down a little bit to favor ground over sky
+    // <FS:Trish> Four taps per luminance texel (fsLumTap)
+    //vec3 c = texture(diffuseRect, tc).rgb;
+    //
+    //vec4  norm         = texture(normalMap, tc);
+    //
+    //if (!GET_GBUFFER_FLAG(norm.w, GBUFFER_FLAG_HAS_HDRI) &&
+    //    !GET_GBUFFER_FLAG(norm.w, GBUFFER_FLAG_SKIP_ATMOS))
+    //{
+    //    // Apply the diffuse luminance scale to objects but not the sky
+    //    // Prevents underexposing when looking at bright environments
+    //    // while still allowing for realistically bright skies.
+    //    c *= diffuse_luminance_scale;
+    //}
+    //
+    //c += texture(emissiveRect, tc).rgb;
+    //
+    //float L = lum(c);
+    const float texel = 0.6 / 256.0;
+    float L = 0.25 * (fsLumTap(tc + vec2(-0.125, -0.375) * texel) +
+                      fsLumTap(tc + vec2( 0.375, -0.125) * texel) +
+                      fsLumTap(tc + vec2( 0.125,  0.375) * texel) +
+                      fsLumTap(tc + vec2(-0.375,  0.125) * texel));
+    // </FS:Trish>
+    // <FS:Trish> max() lets a NaN through and the mips spread it over the whole map, and one
+    // infinite pixel makes the mean infinite: scrub both before the mips are built
+    //frag_color = vec4(max(L, 0.0));
+    // A cap far above any exposure key (the meter saturates at the key, 0.175 by default): one tiny
+    // highlight of thousands, a lamp or the sun on chrome, darkened the whole frame by up to a stop and made
+    // the exposure flicker as it crossed the taps. Large bright areas still saturate the meter as before.
+    //L = isnan(L) ? 0.0 : clamp(L, 0.0, 65000.0);
+    L = fsIsNaN(L) ? 0.0 : clamp(L, 0.0, 64.0);
+    if (fs_log_luminance > 0.0)
+    {   // the mips then average log2 luminance (the exposure pass takes exp2 of it)
+        L = log2(max(L, fs_log_luminance));
+    }
+    frag_color = vec4(L);
+    // </FS:Trish>
 }
 

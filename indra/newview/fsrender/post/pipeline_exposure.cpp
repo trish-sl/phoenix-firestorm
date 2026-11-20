@@ -154,6 +154,10 @@ void LLPipeline::generateLuminance(LLRenderTarget* src, LLRenderTarget* dst)
         static LLCachedControl<bool> log_metering(gSavedSettings, "FSRenderExposureLogMetering", false);
         // The value is the floor log2 is taken of (0 is off): a sixteenth of the exposure key. Below
         // that the response ((L / key)^2) is flat, and a fixed 1e-4 let a few black pixels drag the
+        // geometric mean down by stops and brighten the image.
+        static LLCachedControl<F32> fs_key(gSavedSettings, "RenderDynamicExposureCoefficient", 0.175f);
+        static LLStaticHashedString s_log_luminance("fs_log_luminance");
+        gLuminanceProgram.uniform1f(s_log_luminance, log_metering ? llmax((F32)fs_key, 1e-3f) / 16.f : 0.f);
         // </FS:Trish>
 
         mScreenTriangleVB->setBuffer();

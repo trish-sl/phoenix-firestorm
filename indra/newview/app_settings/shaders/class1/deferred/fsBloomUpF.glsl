@@ -17,6 +17,8 @@ void main()
 {
     vec2 tc = vary_fragcoord.xy;
 
+    if (fs_bloom_hq != 0)
+    {
         // A round kernel: the centre, six taps on a hexagon and six more between and beyond them,
         // with Gaussian weights. A square 3x3 tent is the product of two 1D tents, whose outlines
         // are diamonds and squares; summed over every level, a very bright source such as the sun
@@ -44,6 +46,10 @@ void main()
         }
         t = (t + ring1 * W1 + ring2 * W2) / (1.0 + 6.0 * W1 + 6.0 * W2);
         frag_color = vec4(t, 1.0);
+        return;
+    }
+
+    // A ring: four edge taps two texels out, four diagonal taps one texel out at double weight
     vec3 c = texture(diffuseRect, tc + vec2(-2.0,  0.0) * src_texel).rgb;
     c += texture(diffuseRect, tc + vec2( 2.0,  0.0) * src_texel).rgb;
     c += texture(diffuseRect, tc + vec2( 0.0, -2.0) * src_texel).rgb;
