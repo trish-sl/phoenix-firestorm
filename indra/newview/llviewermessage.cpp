@@ -79,6 +79,7 @@
 // <FS:Ansariel> [FS communication UI]
 //#include "llfloaterimnearbychat.h"
 #include "fsfloaternearbychat.h"
+#include "fsobjectnames.h" // <FS:Trish/>
 #include "fsregionluascripts.h"
 // </FS:Trish>
 // </FS:Ansariel> [FS communication UI]
@@ -4967,6 +4968,8 @@ void process_object_properties_family(LLMessageSystem *msg, void**user_data)
     {
         NACLAntiSpamRegistry::instance().processObjectPropertiesFamily(msg);
     }
+
+    FSObjectNames::processPropertiesFamily(msg); // <FS:Trish/> Names of links the Content tab asked for
 }
 // </FS:Ansariel>
 
