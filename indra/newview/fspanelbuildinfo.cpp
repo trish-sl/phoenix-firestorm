@@ -25,6 +25,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fspanelbuildinfo.h"
+#include "fslinknumbers.h"
 
 #include "llclipboard.h"
 #include "lldate.h"
@@ -85,6 +86,8 @@ void FSPanelBuildInfo::draw()
 //static
 bool FSPanelBuildInfo::getLinkNumber(LLViewerObject* objectp, S32& link_num, S32& link_count)
 {
+    // The region's own numbers when the LSL bridge could confirm them (FIRE-4292), else the arrival order
+    return FSLinkNumbers::getLinkNumber(objectp, link_num, link_count);
 }
 
 void FSPanelBuildInfo::refreshInfo()
