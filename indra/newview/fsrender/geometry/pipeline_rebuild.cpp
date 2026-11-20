@@ -28,6 +28,8 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/core/pipeline_internal.h"
+#include <algorithm> // <FS:Trish/> FSPerfInViewRebuildBudgetMs
+#include <sstream> // <FS:Trish/> the rebuild spike log
 
 bool LLPipeline::updateDrawableGeom(LLDrawable* drawablep)
 {
@@ -179,6 +181,314 @@ static bool fs_is_priority_drawable_rebuild(LLDrawable* drawablep)
 }
 // </FS:Trish>
 
+// <FS:Trish> FSPerfInViewRebuildBudgetMs, the mesh refills batched across groups (FSPerfParallelGeometryAcrossGroups),
+// and the rebuild spike log (FSRebuildSpike)
+// Changed groups the camera sees were all rebuilt in the frame they changed, however many and however big: selecting a
+// big build in edit, or many objects updating at once, gave single frames of 150 to 300 ms. Past the budget, the rest
+// of the priority groups and of the delayed mesh refills wait for a later frame, the most important first, and keep
+namespace
+{
+    constexpr F32 FS_REBUILD_SPIKE_MS = 30.f;       // a pass over this is logged, with its three slowest groups
+    constexpr F32 FS_REBUILD_LOG_INTERVAL = 10.f;   // seconds between two spike lines, and between two stats lines
+    constexpr U32 FS_REBUILD_BATCH_BYTES = 2u * 1024u * 1024u; // geometry queued before a batch's fills run
+
+    U32 sFSBudgetFrame = U32_MAX;
+    F32 sFSBudgetSpentMs = 0.f;     // this frame's rebuilds in the budget, priority groups and mesh refills together
+    F32 sFSBudgetWorstMs = 0.f;     // the most a frame spent, since the last stats line
+    U32 sFSBudgetForced = 0;        // rebuilds over the budget because the group had waited its limit
+    F32 sFSBudgetLastLog = -1.f;
+    F32 sFSSpikeLastLog = -100.f;
+    U32 sFSSpikesUnlogged = 0;
+
+    void fs_budget_frame()
+    {
+        const U32 frame = LLFrameTimer::getFrameCount();
+        if (frame == sFSBudgetFrame)
+        {
+            return;
+        }
+        sFSBudgetFrame = frame;
+        sFSBudgetWorstMs = llmax(sFSBudgetWorstMs, sFSBudgetSpentMs);
+        sFSBudgetSpentMs = 0.f;
+        const F32 now = (F32)gFrameTimeSeconds;
+        if (sFSBudgetLastLog < 0.f)
+        {
+            sFSBudgetLastLog = now;
+        }
+        else if (now - sFSBudgetLastLog >= FS_REBUILD_LOG_INTERVAL)
+        {
+            if (sFSBudgetWaited || sFSBudgetForced)
+            {
+                LL_INFOS("FSRebuildBudget") << "Rebuilds of changed objects in view, last " << (S32)(now - sFSBudgetLastLog)
+                                            << sFSBudgetForced << " rebuilt over the budget after waiting "
+            }
+            sFSBudgetLastLog = now;
+            sFSBudgetWorstMs = 0.f;
+        }
+    }
+
+    LLSpatialBridge* fs_group_bridge(LLSpatialGroup* group)
+    {
+        LLSpatialPartition* part = group->getSpatialPartition();
+        return part ? part->asBridge() : nullptr;
+    }
+
+    {
+    }
+
+    {
+        {
+            return true;
+        }
+        LLSpatialBridge* bridge = fs_group_bridge(group);
+        return bridge && bridge->mDrawable && fs_is_priority_drawable_rebuild(bridge->mDrawable);
+    }
+
+    // the group's size as seen from the camera: its radius over its distance
+    F32 fs_group_rebuild_score(LLSpatialGroup* group, const LLVector3& eye)
+    {
+        LLVector3 centre;
+        F32 radius = 0.f;
+        LLSpatialBridge* bridge = fs_group_bridge(group);
+        if (bridge && bridge->mDrawable)
+        {   // a bridge's bounds are in its own space
+            centre = bridge->mDrawable->getPositionAgent();
+            radius = bridge->mDrawable->getRadius();
+        }
+        else
+        {
+            const LLVector4a* bounds = group->getObjectBounds();
+            centre.set(bounds[0].getF32ptr());
+            radius = bounds[1].getLength3().getF32();
+        }
+        return radius / llmax((centre - eye).length() - radius, 1.f);
+    }
+
+    {
+        if (groups.size() < 2)
+        {
+            return;
+        }
+        const LLVector3 eye = LLViewerCamera::getInstance()->getOrigin();
+        keys.reserve(groups.size());
+        for (U32 i = 0; i < (U32)groups.size(); ++i)
+        {
+            LLSpatialGroup* group = groups[i].get();
+            if (group && !group->isDead())
+            {
+            }
+        }
+        LLSpatialGroup::sg_vector_t ordered;
+        ordered.reserve(groups.size());
+        {
+        }
+        groups.swap(ordered);
+    }
+
+    // One pass over a rebuild list: its total, and its three slowest groups for the spike log
+    struct FSRebuildPass
+    {
+        struct Note
+        {
+            F32 mMs = 0.f;
+            U32 mObjects = 0;
+            U32 mKB = 0;
+            bool mBridge = false;
+            bool mSelected = false;
+            bool mWaited = false;
+        };
+        const char* mWhat;
+        F32 mTotalMs = 0.f;
+        U32 mGroups = 0;
+        Note mTop[3];
+        // FSPerfParallelGeometryAcrossGroups: the main thread's part, the batched fills, the upload
+        F32 mQueueMs = 0.f;
+        F32 mFillMs = 0.f;
+        F32 mUploadMs = 0.f;
+        U32 mBatches = 0;
+        // faces filled on the main thread, which the workers can't take
+        U32 mSerialFaces = 0;
+        U32 mSerialVerts = 0;
+
+        explicit FSRebuildPass(const char* what) : mWhat(what) {}
+
+        void note(LLSpatialGroup* group, F32 ms, bool waited)
+        {
+            mTotalMs += ms;
+            ++mGroups;
+            if (ms <= mTop[2].mMs)
+            {
+                return;
+            }
+            Note n;
+            n.mMs = ms;
+            n.mObjects = group->isDead() ? 0 : group->getElementCount();
+            n.mKB = group->mGeometryBytes / 1024;
+            LLSpatialBridge* bridge = group->isDead() ? nullptr : fs_group_bridge(group);
+            n.mBridge = bridge != nullptr;
+            n.mSelected = bridge && bridge->mDrawable && bridge->mDrawable->getVObj() &&
+                          bridge->mDrawable->getVObj()->isSelected();
+            n.mWaited = waited;
+            U32 at = 2;
+            while (at > 0 && mTop[at - 1].mMs < ms)
+            {
+                mTop[at] = mTop[at - 1];
+                --at;
+            }
+            mTop[at] = n;
+        }
+
+        ~FSRebuildPass()
+        {
+            if (mTotalMs < FS_REBUILD_SPIKE_MS)
+            {
+                return;
+            }
+            const F32 now = (F32)gFrameTimeSeconds;
+            if (now - sFSSpikeLastLog < FS_REBUILD_LOG_INTERVAL)
+            {
+                ++sFSSpikesUnlogged;
+                return;
+            }
+            sFSSpikeLastLog = now;
+            std::ostringstream out;
+            out << "Rebuild of " << mWhat << " took " << mTotalMs << " ms for " << mGroups << " groups; slowest:";
+            for (const Note& n : mTop)
+            {
+                if (n.mMs <= 0.f)
+                {
+                    break;
+                }
+                out << " " << n.mMs << " ms (" << n.mObjects << " objects, " << n.mKB << " KB of geometry"
+                    << (n.mWaited ? ", had waited" : "") << ");";
+            }
+            if (mBatches)
+            {
+                out << " main thread " << mQueueMs << " ms, " << mBatches << " batched fills " << mFillMs
+                    << " ms, upload " << mUploadMs << " ms;";
+            }
+            if (mSerialFaces)
+            {
+                out << " " << mSerialFaces << " faces (" << mSerialVerts << " vertices) filled on the main thread;";
+            }
+            if (sFSSpikesUnlogged)
+            {
+                out << " " << sFSSpikesUnlogged << " more spikes since the last line";
+                sFSSpikesUnlogged = 0;
+            }
+            LL_WARNS("FSRebuildSpike") << out.str() << LL_ENDL;
+        }
+    };
+}
+
+// postSort and the shared shadow sort: the delayed mesh refills (LLSpatialGroup::rebuildMesh), within the budget.
+// Groups that wait stay in groups for the next call.
+void fs_rebuild_mesh_groups(LLSpatialGroup::sg_vector_t& groups)
+{
+    if (groups.empty())
+    {
+        return;
+    }
+    static LLCachedControl<F32> budget_ms(gSavedSettings, "FSPerfInViewRebuildBudgetMs", 8.f);
+    fs_budget_frame();
+    const U32 frame = LLFrameTimer::getFrameCount();
+    const bool budgeted = budget_ms > 0.f && !gSnapshot;
+    if (budgeted)
+    {
+    }
+    LLSpatialGroup::sg_vector_t waiting;
+    FSRebuildPass pass("delayed mesh refills");
+    LLTimer timer;
+    U32 serial_faces = 0;
+    U32 serial_verts = 0;
+    FSParallelGeometry::takeSerialCounts(serial_faces, serial_verts); // count from here on
+
+    // FSPerfParallelGeometryAcrossGroups: the groups' fills are queued, and run together once about
+    // FS_REBUILD_BATCH_BYTES of geometry is queued and at the end, followed by one buffer flush. A group's time is its
+    // own queueing plus its share (by geometry size) of its batch's fills and upload.
+    struct Batched
+    {
+        LLSpatialGroup* mGroup;
+        F32 mQueueMs;
+        bool mWaited;
+        U32 mBytes;
+    };
+    static std::vector<Batched> batched;
+    batched.clear();
+    U32 batched_bytes = 0;
+    bool in_batch = false;
+    auto run_batch = [&]()
+    {
+        if (!in_batch)
+        {
+            return;
+        }
+        in_batch = false;
+        timer.reset();
+        FSParallelGeometry::endBatch();
+        const F32 fill_ms = timer.getElapsedTimeF32().value() * 1000.f;
+        timer.reset();
+        LLVertexBuffer::flushBuffers();
+        const F32 upload_ms = timer.getElapsedTimeF32().value() * 1000.f;
+        const F32 shared_ms = fill_ms + upload_ms;
+        sFSBudgetSpentMs += shared_ms;
+        sFSGroupRebuildMs += shared_ms;
+        pass.mFillMs += fill_ms;
+        pass.mUploadMs += upload_ms;
+        ++pass.mBatches;
+        for (const Batched& b : batched)
+        {
+            const F32 share = batched_bytes ? shared_ms * (F32)b.mBytes / (F32)batched_bytes
+                                            : shared_ms / (F32)batched.size();
+            pass.note(b.mGroup, b.mQueueMs + share, b.mWaited);
+        }
+        batched.clear();
+        batched_bytes = 0;
+    };
+
+    for (LLPointer<LLSpatialGroup>& group : groups)
+    {
+        if (group.isNull() || group->isDead())
+        {
+            continue;
+        }
+        if (batched_bytes >= FS_REBUILD_BATCH_BYTES)
+        {
+            run_batch(); // its time counts against the budget before the next group is let through
+        }
+        {
+            waiting.push_back(group);
+            continue;
+        }
+        {
+            ++sFSBudgetForced;
+        }
+        if (!in_batch)
+        {
+            in_batch = FSParallelGeometry::beginBatch();
+        }
+        timer.reset();
+        group->rebuildMesh();
+        const F32 ms = timer.getElapsedTimeF32().value() * 1000.f;
+        sFSBudgetSpentMs += ms;
+        sFSGroupRebuildMs += ms;
+        if (in_batch)
+        {   // groups holds a reference to it until the batch has run
+            pass.mQueueMs += ms;
+            batched.push_back({ group.get(), ms, waited, group->mGeometryBytes });
+            batched_bytes += group->mGeometryBytes;
+        }
+        else
+        {
+            pass.note(group, ms, waited);
+        }
+    }
+    run_batch();
+    FSParallelGeometry::takeSerialCounts(pass.mSerialFaces, pass.mSerialVerts);
+    groups.swap(waiting);
+}
+// </FS:Trish>
+
 void LLPipeline::rebuildPriorityGroups()
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_PIPELINE;
@@ -212,17 +522,40 @@ void LLPipeline::rebuildPriorityGroups()
 
     mGroupQ1Locked = true;
     LLTimer fs_rebuild_timer; // <FS:Trish/> FSPerfGroupRebuildBudgetMs
+    // <FS:Trish> FSPerfInViewRebuildBudgetMs: the most important first; past the budget the rest wait for a later frame
+    static LLCachedControl<F32> fs_inview_budget(gSavedSettings, "FSPerfInViewRebuildBudgetMs", 8.f);
+    fs_budget_frame();
+    const bool fs_budgeted = fs_inview_budget > 0.f && !gSnapshot;
+    if (fs_budgeted)
+    {
+    }
+    FSRebuildPass fs_pass("priority groups");
+    LLTimer fs_group_timer;
+    // </FS:Trish>
+    // Iterate through all drawables on the priority build queue,
+    for (LLSpatialGroup::sg_vector_t::iterator iter = mGroupQ1.begin();
+         iter != mGroupQ1.end(); ++iter)
         {
             group->clearState(LLSpatialGroup::IN_BUILD_Q1);
         if (rebuild_budget && fs_can_defer_group_rebuild(group))
         {
             continue;
         }
+        // FSPerfInViewRebuildBudgetMs: one that waits is still IN_BUILD_Q1 too, and keeps its old draw infos
+        {
             deferred_groups.push_back(group);
             continue;
         }
+        {
+            ++sFSBudgetForced;
+        }
+        fs_group_timer.reset();
         // </FS:Trish>
         group->rebuildGeom();
+        const F32 fs_ms = fs_group_timer.getElapsedTimeF32().value() * 1000.f;
+        sFSBudgetSpentMs += fs_ms;
+        fs_pass.note(group, fs_ms, fs_waited);
+        // </FS:Trish>
     }
     sFSGroupRebuildMs += fs_rebuild_timer.getElapsedTimeF32().value() * 1000.f; // <FS:Trish/>
 
@@ -410,6 +743,7 @@ void LLPipeline::updateGeom(F32 max_dtime)
         if (fs_budget_active && drawablep && !drawablep->isDead() && num_updated > 0 && !over_budget)
         {
             // only the drawable updates count against the budget, not the queue preparation
+                          (fs_loop_cap_s > 0.f && fs_loop_timer.getElapsedTimeF32() > fs_loop_cap_s);
         }
             !(drawablep->isState(LLDrawable::REBUILD_POSITION) && !drawablep->isState(LLDrawable::REBUILD_VOLUME)) &&
             !(fs_loop_cap_s > 0.f && drawablep->isState(LLDrawable::ANIMATED_CHILD)))
@@ -648,6 +982,7 @@ void LLPipeline::markPartitionMove(LLDrawable* drawable)
 void LLPipeline::processPartitionQ()
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_PIPELINE;
+    FSLODMoveScope fs_size_moves(true); // <FS:Trish/> only size changes come here (after a detail switch, a shrink wrap): they keep their group when it still roughly fits
 
     // <FS:ND> A vector is much better suited for the use case of mPartitionQ
     // for (LLDrawable::drawable_list_t::iterator iter = mPartitionQ.begin(); iter != mPartitionQ.end(); ++iter)

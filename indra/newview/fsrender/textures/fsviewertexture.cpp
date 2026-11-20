@@ -553,6 +553,20 @@ void LLViewerTexture::fsApplyBiasStep(F32& s_bias_state, F32 max_bias, bool fs_h
         if (s_bias_state <= 1.f || s_bias_state >= max_bias || fabsf(s_bias_state - s_applied_bias) >= BIAS_STEP
             || s_settle_timer.getElapsedTimeF32() > SETTLE_TIME)
         {
+            // FSRenderMovingTextureBiasHold: no step up while moving; it is applied once still
+            if (fs_hold_bias && !was_backgrounded && s_bias_state > s_applied_bias)
+            {
+                fs_bias_held = true;
+            }
+            else
+            {
+                s_applied_bias = s_bias_state;
+            }
+        }
+        // FSRenderMotionStats
+        if (fs_bias_held)
+        {
+            FSMoving::stats().mBiasHoldSeconds += gFrameIntervalSeconds.value();
         }
         sDesiredDiscardBias = s_applied_bias;
     }

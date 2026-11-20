@@ -27639,6 +27639,17 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>6.0</real>
     </map>
+    <key>FSRenderVerticalCullDistance</key>
+    <map>
+      <key>Comment</key>
+      <string>Metres above or below the camera past which an object is not drawn: a linkset whose whole box lies more than this far above or below the camera is left out of its groups' batches (no drawing, no shadow, no textures requested), the same way as FSRenderEffectiveDrawDistance hides it, and shows again once 10% inside. With a long draw distance (RenderFarClip) this keeps skyboxes overhead out of view, and the ground out of view from a skybox. Costs one check per linkset each frame, and saves the drawing of what it hides. Avatars, attachments, animated objects, HUDs, selected objects, what you sit on and anything the camera is inside always show. 0 turns it off, as in stock Firestorm.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>400.0</real>
+    </map>
     <key>FSRenderGTAO</key>
     <map>
       <key>Comment</key>
@@ -28852,6 +28863,17 @@ Change of this parameter will affect the layout of buttons in notification toast
       <string>U32</string>
       <key>Value</key>
       <integer>6144</integer>
+    </map>
+    <key>FSPerfParallelGeometryAcrossGroups</key>
+    <map>
+      <key>Comment</key>
+      <string>FSPerfParallelGeometry: the mesh refills of a frame (moving, flexible and changed objects, after their geometry is built) queue their faces from many groups and fill them together on the worker threads, then upload once, instead of group by group. Many small groups, each too small for the workers alone, then share them. No visible change; costs nothing extra. Off: each group is filled and uploaded on its own, as before.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
     </map>
     <key>FSPerfParallelAvatarUpdate</key>
     <map>
@@ -30301,10 +30323,10 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>0</integer>
     </map>
-    <key>FSTypingChevronPrefix</key>
+    <key>FSRenderLighterWhileMoving</key>
     <map>
       <key>Comment</key>
-      <string>Adds an additional chevron prefix to the IM window as typing indicator</string>
+      <string>Lighter frames while walking, running or turning the camera gently: a 'walking' motion tier below the existing fast motion test (which only counts turning faster than 35 degrees a second or travelling faster than 20 m/s), used by the FSRenderMoving* options, each of which must be on as well. Off: everything as before.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -30312,10 +30334,10 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>0</integer>
     </map>
-    <key>FSScrollWheelExitsMouselook</key>
+    <key>FSRenderMovingRebuildBudget</key>
     <map>
       <key>Comment</key>
-      <string>If enabled, mouselook can be left by turning the scroll wheel</string>
+      <string>With FSRenderLighterWhileMoving: while moving, the group rebuild throttle (FSPerfGroupRebuildBudgetMs) also works at walking speed, with a budget of what the last frame left of the target frame time (the frame rate limit, or 60), between 1 ms and FSPerfGroupRebuildBudgetMs, and drawable updates are capped up front so a burst of detail changes is spread over frames. Objects in view and nearest change first.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -30323,43 +30345,10 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>1</integer>
     </map>
-    <key>FSFriendListColumnShowPermissions</key>
+    <key>FSRenderMovingLODHold</key>
     <map>
       <key>Comment</key>
-      <string>If enabled, show permission columns in the contacts list</string>
-      <key>Persist</key>
-      <integer>1</integer>
-      <key>Type</key>
-      <string>Boolean</string>
-      <key>Value</key>
-      <integer>1</integer>
-    </map>
-    <key>FSOpenInventoryAfterSnapshot</key>
-    <map>
-      <key>Comment</key>
-      <string>If enabled, the inventory window will open and show the snapshot after upload</string>
-      <key>Persist</key>
-      <integer>1</integer>
-      <key>Type</key>
-      <string>Boolean</string>
-      <key>Value</key>
-      <integer>1</integer>
-    </map>
-    <key>FSAreaSearchColumnConfig</key>
-    <map>
-      <key>Comment</key>
-      <string>Stores the column visibility for the area search</string>
-      <key>Persist</key>
-      <integer>1</integer>
-      <key>Type</key>
-      <string>U32</string>
-      <key>Value</key>
-      <integer>1023</integer>
-    </map>
-    <key>FSLogSnapshotsToLocal</key>
-    <map>
-      <key>Comment</key>
-      <string>Log filename of saved snapshots in to chat history</string>
+      <string>With FSRenderLighterWhileMoving: while moving, objects don't drop to a lower level of detail, and only go up once 15% clear of the threshold. Held changes are applied once the camera is still (a few hundred objects a frame). HUDs, selected objects and avatars' attachments change as before.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -30367,23 +30356,10 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>0</integer>
     </map>
-    <key>FSLatencyOneTimeFixRun</key>
-    <map>
-        <key>Comment</key>
-        <string>One time fix has run for this install for script dialog colors on Latency</string>
-        <key>Persist</key>
-        <integer>1</integer>
-        <key>HideFromEditor</key>
-        <integer>1</integer>
-        <key>Type</key>
-        <string>Boolean</string>
-        <key>Value</key>
-        <integer>0</integer>
-    </map>
-    <key>FSUseCtrlShout</key>
+    <key>FSRenderMovingLODKeepDetail</key>
     <map>
       <key>Comment</key>
-      <string>Set to TRUE to use the keyboard shortcut Ctrl+Enter to Shout in Nearby Chat.</string>
+      <string>With FSRenderLighterWhileMoving: while moving, objects keep their level of detail instead of dropping to a lower one, and catch up once the camera has been still for 2 seconds (a short pause between camera moves doesn't drop and raise them all again). A drop of one level waits until then; an object two or more levels too detailed drops after 3 seconds, straight to the detail it needs (one rebuild). Avatars' attachments are held too, except while FSRenderAvatarTriangleBudget is lowering their detail. Terrain patches keep their finer detail the same way. Going up is not held, so nothing looks worse. Orbiting the camera around a point takes objects away and back again, and each drop and rise rebuilt their groups and their far shadows. Costs a few more triangles while moving. FSRenderMovingLODHold, when on, holds both ways instead. Off: as before.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -30391,10 +30367,10 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>1</integer>
     </map>
-    <key>FSUseShiftWhisper</key>
+    <key>FSRenderMovingShadowReduce</key>
     <map>
       <key>Comment</key>
-      <string>Set to TRUE to use the keyboard shortcut Shift+Enter to Whisper in Nearby Chat.</string>
+      <string>With FSRenderLighterWhileMoving and FSRenderShadowReduceWhileMoving: while walking, running or turning gently, the far sun shadow maps leave out objects twice as small as they otherwise would (fast motion keeps its four times). Back to normal half a second after the camera settles.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -30402,10 +30378,10 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>1</integer>
     </map>
-    <key>FSUseAltOOC</key>
+    <key>FSRenderMovingTextureBiasHold</key>
     <map>
       <key>Comment</key>
-      <string>Set to TRUE to use the keyboard shortcut Alt+Enter to send ((OOC)) messages to Nearby Chat.</string>
+      <string>With FSRenderLighterWhileMoving: while moving, the texture discard bias doesn't rise from the soft zone (FSTextureBiasSoftZone) and resident textures aren't shrunk; the bias carries on once the camera is still. Running out of video or system memory still raises it at once.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -30413,10 +30389,10 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>1</integer>
     </map>
-    <key>FSComboboxSubstringSearch</key>
+    <key>FSRenderMovingShadowHold</key>
     <map>
       <key>Comment</key>
-      <string>Allows fulltext search on comboboxes</string>
+      <string>With FSRenderLighterWhileMoving and FSRenderShadowFarCascadeInterval above 1: the far sun shadow maps keep their interval while the camera moves or turns, for as long as what the view needs from a map (the visible surfaces in its range, with a few texels to spare, and its depth range) still fits inside it. Otherwise all of them are rendered at once, as before. Off: moving 2% of the shadow range or turning 3 degrees renders them all.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -30424,16 +30400,49 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>1</integer>
     </map>
-    <key>LastSelectedGrass</key>
+    <key>FSRenderMovingShadowCache</key>
     <map>
       <key>Comment</key>
-      <string>The last selected grass option from the build tools</string>
+      <string>With FSRenderLighterWhileMoving and FSPerfShadowStaticCache: the far sun shadow cache ignores changes of objects too small to cast into it, lets level of detail changes wait while the camera moves (2 seconds at most, or until it is still), keeps its map window and depth range from shrinking while moving, and is stored while moving.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
-      <string>String</string>
+      <string>Boolean</string>
       <key>Value</key>
-      <string />
+      <integer>1</integer>
+    </map>
+    <key>FSRenderMovingProbeHold</key>
+    <map>
+      <key>Comment</key>
+      <string>With FSRenderLighterWhileMoving: while moving, reflection probes that already have a map aren't refreshed; they are once the camera is still. New probes and probes a sky change invalidated are still captured.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSRenderAsyncOcclusionReadback</key>
+    <map>
+      <key>Comment</key>
+      <string>With the render thread (FSRenderThread): occlusion query results are read from what the render thread has collected, never with a read that waits for it. A query it no longer tracks (after the stream was paused for a shader build) is not waited for: its group shows until a new query answers. Off: results are read as before, but a query it no longer tracks is still not waited for.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSRenderMotionStats</key>
+    <map>
+      <key>Comment</key>
+      <string>Every 10 seconds, logs (FSMotion) the time spent still, walking and moving fast, the frame aware rebuild budget, level of detail changes held, texture bias holds, far sun cascades held or rendered and why, static shadow cache filtering, probe refreshes put off and occlusion reads collected or waited for.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
     </map>
     <key>FSPerfPrefetchPreferences</key>
     <map>
@@ -30457,16 +30466,16 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>4.0</real>
     </map>
-    <key>FSLastSnapshotToFacebookHeight</key>
+    <key>FSPerfInViewRebuildBudgetMs</key>
     <map>
       <key>Comment</key>
-      <string>The height of the last Facebook snapshot, in px</string>
+      <string>Milliseconds a frame may spend rebuilding the geometry of changed groups in view (the priority rebuild queue and the delayed mesh refills) before the rest wait for a later frame, the biggest on screen first. A group that waits keeps drawing its previous geometry, for at most two frames. HUDs, snapshots, avatars and selected or your own linksets are always rebuilt at once. Stops single frames of 100 to 300 ms when a big build is selected or many objects change at once; costs a sort of the queue each frame something is queued. Separate from FSPerfGroupRebuildBudgetMs, which spreads level of detail changes. Rebuilds over 30 ms are logged with their slowest groups (FSRebuildSpike). 0: everything is rebuilt in the frame it changed, as in stock Firestorm.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
-      <string>S32</string>
+      <string>F32</string>
       <key>Value</key>
-      <integer>768</integer>
+      <real>8.0</real>
     </map>
     <key>FSLastSnapshotToFacebookWidth</key>
     <map>

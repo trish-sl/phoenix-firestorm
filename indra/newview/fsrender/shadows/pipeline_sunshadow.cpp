@@ -268,6 +268,8 @@ static void fs_update_shadow_camera_motion(const LLCamera& camera)
 {
     // the motion itself is worked out by fs_update_camera_motion(), once a frame
     static LLCachedControl<bool> reduce_while_moving(gSavedSettings, "FSRenderShadowReduceWhileMoving", false);
+    // FSRenderMovingShadowReduce: while walking, running or turning gently (FSRenderLighterWhileMoving), the far
+    // cascades leave out casters twice (not four times) as small, and keep their alpha masked casters
 }
 
 // How many times RenderShadowMinCasterTexels a caster must span to be drawn into a sun cascade.
@@ -755,6 +757,16 @@ void LLPipeline::generateSunShadow(LLCamera& camera)
 
         // a FOV or aspect change moves the splits and frustum, and tiled snapshots render sub-frusta
         // FSRenderMovingShadowHold: a held map is used for as long as the view's slice of it still fits inside it
+        // (fsFarCascadeStillFits, below), so walking doesn't re-render the far cascades every frame.
+        const bool fs_fit_test = FSMoving::shadowHoldEnabled();
+        const bool fs_view_changed = interval <= 1 || gSnapshot ||
+                                     lightDir * mFarCascadeLight < 0.99999f ||          // about a quarter of a degree
+                                     fabsf(camera.getView() - mFarCascadeFov) > 1e-4f ||
+                                     fabsf(camera.getAspect() - mFarCascadeAspect) > 1e-4f;
+        const bool fs_camera_moved = dist_vec(camera.getOrigin(), mFarCascadeEye) > llmax(mSunClipPlanes.mV[3], 1.f) * 0.02f ||
+                                     camera.getAtAxis() * mFarCascadeAt < 0.9986f;      // about 3 degrees
+        bool force = fs_view_changed || (!fs_fit_test && fs_camera_moved);
+        U32 fs_force_reason = fs_view_changed ? FSMoving::FORCE_VIEW : FSMoving::FORCE_MOVED; // FSRenderMotionStats
         if (force)
         {
             mFarCascadeEye = camera.getOrigin();
@@ -774,6 +786,22 @@ void LLPipeline::generateSunShadow(LLCamera& camera)
                                   mFarCascadeTex[j] == mRT->shadow[j].getDepth();
             }
             // FSRenderMovingShadowHold: a held map must still hold this frame's view, or all render now.
+            // Cascade j covers the view between the split distances it was rendered for, which are held with it.
+            for (U32 j = 2; fs_fit_test && j < 4; ++j)
+            {
+                if (skip_cascade[j] && !fsFarCascadeStillFits((S32)j, camera, mFarCascadeClip[j - 1], mFarCascadeClip[j], lightDir,
+                                                              saved_view, saved_proj, fs_force_reason))
+                {
+                    force = true;
+                    skip_cascade[2] = skip_cascade[3] = false;
+                    mFarCascadeEye = camera.getOrigin();
+                    mFarCascadeAt = camera.getAtAxis();
+                    mFarCascadeLight = lightDir;
+                    mFarCascadeFov = camera.getView();
+                    mFarCascadeAspect = camera.getAspect();
+                    break;
+                }
+            }
         }
 
         // The last held map ends the sun shadows where the range ended when it was drawn (shadow_clip.w is
@@ -1106,6 +1134,7 @@ void LLPipeline::fsShadowCascade(FSSunShadowFrame& f, S32 j)
     shadow_cam = camera;
     shadow_cam.setFar(16.f);
 
+    LLViewerCamera::updateFrustumPlanes(shadow_cam, false, false, true);
 
     LLVector3* frust = shadow_cam.mAgentFrustum;
 
@@ -1129,6 +1158,8 @@ void LLPipeline::fsShadowCascade(FSSunShadowFrame& f, S32 j)
         // </FS:Trish>
     }
 
+    shadow_cam.calcAgentFrustumPlanes(frust);
+    shadow_cam.mFrustumCornerDist = 0.f;
     // <FS:Trish> FSPerfShadowCasterCulling: the slice's corners, before updateFrustumPlanes replaces them
     LLVector3 fs_slice[8];
     for (U32 i = 0; i < 8; ++i)
@@ -1585,6 +1616,7 @@ void LLPipeline::fsShadowCascade(FSSunShadowFrame& f, S32 j)
     set_current_projection(fs_has_cull_proj ? fs_cull_proj : proj[j]);
     // </FS:Trish>
 
+    LLViewerCamera::updateFrustumPlanes(shadow_cam, false, false, true);
 
     //shadow_cam.ignoreAgentFrustumPlane(LLCamera::AGENT_PLANE_NEAR);
     shadow_cam.getAgentPlane(LLCamera::AGENT_PLANE_NEAR).set(shadow_near_clip);

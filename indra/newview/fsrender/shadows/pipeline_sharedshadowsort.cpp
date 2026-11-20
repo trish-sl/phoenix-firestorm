@@ -256,7 +256,15 @@ void LLPipeline::fsShadowSharedSortBegin(LLCamera& camera, LLCullResult& union_r
         FS_RECORD_BLOCK_TIME(FTM_FS_SHADOW_SHARED_DELAYED_MESH); // <FS:Trish/>
         LL_PROFILE_ZONE_NAMED_CATEGORY_PIPELINE("rebuild delayed upd groups");
         LL_PROFILE_GPU_ZONE("rebuildMesh");
+        // <FS:Trish> FSPerfInViewRebuildBudgetMs: within the frame's rebuild budget; those that wait stay listed
+        //for (LLSpatialGroup::sg_vector_t::iterator iter = mMeshDirtyGroup.begin(); iter != mMeshDirtyGroup.end(); ++iter)
+        //{
+        //    (*iter)->rebuildMesh();
+        //}
+        fs_rebuild_mesh_groups(mMeshDirtyGroup);
+        // </FS:Trish>
     }
+    //mMeshDirtyGroup.clear(); // <FS:Trish/> fs_rebuild_mesh_groups leaves only those that wait
     LLVertexBuffer::flushBuffers();
 
     sUseOcclusion = saved_occlusion;

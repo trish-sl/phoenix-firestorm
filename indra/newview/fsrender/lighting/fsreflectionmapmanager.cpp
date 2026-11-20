@@ -1010,6 +1010,15 @@ void LLReflectionMapManager::fsFinalizeOldestProbe(LLReflectionMap*& oldestProbe
     }
 
     // FSRenderMovingProbeHold: while the camera walks, runs or turns (FSRenderLighterWhileMoving), probes
+    // that already have a map aren't refreshed; they are once the camera is still. New probes, and probes a sky
+    // change invalidated (their update time reset), are still captured, and a refresh already under way finishes.
+    // The loop above already passed over complete probes, so only the sky probe (picked after it) can be held here.
+    if (!did_update && oldestProbe != nullptr && oldestProbe->mComplete && oldestProbe->mLastUpdateTime > 0.f &&
+        fs_probe_hold)
+    {
+        ++FSMoving::stats().mProbeSkipped;
+        oldestProbe = nullptr;
+    }
 }
 
 // Why probe captures start, counted per capture and logged every 30 s (FSProbes), so a scene that keeps

@@ -764,6 +764,10 @@ namespace
         {
             return false;
         }
+        glm::vec2 mn(FLT_MAX, FLT_MAX);
+        glm::vec2 mx(-FLT_MAX, -FLT_MAX);
+        for (U32 c = 0; c < 8; ++c)
+        {
             const glm::vec4 p = clip * glm::vec4((c & 1) ? hi[0] : lo[0], (c & 2) ? hi[1] : lo[1], (c & 4) ? hi[2] : lo[2], 1.f);
             mn = glm::min(mn, glm::vec2(p.x, p.y));     // orthographic: w is 1
             mx = glm::max(mx, glm::vec2(p.x, p.y));
@@ -925,6 +929,23 @@ void LLPipeline::fsShadowCacheBeginFrame(bool texel_snap)
     if (!sFSDeferredShadowDirty.empty())
     {
         const bool all_due = !fs_defer || sFSDeferredShadowDirty.size() >= FS_SC_DEFER_MAX;
+        // Once one change of a cascade is due, all of that cascade's waiting changes go with it: due one by one,
+        // continuous camming redrew the cascade at a different update for each (20 to 30 full and 50 partial
+        // redraws in 10 s). Together, it is one redraw per cascade every FS_SC_DEFER_SECONDS at most.
+        bool cache_due[2] = { all_due, all_due };
+        for (const FSDeferredShadowDirty& dirty : sFSDeferredShadowDirty)
+        {
+            if (gFrameTimeSeconds - dirty.mTime > FS_SC_DEFER_SECONDS || gFrameTimeSeconds < dirty.mTime)
+            {
+                cache_due[llmin(dirty.mCache, 1U)] = true;
+            }
+        }
+        size_t keep = 0;
+        for (const FSDeferredShadowDirty& dirty : sFSDeferredShadowDirty)
+        {
+            if (cache_due[llmin(dirty.mCache, 1U)])
+            {
+                FSShadowCache& cache = mFSShadowCache[llmin(dirty.mCache, 1U)];
                 if (cache.mValid &&
                     !fs_dirty_add(llmin(dirty.mCache, 1U), cache.mClip, dirty.mExtents[0], dirty.mExtents[1],
                                   (S32)cache.mTarget.getWidth(), (S32)cache.mTarget.getHeight())) // FSPerfShadowCachePartial
@@ -1064,7 +1085,11 @@ void LLPipeline::fsShadowCacheSnapDepth(S32 cascade, F32 grid_z, F32& znear, F32
     const F32 range = world_far - world_near;
     // FSRenderMovingShadowCache: the range doesn't shrink while moving, only once the camera is still
     const bool keep_range = FSMoving::shadowCacheEnabled() && FSMoving::moving();
+    // A new range gets a quarter of its size spare on each side. With one step (1/32) only, turning the camera
+    // pushed the casters' depth past the edge again and again, and each time the cached cascade was drawn again:
+    // about 90 far cascade redraws in 10 s of camming, 2 to 3 ms of GPU a frame. The spare costs a little depth
     // precision in the far cascades. It shrinks once the range needed is well under the stored one (a stored
+    // range is 1.5 times the one it was made for, so the old 0.8 would shrink it straight away).
     // A range that no longer fits also keeps what it covered, up to 3 times the range needed: made anew around
     // the view each time, turning away and back stepped it at both ends. Only with the bias in metres, the other
     // one grows with the range.
@@ -1075,6 +1100,7 @@ void LLPipeline::fsShadowCacheSnapDepth(S32 cascade, F32 grid_z, F32& znear, F32
     if (outside || (range < (cache.mDepthFar - cache.mDepthNear) * shrink && !keep_range))
     {
         const F32 step = powf(2.f, ceilf(log2f(llmax(range / 32.f, 0.001f))));
+        const F32 spare = llmax(range * 0.25f, step);
         cache.mChanges |= cache.mDepthSet ? FS_SC_DEPTH : 0U;
         F32 new_near = world_near - spare;
         F32 new_far = world_far + spare;
@@ -1508,6 +1534,8 @@ void LLPipeline::fsShadowCacheRenderStatic(LLCamera& shadow_cam, const U32* type
         gGL.setColorMask(false, false);
     };
 
+    // FSRenderMovingShadowCache: the draw list differs, but by detail changes that wait while moving
+    const bool fs_deferred_reuse = cache.mMatch && cache.mHash != hash && cache.mLODDeferred && fs_moving_cache;
     // FSPerfShadowCachePartial: the draw list differs by the changes the dirty rectangle holds
     if ((cache.mMatch && (cache.mHash == hash || dirty_set)) || fs_deferred_reuse)
     {

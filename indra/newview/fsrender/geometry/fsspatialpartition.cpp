@@ -29,21 +29,104 @@
 
 #include "fsrender/geometry/fsspatialpartition.h"
 
+#include "llappviewer.h" // gFrameTimeSeconds
 #include "lldrawable.h"
 #include "llface.h"
 #include "llspatialpartition.h"
+#include "llsurface.h"
 #include "llviewerregion.h"
 #include "llvertexbuffer.h"
 #include "pipeline.h"
 #include "fsrender/budget/fslighterwhilemoving.h"
+#include "fsrender/geometry/fsvovolume.h" // fs_note_lod_group_move
 
 #include <algorithm>
+#include <unordered_set>
 #include <vector>
+
+namespace
+{
+    U32 sFSRefiling = 0; // FSRefileScope depth, main thread only
+}
+
+FSRefileScope::FSRefileScope()
+{
+    ++sFSRefiling;
+}
+
+FSRefileScope::~FSRefileScope()
+{
+    --sFSRefiling;
+}
+
+namespace
+{
+    bool sFSLODMove = false; // FSLODMoveScope, main thread only
+}
+
+FSLODMoveScope::FSLODMoveScope(bool lod_only) : mSaved(sFSLODMove)
+{
+    sFSLODMove = lod_only;
+}
+
+FSLODMoveScope::~FSLODMoveScope()
+{
+    sFSLODMove = mSaved;
+}
+
+bool fs_keep_in_group_for_lod(LLSpatialGroup* group, LLDrawable* drawablep)
+{
+    if (!sFSLODMove || !group || !drawablep || drawablep->isSpatialBridge() || drawablep->isState(LLDrawable::RIGGED))
+    {
+        return false;
+    }
+    OctreeNode* node = group->getOctreeNode();
+    if (!node || !node->getOctParent())
+    {
+        fs_note_lod_group_move(FS_LOD_MOVE_ROOT);
+        return false; // the root holds nothing
+    }
+    if (!node->isInside(drawablep->getPositionGroup()))
+    {
+        fs_note_lod_group_move(FS_LOD_MOVE_OUTSIDE);
+        return false; // a centre outside the node moves as before
+    }
+    // Stock keeps a bin radius in (size, 2 size]. Smaller is kept whatever it is: many meshes' lowest detail level is
+    // a token triangle, far smaller than the rest, and a small object in a bigger node only culls with bigger things.
+    // Much bigger moves up as before.
+    // A mesh whose detail flips while the camera moves went up a node when its detail rose, and down again some way
+    // later: a far mesh was moved like that every few frames (each move redraws the far shadow cascade and rebuilds
+    // two groups). Once moved for size, it stays where it is for FS_SIZE_MOVE_HOLD seconds unless it is much too big;
+    // its group's bounds grow to hold it meanwhile, so culling stays right.
+    constexpr F32 FS_SIZE_MOVE_HOLD = 2.f;
+    constexpr F32 FS_SIZE_MOVE_HOLD_LIMIT = 16.f; // times the node's size
+    const F32 size = node->getSize()[0];
+    const F32 radius = drawablep->getBinRadius();
+    if (radius > size * 4.f)
+    {
+        const F32 now = (F32)gFrameTimeSeconds;
+        if (radius > size * FS_SIZE_MOVE_HOLD_LIMIT || now - drawablep->mFSSizeMoveTime >= FS_SIZE_MOVE_HOLD)
+        {
+            drawablep->mFSSizeMoveTime = now;
+            fs_note_lod_group_move(FS_LOD_MOVE_TOO_BIG);
+            return false;
+        }
+        fs_note_lod_group_move(FS_LOD_MOVE_HELD);
+    }
+    else
+    {
+        fs_note_lod_group_move(FS_LOD_MOVE_KEPT);
+    }
+    group->unbound();
+    group->setState(LLSpatialGroup::OBJECT_DIRTY);
+    return true;
+}
 
 // FSPerfShadowStaticCache: report static geometry changes (agent space extents) to the
 // far sun cascade cache and the projector shadow cache (FSPerfSpotShadowCache). Bridged partitions
 // are skipped: their batches are always drawn as dynamic.
 // no_depth_change: a rebuild that moved no vertex (FSPerfShadowStaticCacheStable, see fs_group_moves_vertices)
+// lod_only: a rebuild for detail changes only (FSRenderMovingShadowCache, see fs_group_lod_only)
 // who, kind: what changed, for FSPerfShadowBatchStats and FSPerfShadowStaticCacheDemote (fsshadowcacheoffenders.h)
 void fs_note_static_shadow_change(LLSpatialGroup* group, const LLVector4a* extents, bool no_depth_change,
                                   bool lod_only, const LLDrawable* who, FSShadowCacheOffenders::EKind kind)
@@ -66,7 +149,34 @@ void fs_note_static_shadow_change(LLSpatialGroup* group, const LLVector4a* exten
         FSShadowCacheOffenders::noteBridgeSkipped();
         return;
     }
+    // FSRefileScope: a drawable re-filed in the octree (bounds changed by a detail switch, usually) is not an object
+    // added or removed. Its old and new place are still noted, but while the camera moves they wait like a detail
+    // change instead of redrawing the far cascade at once (camming past still meshes did that dozens of times in
+    // 10 s). Once the camera is still they are drawn.
+    if (sFSRefiling && (kind == FSShadowCacheOffenders::KIND_ADDED || kind == FSShadowCacheOffenders::KIND_REMOVED))
+    {
+        kind = FSShadowCacheOffenders::KIND_REFILED;
+        lod_only = lod_only || (FSMoving::shadowCacheEnabled() && FSMoving::moving());
+    }
+    // FSRenderMovingShadowCache: the group's size as a caster, before or after the change: the sun cascades leave
+    // out whole volume groups smaller than their minimum (LLPipeline::isShadowCasterTooSmall). Terrain always casts.
+    F32 caster_size = FLT_MAX;
+    if (part->mPartitionType == LLViewerRegion::PARTITION_VOLUME)
+    {
+        LLVector4a lo;
+        LLVector4a hi;
+        lo.setMin(group->getObjectExtents()[0], extents[0]);
+        hi.setMax(group->getObjectExtents()[1], extents[1]);
+        LLVector4a size;
+        size.setSub(hi, lo);
+        caster_size = llmax(size[0], llmax(size[1], size[2]));
+        if (!llfinite(caster_size))
+        {
+            caster_size = FLT_MAX;
+        }
+    }
     FSShadowCacheOffenders::setCulprit(who, kind);
+    gPipeline.fsNoteShadowStaticChange(extents, no_depth_change, caster_size, lod_only);
     FSShadowCacheOffenders::clearCulprit();
 }
 
@@ -81,6 +191,10 @@ const LLDrawable* fs_group_culprit(LLSpatialGroup* group, FSShadowCacheOffenders
         const LLDrawable* drawablep = (LLDrawable*)(*i)->getDrawable();
         if (!drawablep || drawablep->isSpatialBridge())
         {
+            continue;
+        }
+        if (drawablep->isState(LLDrawable::REBUILD_VOLUME | LLDrawable::REBUILD_POSITION))
+        {
             kind = FSShadowCacheOffenders::KIND_REBUILT;
             return drawablep;
         }
@@ -91,12 +205,138 @@ const LLDrawable* fs_group_culprit(LLSpatialGroup* group, FSShadowCacheOffenders
     }
     kind = recoloured ? FSShadowCacheOffenders::KIND_RECOLOURED : FSShadowCacheOffenders::KIND_REGROUPED;
     return recoloured;
+}
+
+// FSRenderMovingShadowCache: whether a group rebuild only applies detail changes, read before the rebuild clears the
+// flags: every drawable of it whose volume or position is rebuilt had a detail change and nothing else in its last
+// geometry update while the camera moved (LLVOVolume::updateGeometry notes it). Takes those notes.
+namespace
+{
+    // fs_note_terrain_stride: terrain patches whose detail (render stride) changed while the camera moved
+    std::unordered_set<const LLDrawable*> sFSTerrainStride;
+    constexpr size_t FS_TERRAIN_STRIDE_MAX = 4096;
+
+    bool fs_take_terrain_stride(const LLDrawable* drawablep)
+    {
+        return !sFSTerrainStride.empty() && sFSTerrainStride.erase(drawablep) > 0;
+    }
+
+    // FSPerfShadowBatchStats: what the group rebuilds that moved vertices while the camera moved were, logged as
+    // FSShadowLODOnly every 10 s
+    U32 sFSRebuildWaited = 0;     // detail changes only, so they wait
+    U32 sFSRebuildOther = 0;      // a drawable of the group changed otherwise
+    U32 sFSRebuildBounds = 0;     // detail changes only, but the group's bounds changed over 2%
+    U32 sFSRebuildTerrain = 0;    // of the waits, terrain patches whose detail changed
+
+    void fs_log_rebuild_kinds()
+    {
+        static LLFrameTimer s_timer;
+        if (s_timer.getElapsedTimeF32() < 10.f)
+        {
+            return;
+        }
+        s_timer.reset();
+        if (sFSRebuildWaited || sFSRebuildOther || sFSRebuildBounds)
+        {
+            LL_INFOS("FSShadowLODOnly") << "Group rebuilds that moved vertices while the camera moved, last 10 s: "
+                                        << sFSRebuildWaited << " detail changes only, held for the far shadow cache ("
+                                        << sFSRebuildTerrain << " of them terrain); redrawn at once: " << sFSRebuildOther
+                                        << " with another change in the group, " << sFSRebuildBounds
+                                        << " with the group's bounds changed over 2%" << LL_ENDL;
+        }
+        sFSRebuildWaited = 0;
+        sFSRebuildOther = 0;
+        sFSRebuildBounds = 0;
+        sFSRebuildTerrain = 0;
+    }
+}
+
+void fs_note_terrain_stride(const LLDrawable* drawablep)
+{
+    if (!drawablep || !gPipeline.mFSShadowCacheInUse || !FSMoving::shadowCacheEnabled() || !FSMoving::moving())
+    {
+        return;
+    }
+    if (sFSTerrainStride.size() >= FS_TERRAIN_STRIDE_MAX)
+    {
+        sFSTerrainStride.clear(); // forgotten entries only make changes count as more than detail changes
+    }
+    sFSTerrainStride.insert(drawablep);
+}
+
+namespace
+{
+    bool sFSTerrainHeld = false; // fs_terrain_keep_detail held a patch since the camera last stopped
+}
+
+bool fs_terrain_keep_detail(U32 old_stride, U32 new_stride)
+{
+    if (!old_stride || new_stride <= old_stride || !FSMoving::lodKeepDetail())
+    {
+        return false;
+    }
+    sFSTerrainHeld = true;
+    return true;
+}
+
+void fs_terrain_catch_up()
+{
+    if (sFSTerrainHeld && !FSMoving::lodKeepDetail())
+    {
+        sFSTerrainHeld = false;
+        ++LLSurface::sPatchVisibilityGeneration;
+    }
+}
+
 bool fs_group_lod_only(LLSpatialGroup* group)
+{
+    if (!gPipeline.mFSShadowCacheInUse || !FSMoving::shadowCacheEnabled() || !FSMoving::moving())
+    {
+        sFSTerrainStride.clear();
         return false;
     }
     bool any = false;
     bool all_lod = true;
+    const bool terrain = group->getSpatialPartition() &&
+                         group->getSpatialPartition()->mPartitionType == LLViewerRegion::PARTITION_TERRAIN;
+    for (LLSpatialGroup::element_iter i = group->getDataBegin(); i != group->getDataEnd(); ++i)
+    {
+        LLDrawable* drawablep = (LLDrawable*)(*i)->getDrawable();
+        if (!drawablep)
+        {
+            all_lod = false;
+            continue;
+        }
+        if (drawablep->isState(LLDrawable::REBUILD_VOLUME | LLDrawable::REBUILD_POSITION))
+        {
+            any = true;
+            // taken for every such drawable, so none is left behind. A terrain patch whose detail changed rebuilds all
+            // of it, positions included (fs_note_terrain_stride).
+            // Any terrain rebuild while moving counts too: patches also rebuild when a neighbour changes detail, or
+            // as their texture composition updates; a real edit of the land shows in the far shadows 2 s later at most.
+            const bool stride = fs_take_terrain_stride(drawablep) || terrain;
+            const bool lod_only = (FSMoving::takeLODOnly(drawablep) && !drawablep->isState(LLDrawable::REBUILD_POSITION)) || stride;
+            all_lod = all_lod && lod_only;
+        }
+    }
+    return any && all_lod;
+}
+
+// FSRenderMovingShadowCache: whether the group's bounds stayed about the same through a rebuild (within 2% of its
+// size): a detail change that grew or shrank the group a lot doesn't wait
 bool fs_extents_close(const LLVector4a* before, const LLVector4a* after)
+{
+    LLVector4a size;
+    size.setSub(before[1], before[0]);
+    const F32 tolerance = llmax(llmax(size[0], llmax(size[1], size[2])) * 0.02f, 0.01f);
+    for (U32 i = 0; i < 3; ++i)
+    {
+        if (fabsf(before[0][i] - after[0][i]) > tolerance || fabsf(before[1][i] - after[1][i]) > tolerance)
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
 // FSPerfShadowStaticCacheStable: whether a rebuild of the group can move vertices, read before the rebuild
@@ -154,7 +394,18 @@ void FSGroupRebuildNote::after()
             fs_changed[1].setMax(fs_before[1], fs_changed[1]);
         }
         // FSRenderMovingShadowCache: detail changes only, with about the same bounds before and after
+        const bool fs_lod_changes = fs_lod_only;
         fs_lod_only = fs_lod_only && !fs_before[0].equals3(fs_before[1]) && fs_extents_close(fs_before, mGroup->getObjectExtents());
+        if (fs_moves && gPipeline.mFSShadowCacheInUse && FSMoving::shadowCacheEnabled() && FSMoving::moving())
+        {
+            ++(fs_lod_only ? sFSRebuildWaited : fs_lod_changes ? sFSRebuildBounds : sFSRebuildOther);
+            if (fs_lod_only && mGroup->getSpatialPartition() &&
+                mGroup->getSpatialPartition()->mPartitionType == LLViewerRegion::PARTITION_TERRAIN)
+            {
+                ++sFSRebuildTerrain;
+            }
+            fs_log_rebuild_kinds();
+        }
         fs_note_static_shadow_change(mGroup, fs_changed, fs_no_depth_change, fs_lod_only, fs_who, fs_kind);
     }
 }

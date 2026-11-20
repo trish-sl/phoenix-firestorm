@@ -360,3 +360,85 @@ bool fs_texture_anim_skipped(LLVOVolume* vol, bool& mTextureAnimWasVisible, bool
     }
 }
 
+        root->mFSLinksetMinZ = lo.mV[VZ];
+        root->mFSLinksetMaxZ = hi.mV[VZ];
+    // FSRenderVerticalCullDistance: a linkset wholly this far above or below the camera is hidden the same way, so a
+    // long draw distance doesn't bring in the skyboxes overhead (or, from a skybox, the ground)
+    static LLCachedControl<F32> vertical_dist(gSavedSettings, "FSRenderVerticalCullDistance", 400.f);
+    const bool by_distance = near_dist > 0.f && near_dist < far_dist;
+    const bool by_height = vertical_dist > 0.f && vertical_dist < far_dist;
+                const F32 limit = by_distance ? llclamp(root->mFSLinksetRadius * (F32)scale, (F32)near_dist, far_dist)
+                                              : far_dist;
+                    const F32 dist = (root->mFSLinksetCenter - camera).length() - root->mFSLinksetRadius;
+                if (by_height)
+                {
+                    // the gap between the camera's height and the linkset's box; negative while the camera is
+                    // level with any part of it
+                    const F32 gap = llmax(root->mFSLinksetMinZ - camera.mV[VZ], camera.mV[VZ] - root->mFSLinksetMaxZ);
+                    const F32 vlimit = (F32)vertical_dist;
+                    root->mFSLinksetHeightHidden = gap > (root->mFSLinksetHeightHidden ? vlimit * FS_SHOW_MARGIN : vlimit);
+                }
+                else
+                {
+                    root->mFSLinksetHeightHidden = false;
+                }
+            hide = root->mFSLinksetHidden || root->mFSLinksetHeightHidden;
+
+namespace
+{
+    U32 sFSLODSwitched = 0;     // switches that went ahead (another hold can still keep them)
+    U32 sFSLODDeadBand = 0;     // switches that waited in the dead band
+    U32 sFSLODMoves[FS_LOD_MOVE_COUNT] = {}; // octree moves for a size or detail change, by outcome
+
+    void fs_lod_log_stats()
+    {
+        static LLFrameTimer s_timer;
+        if (s_timer.getElapsedTimeF32() < 10.f)
+        {
+            return;
+        }
+        s_timer.reset();
+        U32 moves = 0;
+        for (U32 m : sFSLODMoves)
+        {
+            moves += m;
+        }
+        if (sFSLODSwitched || sFSLODDeadBand || moves)
+        {
+            LL_INFOS("FSLODDeadBand") << "Detail level changes asked for, last 10 s (an object counts again each frame it "
+                                      << "waits): " << sFSLODSwitched << " went ahead, " << sFSLODDeadBand
+                                      << " waited in the 5% dead band; octree moves for a size or detail change: " << moves
+                                      << ", " << sFSLODMoves[FS_LOD_MOVE_KEPT] << " kept their group, "
+                                      << sFSLODMoves[FS_LOD_MOVE_HELD] << " kept while too big as they moved for size "
+                                      << "under 2 s ago, moved as before: "
+                                      << sFSLODMoves[FS_LOD_MOVE_OUTSIDE] << " centre outside the node, "
+                                      << sFSLODMoves[FS_LOD_MOVE_TOO_BIG] << " over 4 times the node's size, "
+                                      << sFSLODMoves[FS_LOD_MOVE_ROOT] << " in the root" << LL_ENDL;
+        }
+        sFSLODSwitched = 0;
+        sFSLODDeadBand = 0;
+        for (U32& m : sFSLODMoves)
+        {
+            m = 0;
+        }
+    }
+}
+
+bool fs_lod_dead_band_applies(LLVOVolume* vol)
+{
+    return vol && vol->mDrawable.notNull() && vol->mDrawable->isState(LLDrawable::BUILT) && !vol->isHUDAttachment() &&
+           !vol->isSelected() && !vol->getAvatar();
+}
+
+bool fs_lod_dead_band_result(bool waits)
+{
+    ++(waits ? sFSLODDeadBand : sFSLODSwitched);
+    fs_lod_log_stats();
+    return waits;
+}
+
+void fs_note_lod_group_move(EFSLODMove outcome)
+{
+    ++sFSLODMoves[llmin((U32)outcome, (U32)FS_LOD_MOVE_COUNT - 1)];
+    fs_lod_log_stats();
+}

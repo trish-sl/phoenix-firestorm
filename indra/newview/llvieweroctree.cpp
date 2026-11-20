@@ -1145,30 +1145,68 @@ void LLOcclusionCullingGroup::checkOcclusion()
         }
         else
         {
-            GLuint available;
+            // <FS:Trish> FSRenderAsyncOcclusionReadback: with the render thread, the result is taken from what it has
+            // collected, never with a read that waits for it. A query it doesn't track (one issued before the stream
+            // was paused and resumed for a shader build, which forgets them all) used to be read that way, a wait
+            // each, hundreds a minute while walking: the group is shown instead (a hidden result it can't confirm
             // is not kept) and asked again this frame, as when a result is late. With the option off, only queries the
             // stream doesn't track are handled that way (below); the others are read as before, from what the render
             // thread collected: FSRenderMotionStats counts the reads that wait.
+            bool fs_async = false;
+            bool fs_ready = false;
+            U64 fs_value = 0;
             // A query the stream doesn't track is dropped this way with the option off as well: it was issued before
             // a shader reload or another DirectScope (which forget every query), or its result never came in and the
             // render thread gave up on it. Reading such a query asks the driver, and a result that never comes (a
             // query the driver lost) then waited in the driver for good, hanging the viewer until the watchdog
             // ended it (Display:CullQueryResult) after a shader reload.
             if (FSGLStream::isRecording())
+            {
+                const FSGLStream::EQueryState fs_state =
+                    FSGLStream::peekQueryState(mOcclusionQuery[LLViewerCamera::sCurCameraID], fs_value);
+                FSMoving::Stats& fs_stats = FSMoving::stats();
+                if (fs_state == FSGLStream::QUERY_UNTRACKED)
+                {
+                    ++fs_stats.mOcclusionUntracked;
+                    mOcclusionCheckCount[LLViewerCamera::sCurCameraID] = 0;
+                    // A hidden result that can't be confirmed is not kept: kept, a group could stay hidden on a stale
+                    // answer, again each time the stream forgot its query, until the camera moved enough (missing
+                    // geometry and the light it should cast or bounce). It shows until the new query answers.
+                    clearOcclusionState(LLOcclusionCullingGroup::OCCLUDED, LLOcclusionCullingGroup::STATE_MODE_DIFF);
+                    clearOcclusionState(QUERY_PENDING); // doOcclusion issues a new one
+                    return;
+                }
                 else if (FSMoving::asyncOcclusion())
+                {
+                    fs_async = true;
+                    fs_ready = fs_state == FSGLStream::QUERY_READY;
+                    ++(fs_ready ? fs_stats.mOcclusionCached : fs_stats.mOcclusionPending);
+                }
                 else if (FSMoving::statsEnabled())
                 {
                     ++fs_stats.mOcclusionWaited;
                 }
+            }
+            // </FS:Trish>
             // <FS:Trish> FSRenderThread: a read the driver refuses leaves it as it was, not available
             //GLuint available;
             GLuint available = GL_FALSE;
             // </FS:Trish>
             // <FS:Trish>
             {
+            // </FS:Trish>
                 LL_PROFILE_ZONE_NAMED_CATEGORY_OCTREE("co - query available");
-                glGetQueryObjectuiv(mOcclusionQuery[LLViewerCamera::sCurCameraID], GL_QUERY_RESULT_AVAILABLE, &available);
-                mOcclusionCheckCount[LLViewerCamera::sCurCameraID]++;
+                // <FS:Trish> FSRenderAsyncOcclusionReadback
+                //glGetQueryObjectuiv(mOcclusionQuery[LLViewerCamera::sCurCameraID], GL_QUERY_RESULT_AVAILABLE, &available);
+                if (fs_async)
+                {
+                    available = fs_ready ? GL_TRUE : GL_FALSE;
+                }
+                else
+                {
+                    glGetQueryObjectuiv(mOcclusionQuery[LLViewerCamera::sCurCameraID], GL_QUERY_RESULT_AVAILABLE, &available);
+                }
+                // </FS:Trish>
                 // <FS:Trish> checkOcclusion runs several times per frame (cull and state sort, cube map faces), so count the
                 // timeout in frames, not calls, to avoid a blocking GL_QUERY_RESULT read on a query the GPU hasn't reached yet
                 //mOcclusionCheckCount[LLViewerCamera::sCurCameraID]++;
@@ -1204,10 +1242,20 @@ void LLOcclusionCullingGroup::checkOcclusion()
                 // </FS:Trish>
                 // <FS:Trish>
                 {
+                // </FS:Trish>
                     LL_PROFILE_ZONE_NAMED_CATEGORY_OCTREE("co - query result");
+                    // <FS:Trish> FSRenderAsyncOcclusionReadback: already collected
+                    if (fs_async && fs_ready)
+                    {
+                        query_result = (GLuint)llmin(fs_value, (U64)U32_MAX);
+                    }
+                    else
+                    {
+                    // </FS:Trish>
                     // Ping watchdog before a blocking GL_QUERY_RESULT GPU call
                     LLAppViewer::instance()->pingMainloopTimeout("Display:CullQueryResult");
                     glGetQueryObjectuiv(mOcclusionQuery[LLViewerCamera::sCurCameraID], GL_QUERY_RESULT, &query_result);
+                    } // <FS:Trish/>
                 }
 #if LL_TRACK_PENDING_OCCLUSION_QUERIES
                 sPendingQueries.erase(mOcclusionQuery[LLViewerCamera::sCurCameraID]);

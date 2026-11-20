@@ -38,6 +38,7 @@
 #include "fsrender/core/fsrenderlifecycle.h" // render-architecture: registered modules
 #include "fsrender/budget/fsvrampaging.h" // FSVRAMSupersampleGuard
 #include "fsrender/post/fsuicap.h" // FSRenderUICap: fs_release_ui_buffer
+#include "fsrender/geometry/fsspatialpartition.h" // fs_terrain_catch_up
 
 // ---- pipeline.cpp: the fork's cached settings and static members ----
 LLVector3 LLPipeline::sShadowDistanceOrigin;
@@ -164,8 +165,12 @@ void fs_update_camera_motion()
     const LLViewerCamera* camera = LLViewerCamera::getInstance();
     const F32 dt = llmax(gFrameIntervalSeconds.value(), 0.001f);
     bool moving = false;
+    F32 turn_rate = 0.f; // FSRenderLighterWhileMoving
+    F32 speed = 0.f;
     if (have_last)
     {
+        turn_rate = acosf(llclamp(camera->getAtAxis() * last_at, -1.f, 1.f)) / dt; // radians per second
+        speed = dist_vec(camera->getOrigin(), last_origin) / dt;                   // metres per second
         moving = turn_rate > 0.6f || speed > 20.f; // about 35 degrees a second, or flying fast
     }
     last_origin = camera->getOrigin();
@@ -177,6 +182,12 @@ void fs_update_camera_motion()
         settle_timer.resetWithExpiry(0.25f);
     }
     sFSCameraMovingFast = moving || !settle_timer.hasExpired();
+
+    // FSRenderLighterWhileMoving: the walking tier below this, and the detail changes it held back caught up
+    // once the camera is still
+    FSMoving::updateTier(speed, turn_rate, sFSCameraMovingFast, dt);
+    FSMoving::catchUpLOD();
+    fs_terrain_catch_up(); // terrain detail held while moving (FSRenderMovingLODKeepDetail)
 }
 
 // ---- LLPipeline::cleanup ----

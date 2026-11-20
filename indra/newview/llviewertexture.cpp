@@ -577,6 +577,18 @@ void LLViewerTexture::updateClass()
     bool is_sys_low = isSystemMemoryLow();
     bool is_low = is_sys_low || over_pct > 0.f;
     bool vram_tight = is_low; // <FS:Trish/> textures may be shrunk (see fsUnderDownscalePressure)
+    // <FS:Trish> FSRenderMovingTextureBiasHold: while the camera walks, runs or turns (FSRenderLighterWhileMoving), the
+    // soft zone doesn't raise the bias and nothing resident is shrunk: each shrunk texture is a new GL texture (and,
+    // bindless, a new handle), thousands of them in the middle of a walk. Textures still load at the bias as it is.
+    // Real shortage (over the target, or system memory low) is handled as always. Once still, the soft zone carries
+    // on from where it was, so the bias rises as gradually as before, after the walk instead of during it.
+    // Released once usage is well into the soft zone (FS_BIAS_HOLD_MAX_DEPTH): held all the way, a long walk
+    // went on filling memory past the target, where the bias jumps and the overflow hold recovers far slower.
+    bool fs_hold_bias = FSMoving::textureBiasHold() && !is_low;
+    constexpr F32 FS_BIAS_HOLD_MAX_DEPTH = 0.7f;
+    bool fs_bias_held = false; // FSRenderMotionStats: the hold kept the bias from rising this frame
+    // </FS:Trish>
+
     // <FS:Trish>
     sVRAMUsedMegabytes = used;
     sVRAMTargetMegabytes = target;
@@ -713,10 +725,23 @@ void LLViewerTexture::updateClass()
         {
             static LLCachedControl<F32> soft_discard_increment(gSavedSettings, "RenderLowMemMinDiscardIncrement", .1f);
             const F32 depth = (over_pct + soft_zone) / soft_zone; // 0 at the edge of the zone, 1 at the target
+            // FSRenderMovingTextureBiasHold: no rise while moving, unless deep in the zone
+            if (depth >= FS_BIAS_HOLD_MAX_DEPTH)
+            {
+                fs_hold_bias = false;
+            }
+            if (fs_hold_bias)
+            {
+                fs_bias_held = true;
+            }
+            else
+            {
+                sDesiredDiscardBias += soft_discard_increment * depth * gFrameIntervalSeconds;
                 // A rise here starts the hold before lowering too. Only going over the target used to, so
                 // after a rise in the zone the bias came straight back down once usage left it, the
                 // textures that let in pushed usage back into the zone, and it rose again.
                 since_over_target.reset();
+            }
             hold_step_timer.reset();
             recovery_timer.reset(); // the band below no longer resets it, so the delay starts here
         }
@@ -836,6 +861,7 @@ void LLViewerTexture::updateClass()
     // </FS:Trish>
 
     // <FS:Trish> Backgrounded or minimized, memory is handed back whatever the headroom
+    sFSVRAMTight = (vram_tight && !fs_hold_bias) || was_backgrounded; // FSRenderMovingTextureBiasHold: nothing shrunk while moving
     // </FS:Trish>
 
     fsApplyBiasStep(s_bias_state, max_bias, fs_hold_bias, was_backgrounded, fs_bias_held); // <FS:Trish/> textures see the bias in steps

@@ -404,6 +404,10 @@ void LLReflectionMapManager::update()
     const auto [skip_unchanged, fs_max_stale, fs_reuse_irradiance, fs_slow_sky] = fsSchedulingOptions(); // <FS:Trish/> scheduling options (fsreflectionmapmanager.cpp)
 
     bool did_update = false;
+    // <FS:Trish> FSRenderMovingProbeHold: while it holds, complete probes aren't candidates at all, so the update
+    // goes to a probe that has no map yet (one the walk brought into range) instead of to nothing
+    const bool fs_probe_hold = FSMoving::probeHold();
+    // </FS:Trish>
 
     bool realtime = mRenderReflectionProbeDetail >= (S32)LLReflectionMapManager::DetailLevel::REALTIME;
 
@@ -578,6 +582,7 @@ void LLReflectionMapManager::update()
                 !probe->mOrphaned && // <FS:Trish/>
                 !recently_refreshed && // <FS:Trish/>
                 !(skip_unchanged && probe->mLastUpdateTime > 0.f && isProbeUnchanged(probe, fs_max_stale)) && // <FS:Trish/>
+                !(fs_probe_hold && probe->mComplete && probe->mLastUpdateTime > 0.f) && // <FS:Trish/> FSRenderMovingProbeHold
                 (oldestProbe == nullptr ||
                     check_priority(probe, oldestProbe)))
             {
@@ -664,6 +669,7 @@ void LLReflectionMapManager::update()
     }
 
     fsFinalizeOldestProbe(oldestProbe, did_update, fs_probe_hold); // <FS:Trish/> default probe first, FSRenderMovingProbeHold
+
     // switch to updating the next oldest probe
     if (!did_update && oldestProbe != nullptr)
     {

@@ -33,6 +33,52 @@
     GLuint sLists = 0;          // raw: also a buffer texture's store, which FSGPUBuffer has no use for
     FSGPUBuffer sReadback;
         return FSShaderUtil::readShaderFile("deferred", file, "FSPerfTiledSoftenLight");
+    // Render thread (or main thread, not recording), in stream order after the sample's copy: a fence behind it.
+    // The sample is read once the fence has passed, so the read never waits for the GPU (or, on AMD, for the
+    // driver's threads) to catch up.
+    GLsync sSampleFence = nullptr; // render thread only
+    void sample_fence(U64)
+    {
+        if (sSampleFence)
+        {
+            glDeleteSync(sSampleFence);
+        }
+        sSampleFence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    }
+
+    // Render thread: a pending sample dropped with its buffer
+    void sample_drop(U64)
+    {
+        if (sSampleFence)
+        {
+            glDeleteSync(sSampleFence);
+            sSampleFence = nullptr;
+        }
+    }
+
+    // Render thread (or main thread, not recording), asked once a frame while a sample is pending: reads it through
+    // a mapping when its fence has passed, otherwise does nothing and is asked again.
+        if (sSampleFence)
+            const GLenum state = glClientWaitSync(sSampleFence, 0, 0);
+            if (state == GL_TIMEOUT_EXPIRED)
+            {
+                return;
+            }
+            glDeleteSync(sSampleFence);
+            sSampleFence = nullptr;
+            if (state == GL_WAIT_FAILED)
+            {
+                name = 0; // logged without the sample's counts
+            }
+        }
+        if (name && glMapNamedBufferRange && glUnmapNamedBuffer)
+        {
+            const void* mapped = glMapNamedBufferRange((GLuint)name, 0, sizeof(sSampleValues), GL_MAP_READ_BIT);
+            if (mapped)
+            {
+                memcpy(sSampleValues, mapped, sizeof(sSampleValues));
+                glUnmapNamedBuffer((GLuint)name);
+            }
         sSubmittedFrom[1].setNull();
         sSubmittedFrom[0].setNull();
         // a set the shader load built from the same sun light program only needs checking
@@ -57,6 +103,10 @@
         sCommands.release();
         if (sLists)
             glDeleteBuffers(1, &sLists);
+        if (sSamplePending)
+        {
+            FSGLStream::recordCall(&sample_drop, 0);
+        }
         sReadback.release();
         sLists = sListTexture = 0;
         if (sCommands.isAllocated() && sWidth == width && sHeight == height)
@@ -70,6 +120,9 @@
                                 nullptr, GL_DYNAMIC_DRAW) ||
             !sReadback.allocate(sizeof(DrawCommand) * FS_LIST_COUNT, FSGPU::BUFFER_COPY_DST | FSGPU::BUFFER_READBACK,
                                 nullptr, GL_STREAM_READ))
+        if (sSamplePending && sFrame - sSampleFrame >= FS_TILE_STAT_DELAY &&
+            !sSampleReady.load(std::memory_order_acquire))
+            FSGLStream::recordCall(&read_sample, (U64)sReadback.name()); // again each frame until its fence passes
             if (sCommands.isAllocated() || sProgramsReady || sSubmittedFrom[0].notNull())
         sCommands.upload(0, sizeof(commands), commands);
         FSComputePass pass(sCompute);
@@ -81,7 +134,10 @@
         // the generic binding)
         pass.end(FSGPU::STORAGE_WRITE,
                  FSGPU::INDIRECT_READ | FSGPU::SAMPLED_READ | FSGPU::STORAGE_READ | FSGPU::BUFFER_TRANSFER);
+        if (!sSamplePending && sStatTimer.getElapsedTimeF32() >= 10.f && gGLManager.mHasDSA && glMapNamedBufferRange &&
+            glCopyBufferSubData)
             sReadback.copyFrom(sCommands, 0, 0, sizeof(DrawCommand) * FS_LIST_COUNT);
+            FSGLStream::recordCall(&sample_fence, 0);
         if (!sActive || !sQuad || !sCommands.isAllocated() || screen.getWidth() != sWidth || screen.getHeight() != sHeight)
     void submitPrograms()
         LLShaderMgr* mgr = LLShaderMgr::instance();

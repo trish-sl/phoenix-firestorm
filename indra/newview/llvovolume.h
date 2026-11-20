@@ -458,6 +458,11 @@ public:
     F32 mLODDistance;
     F32 mLODAdjustedDistance;
     F32 mLODRadius;
+    // FSRenderVerticalCullDistance: the lowest and highest point of the linkset, measured with the sphere, and
+    // whether it is hidden for being too far above or below the camera
+    F32 mFSLinksetMinZ = 0.f;
+    F32 mFSLinksetMaxZ = 0.f;
+    bool mFSLinksetHeightHidden = false;
 
     F32 mVolumeSurfaceArea; // ZK LBG
 
