@@ -204,6 +204,7 @@ set(viewer_SOURCE_FILES
     fsposingmotion.cpp
     fsprimfeedauth.cpp
     fsradar.cpp
+    fsriggedpick.cpp
     fsasyncfilewriter.cpp
     fsradarentry.cpp
     fsradarlistctrl.cpp
@@ -1227,6 +1228,7 @@ set(viewer_HEADER_FILES
     fsposingmotion.h
     fsprimfeedauth.h
     fsradar.h
+    fsriggedpick.h
     fsasyncfilewriter.h
     fsradarentry.h
     fsradarlistctrl.h

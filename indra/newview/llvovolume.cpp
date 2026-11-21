@@ -5228,6 +5228,13 @@ bool LLVOVolume::lineSegmentIntersect(const LLVector4a& start, const LLVector4a&
                 continue;
             }
 
+            // <FS:Trish> FSPerfFastRiggedPick: a face the ray can't touch in this pose isn't skinned
+            if (!transform && mRiggedVolume.notNull() && volume == mRiggedVolume.get() && FSRiggedPickCache::enabled() &&
+                mRiggedVolume->mFSPick.canSkip(i, getVolume(), local_start, local_end))
+            {
+                continue;
+            }
+            // </FS:Trish>
             // This calculates the bounding box of the skinned mesh from scratch. It's actually quite expensive, but not nearly as expensive as building a full octree.
             // rebuild_face_octrees = false because an octree for this face will be built later only if needed for narrow phase picking.
             updateRiggedVolume(true, i, false);
@@ -5443,6 +5450,18 @@ void LLRiggedVolume::update(
     U32 maxJoints = LLSkinningUtil::getMeshJointCount(skin);
     LLSkinningUtil::initSkinningMatrixPalette(mat, maxJoints, skin, avatar);
     const LLMatrix4a bind_shape_matrix = skin->mBindShapeMatrix;
+    // <FS:Trish> FSPerfFastRiggedPick: faces already skinned for this pose are kept
+    const bool fs_fast_pick = FSRiggedPickCache::enabled();
+    U64 fs_pose = 0;
+    if (fs_fast_pick)
+    {
+        fs_pose = mFSPick.notePose(mat, maxJoints, bind_shape_matrix, skin, volume);
+    }
+    else
+    {
+        mFSPick.reset(); // what it knew goes stale while off
+    }
+    // </FS:Trish>
 
     S32 rigged_vert_count = 0;
     S32 rigged_face_count = 0;
@@ -5466,6 +5485,11 @@ void LLRiggedVolume::update(
     }
     for (S32 i = face_begin; i < face_end; ++i)
     {
+        if (fs_fast_pick && mFSPick.isSkinned(i, fs_pose))
+        {
+            continue;
+        }
+        // </FS:Trish>
         const LLVolumeFace& vol_face = volume->getVolumeFace(i);
 
         LLVolumeFace& dst_face = mVolumeFaces[i];
@@ -5553,10 +5577,13 @@ void LLRiggedVolume::update(
             }
 
             if (rebuild_face_octrees)
+            // <FS:Trish> FSPerfFastRiggedPick
+            if (fs_fast_pick)
             {
                 dst_face.destroyOctree();
                 dst_face.createOctree();
             }
+            // </FS:Trish>
         }
     }
     mExtraDebugText = llformat("rigged %d/%d - box (%f %f %f) (%f %f %f)",
