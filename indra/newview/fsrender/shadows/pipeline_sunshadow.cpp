@@ -328,6 +328,8 @@ bool LLPipeline::fsFarCascadeStillFits(S32 cascade, const LLCamera& camera, F32 
             return false;
         }
         // FSRenderShadowCascadeBand: as the cascade loop
+        frust[i] = eye + (delta * near_dist * (1.f - FSShadowBias::cascadeBand())) / dp;
+        frust[i + 4] = eye + (delta * far_dist * (1.f + FSShadowBias::cascadeBand())) / dp;
     }
     shadow_cam.calcAgentFrustumPlanes(frust);
     shadow_cam.mFrustumCornerDist = 0.f;

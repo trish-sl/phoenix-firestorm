@@ -59,6 +59,47 @@ uniform int sun_up_factor;
 uniform int fs_shadow_no_fade;
 // </FS:Trish>
 
+// <FS:Trish> FSRenderShadowBiasMetric: the constant sun shadow bias of each cascade in metres along the
+// light (LLPipeline::bindDeferredShader, FSShadowBias::bind), already the larger of the bias set and the
+// texel term, and scaled down with FSRenderShadowSlopeBias as shadow_bias is. 0: the bias in shadow
+// depth units (shadow_bias) as before, which is a few centimetres in cascade 0 but metres in the far
+// cascades, whose depth range is hundreds of metres: shadows came off distant posts and trunks.
+uniform vec4 fs_shadow_bias_metres;
+
+// The constant bias of a sun cascade lookup in shadow depth units, added to the reference depth.
+// metres: the cascade's fs_shadow_bias_metres; old_offset: the bias as before (shadow_bias * 2), used
+// while metres is 0; m: the cascade's matrix; stc: the receiver projected by it, not yet divided;
+// light_dir: towards the light, view space. Depth units per metre along the light come from the
+// derivative of z / w (exact for the orthographic cascades and for warped ones alike). The shadow
+// maps use standard depth with reverse-Z on or off, so a step toward the light lowers the depth.
+float fsShadowBiasDepth(float metres, float old_offset, mat4 m, vec4 stc, vec3 light_dir)
+{
+    if (metres <= 0.0)
+    {
+        return old_offset;
+    }
+    vec4 d = m * vec4(light_dir, 0.0);
+    float w = abs(stc.w) > 1.0e-6 ? stc.w : 1.0e-6;
+    float s_z = abs(d.z * w - stc.z * d.w) / (w * w);
+    return -metres * s_z;
+}
+
+// the direction toward the light that sampleDirectionalShadow uses
+vec3 fsShadowLightDir()
+{
+    return normalize((sun_up_factor == 1) ? sun_dir : moon_dir);
+}
+
+// FSRenderShadowCascadeBand: half the width of the blend between two sun cascades, as a fraction of
+// the split's distance (0.25 stock). 0 (a program the pipeline doesn't set it for) means 0.25.
+uniform float fs_shadow_cascade_band;
+
+float fsShadowCascadeBand()
+{
+    return fs_shadow_cascade_band > 0.0 ? clamp(fs_shadow_cascade_band, 0.02, 0.25) : 0.25;
+}
+// </FS:Trish>
+
 float fs_rpdb_radius = 0.0;     // metres: the receiver's radius of curvature, 0 for flat or unknown
         // edge on to the light, or no normal at all (water passes zero): that one gets no slope
         return norm == vec3(0.0) ? vec2(0.0) : vec2(g_max);
@@ -68,9 +109,12 @@ float fs_rpdb_radius = 0.0;     // metres: the receiver's radius of curvature, 0
 // </FS:Trish>
 
 float pcfShadow(sampler2DShadow shadowMap, vec3 norm, vec4 stc, float bias_mul, vec2 pos_screen, vec3 light_dir)
+float pcfShadow(sampler2DShadow shadowMap, vec3 norm, vec4 stc, float bias_mul, vec2 pos_screen, vec3 light_dir, mat4 m, vec3 pos, float bias_m, mat4 pm)
+// </FS:Trish>
 {
 #if defined(SUN_SHADOW)
     float offset = shadow_bias * bias_mul;
+    float fs_z_offset = fsShadowBiasDepth(bias_m, offset * 2.0, m, stc, light_dir); // <FS:Trish/> FSRenderShadowBiasMetric
     float fs_rpdb_max = 1.0;
     if (fs_rpdb_radius > 0.0)
     {
@@ -81,6 +125,9 @@ float pcfShadow(sampler2DShadow shadowMap, vec3 norm, vec4 stc, float bias_mul, 
     }
     // </FS:Trish>
     stc.xyz /= stc.w;
+    //stc.z += offset * 2.0;
+    stc.z += fs_z_offset;
+    // </FS:Trish>
     if (cube_snapshot != 0)
     {
         return texture(shadowMap, stc.xyz);
@@ -341,8 +388,13 @@ float sampleDirectionalShadow(vec3 pos, vec3 norm, vec2 pos_screen)
     if (spos.z > -shadow_clip.w)
     {
         vec4 lpos;
-        vec4 near_split = shadow_clip*-0.75;
-        vec4 far_split = shadow_clip*-1.25;
+        // <FS:Trish> FSRenderShadowCascadeBand
+        //vec4 near_split = shadow_clip*-0.75;
+        //vec4 far_split = shadow_clip*-1.25;
+        float fs_band = fsShadowCascadeBand();
+        vec4 near_split = shadow_clip*-(1.0 - fs_band);
+        vec4 far_split = shadow_clip*-(1.0 + fs_band);
+        // </FS:Trish>
         vec4 transition_domain = near_split-far_split;
         float weight = 0.0;
 
@@ -495,19 +547,26 @@ float fsSampleDirectionalShadowCheap(vec3 pos, vec3 norm)
     if (spos.z > -shadow_clip.x)
     {
         lpos = shadow_matrix[0] * spos;
+        shadow = texture(shadowMap0, vec3(lpos.xy / lpos.w, lpos.z / lpos.w
+                         + fsShadowBiasDepth(fs_shadow_bias_metres[0], shadow_bias * 2.0, shadow_matrix[0], lpos, light_dir)));
     }
     else if (spos.z > -shadow_clip.y)
     {
         lpos = shadow_matrix[1] * spos;
+        shadow = texture(shadowMap1, vec3(lpos.xy / lpos.w, lpos.z / lpos.w
+                         + fsShadowBiasDepth(fs_shadow_bias_metres[1], shadow_bias * 2.0, shadow_matrix[1], lpos, light_dir)));
     }
     else if (spos.z > -shadow_clip.z)
     {
         lpos = shadow_matrix[2] * spos;
+        shadow = texture(shadowMap2, vec3(lpos.xy / lpos.w, lpos.z / lpos.w
+                         + fsShadowBiasDepth(fs_shadow_bias_metres[2], shadow_bias * 2.0, shadow_matrix[2], lpos, light_dir)));
     }
     else
     {
-        shadow = 1.0f;
         lpos = shadow_matrix[3] * spos;
+        shadow = texture(shadowMap3, vec3(lpos.xy / lpos.w, lpos.z / lpos.w
+                         + fsShadowBiasDepth(fs_shadow_bias_metres[3], shadow_bias * 2.0, shadow_matrix[3], lpos, light_dir)));
     }
 #if defined(FS_SHADOW_EDGE_FADE)
     shadow = fsShadowEdgeFade(shadow, spos.z); // kept while the fit cuts the range, as there
