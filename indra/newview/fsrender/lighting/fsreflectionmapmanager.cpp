@@ -1201,6 +1201,7 @@ void LLReflectionMapManager::fsCleanup()
 {
     mRealtimeProbe = nullptr;
     mRealtimeFace = 0;
+    FSProbeBlend::release(); // FSRenderProbeRefreshBlend: its programs, target and the probes it holds
 }
 
 // Each probe in LLReflectionMapManager::shift()

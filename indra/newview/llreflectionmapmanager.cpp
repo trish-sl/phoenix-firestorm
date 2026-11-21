@@ -368,6 +368,8 @@ void LLReflectionMapManager::update()
         }
     }
 
+    FSProbeBlend::step(*this); // <FS:Trish/> FSRenderProbeRefreshBlend: running refresh blends
+
     llassert(mProbes[0] == mDefaultProbe);
 
     LLVector4a camera_pos;
@@ -1214,11 +1216,16 @@ void LLReflectionMapManager::updateProbeFace(LLReflectionMap* probe, U32 face)
 
     if (face == 5)
     {
-        mMipChain[0].bindTarget();
-        static LLStaticHashedString sSourceIdx("sourceIdx");
-
+        // <FS:Trish> Reflections: Probe irradiance as 9 SH coefficients instead of a convolved cubemap
+        //mMipChain[0].bindTarget();
+        //static LLStaticHashedString sSourceIdx("sourceIdx");
+//
+        // </FS:Trish>
         if (isRadiancePass())
         {
+            const bool fs_blend = FSProbeBlend::beginRadiance(*this, probe); // <FS:Trish/> FSRenderProbeRefreshBlend
+
+            // <FS:Trish> Reflections: Probe irradiance as 9 SH coefficients instead of a convolved cubemap
             mMipChain[0].bindTarget();
             // </FS:Trish>
 
@@ -1280,45 +1287,36 @@ void LLReflectionMapManager::updateProbeFace(LLReflectionMap* probe, U32 face)
             mMipChain[0].flush();
             // </FS:Trish>
 
-            gIrradianceGenProgram.uniform1i(sSourceIdx, sourceIdx);
-            gIrradianceGenProgram.uniform1f(LLShaderMgr::REFLECTION_PROBE_MAX_LOD, mMaxProbeLOD);
-
-            mVertexBuffer->setBuffer();
-            int start_mip = 0;
-            // find the mip target to start with based on irradiance map resolution
-            for (start_mip = 0; start_mip < mMipChain.size(); ++start_mip)
+            // <FS:Trish> FSRenderProbeRefreshBlend: the new maps fade in over the next frames
+            if (fs_blend)
             {
-                if (mMipChain[start_mip].getWidth() == LL_IRRADIANCE_MAP_RESOLUTION)
-                {
-                    break;
-                }
+                FSProbeBlend::endRadiance(*this, probe);
             }
-
-            //for (int i = start_mip; i < mMipChain.size(); ++i)
-            {
-                int i = start_mip;
-                LL_PROFILE_GPU_ZONE("probe irradiance gen");
-                glViewport(0, 0, mMipChain[i].getWidth(), mMipChain[i].getHeight());
-                for (int cf = 0; cf < 6; ++cf)
-                { // for each cube face
-                    LLCoordFrame frame;
-                    frame.lookAt(LLVector3(0, 0, 0), LLCubeMapArray::sClipToCubeLookVecs[cf], LLCubeMapArray::sClipToCubeUpVecs[cf]);
-
-                    F32 mat[16];
-                    frame.getOpenGLRotation(mat);
-                    gGL.loadMatrix(mat);
-
-                    mVertexBuffer->drawArrays(gGL.TRIANGLE_STRIP, 0, 4);
-
-                    S32 res = mMipChain[i].getWidth();
-                    mIrradianceMaps->bind(channel);
-                    glCopyTexSubImage3D(GL_TEXTURE_CUBE_MAP_ARRAY, i - start_mip, 0, 0, probe->mCubeIndex * 6 + cf, 0, 0, res, res);
-                    mTexture->bind(channel);
-                }
-            }
-
-            gIrradianceGenProgram.unbind();
+            // </FS:Trish>
         }
+        else
+        {
+            // <FS:Trish> Reflections: Probe irradiance as 9 SH coefficients instead of a convolved cubemap
+            ////generate irradiance map
+            //gIrradianceGenProgram.bind();
+            //S32 channel = gIrradianceGenProgram.enableTexture(LLShaderMgr::REFLECTION_PROBES, LLTexUnit::TT_CUBE_MAP_ARRAY);
+            //mTexture->bind(channel);
+//
+            //gIrradianceGenProgram.uniform1i(sSourceIdx, sourceIdx);
+            //gIrradianceGenProgram.uniform1f(LLShaderMgr::REFLECTION_PROBE_MAX_LOD, mMaxProbeLOD);
+//
+            //mVertexBuffer->setBuffer();
+            //int start_mip = 0;
+            //// find the mip target to start with based on irradiance map resolution
+            //for (start_mip = 0; start_mip < mMipChain.size(); ++start_mip)
+            //{
+                //if (mMipChain[start_mip].getWidth() == LL_IRRADIANCE_MAP_RESOLUTION)
+                //{
+                    //break;
+                //}
+            //}
+//
+            ////for (int i = start_mip; i < mMipChain.size(); ++i)
             //{
                 //int i = start_mip;
                 //LL_PROFILE_GPU_ZONE("probe irradiance gen");
@@ -1912,14 +1910,20 @@ void LLReflectionMapManager::initReflectionMaps()
 {
     static LLCachedControl<U32> ref_probe_res(gSavedSettings, "RenderReflectionProbeResolution", 128U);
     U32 probe_resolution = nhpo2(llclamp(ref_probe_res(), (U32)64, (U32)512));
-    if (mTexture.isNull() || mReflectionProbeCount != mDynamicProbeCount || mProbeResolution != probe_resolution || mReset)
-    {
     // <FS:Trish> Reflections: Probe irradiance as 9 SH coefficients instead of a convolved cubemap
     //if (mTexture.isNull() || mReflectionProbeCount != mDynamicProbeCount || mProbeResolution != probe_resolution || mReset)
     // No irradiance resolution to size any more: irradiance is nine SH coefficients whatever
     // the environment looks like, so the setting that used to pick a cubemap edge length is gone.
     // </FS:Trish>
+    // <FS:Trish> FSRenderProbeRefreshBlend: the spare cubes it needs at the end of the array (0 while off)
+    //if (mTexture.isNull() || mReflectionProbeCount != mDynamicProbeCount || mProbeResolution != probe_resolution ||
+    //    !mSHCoeffs.isComplete() || mReset)
+    const U32 fs_extra = FSProbeBlend::extraLayers();
     if (mTexture.isNull() || mReflectionProbeCount != mDynamicProbeCount || mProbeResolution != probe_resolution ||
+        !mSHCoeffs.isComplete() || mReset || mTexture->getCount() != mDynamicProbeCount + 2 + fs_extra)
+    // </FS:Trish>
+    {
+        FSProbeBlend::cancel(); // <FS:Trish/> the maps it blends are reset or reallocated
         if(mProbeResolution != probe_resolution)
         {
             mRenderTarget.release();
@@ -1941,7 +1945,10 @@ void LLReflectionMapManager::initReflectionMaps()
 
         if (mTexture.isNull() ||
             mTexture->getWidth() != mProbeResolution ||
-            mReflectionProbeCount + 2 != mTexture->getCount())
+            // <FS:Trish> Render: Reflection probes blend in when they refresh instead of jumping
+            //mReflectionProbeCount + 2 != mTexture->getCount())
+            // </FS:Trish>
+            mReflectionProbeCount + 2 + fs_extra != mTexture->getCount()) // <FS:Trish/> FSRenderProbeRefreshBlend
         {
 // <FS:Trish> Reflections: Probe irradiance as 9 SH coefficients instead of a convolved cubemap
 #if 0 // Cubemap copy critically flawed and overflows
@@ -1965,10 +1972,16 @@ void LLReflectionMapManager::initReflectionMaps()
 
                 // store mReflectionProbeCount+2 cube maps, final two cube maps are used for render target and radiance map generation
                 // source)
-                mTexture->allocate(mProbeResolution, 3, mReflectionProbeCount + 2, true, render_hdr);
-
-                mIrradianceMaps = new LLCubeMapArray();
-                mIrradianceMaps->allocate(LL_IRRADIANCE_MAP_RESOLUTION, 3, mReflectionProbeCount, false, render_hdr);
+                // <FS:Trish> Reflections: Probe irradiance as 9 SH coefficients instead of a convolved cubemap
+                //mTexture->allocate(mProbeResolution, 3, mReflectionProbeCount + 2, true, render_hdr);
+//
+                //mIrradianceMaps = new LLCubeMapArray();
+                //mIrradianceMaps->allocate(LL_IRRADIANCE_MAP_RESOLUTION, 3, mReflectionProbeCount, false, render_hdr);
+                // </FS:Trish>
+                // <FS:Trish> FSRenderProbeRefreshBlend: and its spare cubes
+                //mTexture->allocate(mProbeResolution, 3, mReflectionProbeCount + 2, true, render_hdr);
+                mTexture->allocate(mProbeResolution, 3, mReflectionProbeCount + 2 + fs_extra, true, render_hdr);
+                // </FS:Trish>
             }
         }
 
