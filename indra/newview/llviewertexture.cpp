@@ -670,11 +670,22 @@ void LLViewerTexture::updateClass()
         sFSBiasHoldSecondsLeft = 0.f; // texture console: the hold starts once usage is back under
         // </FS:Trish>
         // ramp up discard bias over time to free memory
-        if (sEvaluationTimer.getElapsedTimeF32() > MEMORY_CHECK_WAIT_TIME)
+        // <FS:Trish> Paging: no wait
+        //if (sEvaluationTimer.getElapsedTimeF32() > MEMORY_CHECK_WAIT_TIME)
+        if (sEvaluationTimer.getElapsedTimeF32() > MEMORY_CHECK_WAIT_TIME || fs_paging) // <FS:Trish/> paging: no wait
+        // </FS:Trish>
         {
             static LLCachedControl<F32> low_mem_min_discard_increment(gSavedSettings, "RenderLowMemMinDiscardIncrement", .1f);
 
             F32 increment = low_mem_min_discard_increment + llmax(over_pct, 0.f);
+            // <FS:Trish> Paging: every frame waits on it, so the bias rises several steps a second
+            // until the cut is made
+            constexpr F32 FS_PAGING_BIAS_RATE = 0.6f; // per second
+            if (fs_paging)
+            {
+                increment = llmax(increment, FS_PAGING_BIAS_RATE);
+            }
+            // </FS:Trish>
             sDesiredDiscardBias += increment * gFrameIntervalSeconds;
         }
     }
@@ -2704,6 +2715,8 @@ bool LLViewerFetchedTexture::updateFetch()
                      sCurrentTime - mFSDownscaleTime < 30.f)
             {
                 LL_PROFILE_ZONE_NAMED_CATEGORY_TEXTURE("vftuf - held while paging");
+                make_request = false;
+            }
             // </FS:Trish>
         }
     }

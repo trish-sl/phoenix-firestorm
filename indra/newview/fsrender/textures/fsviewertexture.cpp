@@ -156,8 +156,104 @@ namespace FSTextureInflow
 
 // FSTextureVRAMPagingFloorMB, with FSTextureUseLiveVRAM
 bool fs_paging = false;             // free video memory is down at the driver's floor
+namespace
+{
+    F32 fs_live_reserve = -1.f;         // video memory kept free in MB, -1 while the live figure isn't used
+    bool fs_paging_started = false;     // paging began on this read: off screen textures are let go at once
+    F32 fs_paging_cap = -1.f;           // texture target in MB while paging
+    F64 fs_paging_since = 0.0;
+    F64 fs_paging_cap_time = 0.0;       // when the cap was last set
+    F64 fs_paging_clear_since = -1.0;   // since when free memory has been clearly above the floor
+    F32 fs_paging_tracked_start = 0.f;
     F64 fs_view_switch_time = -1.0e9;   // last camera mode change or teleport, for the log
     S32 live_vram_free = -1;
+
+    void fs_end_paging()
+    {
+        if (fs_paging)
+        {
+            const F32 tracked = (F32)((LLImageGL::getTextureBytesAllocated() + LLVertexBuffer::getBytesAllocated()) / 1024.0 / 1024.0);
+            LL_INFOS("FSTextureBias") << llformat("Video memory paging over after %.1f s: textures and buffers %.0f MB (%.0f MB when it began), bias %.2f",
+                                                  LLTimer::getTotalSeconds() - fs_paging_since, tracked, fs_paging_tracked_start,
+                                                  LLViewerTexture::sDesiredDiscardBias) << LL_ENDL;
+        }
+        fs_paging = false;
+        fs_paging_started = false;
+        fs_paging_cap = -1.f;
+        fs_paging_clear_since = -1.0;
+        FSTextureRelease::setUrgent(false);
+    }
+
+    // Called on every read of the free figure
+    void fs_update_paging(S32 free_mb, F32 tracked, F32 reserve, F32 total, F64 now)
+    {
+        static LLCachedControl<U32> floor_setting(gSavedSettings, "FSTextureVRAMPagingFloorMB", 1536);
+        if (floor_setting() == 0)
+        {
+            fs_end_paging();
+            return;
+        }
+        constexpr F32 PAGING_MARGIN = 256.f;    // MB beyond what gets back to the reserve, so it is clearly over
+        constexpr F64 PAGING_STEP_WAIT = 3.0;   // seconds at the cap still at the floor before lowering it
+        constexpr F32 PAGING_STEP = 0.04f;      // of the card, each further lowering
+        constexpr F32 PAGING_EXIT = 512.f;      // MB above the floor...
+        constexpr F64 PAGING_EXIT_TIME = 2.0;   // ...for this long ends it
+        // Kept a little under the reserve: the controller holds usage right at the reserve, and reaching
+        // it is no sign of paging on its own (an 8 GB card's reserve is 1536 MB, the default floor)
+        constexpr F32 FLOOR_BELOW_RESERVE = 256.f;
+        const F32 floor = llmin((F32)floor_setting(), reserve - FLOOR_BELOW_RESERVE);
+        if (floor <= 0.f)
+        {
+            fs_end_paging();
+            return;
+        }
+        const F32 free = (F32)free_mb;
+        if (free <= floor)
+        {
+            fs_paging_clear_since = -1.0;
+            if (!fs_paging)
+            {
+                fs_paging = true;
+                fs_paging_started = true;
+                fs_paging_since = now;
+                fs_paging_cap_time = now;
+                fs_paging_tracked_start = tracked;
+                fs_paging_cap = llmax(tracked - (reserve - free) - PAGING_MARGIN, 1.f);
+                LL_WARNS("FSTextureBias") << llformat("Video memory paging: %.0f MB free of %.0f MB (floor %.0f, reserve %.0f), textures and buffers %.0f MB, bias %.2f; cutting textures and buffers to %.0f MB",
+                                                      free, total, floor, reserve, tracked, LLViewerTexture::sDesiredDiscardBias, fs_paging_cap) << LL_ENDL;
+            }
+            else if (now - fs_paging_cap_time > PAGING_STEP_WAIT && tracked <= fs_paging_cap + 64.f)
+            {
+                // That much has gone and memory is still at the floor: something we don't track grew
+                fs_paging_cap = llmax(fs_paging_cap - PAGING_STEP * total, 1.f);
+                fs_paging_cap_time = now;
+                LL_INFOS("FSTextureBias") << llformat("Video memory still paging at %.0f MB free: cutting textures and buffers to %.0f MB, bias %.2f",
+                                                      free, fs_paging_cap, LLViewerTexture::sDesiredDiscardBias) << LL_ENDL;
+            }
+        }
+        else if (fs_paging)
+        {
+            if (free > floor + PAGING_EXIT)
+            {
+                if (fs_paging_clear_since < 0.0)
+                {
+                    fs_paging_clear_since = now;
+                }
+                else if (now - fs_paging_clear_since >= PAGING_EXIT_TIME)
+                {
+                    fs_end_paging();
+                }
+            }
+            else
+            {
+                fs_paging_clear_since = -1.0;
+            }
+        }
+        // Textures on no face go after the shortest delay while paging
+        FSTextureRelease::setUrgent(fs_paging);
+    }
+
+}
 
 // LLViewerTextureManager::init
 void fsInitNeutralORMImage()
@@ -216,6 +312,9 @@ void LLViewerTexture::fsUpdateLiveVRAM(F32& used, F32& target, bool max_vram_bud
         const F32 tracked = (F32)ll_round((LLImageGL::getTextureBytesAllocated() + LLVertexBuffer::getBytesAllocated()) / 1024.0 / 1024.0);
         // The query is cheap, but the answer only needs to keep up with the bias ramp
         // FSTextureVRAMPagingFloorMB: near the reserve, read it four times as often, so a burst
+        // of loads (entering mouselook, a teleport) is seen before it reaches the driver's floor
+        const bool live_near_reserve = live_vram_free >= 0 && fs_live_reserve > 0.f && (F32)live_vram_free < fs_live_reserve + 1024.f;
+        if (live_vram_free < 0 || live_vram_timer.getElapsedTimeF32() > (live_near_reserve ? 0.25f : 1.f))
         {
             // FSTextureUseDXGIVRAM: DXGI first (this process against its budget), the driver's
             // free memory (NVX, ATI) when DXGI can't report. Logged once, and again if the source changes.
@@ -343,8 +442,22 @@ void LLViewerTexture::fsUpdateLiveVRAM(F32& used, F32& target, bool max_vram_bud
                 {
                     live_vram_target = llmax(live_vram_target, sample.second);
                 }
+                // FSTextureVRAMPagingFloorMB: the target above follows the free figure, but once the GPU
+                // is full the driver keeps that figure at about 1-1.5 GB by moving memory out to system
+                // RAM. Whatever the bias then frees is filled by memory paged back in, so the free figure
+                // doesn't grow: the hold above took that for the driver handing memory back late and kept
+                // the target up, and without the hold the target would sink with every texture dropped.
+                // Either way the bias crept up by hundredths a second while every frame waited on paging
+                // (seen entering mouselook in a busy place on a 16 GB card: 120-240 ms frames, the GPU
+                // busy and the main thread idle). Free memory at that floor means paging has started: the
+                // target is then fixed at what has to go to get back to the reserve, and lowered further
+                // only if memory stays at the floor after that much has gone.
+                fs_update_paging(live_vram_free, tracked, reserve, total, now);
+                if (fs_paging)
                 {
                     live_target_samples.clear();
+                    live_vram_target = fs_paging_cap;
+                }
             }
         }
         if (live_vram_free >= 0 && live_vram_target >= 0.f)
@@ -401,6 +514,15 @@ void LLViewerTexture::fsUpdateLiveVRAM(F32& used, F32& target, bool max_vram_bud
 void LLViewerTexture::fsReleaseOffscreenOnPagingStart()
 {
     // FSTextureVRAMPagingFloorMB: paging just began, let textures off screen go at once
+    // instead of waiting for the bias to reach them
+    if (fs_paging_started)
+    {
+        fs_paging_started = false;
+        for (auto& image : gTextureList)
+        {
+            gTextureList.updateImageDecodePriority(image, false /*will modify gTextureList otherwise!*/);
+        }
+    }
 }
 
 //static
@@ -576,8 +698,48 @@ void LLViewerTexture::fsApplyBiasStep(F32& s_bias_state, F32 max_bias, bool fs_h
 void LLViewerTexture::fsLogViewSwitches()
 {
     // Camera mode changes and teleports are logged with the video memory state
+    {
+        static S32 s_last_camera_mode = -1;
+        const F64 now = LLTimer::getTotalSeconds();
+        const S32 camera_mode = (S32)gAgentCamera.getCameraMode();
+        // Camera mode changes are logged with the video memory state, then again 3 and 10 s later with
+        // the frame time since, so a slowdown after entering or leaving mouselook shows what changed
+        static S32 s_log_stage = -1;    // next follow-up: 0 at 3 s, 1 at 10 s, -1 none
+        static F64 s_frame_sum = 0.0;
+        static U32 s_frame_count = 0;
+        auto log_view_state = [&](const char* what)
+        {
+            const F32 tracked_mb = (F32)((LLImageGL::getTextureBytesAllocated() + LLVertexBuffer::getBytesAllocated()) / 1024.0 / 1024.0);
+            static LLCachedControl<bool> limit_fps(gSavedSettings, "FSLimitFramerate", false);
             LL_INFOS("FSTextureBias") << what << llformat(": %d MB free (reserve %.0f), textures and buffers %.0f MB, target %.0f MB, bias %.2f, %s, inflow %.2f; app focus %d, frame limit %d; %.1f ms a frame over %u frames",
+                                                          live_vram_free, fs_live_reserve, tracked_mb, sVRAMTargetMegabytes, sDesiredDiscardBias,
                                                           fs_paging ? "paging" : "not paging", FSTextureInflow::sScale.load(std::memory_order_relaxed),
+                                                          (S32)gFocusMgr.getAppHasFocus(), (S32)limit_fps(),
+                                                          s_frame_count > 0 ? s_frame_sum * 1000.0 / (F64)s_frame_count : 0.0, s_frame_count) << LL_ENDL;
+            s_frame_sum = 0.0;
+            s_frame_count = 0;
+        };
+        if (camera_mode != s_last_camera_mode)
+        {
+            if (s_last_camera_mode >= 0)
+            {
+                log_view_state(llformat("Camera mode %d -> %d", s_last_camera_mode, camera_mode).c_str());
+                s_log_stage = 0;
+            }
+        }
+        else if (s_log_stage >= 0 && now - fs_view_switch_time > (s_log_stage == 0 ? 3.0 : 10.0))
+        {
+            log_view_state(s_log_stage == 0 ? "3 s after the camera mode change" : "10 s after the camera mode change");
+            s_log_stage = s_log_stage == 0 ? 1 : -1;
+        }
+        s_frame_sum += gFrameIntervalSeconds.value();
+        ++s_frame_count;
+        if (camera_mode != s_last_camera_mode || gAgent.getTeleportState() != LLAgent::TELEPORT_NONE)
+        {
+            s_last_camera_mode = camera_mode;
+            fs_view_switch_time = now;
+        }
+    }
 }
 
 //static
@@ -593,6 +755,7 @@ void LLViewerTexture::fsUpdateTextureInflow()
         static LLCachedControl<U32> full_room(gSavedSettings, "FSPerfTextureUploadFullRoomMB", 4096);
         constexpr F32 MIN_SCALE = 0.125f;
         constexpr F32 NO_ROOM_MB = 512.f;
+        const bool live = fs_live_reserve > 0.f && live_vram_free >= 0;
         const F32 room = live ? (F32)live_vram_free - fs_live_reserve : sFreeVRAMMegabytes;
         F32 scale = 1.f;
         if (fs_paging)

@@ -31156,16 +31156,16 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>0.7</real>
     </map>
-    <key>FSConfirmPayments</key>
+    <key>FSTextureVRAMPagingFloorMB</key>
     <map>
       <key>Comment</key>
-      <string>Enables confirmation dialogs for payments.</string>
+      <string>With FSTextureUseLiveVRAM, free video memory in MB at or below which the GPU is taken to be paging: once it is full, the driver moves memory out to system RAM to keep about this much free, and every frame then waits on it. Paging cuts textures at once to what gets back to FSTextureVRAMReserveMB, raises the texture bias fast, lets go of textures on no face after 5 seconds, stops uploads and keeps a texture shrunk for memory in the last 30 seconds from loading sharper again, and is logged under FSTextureBias. Always at least 256 MB under the reserve (an 8 GB card's 1536 MB reserve gives 1280). 0 turns the detection off.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
-      <string>Boolean</string>
+      <string>U32</string>
       <key>Value</key>
-      <integer>1</integer>
+      <integer>1536</integer>
     </map>
     <key>FSAutoSizeResources</key>
     <map>
