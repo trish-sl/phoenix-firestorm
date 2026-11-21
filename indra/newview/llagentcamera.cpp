@@ -2034,6 +2034,12 @@ LLVector3d LLAgentCamera::calcCameraPositionTargetGlobal(bool *hit_limit)
         }
         else
         {
+            // <FS:Trish> RheaMercury: mouselook stays between the eyes when animations move the head or hips
+            // Follow the head sideways and forward too, so animations that move the head or hips
+            // keep the camera between the eyes
+            head_offset.mdV[VX] += gAgentAvatarp->mHeadOffset.mV[VX];
+            head_offset.mdV[VY] += gAgentAvatarp->mHeadOffset.mV[VY];
+            // </FS:Trish>
             head_offset.mdV[VZ] += gAgentAvatarp->mHeadOffset.mV[VZ];
             camera_position_global = gAgent.getPosGlobalFromAgent(gAgentAvatarp->getRenderPosition());//frame_center_global;
             head_offset = head_offset * gAgentAvatarp->getRenderRotation();

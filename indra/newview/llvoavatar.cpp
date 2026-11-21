@@ -6086,8 +6086,12 @@ bool LLVOAvatar::updateCharacter(LLAgent &agent)
 //-----------------------------------------------------------------------------
 void LLVOAvatar::updateHeadOffset()
 {
-    // since we only care about Z, just grab one of the eyes
-    LLVector3 midEyePt = mEyeLeftp->getWorldPosition();
+    // <FS:Trish>
+    // // since we only care about Z, just grab one of the eyes
+    // LLVector3 midEyePt = mEyeLeftp->getWorldPosition();
+    // Mouselook uses X and Y too, so take the point between both eyes, not the left eye
+    LLVector3 midEyePt = (mEyeLeftp->getWorldPosition() + mEyeRightp->getWorldPosition()) * 0.5f;
+    // </FS:Trish>
     midEyePt -= mDrawable.notNull() ? mDrawable->getWorldPosition() : mRoot->getWorldPosition();
     midEyePt.mV[VZ] = llmax(-mPelvisToFoot + LLViewerCamera::getInstance()->getNear(), midEyePt.mV[VZ]);
 
