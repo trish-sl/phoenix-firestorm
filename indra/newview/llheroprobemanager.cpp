@@ -45,6 +45,10 @@
 #include "fsrender/lighting/fsheroprobemanager.h" // <FS:Trish/>
 
 extern bool gCubeSnapshot;
+extern bool gSnapshot; // <FS:Trish/>
+// <FS:Trish> Cube faces generateRadiance leaves alone this time (FSPerfHeroProbeSkipHiddenFaces)
+static U32 sFSRadianceSkipMask = 0;
+// </FS:Trish>
 extern bool gTeleportDisplay;
 
 // get the next highest power of two of v (or v if v is already a power of two)
@@ -139,6 +143,11 @@ void LLHeroProbeManager::update()
         // Find our nearest hero candidate.
         float last_distance = 99999.f;
         float camera_center_distance = 99999.f;
+        // nearer by both measures, with a bonus for the current one so two similar mirrors don't flip
+        const bool fs_planar = FSMirrorPlanar::enabled();
+        F32 fs_best_score = -1.f;
+        const LLVOVolume* fs_previous_hero = mNearestHero.get();
+        // </FS:Trish>
         mNearestHero = nullptr;
         // <FS:Trish> Unregistering erases from mHeroVOList, so collect the stale entries and drop them after the loop
         std::vector<LLPointer<LLVOVolume>> stale_vos;
@@ -157,7 +166,21 @@ void LLHeroProbeManager::update()
                 center.load3(vo->getPositionAgent().mV);
                 LLVector4a size;
 
-                size.load3(vo->getScale().mV);
+                // <FS:Trish> AABBInFrustum takes agent-space half extents: the scale is local, and a wall
+                // mirror's thin local Z usually points sideways, so a visible mirror could test as out of view
+                //size.load3(vo->getScale().mV);
+                const LLQuaternion rotation = vo->getRenderRotation();
+                const LLVector3 half = vo->getScale() * 0.5f;
+                const LLVector3 x = LLVector3::x_axis * rotation;
+                const LLVector3 y = LLVector3::y_axis * rotation;
+                const LLVector3 z = LLVector3::z_axis * rotation;
+                LLVector3 radius;
+                for (S32 axis = 0; axis < 3; ++axis)
+                {
+                    radius[axis] = fabsf(x[axis]) * half[VX] + fabsf(y[axis]) * half[VY] + fabsf(z[axis]) * half[VZ];
+                }
+                size.load3(radius.mV);
+                // </FS:Trish>
 
                 bool visible = LLViewerCamera::instance().AABBInFrustum(center, size);
 
@@ -173,6 +196,26 @@ void LLHeroProbeManager::update()
                 }
                 // </FS:Beq>
 
+                if (fs_planar)
+                {
+                    if (visible)
+                    {
+                        F32 score = FSMirrorPlanar::selectionScore(vo, reflection_normal, camera_pos);
+                        if (vo.get() == fs_previous_hero)
+                        {
+                            score *= 1.25f;
+                        }
+                        if (score > fs_best_score)
+                        {
+                            fs_best_score = score;
+                            probe_present = true;
+                            mNearestHero = vo;
+                            mMirrorNormal = reflection_normal;
+                        }
+                    }
+                }
+                else
+                // </FS:Trish>
                 if (distance < last_distance && center_distance < camera_center_distance && visible)
                 {
                     probe_present = true;
@@ -262,8 +305,10 @@ void LLHeroProbeManager::renderProbes()
         return;
     }
 
-    static LLCachedControl<S32> sDetail(gSavedSettings, "RenderHeroReflectionProbeDetail", -1);
-    static LLCachedControl<S32> sLevel(gSavedSettings, "RenderHeroReflectionProbeLevel", 3);
+    // <FS:Trish> RenderHeroReflectionProbeDetail is not a setting (always -1): the probe's own dynamic flag is used
+    //static LLCachedControl<S32> sDetail(gSavedSettings, "RenderHeroReflectionProbeDetail", -1);
+    //static LLCachedControl<S32> sLevel(gSavedSettings, "RenderHeroReflectionProbeLevel", 3);
+    // </FS:Trish>
     static LLCachedControl<S32> sUpdateRate(gSavedSettings, "RenderHeroProbeUpdateRate", 0);
 
     F32 near_clip = 0.01f;
@@ -289,14 +334,43 @@ void LLHeroProbeManager::renderProbes()
             rate = 6;
         }
 
-        S32 face = gFrameCount % 6;
+        //S32 face = gFrameCount % 6; // <FS:Trish/>
 
-        if (!mProbes.empty() && !mProbes[0].isNull() && !mProbes[0]->mOccluded)
+        // <FS:Trish> The last occlusion query belongs to the old mirror on a switch.
+        //if (!mProbes.empty() && !mProbes[0].isNull() && !mProbes[0]->mOccluded)
+        if (!mProbes.empty() && !mProbes[0].isNull() &&
+            (!mProbes[0]->mOccluded || mProbes[0]->mViewerObject.get() != mNearestHero.get()))
+        // </FS:Trish>
         {
             LL_PROFILE_ZONE_NUM(gFrameCount % rate);
             LL_PROFILE_ZONE_NUM(rate);
 
-            bool dynamic = mNearestHero->getReflectionProbeIsDynamic() && sDetail() > 0;
+            // <FS:Trish> LLReflectionMap::update also consults mViewerObject. Previously
+            // it still referred to the last mirror while capturing the new one.
+            //bool dynamic = mNearestHero->getReflectionProbeIsDynamic() && sDetail() > 0;
+            const bool changed = mProbes[0]->mViewerObject.get() != mNearestHero.get();
+            mProbes[0]->mViewerObject = mNearestHero;
+            bool dynamic = mProbes[0]->getIsDynamic();
+            // </FS:Trish>
+            // <FS:Trish> FSRenderMirrorAvatars: avatars, animesh and particles in every mirror
+            dynamic = dynamic || FSMirrorPlanar::forceDynamic();
+            // </FS:Trish>
+
+            bool fs_planar_done = false;
+            if (FSMirrorPlanar::enabled())
+            {
+                LLVector3 virtual_eye(mProbes[0]->mOrigin.getF32ptr());
+                fs_planar_done = FSMirrorPlanar::render(mNearestHero, mMirrorPosition, mMirrorNormal, virtual_eye, mTexture,
+                                                        dynamic, mProbeResolution, (U32)mMipChain.size());
+            }
+            if (!fs_planar_done && !gSnapshot && FSMirrorPlanar::useCube(mProbeResolution, mMirrorPosition, mMirrorNormal))
+            {
+                rate = 1; // the cube wasn't rendered while the planar view was in use: every face at once
+            }
+            // A snapshot only renders mirrors for the planar view; the cube keeps its last frame
+            if (!fs_planar_done && !gSnapshot)
+            {
+            // </FS:Trish>
 
             // <FS:Trish> Faces that only look behind the mirror plane are never sampled by the mirror surface.
             // Refresh them every HIDDEN_FACE_REFRESH frames and whenever the mirror, its orientation or the
@@ -304,30 +378,64 @@ void LLHeroProbeManager::renderProbes()
             // more than a few frames out of date.
             constexpr U32 HIDDEN_FACE_REFRESH = FS_HERO_HIDDEN_FACE_REFRESH;
             const U32 hidden_mask = fsUpdateHiddenFaces(rate); // FSPerfHeroProbeSkipHiddenFaces, fsheroprobemanager.cpp
+            // Refresh visible faces together from one reflected eye. With
+            // modulo scheduling, a new mirror could display the previous
+            // room or uninitialized faces for up to five frames.
+            const bool refresh = fsMirrorCaptureDue(gFrameCount, (U32)rate, hidden_mask, mFaceRenderFrame, changed);
+            U32 fs_rendered_mask = 0;
+            bool fs_refreshed_hidden = false;
             // </FS:Trish>
 
             for (U32 i = 0; i < 6; ++i)
             {
-                if ((gFrameCount % rate) == (i % rate))
-                { // update 6/rate faces per frame
+                // <FS:Trish> every face is rendered on the same frame, from one reflected eye
+                //if ((gFrameCount % rate) == (i % rate))
+                if (refresh)
+                {
+                    // </FS:Trish>
                     // <FS:Trish> Skip faces that look entirely behind the mirror plane (FSPerfHeroProbeSkipHiddenFaces)
+                    if (!changed && (hidden_mask & (1 << i)) && (gFrameCount - mFaceRenderFrame[i]) < HIDDEN_FACE_REFRESH)
                     {
                         continue;
                     }
+                    // one overdue unread face per frame, so their refreshes don't all land on one frame
+                    if (!changed && (hidden_mask & (1U << i)))
+                    {
+                        if (fs_refreshed_hidden)
+                        {
+                            continue;
+                        }
+                        fs_refreshed_hidden = true;
+                    }
                     mFaceRenderFrame[i] = gFrameCount;
+                    fs_rendered_mask |= 1U << i;
                     // </FS:Trish>
                     LL_PROFILE_ZONE_NUM(i);
                     updateProbeFace(mProbes[0], i, dynamic, near_clip);
                 }
             }
-            generateRadiance(mProbes[0]);
+            // <FS:Trish> The prefilter leaves skipped faces as they were: they are not read
+            //generateRadiance(mProbes[0]);
+            if (fs_rendered_mask)
+            {
+                sFSRadianceSkipMask = hidden_mask & ~fs_rendered_mask;
+                const auto previous_mode = gGL.getMatrixMode();
+                gGL.matrixMode(LLRender::MM_MODELVIEW);
+                gGL.pushMatrix();
+                generateRadiance(mProbes[0]);
+                gGL.popMatrix();
+                gGL.matrixMode(previous_mode);
+                sFSRadianceSkipMask = 0;
+            }
+            // </FS:Trish>
+            } // <FS:Trish/> !fs_planar_done
         }
 
         mRenderingMirror = false;
 
         gPipeline.mReflectionMapManager.mRadiancePass = radiance_pass;
 
-        mProbes[0]->mViewerObject = mNearestHero;
+        //mProbes[0]->mViewerObject = mNearestHero; // <FS:Trish/> assigned before capture
         mProbes[0]->autoAdjustOrigin();
     }
 }
@@ -384,7 +492,12 @@ void LLHeroProbeManager::updateProbeFace(LLReflectionMap* probe, U32 face, bool 
         LLRenderTarget *depth_rt  = &gPipeline.mHeroProbeRT.deferredScreen;
 
         // perform a gaussian blur on the super sampled render before downsampling
+        // views the planar fit can't cover; glossy surfaces read mip 0, which the blur only softened (the
+        // render is not super sampled, the mirror target has the cube's size). Rough ones read the mips.
+        //{
+        if (!FSMirrorPlanar::enabled())
         {
+        // </FS:Trish>
             gGaussianProgram.bind();
             gGaussianProgram.uniform1f(resScale, 1.f / (mProbeResolution * 2));
             S32 diffuseChannel = gGaussianProgram.enableTexture(LLShaderMgr::DEFERRED_DIFFUSE, LLTexUnit::TT_TEXTURE);
@@ -503,6 +616,12 @@ void LLHeroProbeManager::generateRadiance(LLReflectionMap* probe)
 
                 for (int cf = 0; cf < 6; ++cf)
                 {  // for each cube face
+                    // <FS:Trish>
+                    if (sFSRadianceSkipMask & (1U << cf))
+                    {
+                        continue;
+                    }
+                    // </FS:Trish>
                     LLCoordFrame frame;
                     frame.lookAt(LLVector3(0, 0, 0), LLCubeMapArray::sClipToCubeLookVecs[cf], LLCubeMapArray::sClipToCubeUpVecs[cf]);
 
@@ -648,7 +767,10 @@ void LLHeroProbeManager::initReflectionMaps()
         mDefaultProbe->mProbeIndex = 0;
         touch_default_probe(mDefaultProbe);
 
-        mProbes.push_back(mDefaultProbe);
+        // <FS:Trish> The default probe was already inserted on creation. Submitting
+        // the same occlusion query twice also consumed its result twice.
+        //mProbes.push_back(mDefaultProbe);
+        // </FS:Trish>
     }
 
     if (mVertexBuffer.isNull())
@@ -674,6 +796,7 @@ void LLHeroProbeManager::initReflectionMaps()
 
 void LLHeroProbeManager::cleanup()
 {
+    FSMirrorPlanar::cleanup(); // <FS:Trish/>
     mVertexBuffer = nullptr;
     mRenderTarget.release();
 

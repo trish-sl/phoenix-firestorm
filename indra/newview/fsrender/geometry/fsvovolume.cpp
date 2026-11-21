@@ -283,6 +283,16 @@ S32 LLVOVolume::fsUnpackTerseTE(LLMessageSystem* mesgsys, U32 block_num, S32 tex
 // LL #1173: see LLVOVolume::updateReflectionProbePtr, which calls this
 void LLVOVolume::fsUpdateReflectionProbePtr()
 {
+    if (isReflectionProbe() && getReflectionProbeIsMirror())
+    {
+        // Geenz: This is a special case - what we want here is a hero probe.
+        // What we want to do here is instantiate a hero probe from the hero probe manager.
+        mReflectionProbe = nullptr;
+        gPipeline.mHeroProbeManager.registerViewerObject(this); // no-op if already registered
+        mIsHeroProbe = true;
+    }
+    else
+    {
         if (mIsHeroProbe)
         {
             gPipeline.mHeroProbeManager.unregisterViewerObject(this);

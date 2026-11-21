@@ -4910,35 +4910,41 @@ void LLVOVolume::parameterChanged(U16 param_type, LLNetworkData* data, bool in_u
 
 void LLVOVolume::updateReflectionProbePtr()
 {
-    if (isReflectionProbe())
-    {
-        if (mReflectionProbe.isNull() && !getReflectionProbeIsMirror())
-        {
-            mReflectionProbe = gPipeline.mReflectionMapManager.registerViewerObject(this);
-        }
-        else if (mReflectionProbe.isNull() && getReflectionProbeIsMirror())
-        {
-            // Geenz: This is a special case - what we want here is a hero probe.
-            // What we want to do here is instantiate a hero probe from the hero probe manager.
-
-            if (!mIsHeroProbe)
-                mIsHeroProbe = gPipeline.mHeroProbeManager.registerViewerObject(this);
-        }
-    }
-    else if (mReflectionProbe.notNull() || getReflectionProbeIsMirror())
-    {
-        if (mReflectionProbe.notNull())
-        {
-            mReflectionProbe = nullptr;
-        }
-
-        if (getReflectionProbeIsMirror())
-        {
-            gPipeline.mHeroProbeManager.unregisterViewerObject(this);
-            mIsHeroProbe = false; // <FS:Beq> LL-1719/1721 Mirrors do not disable properly (interim fix)
-        }
-    }
+    // <FS:Trish> LL #1173: the registration follows the current probe flags every time. It registered a
+    // mirror only when the object had no normal probe and wasn't flagged a hero probe yet, so a mirror
+    // turned off (flags 0 made it a normal probe; disabling left mIsHeroProbe set while the hero probe
+    // manager dropped it) and back on, by script, was never registered again until relog. This also
+    // covers the interim fix for LL-1719/1721 below.
+    //if (isReflectionProbe())
+    //{
+    //    if (mReflectionProbe.isNull() && !getReflectionProbeIsMirror())
+    //    {
+    //        mReflectionProbe = gPipeline.mReflectionMapManager.registerViewerObject(this);
+    //    }
+    //    else if (mReflectionProbe.isNull() && getReflectionProbeIsMirror())
+    //    {
+    //        // Geenz: This is a special case - what we want here is a hero probe.
+    //        // What we want to do here is instantiate a hero probe from the hero probe manager.
+    //
+    //        if (!mIsHeroProbe)
+    //            mIsHeroProbe = gPipeline.mHeroProbeManager.registerViewerObject(this);
+    //    }
+    //}
+    //else if (mReflectionProbe.notNull() || getReflectionProbeIsMirror())
+    //{
+    //    if (mReflectionProbe.notNull())
+    //    {
+    //        mReflectionProbe = nullptr;
+    //    }
+    //
+    //    if (getReflectionProbeIsMirror())
+    //    {
+    //        gPipeline.mHeroProbeManager.unregisterViewerObject(this);
+    //        mIsHeroProbe = false; // <FS:Beq> LL-1719/1721 Mirrors do not disable properly (interim fix)
+    //    }
+    //}
     fsUpdateReflectionProbePtr();
+    // </FS:Trish>
 }
 
 void LLVOVolume::setSelected(bool sel)
