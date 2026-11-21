@@ -52,6 +52,11 @@ float calcAmbientOcclusion(vec4 pos, vec3 norm, vec2 pos_screen);
 #ifdef FS_GTAO
 float fsCalcGTAO(vec3 pos, vec3 norm, vec2 pos_screen);
 #endif
+// <FS:Trish> FSRenderCreaseAO: short range occlusion of corners and creases (fsCreaseAOF.glsl)
+#ifdef FS_CREASE_AO
+float fsCreaseAO(vec3 pos, vec3 norm, vec2 tc);
+#endif
+// </FS:Trish>
 vec3 getGeoNorm(vec2 pos_screen);
 vec4 getNormAndGeoNorm(vec2 screenpos, out vec3 geo); // <FS:Trish/> deferredUtil.glsl: both from one fetch
 // <FS:Trish> FSPerfSunShadowSkipBackFaces: 1 skips the sun shadow lookup on plain surfaces turned well away from the sun
@@ -127,6 +132,11 @@ void main()
     //col.g = calcAmbientOcclusion(pos, getGeoNorm(pos_screen), pos_screen);
     col.g = calcAmbientOcclusion(pos, fs_geo_norm, pos_screen); // <FS:Trish/>
 #endif
+    // <FS:Trish> FSRenderCreaseAO: the corners and creases the wider search above barely sees, on top
+#ifdef FS_CREASE_AO
+    col.g *= fsCreaseAO(pos.xyz, fs_geo_norm, pos_screen);
+#endif
+    // </FS:Trish>
         //vec3 spot_pos = pos.xyz + norm.xyz * spot_shadow_offset;
         vec3 spot_pos = pos.xyz; // sampleSpotShadow adds each projector's normal offset, sized to its texels
 

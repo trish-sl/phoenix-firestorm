@@ -1528,11 +1528,25 @@ static void fs_upload_shading_occlusion(LLGLSLShader& shader)
 
     shader.uniform1f(sSpecularOcclusion, spec_occ ? llclamp((F32)spec_occ_strength, 0.f, 1.f) : 0.f);
     shader.uniform1f(sMicroShadow, micro ? llclamp((F32)micro_strength, 0.f, 1.f) : 0.f);
+
     // Chan 2018 material models (deferredUtil.glsl, pbropaqueF.glsl): the multiple-scattering diffuse
 
     // Jimenez and Petersen 2023 (deferredUtil.glsl): the smooth terminator (strength, length) and the
 
     // FSRenderEONDiffuse (deferredUtil.glsl fsDiffuseBase, fsEONAmbientScale): the energy-preserving
+    // FSRenderAOFullRange (softenLightF.glsl): how far the ambient occlusion may darken, 0 as standard
+    static LLCachedControl<F32> ao_full_range(gSavedSettings, "FSRenderAOFullRange", 0.f);
+    static LLStaticHashedString sAOFullRange("fs_ao_full_range");
+    shader.uniform1f(sAOFullRange, llclamp((F32)ao_full_range, 0.f, 1.f));
+
+    // FSRenderCreaseAO (fsCreaseAOF.glsl, only in the sun program built with it): radius (m), strength,
+    // largest radius in pixels, and a noise offset that moves on every frame only while FSR's jitter runs (FSR blends them)
+    if (shader.mDefines.count("FS_CREASE_AO"))
+    {
+        static LLCachedControl<F32> crease_radius(gSavedSettings, "FSRenderCreaseAORadius", 0.2f);
+        static LLCachedControl<F32> crease_strength(gSavedSettings, "FSRenderCreaseAOStrength", 1.f);
+        static LLStaticHashedString sCreaseAO("fs_crease_ao");
+        const F32 noise_offset = FSJitter::frameActive() ? (F32)fmod((F64)gFrameCount * 0.6180339887, 1.0) : 0.f;
     }
 }
 
