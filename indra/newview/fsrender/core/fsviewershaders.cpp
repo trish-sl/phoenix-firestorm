@@ -1278,6 +1278,10 @@ void fsLoadPostPrograms(LLViewerShaderMgr& mgr, bool success, bool use_wboit)
             { &gFSLensDirtProgram,         "FS Lens Dirt",          "deferred/fsLensDirtF.glsl",         false },
             { &gFSLensEffectsProgram,      "FS Lens Effects",       "deferred/fsLensEffectsF.glsl",      false },
             // FSRenderLensFlareHQ
+            { &gFSLensFlareStateProgram,   "FS Lens Flare State",   "deferred/fsLensFlareStateF.glsl",   false },
+            { &gFSLensFlarePickProgram,    "FS Lens Flare Pick",    "deferred/fsLensFlarePickF.glsl",    false },
+            { &gFSLensFlareSelectProgram,  "FS Lens Flare Select",  "deferred/fsLensFlareSelectF.glsl",  false },
+            { &gFSLensFlarePrepareProgram, "FS Lens Flare Prepare", "deferred/fsLensFlarePrepareF.glsl", false },
             { &gFSAvatarMatteProgram,      "FS Avatar Matte",       "deferred/fsAvatarMatteF.glsl",      false },
             { &gFSPointShadowAtlasProgram, "FS Point Shadow Atlas", "deferred/fsPointShadowAtlasF.glsl", false }, // FSRenderLocalLightShadowDebug
             { &gFSDynResUpscaleProgram,    "FS Dynamic Resolution Upscale", "deferred/fsDynResUpscaleF.glsl", false },
@@ -1290,6 +1294,18 @@ void fsLoadPostPrograms(LLViewerShaderMgr& mgr, bool success, bool use_wboit)
             post.mShader->mFeatures.isDeferred = post.mDeferred;
             post.mShader->mShaderFiles.clear();
             post.mShader->clearPermutations();
+            // Dust motes are points, one per grid cell, with their own vertex shader. The lens effects'
+            // vertex shader takes the lens flare's sun visibility once instead of per pixel.
+            const char* vertex_file = "deferred/postDeferredNoTCV.glsl";
+            if (post.mShader == &gFSDustMotesProgram)
+            {
+                vertex_file = "deferred/fsDustMotesV.glsl";
+            }
+            else if (post.mShader == &gFSLensEffectsProgram)
+            {
+                vertex_file = "deferred/fsLensEffectsV.glsl";
+            }
+            post.mShader->mShaderFiles.push_back(make_pair(vertex_file, GL_VERTEX_SHADER));
             post.mShader->mShaderFiles.push_back(make_pair(post.mFile, GL_FRAGMENT_SHADER));
             // The lens effects dither the light they add to an 8 bit image
             if (post.mShader == &gFSDynResUpscaleProgram || post.mShader == &gFSLensEffectsProgram)

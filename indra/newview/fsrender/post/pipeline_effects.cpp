@@ -1836,6 +1836,14 @@ bool LLPipeline::renderLensEffects(LLRenderTarget* src, LLRenderTarget* dst)
                 LLSettingsSky::ptr_t psky = environment.getCurrentSky();
                 const F32 moon_brightness = psky ? llclamp((F32)psky->getMoonBrightness(), 0.f, 1.f) : 1.f;
                 // FSRenderLensFlareHQ: only the moon's own flare, not that of the lights on screen
+                if (flare_hq)
+                {
+                    flare_color *= llclamp((F32)moon_flare, 0.f, 1.f) * moon_brightness;
+                }
+                else
+                {
+                    flare *= llclamp((F32)moon_flare, 0.f, 1.f) * moon_brightness;
+                }
                 flare_ghosts = 0.15f;
             }
         }
