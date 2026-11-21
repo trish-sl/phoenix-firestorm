@@ -1106,6 +1106,8 @@ void fsSphereLight(vec3 n, vec3 v, vec3 lv, float light_radius, float perceptual
     l_spec = normalize(closest);
 
     // The same floor pbrPunctual applies, so a mirror still gets a lobe to widen
+    float alpha = max(perceptualRoughness, MIN_PBR_ROUGHNESS);
+    alpha *= alpha;
     float alpha_w = clamp(alpha + src_radius / (2.0 * dist), 0.0, 1.0);
     float keep = alpha / alpha_w;
     spec_norm = keep * keep;
@@ -1445,8 +1447,54 @@ void calcDiffuseSpecular(vec3 baseColor, float metallic, inout vec3 diffuseColor
     specularColor = mix(f0, baseColor, metallic);
 }
 
-vec3 pbrBaseLight(vec3 diffuseColor, vec3 specularColor, float metallic, vec3 v, vec3 norm, float perceptualRoughness, vec3 light_dir, vec3 sunlit, float scol, vec3 radiance, vec3 irradiance, vec3 colorEmissive, float ao, vec3 additive, vec3 atten)
+// <FS:Trish> FSRenderSunDiscSpecular: the sun's specular lobe from its disc rather than its centre
+// (Karis 2013, "Real Shading in Unreal Engine 4", the representative point of a sphere light).
+//
+// sunDiscRoughness above widens the lobe instead, which gives a smooth surface a soft blob with a
+// long tail rather than the sun's own sharp edged disc. Here the lobe is lit from the point of
+// the disc closest to the mirror direction: wherever the mirror direction falls inside the disc
+// the highlight is at its peak, so a polished floor shows a disc of the sun's size with a crisp
+// edge. The peak is scaled by (alpha / alpha')^2, alpha' = alpha + the width the disc adds in half
+// vector space, which grows toward grazing (see below), so the highlight carries the energy of the
+// sun and no more: no blown out pixel to flicker from frame to frame. Diffuse and N.L stay
+// those of the sun's centre. 1 when on (LLViewerShaderMgr::uploadValueUniforms), 0 leaves
+// pbrBaseLight exactly as it was.
+uniform float fs_sun_disc_spec;
+
+void fsSunDiscPunctual(vec3 diffuseColor, vec3 specularColor, float perceptualRoughness, float metallic,
+                       vec3 n, vec3 v, vec3 l, out float nl, out vec3 diff, out vec3 spec)
 {
+    // The real sun, 0.27 degrees in radius, as sunDiscRoughness
+    const float SIN_R = 0.00465;
+    const float COS_R = 0.9999892;
+
+    vec3 unused_spec;
+    pbrPunctual(diffuseColor, specularColor, sunDiscRoughness(perceptualRoughness), metallic, n, v, l, nl, diff, unused_spec);
+
+    vec3 r = reflect(-v, n);
+    float lr = dot(l, r);
+    vec3 off = r - lr * l;
+    float off_len = length(off);
+    vec3 ld = (lr < COS_R && off_len > 1e-6) ? normalize(COS_R * l + off * (SIN_R / off_len)) : r;
+
+    float unused_nl;
+    vec3 unused_diff;
+    pbrPunctual(diffuseColor, specularColor, perceptualRoughness, metallic, n, v, ld, unused_nl, unused_diff, spec);
+
+    float alpha = max(perceptualRoughness, MIN_PBR_ROUGHNESS);
+    alpha *= alpha;
+    // The representative point holds the lobe's peak over the disc's whole reflection, and that peak grows with
+    // 1 / N.L toward grazing while the true disc's reflection stays as bright, so the widening goes with
+    // 1 / sqrt(N.L) (fitted against a true disc,
+    // scripts/testing/render_sun_disc_gl.py: within 15% of its energy for the sun up to 85 degrees from the normal;
+    // the half disc width alone gave up to 4.4 times it on a polished floor at sunset)
+    //float keep = alpha / (alpha + 0.5 * SIN_R);
+    float keep = alpha / (alpha + 0.45 * SIN_R * inversesqrt(max(nl, 1e-4)));
+    spec *= keep * keep;
+}
+// </FS:Trish>
+
+// micro: normal-map micro-shadow factor for the sun (fsMicroShadow), kept apart from scol
 // because the classic branch spends scol twice and the micro-shadow must apply once.
 // <FS:Trish> specAo: the reflection's own visibility (see pbrIbl)
 //vec3 pbrBaseLight(vec3 diffuseColor, vec3 specularColor, float metallic, vec3 v, vec3 norm, float perceptualRoughness, vec3 light_dir, vec3 sunlit, float scol, vec3 radiance, vec3 irradiance, vec3 colorEmissive, float ao, vec3 additive, vec3 atten, float micro)
@@ -1470,10 +1518,20 @@ vec3 pbrBaseLight(vec3 diffuseColor, vec3 specularColor, float metallic, vec3 v,
     float nl = 0;
     vec3 diffPunc = vec3(0);
     vec3 specPunc = vec3(0);
-    pbrPunctual(diffuseColor, specularColor, perceptualRoughness, metallic, norm, v, normalize(light_dir), nl, diffPunc, specPunc);
     // The sun is a disc, not a delta light. Widening its lobe by the disc's own angular size
     // is what gives a polished surface a sun highlight with a real edge, and is why
     // MIN_PBR_ROUGHNESS no longer has to invent one for every light at once.
+    // <FS:Trish> FSRenderSunDiscSpecular
+    //pbrPunctual(diffuseColor, specularColor, sunDiscRoughness(perceptualRoughness), metallic, norm, v, normalize(light_dir), nl, diffPunc, specPunc);
+    if (fs_sun_disc_spec > 0.0)
+    {
+        fsSunDiscPunctual(diffuseColor, specularColor, perceptualRoughness, metallic, norm, v, normalize(light_dir), nl, diffPunc, specPunc);
+    }
+    else
+    {
+        pbrPunctual(diffuseColor, specularColor, sunDiscRoughness(perceptualRoughness), metallic, norm, v, normalize(light_dir), nl, diffPunc, specPunc);
+    }
+    // </FS:Trish>
 
     // Depending on the sky, we combine these differently.
     if (classic_mode > 0)

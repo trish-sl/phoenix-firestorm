@@ -34,7 +34,11 @@ float sampleDirectionalShadow(vec3 pos, vec3 norm, vec2 pos_screen);
 #endif
 
 vec3 scaleSoftClipFragLinear(vec3 l);
-void calcAtmosphericVarsLinear(vec3 inPositionEye, vec3 norm, vec3 light_dir, out vec3 sunlit, out vec3 amblit, out vec3 atten, out vec3 additive);
+// <FS:Trish> The out parameters named in the definition's order (atmosphericsFuncs.glsl): the calls
+// pass them by position, and the swapped names would mislead the next caller
+//void calcAtmosphericVarsLinear(vec3 inPositionEye, vec3 norm, vec3 light_dir, out vec3 sunlit, out vec3 amblit, out vec3 atten, out vec3 additive);
+void calcAtmosphericVarsLinear(vec3 inPositionEye, vec3 norm, vec3 light_dir, out vec3 sunlit, out vec3 amblit, out vec3 additive, out vec3 atten);
+// </FS:Trish>
 vec4 applyWaterFogViewLinear(vec3 pos, vec4 color);
 
 void mirrorClip(vec3 pos);
@@ -54,22 +58,12 @@ void pbrPunctual(vec3 diffuseColor, vec3 specularColor,
                     out vec3 diff,
                     out vec3 spec);
 
-vec3 pbrBaseLight(vec3 diffuseColor,
-                  vec3 specularColor,
-                  float metallic,
-                  vec3 pos,
-                  vec3 norm,
-                  float perceptualRoughness,
-                  vec3 light_dir,
-                  vec3 sunlit,
-                  float scol,
-                  vec3 radiance,
-                  vec3 irradiance,
-                  vec3 colorEmissive,
-                  float ao,
-                  vec3 additive,
-                  vec3 atten);
+// <FS:Trish> FSRenderSunDiscSpecular (deferredUtil.glsl)
+uniform float fs_sun_disc_spec;
 uniform vec2 screen_res; // <FS:Trish/> dimensions of the current render target
+void fsSunDiscPunctual(vec3 diffuseColor, vec3 specularColor, float perceptualRoughness, float metallic,
+                       vec3 n, vec3 v, vec3 l, out float nl, out vec3 diff, out vec3 spec);
+// </FS:Trish>
 
 uniform sampler2D bumpMap;
 uniform sampler2D bumpMap2;
@@ -416,10 +410,35 @@ void main()
     vec3 diffPunc = vec3(0);
     vec3 specPunc = vec3(0);
 
-    pbrPunctual(diffuseColor, specularColor, perceptualRoughness, metallic, normalize(wavef+up*max(dist, 32.0)/32.0*(1.0-vdu)), v, normalize(light_dir), nl, diffPunc, specPunc);
-
-    vec3 punctual = clamp(nl * (diffPunc + specPunc), vec3(0), vec3(10)) * sunlit_linear * shadow * atten;
-    radiance *= df2.y;
+    // <FS:Trish> FSRenderSunDiscSpecular
+    //pbrPunctual(diffuseColor, specularColor, perceptualRoughness, metallic, normalize(wavef+up*max(dist, 32.0)/32.0*(1.0-vdu)), v, normalize(light_dir), nl, diffPunc, specPunc);
+    //
+    //vec3 punctual = clamp(nl * (diffPunc + specPunc), vec3(0), vec3(10)) * sunlit_linear * shadow * atten;
+    vec3 fs_sun_n = normalize(wavef+up*max(dist, 32.0)/32.0*(1.0-vdu));
+    vec3 punctual;
+    if (fs_sun_disc_spec > 0.0)
+    {
+        // The sun's disc on the waves. A wave normal that turns a lot from one pixel to the next
+        // would catch the disc in one pixel and miss it in the next, a sparkle of single pixels
+        // that nothing settles; the lobe is widened by how much it turns (Tokuyoshi and
+        // Kaplanyan 2019, as fsSpecularAAF), so the far water keeps a steady glitter path and the
+        float fs_alpha = max(perceptualRoughness, 0.045); // MIN_PBR_ROUGHNESS
+        fs_alpha *= fs_alpha;
+        float fs_alpha2 = fs_alpha * fs_alpha + min(0.5 * (dot(fs_dx, fs_dx) + dot(fs_dy, fs_dy)), 0.18);
+        fsSunDiscPunctual(diffuseColor, specularColor, sqrt(sqrt(fs_alpha2)), metallic, fs_sun_n, v, normalize(light_dir), nl, diffPunc, specPunc);
+        // Limited as before, but by the largest channel, so a bright glint keeps the sun's colour
+        // instead of turning toward white or yellow as each channel clips on its own
+        vec3 fs_sun = max(nl * (diffPunc + specPunc), vec3(0));
+        float fs_peak = max(fs_sun.r, max(fs_sun.g, fs_sun.b));
+        fs_sun *= fs_peak > 10.0 ? 10.0 / fs_peak : 1.0;
+        punctual = fs_sun * sunlit_linear * shadow * atten;
+    }
+    else
+    {
+        pbrPunctual(diffuseColor, specularColor, perceptualRoughness, metallic, fs_sun_n, v, normalize(light_dir), nl, diffPunc, specPunc);
+        punctual = clamp(nl * (diffPunc + specPunc), vec3(0), vec3(10)) * sunlit_linear * shadow * atten;
+    }
+    // </FS:Trish>
     //radiance = toneMapNoExposure(radiance);
     vec3 color = vec3(0);
     color = mix(fb.rgb, radiance, min(1, df2.x)) + punctual.rgb;
