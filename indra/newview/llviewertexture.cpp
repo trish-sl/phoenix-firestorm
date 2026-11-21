@@ -510,6 +510,8 @@ void LLViewerTexture::updateClass()
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_TEXTURE;
     sCurrentTime = gFrameTimeSeconds;
+    FSTextureRelease::updateClass(); // <FS:Trish/> FSTextureReleaseFaceless
+
     // <FS:Trish> The controller below works on its own state; sDesiredDiscardBias is what the
     // textures see, and it only follows that state in steps (see the end of this function)
     static F32 s_bias_state = 1.f;
@@ -1243,6 +1245,7 @@ void LLViewerTexture::addFace(U32 ch, LLFace* facep)
     // <FS:Trish> See updateSceneTextureStats
     mHadSceneFaces = true;
     // </FS:Trish>
+    mFSFacelessSince = -1.f; // <FS:Trish/> FSTextureReleaseFaceless
     mLastFaceListUpdateTimer.reset();
     fsNoteTextureRole(ch); // <FS:Trish/> FSRenderTextureCompress: what it is used as
 }
@@ -3657,6 +3660,7 @@ void LLViewerLODTexture::processTextureStats()
         return;
     }
     // </FS:Trish>
+    const bool fs_release_faceless = fsFacelessReleaseDue(); // <FS:Trish/> FSTextureReleaseFaceless
 
     bool did_downscale = false;
 

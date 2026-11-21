@@ -55,6 +55,11 @@ public:
     bool fsNameTagNeedsFullResolution() const;
     // idle callback: takes the readbacks that landed
     static void fsPollReadbacks(void*);
+    // FSTextureReleaseFaceless: queued to shrink because it has been on no face for a while,
+    // not for memory pressure, so the queue keeps it when the pressure ends
+    mutable bool mFSFacelessRelease = false;
+    bool fsFacelessReleaseDue();
+    F32 mFSDownscaleTime = -1000.f; // sCurrentTime when it was last queued to shrink (sFSHoldSharpening)
     // FSTextureVisibleFirstMax: on screen at the last priority update, and listed for the visible-first pass
     bool mFSOnScreen = false;
     bool mFSInVisibleFirstList = false;

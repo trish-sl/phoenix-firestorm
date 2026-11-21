@@ -50,6 +50,8 @@ public:
     mutable U32 mFSGDDCacheName = 0;
     mutable U32 mFSGDDCacheState[4] = {};
     mutable U64 mFSGDDCacheHandle = 0;
+    // FSTextureReleaseFaceless: sCurrentTime since it has been on no face, -1 while on one
+    F32 mFSFacelessSince = -1.f;
 
 protected:
     // Scene demand with a 2 s peak hold (LLViewerFetchedTexture::updateSceneTextureStats)
