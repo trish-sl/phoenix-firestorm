@@ -124,6 +124,7 @@ set(viewer_SOURCE_FILES
     fsfavoritegroups.cpp
     fspinnedfriends.cpp
     fsinventorycustomtabs.cpp
+    fsinventorypositionhistory.cpp
     fsfloaterassetblacklist.cpp
     fsfloateravataralign.cpp
     fsfloateravatarrendersettings.cpp
@@ -1142,6 +1143,7 @@ set(viewer_HEADER_FILES
     fsfavoritegroups.h
     fspinnedfriends.h
     fsinventorycustomtabs.h
+    fsinventorypositionhistory.h
     fsfloaterassetblacklist.h
     fsfloateravatarrendersettings.h
     fsfloaterbigpreview.h
