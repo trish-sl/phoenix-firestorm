@@ -54,6 +54,13 @@ class LLViewerFetchedTexture;
 //    size of its faces, so only one whose every face in the view is hidden that way is reduced; such a texture
 //    is also reconsidered at every sweep (mOnlyOccluded), as off screen ones are while the bias is up, or the
 //    size it had before would hold. A face found visible again counts in full at once (no grace that way).
+//  - FSTextureBiasRamp: an in view face takes the texture bias in proportion to how far the bias is above 1
+//    (less the face's importance to the camera), instead of all of it once the bias crosses 1.9 (2.4 for the
+//    most important faces), so a bias drifting across 1.9 doesn't flip the whole mid and far scene between
+//    full and quarter resolution; each texture steps by its own size as the bias moves.
+//  - FSTextureMaterialMapReduce: a normal, specular or metallic-roughness map on a face further than
+//    FSTextureMaterialMapDistance from the camera is wanted one level below its colour texture. Only unboosted
+//    LOD textures on world objects (not HUDs); not on top of FSTextureOccludedDiscard's level.
 struct FSTextureFaceBias
 {
     // FSTextureOccludedDiscard: an occluded face's virtual size is multiplied by this, one discard level
@@ -65,6 +72,7 @@ struct FSTextureFaceBias
     F32 mGrace = 0.f;
     F64 mNow = 0.0;
     F32 mAvatarFloor = 0.f; // FSTextureAvatarSmallParts: virtual size floor, 0 when off
+    bool mBiasRamp = false; // FSTextureBiasRamp
     F32 mDistanceScale = 0.f; // FSTextureBiasDistanceScale: per metre, 0 when off
 
     static FSTextureFaceBias current();
@@ -74,11 +82,18 @@ struct FSTextureFaceBias
     F32 avatarFloor(const LLViewerObject* objp, F32 vsize) const;
     // the smaller of the face's texture repeats in S and T for a texture in channel (LLRender::eTexIndex)
     F32 repeats(const LLTextureEntry* te, U32 channel) const;
+    static F32 biasLevel(F32 max_discard, F32 desired_bias);
+    // view; for one in view, vsize_bias once desired_bias is over 1.9 + importance / 2, or 1 below that (the
     // stock rule), or with FSTextureBiasRamp a smooth part of it (bias_level is biasLevel()), and at least
     // (desired_bias - 1) * (1 + distance * FSTextureBiasDistanceScale) as the Alchemy viewer does, so far faces
     // distance is the face's distance from the camera in metres (LLFace::getFSCameraDistance()).
     F32 faceDivisor(bool in_view, F32 importance, F32 vsize_bias, F32 bias_level, F32 desired_bias, F32 distance,
                     F32 max_discard) const;
+    // FSTextureMaterialMapReduce: what the virtual size of a face showing the texture in channel is multiplied
+    // by: OCCLUDED_VSIZE_SCALE for a material map far from the camera, else 1. reducible: the texture is an
+    // unboosted LOD texture. occluded: the face already takes FSTextureOccludedDiscard's level.
+    F32 materialMapScale(U32 channel, const LLFace* face, const LLViewerObject* objp, bool reducible,
+                         bool occluded) const;
 };
 
 // What the face loop of LLViewerTextureList::updateImageDecodePriority produces for one texture:
