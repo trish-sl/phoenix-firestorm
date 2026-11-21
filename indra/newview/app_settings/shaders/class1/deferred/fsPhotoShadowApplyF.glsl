@@ -1,3 +1,5 @@
+/**
+ * @file class1/deferred/fsPhotoShadowApplyF.glsl
  *
  * $LicenseInfo:firstyear=2026&license=viewerlgpl$
  * Phoenix Firestorm Viewer Source Code
@@ -18,3 +20,16 @@
  * $/LicenseInfo$
  */
 
+// FSRenderPhotoShadows (fsphotoshadows.cpp): the blended sun shadow back into the light map's red
+// channel (the colour mask keeps the other channels)
+
+/*[EXTRA_CODE_HERE]*/
+
+out vec4 frag_color;
+
+uniform sampler2D diffuseRect;  // the history just written
+
+void main()
+{
+    frag_color = vec4(texelFetch(diffuseRect, ivec2(gl_FragCoord.xy), 0).r, 0.0, 0.0, 0.0);
+}

@@ -1286,6 +1286,10 @@ void fsLoadPostPrograms(LLViewerShaderMgr& mgr, bool success, bool use_wboit)
             { &gFSPointShadowAtlasProgram, "FS Point Shadow Atlas", "deferred/fsPointShadowAtlasF.glsl", false }, // FSRenderLocalLightShadowDebug
             { &gFSDynResUpscaleProgram,    "FS Dynamic Resolution Upscale", "deferred/fsDynResUpscaleF.glsl", false },
             // FSRenderPhotoShadows: the blend of the sun shadow over frames, and its write back
+            { &gFSPhotoShadowAccumProgram, "FS Photo Shadow Blend", "deferred/fsPhotoShadowAccumF.glsl", true },
+            { &gFSPhotoShadowApplyProgram, "FS Photo Shadow Apply", "deferred/fsPhotoShadowApplyF.glsl", false },
+            // FSRenderFSR's jitter: the steadied depth for the draws after the present, and its write into the framebuffer
+            { &gFSJitterOverlayDepthProgram, "FS Jitter Overlay Depth", "deferred/fsJitterOverlayDepthF.glsl", false },
             { &gFSJitterDepthCopyProgram,  "FS Jitter Depth Copy",  "deferred/fsJitterDepthCopyF.glsl",  false },
         };
         for (const FSPostShader& post : fs_post_shaders)

@@ -26,3 +26,18 @@
  */
 
 #ifndef FS_JITTER_H
+//  - What is drawn after the present unjittered (selection and hover outlines, parcel lines, beacons, name tags,
+//    physics shapes) tests against a steadied depth built from the jittered one (PresentedDepthScope): against the
+//    jittered depth, their edges flickered with the jitter.
+//
+// Snapshots, avatars only snapshots, reflection probes, mirrors, impostors, HUDs and the UI are never jittered.
+// Main thread only. Without FSR nothing is allocated and nothing is jittered: every entry point returns after a
+// cached bool read.
+namespace FSJitter
+{
+    // display(), once a frame once the screen targets are sized: whether the jitter runs this frame (FSR wants it,
+    // HDR, not a snapshot) and this frame's offset.
+    void beginFrame(const LLRenderTarget& screen);
+    bool frameActive();
+
+    // The jitter on for its lifetime, when main_view (the pipeline's test for the main camera's own passes) and the
