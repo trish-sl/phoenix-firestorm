@@ -66,6 +66,7 @@ private:
     bool init();
 
     void onPageChangedCallback(const unsigned char* pixels, int x, int y, const int width, const int height);
+    void requestFullPage(); // <FS:Trish/>
     void onCustomSchemeURLCallback(std::string url, bool user_gesture, bool is_redirect);
     void onConsoleMessageCallback(std::string message, std::string source, int line);
     void onStatusMessageCallback(std::string value);
@@ -102,6 +103,20 @@ private:
     std::string mProxyHost;
     int mProxyPort;
     bool mDisableGPU;
+    // <FS:Trish> Frame rate and visibility the viewer asks for, at any time (Dullahan 1.51 and later
+    // apply them to a running browser). mFullPagePending: the shared memory doesn't hold the whole
+    // page yet (new or resized), so only a whole page report from the browser is copied in.
+    int mFrameRate;
+    bool mHidden;
+    bool mBrowserStarted;
+    bool mFullPagePending;
+    bool mAudioMuted; // the page's audio is muted (Dullahan 1.52 and later)
+    // Page zoom the viewer asks for, and the scale of the page in the shared memory (0.5 for media
+    // the viewer renders at half size): the browser zooms by both, so the page keeps its layout
+    double mBaseZoom;
+    double mPageScale;
+    void applyPageZoom();
+    // </FS:Trish>
     bool mDisableNetworkService;
     bool mUseMockKeyChain;
     bool mDisableWebSecurity;
@@ -147,6 +162,15 @@ MediaPluginBase(host_send_func, host_user_data)
     mProxyHost = "";
     mProxyPort = 0;
     mDisableGPU = false;
+    // <FS:Trish>
+    mFrameRate = 60;
+    mHidden = false;
+    mBrowserStarted = false;
+    mFullPagePending = true;
+    mAudioMuted = false;
+    mBaseZoom = 1.0;
+    mPageScale = 1.0;
+    // </FS:Trish>
     mDisableNetworkService = true;
     mUseMockKeyChain = true;
     mDisableWebSecurity = false;
@@ -200,6 +224,47 @@ void MediaPluginCEF::postDebugMessage(const std::string& msg)
 //
 void MediaPluginCEF::onPageChangedCallback(const unsigned char* pixels, int x, int y, const int width, const int height)
 {
+    // <FS:Trish> With report_dirty_rects (Dullahan 1.51 and later) x, y, width and height are the part of
+    // the page that changed, in pixel buffer coordinates (rows already flipped for OpenGL), and pixels is
+    // still the whole page buffer. Only that part is copied and reported to the viewer. The buffer is
+    // the size last given to setSize once the browser painted at that size: its first paint at a new
+    // size is always whole (0, 0, full width, full height). Until such a paint matches the shared
+    // memory (new or resized), partial reports may come from a buffer of another size, so they are
+    // skipped and the whole page is asked for again.
+#if DULLAHAN_VERSION_MINOR >= 51
+    if (!mPixels || !pixels || mWidth <= 0 || mHeight <= 0)
+    {
+        return;
+    }
+    if (!mFullPagePending && (x < 0 || y < 0 || width <= 0 || height <= 0 || x + width > mWidth || y + height > mHeight))
+    {
+        // Not inside the shared memory: the browser's buffer is not the size we think
+        mFullPagePending = true;
+    }
+    if (mFullPagePending)
+    {
+        if (x == 0 && y == 0 && width == mWidth && height == mHeight)
+        {
+            memcpy(mPixels, pixels, (size_t)mWidth * mHeight * mDepth);
+            mFullPagePending = false;
+            setDirty(0, 0, mWidth, mHeight);
+        }
+        else
+        {
+            requestFullPage();
+        }
+        return;
+    }
+    const size_t stride = (size_t)mWidth * mDepth;
+    const size_t offset = (size_t)x * mDepth;
+    const size_t span = (size_t)width * mDepth;
+    for (int row = y; row < y + height; ++row)
+    {
+        memcpy(mPixels + row * stride + offset, pixels + row * stride + offset, span);
+    }
+    setDirty(x, y, x + width, y + height);
+#else
+    // </FS:Trish>
     if( mPixels && pixels )
     {
         if (mWidth == width && mHeight == height)
@@ -212,7 +277,45 @@ void MediaPluginCEF::onPageChangedCallback(const unsigned char* pixels, int x, i
         }
         setDirty(0, 0, mWidth, mHeight);
     }
+#endif // <FS:Trish/>
 }
+
+    if (!mPixels || !pixels || mWidth <= 0 || mHeight <= 0)
+    {
+        return;
+    }
+        mFullPagePending = true;
+        return;
+    }
+    const size_t stride = (size_t)mWidth * mDepth;
+    {
+        memcpy(mPixels + row * stride + offset, pixels + row * stride + offset, span);
+    }
+// <FS:Trish> See mPageScale
+void MediaPluginCEF::applyPageZoom()
+{
+    mCEFLib->setPageZoom(mBaseZoom * mPageScale);
+}
+// </FS:Trish>
+
+// <FS:Trish> Ask the browser for a whole page at the shared memory's size: setSize resizes its buffer
+// when the size differs (its first paint at the new size is whole), and an invalidate repaints the whole
+// page when it doesn't. A hidden page paints nothing, it is invalidated when it is shown again.
+void MediaPluginCEF::requestFullPage()
+{
+#if DULLAHAN_VERSION_MINOR >= 51
+    mFullPagePending = true;
+    if (mBrowserStarted && mWidth > 0 && mHeight > 0)
+    {
+        mCEFLib->setSize(mWidth, mHeight);
+        if (!mHidden)
+        {
+            mCEFLib->setHidden(false);
+        }
+    }
+#endif
+}
+// </FS:Trish>
 
 ////////////////////////////////////////////////////////////////////////////////
 //
@@ -720,7 +823,15 @@ void MediaPluginCEF::receiveMessage(const char* message_string)
 
                 settings.flip_mouse_y = false;
                 settings.flip_pixels_y = true;
-                settings.frame_rate = 60;
+                // <FS:Trish> Only the part of the page that changed is copied and sent to the viewer
+#if DULLAHAN_VERSION_MINOR >= 51
+                settings.report_dirty_rects = true;
+#endif
+                // </FS:Trish>
+                // <FS:Trish> The viewer asks for a lower rate for in-world media
+                //settings.frame_rate = 60;
+                settings.frame_rate = mFrameRate;
+                // </FS:Trish>
                 settings.force_wave_audio = true;
                 settings.initial_height = 1024;
                 settings.initial_width = 1024;
@@ -744,6 +855,20 @@ void MediaPluginCEF::receiveMessage(const char* message_string)
                 {
                     // if this fails, the media system in viewer will put up a message
                 }
+                // <FS:Trish> The browser exists now (init creates it): visibility asked for before it did
+                mBrowserStarted = result;
+#if DULLAHAN_VERSION_MINOR >= 51
+                if (result && mHidden)
+                {
+                    mCEFLib->setHidden(true);
+                }
+#endif
+                if (result && mAudioMuted)
+                {
+                    mCEFLib->setAudioMuted(true);
+                }
+#endif
+                // </FS:Trish>
 
                 // now we can set page zoom factor
                 F32 factor = (F32)message_in.getValueReal("factor");
@@ -751,7 +876,11 @@ void MediaPluginCEF::receiveMessage(const char* message_string)
                 //temporary fix for SL-10473: issue with displaying checkboxes on Mojave
                 factor*=1.001;
 #endif
-                mCEFLib->setPageZoom(factor);
+                // <FS:Trish> Times the page scale, see mPageScale
+                //mCEFLib->setPageZoom(factor);
+                mBaseZoom = factor;
+                applyPageZoom();
+                // </FS:Trish>
 
                 // Plugin gets to decide the texture parameters to use.
                 mDepth = 4;
@@ -763,6 +892,9 @@ void MediaPluginCEF::receiveMessage(const char* message_string)
                 message.setValueU32("format", GL_BGRA);
                 message.setValueU32("type", GL_UNSIGNED_BYTE);
                 message.setValueBoolean("coords_opengl", true);
+                // <FS:Trish> The viewer may render this page at half size, it keeps its layout (see mPageScale)
+                message.setValueBoolean("fs_half_size", true);
+                // </FS:Trish>
                 sendMessage(message);
             }
             else if (message_name == "set_user_data_path")
@@ -822,6 +954,18 @@ void MediaPluginCEF::receiveMessage(const char* message_string)
                         mTextureHeight = texture_height;
 
                         mCEFLib->setSize(mWidth, mHeight);
+                        // <FS:Trish> New shared memory holds nothing of the page yet
+                        requestFullPage();
+                        // </FS:Trish>
+                        // <FS:Trish> The scale of the page at this size (0.5 at half size), 1 from older viewers
+                        double page_scale = message_in.hasValue("fs_page_scale") ? message_in.getValueReal("fs_page_scale") : 1.0;
+                        page_scale = (page_scale > 0.0 && page_scale <= 1.0) ? page_scale : 1.0;
+                        if (page_scale != mPageScale)
+                        {
+                            mPageScale = page_scale;
+                            applyPageZoom();
+                        }
+                        // </FS:Trish>
                     };
                 };
 
@@ -1023,7 +1167,11 @@ void MediaPluginCEF::receiveMessage(const char* message_string)
                 //temporary fix for SL-10473: issue with displaying checkboxes on Mojave
                 factor*=1.001;
 #endif
-                mCEFLib->setPageZoom(factor);
+                // <FS:Trish> Times the page scale, see mPageScale
+                //mCEFLib->setPageZoom(factor);
+                mBaseZoom = factor;
+                applyPageZoom();
+                // </FS:Trish>
             }
             if (message_name == "browse_stop")
             {
@@ -1066,6 +1214,54 @@ void MediaPluginCEF::receiveMessage(const char* message_string)
             {
                 mJavascriptEnabled = message_in.getValueBoolean("enable");
             }
+            // <FS:Trish> Before init it is the rate the browser starts with, after init (Dullahan 1.51 and
+            // later) it changes the running browser's rate
+            else if (message_name == "set_frame_rate")
+            {
+                int rate = message_in.getValueS32("rate");
+                if (rate >= 1 && rate <= 60 && rate != mFrameRate)
+                {
+                    mFrameRate = rate;
+#if DULLAHAN_VERSION_MINOR >= 51
+                    if (mBrowserStarted)
+                    {
+                        mCEFLib->setFrameRate(mFrameRate);
+                    }
+#endif
+                }
+            }
+            // Mutes the page's audio in the browser itself (Dullahan 1.52 and later), unlike the volume,
+            // which the volume catcher applies to the whole plugin process where there is one
+            else if (message_name == "set_audio_muted")
+            {
+                bool muted = message_in.getValueBoolean("muted");
+                if (muted != mAudioMuted)
+                {
+                    mAudioMuted = muted;
+                    if (mBrowserStarted)
+                    {
+                        mCEFLib->setAudioMuted(mAudioMuted);
+                    }
+#endif
+                }
+            }
+            // A hidden page stops painting and is throttled like a background tab, audio and video keep
+            // playing. Shown again, the whole page is repainted at once.
+            else if (message_name == "set_hidden")
+            {
+                bool hidden = message_in.getValueBoolean("hidden");
+                if (hidden != mHidden)
+                {
+                    mHidden = hidden;
+#if DULLAHAN_VERSION_MINOR >= 51
+                    if (mBrowserStarted)
+                    {
+                        mCEFLib->setHidden(mHidden);
+                    }
+#endif
+                }
+            }
+            // </FS:Trish>
             else if (message_name == "gpu_disabled")
             {
                 mDisableGPU = message_in.getValueBoolean("disable");

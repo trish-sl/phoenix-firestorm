@@ -232,6 +232,14 @@ public:
     void updateVolume();
     F32 getVolume();
     void focus(bool focus);
+    // <FS:Trish> Sends the browser frame rate and visibility for this media's state when they change
+    void fsUpdateBrowserState();
+    S32 fsBrowserFrameRate() const;
+    // </FS:Trish>
+    // <FS:Trish> Unloading of in-world media long out of view and inaudible
+    bool fsUnloadWhileHidden(LLPluginClassMedia::EPriority priority);
+    bool fsIsInaudible() const;
+    // </FS:Trish>
     // True if the impl has user focus.
     bool hasFocus() const;
     void mouseDown(S32 x, S32 y, MASK mask, S32 button = 0);
@@ -273,7 +281,10 @@ public:
 
     void update();
     bool preMediaTexUpdate(LLViewerMediaTexture*& media_tex, U8*& data, S32& data_width, S32& data_height, S32& x_pos, S32& y_pos, S32& width, S32& height);
-    void doMediaTexUpdate(LLViewerMediaTexture* media_tex, U8* data, S32 data_width, S32 data_height, S32 x_pos, S32 y_pos, S32 width, S32 height, bool sync);
+    // <FS:Trish> fs_copy_from: the texture the previous update made, holding the page outside the dirty rect
+    //void doMediaTexUpdate(LLViewerMediaTexture* media_tex, U8* data, S32 data_width, S32 data_height, S32 x_pos, S32 y_pos, S32 width, S32 height, bool sync);
+    void doMediaTexUpdate(LLViewerMediaTexture* media_tex, U8* data, S32 data_width, S32 data_height, S32 x_pos, S32 y_pos, S32 width, S32 height, bool sync, U32 fs_copy_from = 0);
+    // </FS:Trish>
     void updateImagesMediaStreams();
     LLUUID getMediaTextureID() const;
 
@@ -310,7 +321,10 @@ public:
     void setTarget(const std::string& target) { mTarget = target; }
 
     // utility function to create a ready-to-use media instance from a desired media type.
-    static LLPluginClassMedia* newSourceFromMediaType(std::string media_type, LLPluginClassMediaOwner *owner /* may be NULL */, S32 default_width, S32 default_height, F64 zoom_factor, const std::string target = LLStringUtil::null, bool clean_browser = false);
+    // <FS:Trish> frame_rate > 0 asks browser plugins for that windowless frame rate
+    //static LLPluginClassMedia* newSourceFromMediaType(std::string media_type, LLPluginClassMediaOwner *owner /* may be NULL */, S32 default_width, S32 default_height, F64 zoom_factor, const std::string target = LLStringUtil::null, bool clean_browser = false);
+    static LLPluginClassMedia* newSourceFromMediaType(std::string media_type, LLPluginClassMediaOwner *owner /* may be NULL */, S32 default_width, S32 default_height, F64 zoom_factor, const std::string target = LLStringUtil::null, bool clean_browser = false, S32 frame_rate = 0);
+    // </FS:Trish>
 
     // Internally set our desired browser user agent string, including
     // the Second Life version and skin name.  Used because we can
@@ -471,6 +485,34 @@ private:
     S32 mTextureUsedHeight;
     bool mSuspendUpdates;
     bool mTextureUpdatePending = false;
+    // <FS:Trish> Pacing of texture updates for in-world media at low priority
+    F64 mFSLastTexUpdateTime = 0.0;
+    bool mFSHasTexUpdate = false;
+    // </FS:Trish>
+    // <FS:Trish> Browser frame rate and visibility last sent to the plugin (fsUpdateBrowserState);
+    // mFSUnhidden: shown again, the next texture update is not paced
+    S32 mFSFrameRate = 0;
+    bool mFSHidden = false;
+    bool mFSUnhidden = false;
+    // </FS:Trish>
+    // <FS:Trish> Partial texture updates: the GL texture the last update made and on which thread
+    // (main thread only), and the one the update in progress makes (written by doMediaTexUpdate,
+    // read on the main thread once it is done)
+    U32 mFSLastTexName = 0;
+    bool mFSLastTexOnWorker = false;
+    U32 mFSPendingTexName = 0;
+    // </FS:Trish>
+    // <FS:Trish> Since when this media has been out of view and inaudible (-1: it isn't), and whether
+    // that unloaded it (fsUnloadWhileHidden)
+    F64 mFSHiddenSince = -1.0;
+    bool mFSUnloadedHidden = false;
+    // </FS:Trish>
+    bool mFSAudioMuted = false; // <FS:Trish/> the browser's audio is muted (updateVolume)
+    // <FS:Trish> Half size rendering at low priority (fsUpdateBrowserState): whether it is on, and since
+    // when the media has been at low priority (-1: it isn't)
+    bool mFSHalfSize = false;
+    F64 mFSLowPrioritySince = -1.0;
+    // </FS:Trish>
     bool mVisible;
     ECursorType mLastSetCursor;
     EMediaNavState mMediaNavState;

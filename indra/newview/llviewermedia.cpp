@@ -851,6 +851,13 @@ void LLViewerMedia::updateMedia(void *dummy_arg)
                 }
             }
 
+            // <FS:Trish> In-world media out of view and inaudible for a while is unloaded, see fsUnloadWhileHidden
+            if (pimpl->fsUnloadWhileHidden(new_priority))
+            {
+                new_priority = LLPluginClassMedia::PRIORITY_UNLOADED;
+            }
+            // </FS:Trish>
+
             if(!pimpl->getUsedInUI() && (new_priority != LLPluginClassMedia::PRIORITY_UNLOADED))
             {
                 // This is a loadable inworld impl -- the last one in the list in this class defines the lowest loadable interest.
@@ -1799,6 +1806,10 @@ void LLViewerMediaImpl::destroyMediaSource()
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_MEDIA;
     mNeedsNewTexture = true;
+    // <FS:Trish> The next source starts with an unpaced, whole texture update
+    mFSHasTexUpdate = false;
+    mFSLastTexName = 0;
+    // </FS:Trish>
 
     // Tell the viewer media texture it's no longer active
     LLViewerMediaTexture* oldImage = LLViewerTextureManager::findMediaTexture( mTextureId );
@@ -1827,7 +1838,10 @@ void LLViewerMediaImpl::setMediaType(const std::string& media_type)
 
 //////////////////////////////////////////////////////////////////////////////////////////
 /*static*/
-LLPluginClassMedia* LLViewerMediaImpl::newSourceFromMediaType(std::string media_type, LLPluginClassMediaOwner *owner /* may be NULL */, S32 default_width, S32 default_height, F64 zoom_factor, const std::string target, bool clean_browser)
+// <FS:Trish> frame_rate
+//LLPluginClassMedia* LLViewerMediaImpl::newSourceFromMediaType(std::string media_type, LLPluginClassMediaOwner *owner /* may be NULL */, S32 default_width, S32 default_height, F64 zoom_factor, const std::string target, bool clean_browser)
+LLPluginClassMedia* LLViewerMediaImpl::newSourceFromMediaType(std::string media_type, LLPluginClassMediaOwner *owner /* may be NULL */, S32 default_width, S32 default_height, F64 zoom_factor, const std::string target, bool clean_browser, S32 frame_rate)
+// </FS:Trish>
 {
     if (gNonInteractive)
     {
@@ -1926,6 +1940,10 @@ LLPluginClassMedia* LLViewerMediaImpl::newSourceFromMediaType(std::string media_
             // but explicitly disable Flash (PDF support in CEF is now treated as a plugin)
             media_source->setPluginsEnabled(true);
 
+            // <FS:Trish> Read by the browser plugin before it starts
+            media_source->setFrameRate(frame_rate);
+            // </FS:Trish>
+
             bool media_plugin_debugging_enabled = gSavedSettings.getBOOL("MediaPluginDebugging");
             media_source->enableMediaPluginDebugging( media_plugin_debugging_enabled  || clean_browser);
 
@@ -2004,7 +2022,20 @@ bool LLViewerMediaImpl::initializePlugin(const std::string& media_type)
     // Save the MIME type that really caused the plugin to load
     mCurrentMimeType = mMimeType;
 
-    LLPluginClassMedia* media_source = newSourceFromMediaType(mMimeType, this, mMediaWidth, mMediaHeight, mZoomFactor, mTarget, mCleanBrowser);
+    // <FS:Trish> The browser starts at the frame rate for this media's state (see fsBrowserFrameRate),
+    // which follows the state from then on (fsUpdateBrowserState). A new page starts visible.
+    //LLPluginClassMedia* media_source = newSourceFromMediaType(mMimeType, this, mMediaWidth, mMediaHeight, mZoomFactor, mTarget, mCleanBrowser);
+    const S32 frame_rate = fsBrowserFrameRate();
+    LLPluginClassMedia* media_source = newSourceFromMediaType(mMimeType, this, mMediaWidth, mMediaHeight, mZoomFactor, mTarget, mCleanBrowser, frame_rate);
+    mFSFrameRate = frame_rate;
+    mFSHidden = false;
+    mFSUnhidden = false;
+    mFSAudioMuted = false;
+    if (media_source)
+    {
+        media_source->fsSetHalfSize(mFSHalfSize); // the size it had
+    }
+    // </FS:Trish>
 
     // Plugin creation can yield while acquiring the plugin-process mutex. Another
     // initializePlugin() call may then install a newer source; discard this stale
@@ -2294,6 +2325,25 @@ void LLViewerMediaImpl::updateVolume()
         {
             mMediaSource->setVolume(0.0f);
         }
+
+        // <FS:Trish> In-world web media that can't be heard is muted in its browser too. The volume above
+        // goes through the plugin's volume catcher, which sets the whole plugin process's volume where
+        // there is one and does nothing where there isn't. A muted page doesn't play its audio at all.
+        // Media the user focused, UI browsers and parcel media are never muted this way; media that is
+        // just out of view keeps playing (its sound plays on while it is hidden).
+        if (mMediaSource->pluginSupportsMediaBrowser())
+        {
+            const bool muted = !mUsedInUI && !mIsParcelMedia && !mHasFocus && fsIsInaudible();
+            if (muted != mFSAudioMuted)
+            {
+                mFSAudioMuted = muted;
+                mMediaSource->setAudioMuted(muted);
+            }
+        }
+        // </FS:Trish>
+    // <FS:Trish>
+    }
+}
     }
 }
 
@@ -2307,6 +2357,7 @@ F32 LLViewerMediaImpl::getVolume()
 void LLViewerMediaImpl::focus(bool focus)
 {
     mHasFocus = focus;
+    fsUpdateBrowserState(); // <FS:Trish/> full frame rate at once
 
     if (mMediaSource)
     {
@@ -3091,6 +3142,54 @@ void LLViewerMediaImpl::update()
         return;
     }
 
+    // <FS:Trish> In-world media at low priority (small, far, over the instance budget or the
+    // viewer is in the background) that the user is not interacting with gets its texture
+    // updated at a reduced rate, and only a few of them per frame. Media out of view is not
+    // updated at all once it has a texture. The plugin keeps accumulating the dirty area, so the
+    // next update carries every change. Focused, UI, parcel and normal priority media are not paced,
+    // nor is the first update of media shown again after being hidden (its page as it is now).
+    // Stock updates every dirty frame of every visible media, a full size texture upload each.
+    if (!mUsedInUI && !mHasFocus && !mIsParcelMedia && mFSHasTexUpdate && !mFSUnhidden && mPriority < LLPluginClassMedia::PRIORITY_NORMAL)
+    {
+        if (mPriority <= LLPluginClassMedia::PRIORITY_HIDDEN)
+        {
+            return;
+        }
+        static LLCachedControl<F32> low_rate(gSavedSettings, "FSMediaLowPriorityUpdateRate", 10.f);
+        static LLCachedControl<U32> low_per_frame(gSavedSettings, "FSMediaLowPriorityUpdatesPerFrame", 1);
+        static U32 budget_frame = 0;
+        static U32 budget_used = 0;
+        const F64 now = LLFrameTimer::getElapsedSeconds();
+        // When the viewer is in the background every media is at low priority, so a video someone
+        // watches on another screen keeps the rate the plugin runs at there (25 per second)
+        const bool app_focused = gFocusMgr.getAppHasFocus();
+        F64 interval = 1.0; // slideshow
+        if (mPriority == LLPluginClassMedia::PRIORITY_LOW)
+        {
+            interval = !app_focused ? 1.0 / 25.0 : (low_rate() > 0.f) ? 1.0 / (F64)low_rate() : 0.0;
+        }
+        if (now - mFSLastTexUpdateTime < interval)
+        {
+            return;
+        }
+        if (budget_frame != LLFrameTimer::getFrameCount())
+        {
+            budget_frame = LLFrameTimer::getFrameCount();
+            budget_used = 0;
+        }
+        // Media waiting over a second goes ahead of the budget, so none of them starves
+        if (app_focused && low_per_frame() > 0 && budget_used >= low_per_frame() && now - mFSLastTexUpdateTime < 1.0)
+        {
+            return;
+        }
+        if (!mMediaSource->getDirty())
+        {
+            return;
+        }
+        ++budget_used;
+    }
+    // </FS:Trish>
+
 
     LLViewerMediaTexture* media_tex;
     U8* data;
@@ -3103,8 +3202,25 @@ void LLViewerMediaImpl::update()
 
     if (preMediaTexUpdate(media_tex, data, data_width, data_height, x_pos, y_pos, width, height))
     {
+        // <FS:Trish> Pacing, see above
+        mFSHasTexUpdate = true;
+        if (x_pos == 0 && y_pos == 0 && width >= data_width && height >= data_height)
+        {
+            mFSUnhidden = false; // the plugin's whole page repaint is in
+        }
+        mFSLastTexUpdateTime = LLFrameTimer::getElapsedSeconds();
+        // </FS:Trish>
         // Push update to worker thread
         auto main_queue = LLImageGLThread::sEnabledMedia ? mMainQueue.lock() : nullptr;
+        // <FS:Trish> When only part of the page changed and the texture is still the one the previous
+        // update made on the same thread (so its upload is ordered before this one), the rest of the page
+        // is copied from it on the GPU and only the changed part is uploaded. Anything else (a new or
+        // resized texture, a texture moved by someone else) gets a whole upload.
+        LLImageGL* fs_gl_tex = media_tex->getGLTexture();
+        const U32 fs_copy_from = (mFSLastTexName != 0 && fs_gl_tex && fs_gl_tex->getTexName() == mFSLastTexName
+                                  && mFSLastTexOnWorker == (main_queue != nullptr)) ? mFSLastTexName : 0;
+        mFSLastTexName = 0;
+        // </FS:Trish>
         if (main_queue)
         {
             mTextureUpdatePending = true;
@@ -3120,7 +3236,11 @@ void LLViewerMediaImpl::update()
 #if LL_IMAGEGL_THREAD_CHECK
                     media_tex->getGLTexture()->mActiveThread = LLThread::currentID();
 #endif
-                    doMediaTexUpdate(media_tex, data, data_width, data_height, x_pos, y_pos, width, height, true);
+                    // <FS:Trish>
+                    //doMediaTexUpdate(media_tex, data, data_width, data_height, x_pos, y_pos, width, height, true);
+                    doMediaTexUpdate(media_tex, data, data_width, data_height, x_pos, y_pos, width, height, true, fs_copy_from);
+                    // </FS:Trish>
+                // <FS:Trish>
                 },
                 // </FS:Trish>
                 // <FS:Trish> keep the media source alive until the update is done
@@ -3132,13 +3252,22 @@ void LLViewerMediaImpl::update()
                     media_tex->getGLTexture()->mActiveThread = LLThread::currentID();
 #endif
                     mTextureUpdatePending = false;
+                    // <FS:Trish> The texture name swap was queued before this, so the texture has it now
+                    mFSLastTexName = mFSPendingTexName;
+                    mFSLastTexOnWorker = true;
+                    // </FS:Trish>
                     media_tex->unref();
                     unref();
                 });
         }
         else
         {
-            doMediaTexUpdate(media_tex, data, data_width, data_height, x_pos, y_pos, width, height, false); // otherwise, update on main thread
+            // <FS:Trish>
+            //doMediaTexUpdate(media_tex, data, data_width, data_height, x_pos, y_pos, width, height, false); // otherwise, update on main thread
+            doMediaTexUpdate(media_tex, data, data_width, data_height, x_pos, y_pos, width, height, false, fs_copy_from); // otherwise, update on main thread
+            mFSLastTexName = mFSPendingTexName;
+            mFSLastTexOnWorker = false;
+            // </FS:Trish>
         }
     }
 }
@@ -3193,7 +3322,10 @@ bool LLViewerMediaImpl::preMediaTexUpdate(LLViewerMediaTexture*& media_tex, U8*&
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////
-void LLViewerMediaImpl::doMediaTexUpdate(LLViewerMediaTexture* media_tex, U8* data, S32 data_width, S32 data_height, S32 x_pos, S32 y_pos, S32 width, S32 height, bool sync)
+// <FS:Trish> fs_copy_from
+//void LLViewerMediaImpl::doMediaTexUpdate(LLViewerMediaTexture* media_tex, U8* data, S32 data_width, S32 data_height, S32 x_pos, S32 y_pos, S32 width, S32 height, bool sync)
+void LLViewerMediaImpl::doMediaTexUpdate(LLViewerMediaTexture* media_tex, U8* data, S32 data_width, S32 data_height, S32 x_pos, S32 y_pos, S32 width, S32 height, bool sync, U32 fs_copy_from)
+// </FS:Trish>
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_MEDIA;
     LLCoros::LockType lock(mLock); // don't allow media source tear-down during update
@@ -3212,6 +3344,47 @@ void LLViewerMediaImpl::doMediaTexUpdate(LLViewerMediaTexture* media_tex, U8* da
     {
         LL_WARNS("Media") << "Failed to create media texture" << LL_ENDL;
     }
+
+    // <FS:Trish> The new texture starts uninitialized. When only part of the page changed, the previous
+    // texture (fs_copy_from, see update) is copied into it on the GPU, which costs no CPU time and no bus
+    // transfer, and only the changed part is uploaded; otherwise the whole page is. Both lie in the same
+    // rows of the plugin's buffer and the texture (the plugin flips rows for OpenGL, its dirty rect is in
+    // those flipped coordinates). Stock uploads the whole page every update.
+    {
+        const S32 tex_width = media_tex->getWidth();
+        const S32 tex_height = media_tex->getHeight();
+        const S32 full_width = llmin(data_width, tex_width);
+        const S32 full_height = llmin(data_height, tex_height);
+        if (x_pos > 0 || y_pos > 0 || width < full_width || height < full_height)
+        {
+            if (fs_copy_from != 0 && tex_name != 0 && fs_copy_from != tex_name && glCopyImageSubData)
+            {
+                glCopyImageSubData(fs_copy_from, GL_TEXTURE_2D, 0, 0, 0, 0, tex_name, GL_TEXTURE_2D, 0, 0, 0, 0, tex_width, tex_height, 1);
+                // On the main thread setSubImage may upload line by line for a partial width: a tall
+                // change goes as whole rows in batches of 32 lines instead
+                if (!sync && height > 64)
+                {
+                    x_pos = 0;
+                    width = full_width;
+                    const S32 height32 = (height + 31) & ~31;
+                    if (height32 <= full_height)
+                    {
+                        y_pos = llmin(y_pos, full_height - height32);
+                        height = height32;
+                    }
+                }
+            }
+            else
+            {
+                x_pos = 0;
+                y_pos = 0;
+                width = full_width;
+                height = full_height;
+            }
+        }
+        mFSPendingTexName = tex_name;
+    }
+    // </FS:Trish>
 
     // copy just the subimage covered by the image raw to GL
     media_tex->setSubImage(data, data_width, data_height, x_pos, y_pos, width, height, tex_name);
@@ -3297,6 +3470,7 @@ LLViewerMediaTexture* LLViewerMediaImpl::updateMediaImage()
         // FIXME
 //      media_tex->mIsMediaTexture = true;
         mNeedsNewTexture = false;
+        mFSLastTexName = 0; // <FS:Trish/> the next update fills the new texture whole
 
         // If the amount of the texture being drawn by the media goes down in either width or height,
         // recreate the texture to avoid leaving parts of the old image behind.
@@ -4069,8 +4243,158 @@ void LLViewerMediaImpl::setPriority(LLPluginClassMedia::EPriority priority)
         mMediaSource->setPriority(mPriority);
     }
 
+    fsUpdateBrowserState(); // <FS:Trish/>
+
     // NOTE: loading (or reloading) media sources whose priority has risen above PRIORITY_UNLOADED is done in update().
 }
+
+// <FS:Trish> Stock keeps media out of view (PRIORITY_HIDDEN) loaded, its browser process and memory,
+// until the PluginInstancesTotal limit forces it out. In-world media that has been out of view and
+// inaudible (see fsIsInaudible) for FSMediaUnloadHiddenDelay seconds in a row is unloaded instead,
+// as that limit would. Like media unloaded by the limit it is loaded again, its page from the start,
+// once it is in view; media out of view isn't loaded again just because it became audible. Time with
+// the viewer minimized doesn't count. priority is the one the priority pass decided for this media
+// (before the overrides for a minimized or unfocused viewer).
+bool LLViewerMediaImpl::fsUnloadWhileHidden(LLPluginClassMedia::EPriority priority)
+{
+    static LLCachedControl<F32> unload_delay(gSavedSettings, "FSMediaUnloadHiddenDelay", 90.f);
+    if (unload_delay() <= 0.f || priority != LLPluginClassMedia::PRIORITY_HIDDEN || mUsedInUI || mIsParcelMedia || mHasFocus)
+    {
+        mFSHiddenSince = -1.0;
+        mFSUnloadedHidden = false;
+        return false;
+    }
+    if (!gViewerWindow->getActive())
+    {
+        if (!mFSUnloadedHidden)
+        {
+            mFSHiddenSince = now;
+        }
+        return mFSUnloadedHidden;
+    }
+    if (!mFSUnloadedHidden && (mFSHiddenSince < 0.0 || !fsIsInaudible()))
+    {
+        mFSHiddenSince = now;
+    }
+    if (!mFSUnloadedHidden && now - mFSHiddenSince >= unload_delay())
+    {
+        LL_DEBUGS("PluginPriority") << "unloading media id " << mTextureId << ", out of view and inaudible for "
+            << (now - mFSHiddenSince) << " seconds" << LL_ENDL;
+        mFSUnloadedHidden = true;
+    }
+    return mFSUnloadedHidden;
+}
+
+// Whether this media can't be heard: its or the global media volume is 0, another media is the only
+// one audible, or it is beyond MediaRollOffMax from the ear position. HUD media is never out of range.
+bool LLViewerMediaImpl::fsIsInaudible() const
+{
+    if (sOnlyAudibleTextureID.notNull() && sOnlyAudibleTextureID != mTextureId)
+    {
+        return true;
+    }
+    if (mRequestedVolume * LLViewerMedia::getInstance()->getVolume() <= 0.f)
+    {
+        return true;
+    }
+    static LLCachedControl<F32> media_rolloff_max(gSavedSettings, "MediaRollOffMax");
+    return fsCameraDistance() > (F64)media_rolloff_max();
+}
+// </FS:Trish>
+
+// has focused get the stock 60, other in-world media FSMediaInWorldFrameRate at normal priority (parcel
+// media, and media at low priority while the viewer is in the background, which the stock priorities put
+// there: a video watched on another screen stays smooth), FSMediaLowPriorityFrameRate at low priority
+// (small, far or beyond the PluginInstancesNormal budget) and FS_MEDIA_SLIDESHOW_FRAME_RATE below that.
+// Stock renders every browser at 60.
+constexpr S32 FS_MEDIA_SLIDESHOW_FRAME_RATE = 2;
+constexpr F64 FS_MEDIA_HALF_SIZE_DELAY = 10.0; // see fsUpdateBrowserState
+
+S32 LLViewerMediaImpl::fsBrowserFrameRate() const
+{
+    constexpr S32 full_rate = 60;
+    if (mUsedInUI || mHasFocus || mPriority >= LLPluginClassMedia::PRIORITY_HIGH)
+    {
+        return full_rate;
+    }
+    static LLCachedControl<U32> inworld_frame_rate(gSavedSettings, "FSMediaInWorldFrameRate", 30);
+    static LLCachedControl<U32> low_frame_rate(gSavedSettings, "FSMediaLowPriorityFrameRate", 10);
+    const S32 normal_rate = inworld_frame_rate() ? (S32)llmin((U32)inworld_frame_rate, (U32)full_rate) : full_rate;
+    if (mPriority >= LLPluginClassMedia::PRIORITY_NORMAL || mPriority == LLPluginClassMedia::PRIORITY_UNLOADED)
+    {
+        return normal_rate; // unloaded: a source made now is about to get its priority
+    }
+    if (mPriority == LLPluginClassMedia::PRIORITY_LOW)
+    {
+        if (!gFocusMgr.getAppHasFocus())
+        {
+            return normal_rate;
+        }
+        return low_frame_rate() ? (S32)llmin((U32)low_frame_rate, (U32)normal_rate) : normal_rate;
+    }
+    return llmin(FS_MEDIA_SLIDESHOW_FRAME_RATE, normal_rate);
+}
+
+// In-world media out of view (PRIORITY_HIDDEN: off screen, out of range, or the viewer minimized) is
+// hidden: its page stops painting and is throttled like a background tab, audio and video keep playing.
+// Shown again, the plugin repaints the whole page at once. UI browsers are never hidden.
+void LLViewerMediaImpl::fsUpdateBrowserState()
+{
+    if (!mMediaSource || !mMediaSource->pluginSupportsMediaBrowser())
+    {
+        return;
+    }
+    const S32 frame_rate = fsBrowserFrameRate();
+    if (frame_rate != mFSFrameRate)
+    {
+        mFSFrameRate = frame_rate;
+        mMediaSource->setFrameRate(frame_rate);
+    }
+    const bool hidden = !mUsedInUI && !mHasFocus && mPriority <= LLPluginClassMedia::PRIORITY_HIDDEN;
+    if (hidden != mFSHidden)
+    {
+        mFSHidden = hidden;
+        mFSUnhidden = !hidden;
+        mMediaSource->setHidden(hidden);
+    }
+
+    // In-world media at low or slideshow priority (small, far, or beyond the PluginInstancesNormal
+    // budget) for FS_MEDIA_HALF_SIZE_DELAY seconds in a row is rendered at half size and page zoom 0.5:
+    // the same layout with a quarter of the pixels to render, copy and upload. It is back to full size
+    // as soon as it is at normal priority or above or the user focuses it. Out of view, or while the
+    // viewer is in the background (when the stock priorities put every media at low), it keeps its size.
+    // Stock only downsamples plugins that ask for it (allow_downsample), which the CEF plugin doesn't:
+    // every web page renders at its full size (1024x1024 for most media on a prim) however small it is.
+    static LLCachedControl<bool> half_size_enabled(gSavedSettings, "FSMediaHalfSizeLowPriority", true);
+    bool half_size = mFSHalfSize;
+    if (!half_size_enabled() || mUsedInUI || mIsParcelMedia || mHasFocus || mPriority >= LLPluginClassMedia::PRIORITY_NORMAL)
+    {
+        mFSLowPrioritySince = -1.0;
+        half_size = false;
+    }
+    else if ((mPriority == LLPluginClassMedia::PRIORITY_LOW || mPriority == LLPluginClassMedia::PRIORITY_SLIDESHOW) && gFocusMgr.getAppHasFocus())
+    {
+        const F64 now = LLFrameTimer::getElapsedSeconds();
+        if (mFSLowPrioritySince < 0.0)
+        {
+            mFSLowPrioritySince = now;
+        }
+        if (now - mFSLowPrioritySince >= FS_MEDIA_HALF_SIZE_DELAY)
+        {
+            half_size = true;
+        }
+    }
+    else
+    {
+        mFSLowPrioritySince = -1.0;
+    }
+    if (half_size != mFSHalfSize)
+    {
+        mFSHalfSize = half_size;
+        mMediaSource->fsSetHalfSize(half_size);
+    }
+}
+// </FS:Trish>
 
 void LLViewerMediaImpl::setLowPrioritySizeLimit(int size)
 {

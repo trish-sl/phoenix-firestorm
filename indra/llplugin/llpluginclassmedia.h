@@ -239,6 +239,16 @@ public:
     void    setJavascriptEnabled(const bool enabled);
     void    setWebSecurityDisabled(const bool disabled);
     void    setFileAccessFromFileUrlsEnabled(const bool enabled);
+    // <FS:Trish> Windowless frame rate for browser plugins, 0 leaves the plugin default.
+    // setHidden: whether the page is out of view (it stops painting).
+    void    setFrameRate(const int frame_rate);
+    void    setHidden(const bool hidden);
+    // Mutes the page's audio in the browser itself (Dullahan 1.52 and later)
+    void    setAudioMuted(const bool muted);
+    // Renders the page at half its size and zoomed to half, so it keeps its layout with a quarter of the
+    // pixels. Only plugins that keep the layout (fs_half_size in texture_params) are resized.
+    void    fsSetHalfSize(const bool half_size);
+    // </FS:Trish>
     void    setTarget(const std::string &target);
 
     ///////////////////////////////////
@@ -519,6 +529,13 @@ private:
 public:
     void setFlipY( bool );
     // </FS:ND>
+
+    // <FS:Trish> Half size rendering (fsSetHalfSize): asked for, supported by the plugin, and whether the
+    // requested size is halved now
+    bool mFSHalfSize = false;
+    bool mFSHalfSizeSupported = false;
+    bool mFSHalfSizeApplied = false;
+    // </FS:Trish>
 
 //--------------------------------------
     //debug use only
