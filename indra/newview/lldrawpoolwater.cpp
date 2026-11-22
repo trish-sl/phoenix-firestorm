@@ -280,6 +280,7 @@ void LLDrawPoolWater::renderPostDeferred(S32 pass)
     shader->uniform2fv(LLShaderMgr::WATER_WAVE_DIR2, 1, pwater->getWave2Dir().mV);
 
     fs_set_wave_scroll(*shader, pwater); // <FS:Trish/>
+
     shader->uniform3fv(LLShaderMgr::WATER_LIGHT_DIR, 1, light_dir.mV);
 
     shader->uniform3fv(LLShaderMgr::WATER_NORM_SCALE, 1, pwater->getNormalScale().mV);

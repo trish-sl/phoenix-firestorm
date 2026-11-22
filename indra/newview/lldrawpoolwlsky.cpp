@@ -282,24 +282,34 @@ void LLDrawPoolWLSky::renderStarsDeferred(const LLVector3& camPosLocal) const
     //{
     //    // Bind current and next sun textures
     //    gGL.getTexUnit(0)->bind(tex_a);
+    //{
+    //    gGL.getTexUnit(0)->bind(tex_b);
+    //    gGL.getTexUnit(1)->unbind(LLTexUnit::TT_TEXTURE);
+    //    blend_factor = 0;
+    //}
+    //else if (tex_b != tex_a)
+    //{
+    //    gGL.getTexUnit(0)->bind(tex_a);
+    //    gGL.getTexUnit(1)->bind(tex_b);
+    //}
     if (tex_a && (!tex_b || (tex_a == tex_b)))
     {
-        // Bind current and next sun textures
-        gGL.getTexUnit(0)->bind(tex_a);
-        gGL.getTexUnit(1)->unbind(LLTexUnit::TT_TEXTURE);
+        gDeferredStarProgram.bindTexture(LLShaderMgr::DIFFUSE_MAP, tex_a);
+        gDeferredStarProgram.bindTexture(LLShaderMgr::ALTERNATE_DIFFUSE_MAP, tex_a);
         blend_factor = 0;
     }
     else if (tex_b && !tex_a)
     {
-        gGL.getTexUnit(0)->bind(tex_b);
-        gGL.getTexUnit(1)->unbind(LLTexUnit::TT_TEXTURE);
+        gDeferredStarProgram.bindTexture(LLShaderMgr::DIFFUSE_MAP, tex_b);
+        gDeferredStarProgram.bindTexture(LLShaderMgr::ALTERNATE_DIFFUSE_MAP, tex_b);
         blend_factor = 0;
     }
     else if (tex_b != tex_a)
     {
-        gGL.getTexUnit(0)->bind(tex_a);
-        gGL.getTexUnit(1)->bind(tex_b);
+        gDeferredStarProgram.bindTexture(LLShaderMgr::DIFFUSE_MAP, tex_a);
+        gDeferredStarProgram.bindTexture(LLShaderMgr::ALTERNATE_DIFFUSE_MAP, tex_b);
     }
+    // </FS:Trish>
 
     gGL.pushMatrix();
     gGL.translatef(camPosLocal.mV[0], camPosLocal.mV[1], camPosLocal.mV[2]);
@@ -312,7 +322,11 @@ void LLDrawPoolWLSky::renderStarsDeferred(const LLVector3& camPosLocal) const
     }
     gDeferredStarProgram.uniform1f(sCustomAlpha, star_alpha);
 
-    sStarTime = (F32)LLFrameTimer::getElapsedSeconds() * 0.5f;
+    // <FS:Trish> starsV.glsl only uses mod(time, 1.25). Session seconds as a float lose their fraction
+    // after a day or so and the twinkle starts to stutter, then freezes; wrap in double first.
+    //sStarTime = (F32)LLFrameTimer::getElapsedSeconds() * 0.5f;
+    sStarTime = (F32)fmod(LLFrameTimer::getElapsedSeconds().value() * 0.5, 1.25);
+    // </FS:Trish>
 
     gDeferredStarProgram.uniform1f(LLShaderMgr::WATER_TIME, sStarTime);
 
