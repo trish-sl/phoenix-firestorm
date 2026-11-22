@@ -55,6 +55,8 @@ public:
     bool fsNameTagNeedsFullResolution() const;
     // idle callback: takes the readbacks that landed
     static void fsPollReadbacks(void*);
+    static void fsClearReadbacks(); // shutdown: the textures still waiting are let go while GL and the texture list exist
+    void        setIsFetching(bool fetching); // keeps gTextureList's fetching set current
     // FSTextureReleaseFaceless: queued to shrink because it has been on no face for a while,
     // not for memory pressure, so the queue keeps it when the pressure ends
     mutable bool mFSFacelessRelease = false;

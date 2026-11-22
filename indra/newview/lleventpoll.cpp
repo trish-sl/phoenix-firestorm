@@ -218,11 +218,20 @@ namespace Details
 //          LL_DEBUGS("LLEventPollImpl::eventPollCoro") << "<" << counter << "> result = "
 //              << LLSDXMLStreamer(result) << LL_ENDL;
 
-            if (gDisconnected)
+            // <FS:Trish> SoapStorm 82e9ce085c
+            //if (gDisconnected)
+            if (mDone || gDisconnected)
+            // </FS:Trish>
             {
-                // Lost connection or disconnected during quit, don't process sim/region update
+                // <FS:Trish> SoapStorm 82e9ce085c
+                //// Lost connection or disconnected during quit, don't process sim/region update
+                // Lost connection or stopped during yield, don't process sim/region update
+                // </FS:Trish>
                 // messages, they might populate some cleaned up classes (LLWorld, region and object list)
-                LL_INFOS("LLEventPollImpl") << "Dropping event messages" << LL_ENDL;
+                // <FS:Trish> SoapStorm 82e9ce085c
+                //LL_INFOS("LLEventPollImpl") << "Dropping event messages" << LL_ENDL;
+                LL_INFOS("LLEventPollImpl") << "Dropping event messages (done=" << mDone << ", disconnected=" << gDisconnected << ")" << LL_ENDL;
+                // </FS:Trish>
                 break;
             }
 
