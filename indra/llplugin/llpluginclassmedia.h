@@ -243,6 +243,8 @@ public:
     // setHidden: whether the page is out of view (it stops painting).
     void    setFrameRate(const int frame_rate);
     void    setHidden(const bool hidden);
+    // Extra Chromium command line switches for browser plugins, see FSMediaBrowserExtraSwitches
+    void    setBrowserExtraSwitches(const std::string& switches);
     // Mutes the page's audio in the browser itself (Dullahan 1.52 and later)
     void    setAudioMuted(const bool muted);
     // Renders the page at half its size and zoomed to half, so it keeps its layout with a quarter of the

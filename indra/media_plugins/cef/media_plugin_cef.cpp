@@ -114,6 +114,7 @@ private:
     bool mHidden;
     bool mBrowserStarted;
     bool mFullPagePending;
+    std::vector<std::string> mExtraSwitches; // Chromium switches for init (Dullahan 1.52 and later)
     bool mAudioMuted; // the page's audio is muted (Dullahan 1.52 and later)
     // Page zoom the viewer asks for, and the scale of the page in the shared memory (0.5 for media
     // the viewer renders at half size): the browser zooms by both, so the page keeps its layout
@@ -920,7 +921,10 @@ void MediaPluginCEF::receiveMessage(const char* message_string)
                 // <FS:Trish> The viewer asks for a lower rate for in-world media
                 //settings.frame_rate = 60;
                 settings.frame_rate = mFrameRate;
+                // </FS:Trish>
+                // <FS:Trish> Extra Chromium switches the viewer asks for (FSMediaBrowserExtraSwitches)
 #if DULLAHAN_VERSION_MINOR >= 52
+#endif
                 // </FS:Trish>
                 settings.force_wave_audio = true;
                 settings.initial_height = 1024;
@@ -1340,6 +1344,31 @@ void MediaPluginCEF::receiveMessage(const char* message_string)
                         mCEFLib->setAudioMuted(mAudioMuted);
                     }
 #endif
+                }
+            }
+            // Extra Chromium switches, read at init: "name" or "name=value" separated by spaces, or by
+            // commas before a value ("a,b=c,d" is a and b=c,d), leading dashes dropped
+            else if (message_name == "set_extra_switches")
+            {
+                mExtraSwitches.clear();
+                std::string current;
+                const std::string switches = message_in.getValue("switches");
+                for (size_t i = 0; i <= switches.size(); ++i)
+                {
+                    const char c = (i < switches.size()) ? switches[i] : ' ';
+                    const bool separator = c == ' ' || c == '\t' || c == '\r' || c == '\n'
+                        || (c == ',' && current.find('=') == std::string::npos);
+                    if (!separator)
+                    {
+                        current += c;
+                        continue;
+                    }
+                    const size_t start = current.find_first_not_of('-');
+                    if (start != std::string::npos && current[start] != '=')
+                    {
+                        mExtraSwitches.push_back(current.substr(start));
+                    }
+                    current.clear();
                 }
             }
             // A hidden page stops painting and is throttled like a background tab, audio and video keep
