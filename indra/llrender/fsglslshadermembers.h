@@ -55,10 +55,51 @@ public:
     };
     std::vector<FSMatrixValue> mFSMatValue;
     bool fsMatrixUnchanged(GLint location, U32 count, GLboolean transpose, const GLfloat* v, U8 size);
+    // Last values of each small uniform array (count 2 and more) set by the uniform*v calls, by location
+    struct FSArrayValue
+    {
+        U32 mCount = 0;     // elements held, 0: not known
+        U8 mType = 0;       // the call's type tag
+        std::vector<U32> mWords;
+    };
+    std::vector<FSArrayValue> mFSArrayValue;
+    bool fsArrayUnchanged(GLint location, U32 count, U8 type, U8 words, const void* v);
 
     // LLDrawPoolAlpha prepares its programs at their first bind in a pass: the pass number
+    // this program waits for that in (0: none). Defines checked on hot paths, set from mDefines by
+    // createShader. sFSHeightFog: sGlobalDefines has FS_HEIGHT_FOG (set where they are).
+    U32 mFSAlphaPrepPass = 0;
+    bool mFSSpecularAA = false;
+    bool mFSSkinLighting = false;
+    U32 mFSSkinSerial = 0;      // the set of skin lighting values it holds (fs_bind_skin_lighting), 0: none
+    static bool sFSHeightFog;
+
+    // Deferred uniforms: values a caller wants this program to hold from now on, set at its next bind (fsApplyDeferred,
+    // from bind()) instead of binding it now. For state set on many programs of which a pass draws with few (the alpha
+    // pool's hair, OIT output and glass sweeps), where binding each costs a flush, vertex setup and maybe the
+    // environment upload. A later value for the same name
+    // replaces an earlier one, so the program ends up with what eager sets would have left. The caller must leave
+    // the program unbound after deferring (LLGLSLShader::unbind), so its next use binds it. Cleared by unload().
+    void fsDeferUniform1i(const LLStaticHashedString& name, GLint v);
+    void fsDeferUniform1f(const LLStaticHashedString& name, GLfloat v);
+    void fsDeferUniform2f(const LLStaticHashedString& name, GLfloat x, GLfloat y);
+    void fsDeferUniform4f(const LLStaticHashedString& name, GLfloat x, GLfloat y, GLfloat z, GLfloat w);
+    bool fsHasDeferred() const { return !mFSDeferred.empty(); }
+    void fsApplyDeferred();
+    void fsClearDeferred() { mFSDeferred.clear(); }
 
 private:
+    struct FSDeferredUniform
+    {
+        const LLStaticHashedString* mName;  // the callers' statics
+        GLfloat mV[4];
+        U8 mCount;      // 1, 2 or 4
+        bool mInt;      // uniform1i
+    };
+    std::vector<FSDeferredUniform> mFSDeferred;
+    void fsDefer(const LLStaticHashedString& name, bool is_int, U8 count, GLfloat x, GLfloat y, GLfloat z, GLfloat w);
+
+    // Parallel shader compile
     bool fsSubmitShader();
     bool fsCreateShaderSync();
     bool fsFinishCreateShader(bool success);

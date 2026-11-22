@@ -1518,6 +1518,7 @@ void fsUpdateShaderUniforms(LLGLSLShader* shader)
     // Specular AA strength and threshold. LLEnvironment marks every listed program and
     // its rigged variant dirty each frame, so a slider change reaches the next bind without a
     // shader rebuild.
+    if (shader->mFSSpecularAA) // set from mDefines by createShader
     {
         static LLCachedControl<F32> strength(gSavedSettings, "FSRenderSpecularAAStrength", 0.25f);
         static LLCachedControl<F32> threshold(gSavedSettings, "FSRenderSpecularAAThreshold", 0.18f);

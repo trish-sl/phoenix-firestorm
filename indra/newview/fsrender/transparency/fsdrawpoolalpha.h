@@ -51,6 +51,7 @@ extern U32 sFSPrepPass;         // the pass in progress, 0 outside one
 extern U32 sFSPrepPassCounter;
 extern F32 sFSPrepWaterSign;
 void fs_mark_for_prepare(LLGLSLShader* shader);
+// deferredEnvironment as the stock preparation of this program had it: false for the glow programs only
 void fs_prepare_on_bind(LLGLSLShader& shader, bool deferredEnvironment);
 // The GPU-driven alpha pass: its copies of the stock alpha programs, marked as renderPostDeferred marks those
 void fs_mark_gdd_alpha_programs_for_prepare();

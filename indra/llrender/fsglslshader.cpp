@@ -185,8 +185,39 @@ bool LLGLSLShader::fsResolveShader()
 }
 
 // For the uniform*v calls of count 2 and more: true when the
+// program already holds these count elements (words 32 bit words each, of the call's type tag) at
+// location, otherwise remembers them. The caller also checks the first element against mValue, the last
+// value any call put at location, so a single value set there since is caught. Arrays are only ever set
+// whole from their first location (uniforms are looked up by name). Larger arrays aren't cached.
+bool LLGLSLShader::fsArrayUnchanged(GLint location, U32 count, U8 type, U8 words, const void* v)
 {
     constexpr GLint MAX_CACHED_LOCATION = 4096;
+    constexpr U32 MAX_CACHED_WORDS = 256;
+    if (count < 2 || location < 0 || location >= MAX_CACHED_LOCATION || !v)
+    {
+        return false;
+    }
+    if ((size_t)location >= mFSArrayValue.size())
+    {
+        mFSArrayValue.resize((size_t)location + 1);
+    }
+    FSArrayValue& held = mFSArrayValue[location];
+    const U32 total = count * words;
+    if (total > MAX_CACHED_WORDS)
+    {
+        held.mCount = 0;
+        return false;
+    }
+    if (held.mCount == count && held.mType == type && memcmp(held.mWords.data(), v, (size_t)total * sizeof(U32)) == 0)
+    {
+        return true;
+    }
+    const U32* words_in = static_cast<const U32*>(v);
+    held.mWords.assign(words_in, words_in + total);
+    held.mCount = count;
+    held.mType = type;
+    return false;
+}
 
 // True when the program already holds this single matrix at location (the call can be skipped);
 // otherwise remembers it. Arrays and transposed matrices aren't cached: they make what is known unknown.
@@ -243,4 +274,63 @@ bool LLGLSLShader::fsSkipPendingBind()
         return true;
     }
     return false;
+}
+
+// Deferred uniforms (fsglslshadermembers.h)
+void LLGLSLShader::fsDefer(const LLStaticHashedString& name, bool is_int, U8 count, GLfloat x, GLfloat y, GLfloat z, GLfloat w)
+{
+    for (FSDeferredUniform& held : mFSDeferred)
+    {
+        if (held.mName == &name || *held.mName == name) // the same name from another static: the hash
+        {
+            held = { &name, { x, y, z, w }, count, is_int };
+            return;
+        }
+    }
+    mFSDeferred.push_back({ &name, { x, y, z, w }, count, is_int });
+}
+
+void LLGLSLShader::fsDeferUniform1i(const LLStaticHashedString& name, GLint v)
+{
+    fsDefer(name, true, 1, (GLfloat)v, 0.f, 0.f, 0.f);
+}
+
+void LLGLSLShader::fsDeferUniform1f(const LLStaticHashedString& name, GLfloat v)
+{
+    fsDefer(name, false, 1, v, 0.f, 0.f, 0.f);
+}
+
+void LLGLSLShader::fsDeferUniform2f(const LLStaticHashedString& name, GLfloat x, GLfloat y)
+{
+    fsDefer(name, false, 2, x, y, 0.f, 0.f);
+}
+
+void LLGLSLShader::fsDeferUniform4f(const LLStaticHashedString& name, GLfloat x, GLfloat y, GLfloat z, GLfloat w)
+{
+    fsDefer(name, false, 4, x, y, z, w);
+}
+
+// bind(), with the program bound: the values in the order they were first deferred
+void LLGLSLShader::fsApplyDeferred()
+{
+    for (const FSDeferredUniform& held : mFSDeferred)
+    {
+        if (held.mInt)
+        {
+            uniform1i(*held.mName, (GLint)held.mV[0]);
+        }
+        else if (held.mCount == 1)
+        {
+            uniform1f(*held.mName, held.mV[0]);
+        }
+        else if (held.mCount == 2)
+        {
+            uniform2f(*held.mName, held.mV[0], held.mV[1]);
+        }
+        else
+        {
+            uniform4f(*held.mName, held.mV[0], held.mV[1], held.mV[2], held.mV[3]);
+        }
+    }
+    mFSDeferred.clear();
 }

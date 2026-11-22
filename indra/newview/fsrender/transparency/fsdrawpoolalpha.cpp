@@ -71,7 +71,23 @@ U32 sFSPrepPassCounter = 0;
 F32 sFSPrepWaterSign = 1.f;
 
 void fs_mark_for_prepare(LLGLSLShader* shader)
+{
+    shader->mFSAlphaPrepPass = sFSPrepPass;
+    if (shader->mRiggedVariant && shader->mRiggedVariant != shader)
+    {
+        shader->mRiggedVariant->mFSAlphaPrepPass = sFSPrepPass;
+    }
+}
+
+// deferredEnvironment as the stock preparation of this program had it: false for the glow programs only
 void fs_prepare_on_bind(LLGLSLShader& shader, bool deferredEnvironment)
+{
+    if (sFSPrepPass != 0 && shader.mFSAlphaPrepPass == sFSPrepPass)
+    {
+        shader.mFSAlphaPrepPass = 0;
+        prepare_alpha_shader(&shader, deferredEnvironment, sFSPrepWaterSign, false);
+    }
+}
 
 // The GPU-driven alpha pass: its copies of the alpha programs renderPostDeferred marks, prepared the same way
 void fs_mark_gdd_alpha_programs_for_prepare()
@@ -89,7 +105,31 @@ void fs_mark_gdd_alpha_programs_for_prepare()
 }
 
 // Whether renderAlpha would draw any group of this pass: the same rejection test it applies
+// (outside HUDs) to the alpha and rigged alpha groups, before anything else about the group
 bool fs_alpha_groups_on_side(bool above_water)
+{
+    const F32 water_height = LLEnvironment::instance().getWaterHeight();
+    for (int pass = 0; pass < 2; ++pass)
+    {
+        LLCullResult::sg_iterator begin = pass == 0 ? gPipeline.beginAlphaGroups() : gPipeline.beginRiggedAlphaGroups();
+        LLCullResult::sg_iterator end = pass == 0 ? gPipeline.endAlphaGroups() : gPipeline.endRiggedAlphaGroups();
+        for (LLCullResult::sg_iterator i = begin; i != end; ++i)
+        {
+            LLSpatialGroup* group = *i;
+            if (!group->getSpatialPartition()->mRenderByGroup || group->isDead())
+            {
+                continue;
+            }
+            LLSpatialBridge* bridge = group->getSpatialPartition()->asBridge();
+            const LLVector4a* ext = bridge ? bridge->getSpatialExtents() : group->getExtents();
+            if (above_water ? !(ext[1].getF32ptr()[2] < water_height) : !(ext[0].getF32ptr()[2] > water_height))
+            {
+                return true;
+            }
+        }
+    }
+    return false;
+}
 
 // FSRenderAlphaGlassScattering: renderHybridOIT moves glass-like fragments from its core pass to its fringe
 static bool sFSGlassSplit = false;
@@ -124,28 +164,36 @@ static bool sFSGlassSplit = false;
         if (shader && shader->isComplete())
         {
             // FSRenderAlphaVBOIT: a splat program isn't in the shader list LLEnvironment marks dirty every
+            // set at the program's next bind, not by binding it now (LLGLSLShader::fsDeferUniform1i)
+            shader->fsDeferUniform1i(fs_wboit, output);
             if (vboit)
             {
+                FSVBOIT::deferUniforms(*shader);
             }
         }
         // the hybrid OIT accumulates the rigged fringe too, with the splat program in the splat
         if (rigged && rigged != shader && rigged->isComplete())
         {
             rigged->mUniformsDirty = rigged->mUniformsDirty || splat; // FSRenderAlphaVBOIT, as above
+            rigged->fsDeferUniform1i(fs_wboit, output);
             if (vboit)
             {
+                FSVBOIT::deferUniforms(*rigged);
             }
         }
     }
 
     // FSRenderAlphaVBOIT: the multi-draw copies, non-rigged, and rigged in the hybrid OIT
         if (shader && (!shader->mFeatures.mFSGDDSkinning || mFSHybridOIT) && shader->isComplete())
+            shader->fsDeferUniform1i(fs_wboit, output);
             if (vboit)
             {
+                FSVBOIT::deferUniforms(*shader);
             }
         }
     }
 
+    LLGLSLShader::unbind(); // so a program bound before this takes the new values at its next bind
 }
 
 // FSRenderAlphaVBOIT (fsvboit.cpp): the splat and its integration ahead of the WBOIT accumulation, which
@@ -172,11 +220,17 @@ static bool sFSGlassSplit = false;
     programs.clear();
     for (LLGLSLShader* shader : shaders)
     {
+            // at the program's next bind (LLGLSLShader::fsDeferUniform1i)
+            shader->fsDeferUniform1i(fs_glass, mode);
             if (mode & FS_GLASS_WRITE)
             {
+                shader->fsDeferUniform4f(fs_glass_params, params[0], params[1], params[2], params[3]);
+                shader->fsDeferUniform2f(fs_glass_zproj, zproj[0], zproj[1]);
+                shader->fsDeferUniform1i(fs_glass_scene_depth, (GLint)LLPipeline::FS_GLASS_DEPTH_UNIT);
             }
         }
     }
+    LLGLSLShader::unbind(); // so a program bound before this takes the new values at its next bind
 // The GPU-driven alpha multi-draws (the GPU-driven alpha pass) take their records from the same draw infos.
 // Only draws this pool will draw on screen count, since the answer costs a full screen copy with mips: inside the
 // hybrid OIT the near groups only (the far ones were drawn sorted already, without the copy), and for a region cell
@@ -239,6 +293,10 @@ static bool fs_glass_face_in_view(LLSpatialGroup* group, LLCamera& camera)
 
     bool above_water = getType() == LLDrawPool::POOL_ALPHA_POST_WATER;
     if (LLPipeline::sUnderWaterRender)
+    {
+        above_water = !above_water;
+    }
+    const F32 water_height = LLEnvironment::instance().getWaterHeight();
     // FSRenderAlphaHybridOITDistance: the same distance test renderAlpha applies to the near groups
     LLViewerCamera* camera = LLViewerCamera::getInstance();
     const bool near_only = mFSHybridOIT && mFSDistanceSplit == FS_SPLIT_NEAR;
@@ -379,9 +437,22 @@ void LLDrawPoolAlpha::setHairUniforms(F32 threshold, bool reset)
 
     static std::vector<LLGLSLShader*> programs;
     fsHairPrograms(programs);
+    // at each program's next bind (LLGLSLShader::fsDeferUniform1i): binding every one of them here, several times a
+    // frame, cost more than the draws that use a few
+    for (LLGLSLShader* variant : programs)
+    {
+        variant->fsDeferUniform1i(fs_hair_pass, (S32)HAIR_OFF);
+        if (!reset)
+        {
+            variant->fsDeferUniform1f(fs_hair_cut, threshold);
+        }
+        else
+        {
+            variant->fsDeferUniform1i(fs_hair_opaque_at_cut, 0); // FSPerfAlphaCorePrepassAtCut
         }
     }
 
+    LLGLSLShader::unbind(); // so a program bound before this takes the new values at its next bind
 }
 
 void LLDrawPoolAlpha::setHairOpaqueAtCut(bool at_cut)
@@ -391,6 +462,12 @@ void LLDrawPoolAlpha::setHairOpaqueAtCut(bool at_cut)
     static std::vector<LLGLSLShader*> programs;
     fsHairPrograms(programs);
     for (LLGLSLShader* variant : programs)
+    {
+        variant->fsDeferUniform1i(fs_hair_opaque_at_cut, at_cut ? 1 : 0); // at its next bind, as setHairUniforms
+    }
+
+    LLGLSLShader::unbind(); // so a program bound before this takes the new values at its next bind
+}
 
 // Hybrid order-independent transparency (FSRenderAlphaHybridOIT). Sorting by object can't
 // order hair against glass, or the layers of one mesh, and stock rigged alpha writes depth for every
@@ -718,7 +795,17 @@ void fs_end_alpha_pass(bool fs_gdd)
 bool LLDrawPoolAlpha::fsSkipEmptyPreWaterPool()
 {
     // The pre-water pool draws only what reaches below the water plane (above it, under
+    // water), usually nothing. With no such group its passes draw nothing: the GLTF scene, the
+    // highlights and the depth of field pass belong to the post-water pool, and the WBOIT composite
+    // of an empty accumulation discards every pixel. Skip them and the program preparation, leaving
+    // the state they would have left.
+    if (getType() == LLDrawPool::POOL_ALPHA_PRE_WATER && !LLPipeline::sRenderingHUDs &&
+        !fs_alpha_groups_on_side(LLPipeline::sUnderWaterRender))
+    {
+        LLGLSLShader::unbind();
         gPipeline.enableLightsDynamic();
+        gGL.setSceneBlendType(LLRender::BT_ALPHA);
+        LLVertexBuffer::unbind();
         gGL.setColorMask(true, false);
         return true;
     }

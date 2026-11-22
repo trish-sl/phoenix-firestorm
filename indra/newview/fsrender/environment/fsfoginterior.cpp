@@ -555,6 +555,7 @@ namespace
 
 void FSFogInterior::uploadUniforms(LLGLSLShader& shader)
 {
+    if (!LLGLSLShader::sFSHeightFog)
     {
         return;
     }

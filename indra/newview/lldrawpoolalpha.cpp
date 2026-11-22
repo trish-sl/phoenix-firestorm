@@ -99,8 +99,10 @@ S32 LLDrawPoolAlpha::getNumPostDeferredPasses()
 }
 
 // set some common parameters on the given shader to prepare for alpha rendering
-static void prepare_alpha_shader(LLGLSLShader* shader, bool deferredEnvironment, F32 water_sign)
+// <FS:Trish> Optionally without the rigged variant (fs_prepare_on_bind)
+//static void prepare_alpha_shader(LLGLSLShader* shader, bool deferredEnvironment, F32 water_sign)
 void prepare_alpha_shader(LLGLSLShader* shader, bool deferredEnvironment, F32 water_sign, bool rigged_too) // rigged_too defaults to true (fsdrawpoolalpha.h)
+// </FS:Trish>
 {
     static LLCachedControl<F32> displayGamma(gSavedSettings, "RenderDeferredDisplayGamma");
     F32 gamma = displayGamma;
@@ -142,7 +144,10 @@ void prepare_alpha_shader(LLGLSLShader* shader, bool deferredEnvironment, F32 wa
     }
 
     //also prepare rigged variant
-    if (shader->mRiggedVariant && shader->mRiggedVariant != shader)
+    // <FS:Trish> Not when preparing at the first bind (fs_prepare_on_bind): the variant waits for its own
+    //if (shader->mRiggedVariant && shader->mRiggedVariant != shader)
+    if (rigged_too && shader->mRiggedVariant && shader->mRiggedVariant != shader)
+    // </FS:Trish>
     {
         prepare_alpha_shader(shader->mRiggedVariant, deferredEnvironment, water_sign);
     }
@@ -160,6 +165,7 @@ void LLDrawPoolAlpha::renderPostDeferred(S32 pass)
     }
 
     if (fsSkipEmptyPreWaterPool()) { return; } // <FS:Trish/> nothing below the water plane (fsdrawpoolalpha.cpp)
+
     F32 water_sign = 1.f;
 
     if (getType() == LLDrawPool::POOL_ALPHA_PRE_WATER)
@@ -176,37 +182,63 @@ void LLDrawPoolAlpha::renderPostDeferred(S32 pass)
     llassert(LLPipeline::sRenderDeferred);
 
     FSPrepPassScope fs_prep_scope(water_sign); // <FS:Trish/> Lazy preparation: marked here, prepared at their first bind in the pass (fs_prepare_on_bind)
+
     emissive_shader = &gDeferredEmissiveProgram;
-    prepare_alpha_shader(emissive_shader, false, water_sign);
+    // <FS:Trish> Lazy preparation: marked here, prepared at their first bind in the pass
+    //prepare_alpha_shader(emissive_shader, false, water_sign);
+    fs_mark_for_prepare(emissive_shader); // <FS:Trish/>
+    // </FS:Trish>
 
     pbr_emissive_shader = &gPBRGlowProgram;
-    prepare_alpha_shader(pbr_emissive_shader, false, water_sign);
+    // <FS:Trish>
+    //prepare_alpha_shader(pbr_emissive_shader, false, water_sign);
+    fs_mark_for_prepare(pbr_emissive_shader); // <FS:Trish/>
+    // </FS:Trish>
 
 
     fullbright_shader   =
         (LLPipeline::sImpostorRender) ? &gDeferredFullbrightAlphaMaskProgram :
         (LLPipeline::sRenderingHUDs) ? &gHUDFullbrightAlphaMaskAlphaProgram :
         &gDeferredFullbrightAlphaMaskAlphaProgram;
-    prepare_alpha_shader(fullbright_shader, true, water_sign);
+    // <FS:Trish>
+    //prepare_alpha_shader(fullbright_shader, true, water_sign);
+    fs_mark_for_prepare(fullbright_shader); // <FS:Trish/>
+    // </FS:Trish>
 
     simple_shader   =
         (LLPipeline::sImpostorRender) ? &gDeferredAlphaImpostorProgram :
         (LLPipeline::sRenderingHUDs) ? &gHUDAlphaProgram :
         &gDeferredAlphaProgram;
 
-    prepare_alpha_shader(simple_shader, true, water_sign); //prime simple shader (loads shadow relevant uniforms)
+    // <FS:Trish>
+    //prepare_alpha_shader(simple_shader, true, water_sign); //prime simple shader (loads shadow relevant uniforms)
+    fs_mark_for_prepare(simple_shader); // <FS:Trish/>
 
     LLGLSLShader* materialShader = gDeferredMaterialProgram;
     for (int i = 0; i < LLMaterial::SHADER_COUNT*2; ++i)
     {
-        prepare_alpha_shader(&materialShader[i], true, water_sign);
+        // <FS:Trish>
+        //prepare_alpha_shader(&materialShader[i], true, water_sign);
+        fs_mark_for_prepare(&materialShader[i]); // <FS:Trish/>
+        // </FS:Trish>
     }
 
     pbr_shader =
         (LLPipeline::sRenderingHUDs) ? &gHUDPBRAlphaProgram :
         &gDeferredPBRAlphaProgram;
 
-    prepare_alpha_shader(pbr_shader, true, water_sign);
+    // <FS:Trish> Up front for the program the material preview draws with as the pass left it
+    //prepare_alpha_shader(pbr_shader, true, water_sign);
+    if (pbr_shader == &gDeferredPBRAlphaProgram)
+    {
+        prepare_alpha_shader(pbr_shader, true, water_sign);
+    }
+    else
+    {
+        fs_mark_for_prepare(pbr_shader);
+    }
+    // </FS:Trish>
+
     fs_mark_gdd_alpha_programs_for_prepare(); // <FS:Trish/> the GPU-driven alpha pass: its copies of the programs above, prepared the same way
 
     // explicitly unbind here so render loop doesn't make assumptions about the last shader
@@ -592,6 +624,7 @@ void LLDrawPoolAlpha::drawEmissive(LLDrawInfo* draw)
 
 void LLDrawPoolAlpha::renderEmissives(std::vector<LLDrawInfo*>& emissives)
 {
+    fs_prepare_on_bind(*emissive_shader, false); // <FS:Trish/>
     emissive_shader->bind();
     emissive_shader->uniform1f(LLShaderMgr::EMISSIVE_BRIGHTNESS, 1.f);
     // <FS:Trish> Soft particles: the glow fades with the particle
@@ -620,6 +653,7 @@ void LLDrawPoolAlpha::renderEmissives(std::vector<LLDrawInfo*>& emissives)
 
 void LLDrawPoolAlpha::renderPbrEmissives(std::vector<LLDrawInfo*>& emissives)
 {
+    fs_prepare_on_bind(*pbr_emissive_shader, false); // <FS:Trish/>
     pbr_emissive_shader->bind();
 
     std::optional<LLGLDisable> double_sided_cull; // <FS:Trish/>
@@ -641,6 +675,7 @@ void LLDrawPoolAlpha::renderRiggedEmissives(std::vector<LLDrawInfo*>& emissives)
 {
     LLGLDepthTest depth(GL_TRUE, GL_FALSE); //disable depth writes since "emissive" is additive so sorting doesn't matter
     LLGLSLShader* shader = emissive_shader->mRiggedVariant;
+    fs_prepare_on_bind(*shader, false); // <FS:Trish/>
     shader->bind();
     shader->uniform1f(LLShaderMgr::EMISSIVE_BRIGHTNESS, 1.f);
 
@@ -664,6 +699,7 @@ void LLDrawPoolAlpha::renderRiggedEmissives(std::vector<LLDrawInfo*>& emissives)
 void LLDrawPoolAlpha::renderRiggedPbrEmissives(std::vector<LLDrawInfo*>& emissives)
 {
     LLGLDepthTest depth(GL_TRUE, GL_FALSE); //disable depth writes since "emissive" is additive so sorting doesn't matter
+    fs_prepare_on_bind(*pbr_emissive_shader->mRiggedVariant, false); // <FS:Trish/>
     pbr_emissive_shader->bind(true);
 
     const LLVOAvatar* lastAvatar = nullptr;

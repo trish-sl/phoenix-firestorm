@@ -27,8 +27,16 @@
 #include "fsrender/transparency/fslowresparticles.h"
 #include "fsrender/core/fsdrawutil.h" // render-architecture: fsDrawScreenTriangle
 #include "fsrender/transparency/fssoftparticles.h"
+            {
+                continue;
+            }
             LLSpatialBridge* bridge = group->getSpatialPartition()->asBridge();
             const LLVector4a* ext = bridge ? bridge->getSpatialExtents() : group->getExtents();
+            if (above_water ? !(ext[1].getF32ptr()[2] < water_height) : !(ext[0].getF32ptr()[2] > water_height))
+            {
+                return true;
+            }
+        }
         fsDrawScreenTriangle(gPipeline.mScreenTriangleVB);
     // Checked once per set of attachments, not every frame: with the render thread on, the check waited for it
     // to replay everything queued so far, mid-frame. The attachments are the screen's colour and the edge

@@ -86,6 +86,9 @@
         for (LLCullResult::sg_iterator i = begin; i != end; ++i)
         {
             LLSpatialGroup* group = *i;
+            {
+                continue;
+            }
             LLSpatialBridge* bridge = group->getSpatialPartition()->asBridge();
             const LLVector4a* ext = bridge ? bridge->getSpatialExtents() : group->getExtents();
             if (split > 0.f)
@@ -103,6 +106,11 @@
         FSGPU::barrier(FSGPU::IMAGE_WRITE, FSGPU::IMAGE_READ | FSGPU::IMAGE_WRITE);
         dispatch_integration(false);
         bind_untracked(FS_VBOIT_UNIT_TRANSMITTANCE, GL_TEXTURE_3D, sTransmittance.name());
+    void deferUniforms(LLGLSLShader& shader)
+        shader.fsDeferUniform4f(fs_vboit_depth, sLogNear, sVirtualPerLog, (F32)sVirtual, (F32)sSlices);
+        shader.fsDeferUniform4f(fs_vboit_sample, sInvScreenX, sInvScreenY, sBias, sCheapBelow);
+    }
+
         // Submitted with the load's other programs and checked by finishSplatPrograms. Optional, so a failure leaves
         // plain WBOIT instead of failing the whole deferred load
             LLShaderMgr::instance()->fsCreateOptional(&sSplatPrograms[i]);

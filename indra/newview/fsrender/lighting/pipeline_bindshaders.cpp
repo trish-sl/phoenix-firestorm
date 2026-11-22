@@ -147,10 +147,22 @@ static void fs_bind_skin_lighting(LLGLSLShader& shader)
     static LLCachedControl<bool> bakes_only(gSavedSettings, "FSRenderSkinBakesOnly", true);
     static LLStaticHashedString s_bakes_only("fs_skin_bakes_only");
     const F32 values[10] = {
+        llclamp((F32)tone_match, 0.f, 1.f),
+        llclamp((F32)tone_range, 0.f, 1.f),
+        llclamp((F32)spec_mix, 0.f, 1.f),
+        llclamp((F32)warm, 0.f, 1.f),
+        // Local light translucency shares the scattering's profile and translucency strength
+        llclamp((F32)radius, 0.f, 4.f),
+        llclamp((F32)tint, 0.f, 1.f),
+        llclamp((F32)translucency, 0.f, 4.f),
+        llclamp((F32)sheen_strength, 0.f, 1.f),
+        // Painted hair (a Bakes on Mesh hair base, brows) is not lit as skin (fsSkinHair)
         llclamp((F32)hair_filter, 0.f, 1.f),
         // Only bake faces are marked: the material test can't tell skin from clothing baked into the
         // same face, so it is left out (fsSkinWeightParts)
         bakes_only ? 1.f : 0.f };
+    // Numbered sets of values: a program that took the current set (mFSSkinSerial) holds them all, and
+    // only this function sets them on these programs. A relinked program starts at 0.
     static F32 s_values[10] = {};
     static U32 s_serial = 0;
     if (s_serial == 0 || memcmp(values, s_values, sizeof(values)) != 0)

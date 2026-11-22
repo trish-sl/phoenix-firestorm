@@ -25,6 +25,8 @@
 // With GPU-driven drawing on (FSPerfGPUDriven), the GPU-driven alpha pass draws the splat and the accumulation as
 // multi-draws.
     // Whether the splat and the accumulation may go through the GPU-driven alpha pass (inside a VBOIT pass only)
+    // The same, deferred to the program's next bind (LLGLSLShader::fsDeferUniform4f), with this pass's values
+    void deferUniforms(LLGLSLShader& shader);
     // are ignored), then buildSplatPrograms, which submits the copies with the load's other programs, and at the end
     // finishSplatPrograms, which waits for them. False from either: none was noted, or a copy failed to build; they
     // are all unloaded and the pass stays plain WBOIT (gFSAlphaVBOITShaders).

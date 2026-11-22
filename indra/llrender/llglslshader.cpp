@@ -348,6 +348,7 @@ LLGLSLShader::~LLGLSLShader()
 void LLGLSLShader::unload()
 {
     mFSPaletteSerial = 0; // <FS:Trish/>
+    fsClearDeferred(); // <FS:Trish/> deferred uniforms of the old program (fsglslshader.cpp)
     mShaderFiles.clear();
     mDefines.clear();
     mFeatures = LLShaderFeatures();
@@ -443,6 +444,12 @@ bool LLGLSLShader::createShader()
         mDefines["OLD_SELECT"] = "1";
     }
 #endif
+
+    // <FS:Trish>
+    mFSSpecularAA = mDefines.count("FS_SPECULAR_AA") != 0;
+    mFSSkinLighting = mDefines.count("FS_SKIN_LIGHTING") != 0;
+    mFSSkinSerial = 0; // a new program has none of the old uniforms
+    // </FS:Trish>
 
     mShaderHash = hash();
 
@@ -898,6 +905,7 @@ bool LLGLSLShader::mapUniforms()
     mTexture.clear();
     mValue.clear();
     mFSMatValue.clear(); // <FS:Trish/>
+    mFSArrayValue.clear(); // <FS:Trish/>
     //initialize arrays
     mUniform.resize(LLShaderMgr::instance()->mReservedUniforms.size(), -1);
     mTexture.resize(LLShaderMgr::instance()->mReservedUniforms.size(), -1);
@@ -1115,6 +1123,7 @@ void LLGLSLShader::bind()
         LLShaderMgr::instance()->updateShaderUniforms(this);
         mUniformsDirty = false;
     }
+    if (fsHasDeferred()) { fsApplyDeferred(); } // <FS:Trish/> deferred uniforms (fsglslshader.cpp)
 
     llassert_always(sCurBoundShaderPtr != nullptr);
     llassert_always(sCurBoundShader == mProgramObject);
@@ -1495,7 +1504,11 @@ void LLGLSLShader::uniform1iv(U32 index, U32 count, const GLint* v)
         {
             const auto& iter = mValue.find(mUniform[index]);
             LLVector4 vec((F32)v[0], 0.f, 0.f, 0.f);
-            if (iter == mValue.end() || shouldChange(iter->second, vec) || count != 1)
+            // <FS:Trish> A small array the program already holds isn't uploaded again (fsArrayUnchanged)
+            //if (iter == mValue.end() || shouldChange(iter->second, vec) || count != 1)
+            const bool fs_same_array = fsArrayUnchanged(mUniform[index], count, 1, 1, v);
+            if (iter == mValue.end() || shouldChange(iter->second, vec) || (count != 1 && !fs_same_array))
+            // </FS:Trish>
             {
                 glUniform1iv(mUniform[index], count, v);
                 mValue[mUniform[index]] = vec;
@@ -1522,7 +1535,11 @@ void LLGLSLShader::uniform4iv(U32 index, U32 count, const GLint* v)
         {
             const auto& iter = mValue.find(mUniform[index]);
             LLVector4 vec((F32)v[0], (F32)v[1], (F32)v[2], (F32)v[3]);
-            if (iter == mValue.end() || shouldChange(iter->second, vec) || count != 1)
+            // <FS:Trish> A small array the program already holds isn't uploaded again (fsArrayUnchanged)
+            //if (iter == mValue.end() || shouldChange(iter->second, vec) || count != 1)
+            const bool fs_same_array = fsArrayUnchanged(mUniform[index], count, 2, 4, v);
+            if (iter == mValue.end() || shouldChange(iter->second, vec) || (count != 1 && !fs_same_array))
+            // </FS:Trish>
             {
                 glUniform4iv(mUniform[index], count, v); // <FS:Beq/>  Apparent copy/paste error.
                 mValue[mUniform[index]] = vec;
@@ -1550,7 +1567,11 @@ void LLGLSLShader::uniform1fv(U32 index, U32 count, const GLfloat* v)
         {
             const auto& iter = mValue.find(mUniform[index]);
             LLVector4 vec(v[0], 0.f, 0.f, 0.f);
-            if (iter == mValue.end() || shouldChange(iter->second, vec) || count != 1)
+            // <FS:Trish> A small array the program already holds isn't uploaded again (fsArrayUnchanged)
+            //if (iter == mValue.end() || shouldChange(iter->second, vec) || count != 1)
+            const bool fs_same_array = fsArrayUnchanged(mUniform[index], count, 3, 1, v);
+            if (iter == mValue.end() || shouldChange(iter->second, vec) || (count != 1 && !fs_same_array))
+            // </FS:Trish>
             {
                 glUniform1fv(mUniform[index], count, v);
                 mValue[mUniform[index]] = vec;
@@ -1577,7 +1598,11 @@ void LLGLSLShader::uniform2fv(U32 index, U32 count, const GLfloat* v)
         {
             const auto& iter = mValue.find(mUniform[index]);
             LLVector4 vec(v[0], v[1], 0.f, 0.f);
-            if (iter == mValue.end() || shouldChange(iter->second, vec) || count != 1)
+            // <FS:Trish> A small array the program already holds isn't uploaded again (fsArrayUnchanged)
+            //if (iter == mValue.end() || shouldChange(iter->second, vec) || count != 1)
+            const bool fs_same_array = fsArrayUnchanged(mUniform[index], count, 4, 2, v);
+            if (iter == mValue.end() || shouldChange(iter->second, vec) || (count != 1 && !fs_same_array))
+            // </FS:Trish>
             {
                 glUniform2fv(mUniform[index], count, v);
                 mValue[mUniform[index]] = vec;
@@ -1604,7 +1629,11 @@ void LLGLSLShader::uniform3fv(U32 index, U32 count, const GLfloat* v)
         {
             const auto& iter = mValue.find(mUniform[index]);
             LLVector4 vec(v[0], v[1], v[2], 0.f);
-            if (iter == mValue.end() || shouldChange(iter->second, vec) || count != 1)
+            // <FS:Trish> A small array the program already holds isn't uploaded again (fsArrayUnchanged)
+            //if (iter == mValue.end() || shouldChange(iter->second, vec) || count != 1)
+            const bool fs_same_array = fsArrayUnchanged(mUniform[index], count, 5, 3, v);
+            if (iter == mValue.end() || shouldChange(iter->second, vec) || (count != 1 && !fs_same_array))
+            // </FS:Trish>
             {
                 glUniform3fv(mUniform[index], count, v);
                 mValue[mUniform[index]] = vec;
@@ -1631,7 +1660,11 @@ void LLGLSLShader::uniform4fv(U32 index, U32 count, const GLfloat* v)
         {
             const auto& iter = mValue.find(mUniform[index]);
             LLVector4 vec(v[0], v[1], v[2], v[3]);
-            if (iter == mValue.end() || shouldChange(iter->second, vec) || count != 1)
+            // <FS:Trish> A small array the program already holds isn't uploaded again (fsArrayUnchanged)
+            //if (iter == mValue.end() || shouldChange(iter->second, vec) || count != 1)
+            const bool fs_same_array = fsArrayUnchanged(mUniform[index], count, 6, 4, v);
+            if (iter == mValue.end() || shouldChange(iter->second, vec) || (count != 1 && !fs_same_array))
+            // </FS:Trish>
             {
                 LL_PROFILE_ZONE_SCOPED_CATEGORY_SHADER;
                 glUniform4fv(mUniform[index], count, v);
@@ -1659,7 +1692,11 @@ void LLGLSLShader::uniform4uiv(U32 index, U32 count, const GLuint* v)
         {
             const auto& iter = mValue.find(mUniform[index]);
             LLVector4 vec((F32)v[0], (F32)v[1], (F32)v[2], (F32)v[3]);
-            if (iter == mValue.end() || shouldChange(iter->second, vec) || count != 1)
+            // <FS:Trish> A small array the program already holds isn't uploaded again (fsArrayUnchanged)
+            //if (iter == mValue.end() || shouldChange(iter->second, vec) || count != 1)
+            const bool fs_same_array = fsArrayUnchanged(mUniform[index], count, 7, 4, v);
+            if (iter == mValue.end() || shouldChange(iter->second, vec) || (count != 1 && !fs_same_array))
+            // </FS:Trish>
             {
                 LL_PROFILE_ZONE_SCOPED_CATEGORY_SHADER;
                 glUniform4uiv(mUniform[index], count, v);
@@ -1849,7 +1886,11 @@ void LLGLSLShader::uniform1iv(const LLStaticHashedString& uniform, U32 count, co
     {
         LLVector4 vec((F32)v[0], 0.f, 0.f, 0.f);
         const auto& iter = mValue.find(location);
-        if (iter == mValue.end() || shouldChange(iter->second, vec) || count != 1)
+        // <FS:Trish> A small array the program already holds isn't uploaded again (fsArrayUnchanged)
+        //if (iter == mValue.end() || shouldChange(iter->second, vec) || count != 1)
+        const bool fs_same_array = fsArrayUnchanged(location, count, 1, 1, v);
+        if (iter == mValue.end() || shouldChange(iter->second, vec) || (count != 1 && !fs_same_array))
+        // </FS:Trish>
         {
             LL_PROFILE_ZONE_SCOPED_CATEGORY_SHADER;
             glUniform1iv(location, count, v);
@@ -1867,7 +1908,11 @@ void LLGLSLShader::uniform4iv(const LLStaticHashedString& uniform, U32 count, co
     {
         LLVector4 vec((F32)v[0], (F32)v[1], (F32)v[2], (F32)v[3]);
         const auto& iter = mValue.find(location);
-        if (iter == mValue.end() || shouldChange(iter->second, vec) || count != 1)
+        // <FS:Trish> A small array the program already holds isn't uploaded again (fsArrayUnchanged)
+        //if (iter == mValue.end() || shouldChange(iter->second, vec) || count != 1)
+        const bool fs_same_array = fsArrayUnchanged(location, count, 2, 4, v);
+        if (iter == mValue.end() || shouldChange(iter->second, vec) || (count != 1 && !fs_same_array))
+        // </FS:Trish>
         {
             LL_PROFILE_ZONE_SCOPED_CATEGORY_SHADER;
             glUniform4iv(location, count, v);
@@ -1972,7 +2017,11 @@ void LLGLSLShader::uniform1fv(const LLStaticHashedString& uniform, U32 count, co
     {
         const auto& iter = mValue.find(location);
         LLVector4 vec(v[0], 0.f, 0.f, 0.f);
-        if (iter == mValue.end() || shouldChange(iter->second, vec) || count != 1)
+        // <FS:Trish> A small array the program already holds isn't uploaded again (fsArrayUnchanged)
+        //if (iter == mValue.end() || shouldChange(iter->second, vec) || count != 1)
+        const bool fs_same_array = fsArrayUnchanged(location, count, 3, 1, v);
+        if (iter == mValue.end() || shouldChange(iter->second, vec) || (count != 1 && !fs_same_array))
+        // </FS:Trish>
         {
             glUniform1fv(location, count, v);
             mValue[location] = vec;
@@ -1989,7 +2038,11 @@ void LLGLSLShader::uniform2fv(const LLStaticHashedString& uniform, U32 count, co
     {
         const auto& iter = mValue.find(location);
         LLVector4 vec(v[0], v[1], 0.f, 0.f);
-        if (iter == mValue.end() || shouldChange(iter->second, vec) || count != 1)
+        // <FS:Trish> A small array the program already holds isn't uploaded again (fsArrayUnchanged)
+        //if (iter == mValue.end() || shouldChange(iter->second, vec) || count != 1)
+        const bool fs_same_array = fsArrayUnchanged(location, count, 4, 2, v);
+        if (iter == mValue.end() || shouldChange(iter->second, vec) || (count != 1 && !fs_same_array))
+        // </FS:Trish>
         {
             glUniform2fv(location, count, v);
             mValue[location] = vec;
@@ -2006,7 +2059,11 @@ void LLGLSLShader::uniform3fv(const LLStaticHashedString& uniform, U32 count, co
     {
         const auto& iter = mValue.find(location);
         LLVector4 vec(v[0], v[1], v[2], 0.f);
-        if (iter == mValue.end() || shouldChange(iter->second, vec) || count != 1)
+        // <FS:Trish> A small array the program already holds isn't uploaded again (fsArrayUnchanged)
+        //if (iter == mValue.end() || shouldChange(iter->second, vec) || count != 1)
+        const bool fs_same_array = fsArrayUnchanged(location, count, 5, 3, v);
+        if (iter == mValue.end() || shouldChange(iter->second, vec) || (count != 1 && !fs_same_array))
+        // </FS:Trish>
         {
             glUniform3fv(location, count, v);
             mValue[location] = vec;
@@ -2023,7 +2080,11 @@ void LLGLSLShader::uniform4fv(const LLStaticHashedString& uniform, U32 count, co
     {
         LLVector4 vec(v);
         const auto& iter = mValue.find(location);
-        if (iter == mValue.end() || shouldChange(iter->second, vec) || count != 1)
+        // <FS:Trish> A small array the program already holds isn't uploaded again (fsArrayUnchanged)
+        //if (iter == mValue.end() || shouldChange(iter->second, vec) || count != 1)
+        const bool fs_same_array = fsArrayUnchanged(location, count, 6, 4, v);
+        if (iter == mValue.end() || shouldChange(iter->second, vec) || (count != 1 && !fs_same_array))
+        // </FS:Trish>
         {
             LL_PROFILE_ZONE_SCOPED_CATEGORY_SHADER;
             glUniform4fv(location, count, v);
@@ -2041,7 +2102,11 @@ void LLGLSLShader::uniform4uiv(const LLStaticHashedString& uniform, U32 count, c
     {
         LLVector4 vec((F32)v[0], (F32)v[1], (F32)v[2], (F32)v[3]);
         const auto& iter = mValue.find(location);
-        if (iter == mValue.end() || shouldChange(iter->second, vec) || count != 1)
+        // <FS:Trish> A small array the program already holds isn't uploaded again (fsArrayUnchanged)
+        //if (iter == mValue.end() || shouldChange(iter->second, vec) || count != 1)
+        const bool fs_same_array = fsArrayUnchanged(location, count, 7, 4, v);
+        if (iter == mValue.end() || shouldChange(iter->second, vec) || (count != 1 && !fs_same_array))
+        // </FS:Trish>
         {
             LL_PROFILE_ZONE_SCOPED_CATEGORY_SHADER;
             glUniform4uiv(location, count, v);

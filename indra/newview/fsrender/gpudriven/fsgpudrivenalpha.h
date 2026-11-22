@@ -50,9 +50,12 @@ void fsGDDAlphaUnloadShaders();
 void fsGDDAlphaReleaseGL();
 
 // The programs built, for LLDrawPoolAlpha::renderPostDeferred to prepare as it prepares the stock ones
+// (prepare_alpha_shader).
 void fsGDDAlphaPrograms(std::vector<LLGLSLShader*>& programs);
 // pass; prepared as the others, set up by LLDrawPoolAlpha::setWBOITOutput for the splat. Both lists hold the
 // rigged copies too (LLDrawPoolAlpha::setHairUniforms and, in the hybrid OIT, setWBOITOutput set them up).
+// Marks their environment uniforms dirty, with the stock programs' (LLEnvironment::update).
+void fsGDDAlphaMarkUniformsDirty();
 
 // The bind of a program, as LLDrawPoolAlpha::renderAlpha binds its stock programs (fs_bind_program there:
 // bindDeferredShaderFast, the pass's uniforms once)

@@ -619,8 +619,19 @@ void fsGDDAlphaPrograms(std::vector<LLGLSLShader*>& programs)
     }
 }
 
+void fsGDDAlphaMarkUniformsDirty()
+{
+    // the environment uniforms: LLEnvironment marks the programs of the shader list dirty when it updates
+    // them, and ours (not in that list) with them, so they take the current values at their next bind
     for (LLGLSLShader& shader : sPrograms)
     {
+        shader.mUniformsDirty = true;
+    }
+    {
+        shader.mUniformsDirty = true;
+    }
+}
+
 //-----------------------------------------------------------------------------
 // The pass
 
