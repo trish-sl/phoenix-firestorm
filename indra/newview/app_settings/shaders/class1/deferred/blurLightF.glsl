@@ -45,6 +45,53 @@ float getDepth(vec2 pos_screen);
 bool isFarDepth(float d);
 float ndcZFromScreenDepth(float d);
 vec4 getNorm(vec2 pos_screen);
+vec3 getGeoNorm(vec2 pos_screen); // <FS:Trish/> deferredUtil.glsl
+vec3 fsPositionWithDepthPersp(vec2 pos_screen, float depth); // <FS:Trish/> deferredUtil.glsl: the camera's perspective inverse, seven terms
+
+// <FS:Trish> The plane of the surface as the depth buffer holds it, from the nearer neighbour on
+// each axis (so a silhouette picks the pixel's own surface); fallback where there is none. The
+// taps below are tested by their depth, so this is the plane that test needs: a legacy surface
+// has no geometric normal in the G-buffer, and its normal-mapped one tilted the plane with
+// every bump of a stone or brick wall.
+bool fsBlurNeighbour(vec2 tc, out vec3 p)
+{
+    float d = getDepth(tc);
+    if (isFarDepth(d))
+    {
+        p = vec3(0.0);
+        return false;
+    }
+    p = fsPositionWithDepthPersp(tc, d);
+    return true;
+}
+
+vec3 fsBlurDepthNormal(vec2 tc, vec3 pos, vec3 fallback)
+{
+    vec2 px = 1.0 / screen_res;
+    vec3 pr, pl, pu, pd;
+    bool r = fsBlurNeighbour(tc + vec2(px.x, 0.0), pr);
+    bool l = fsBlurNeighbour(tc - vec2(px.x, 0.0), pl);
+    bool u = fsBlurNeighbour(tc + vec2(0.0, px.y), pu);
+    bool d = fsBlurNeighbour(tc - vec2(0.0, px.y), pd);
+    if (!(r || l) || !(u || d))
+    {
+        return fallback;
+    }
+    vec3 dr = pr - pos;
+    vec3 dl = pos - pl;
+    vec3 du = pu - pos;
+    vec3 dd = pos - pd;
+    vec3 dx = (r && (!l || abs(dr.z) <= abs(dl.z))) ? dr : dl;
+    vec3 dy = (u && (!d || abs(du.z) <= abs(dd.z))) ? du : dd;
+    vec3 n = cross(dx, dy);
+    float len = length(n);
+    if (len < 1e-10)
+    {
+        return fallback;
+    }
+    return n / len; // only the plane matters here, not which way it faces
+}
+// </FS:Trish>
 
 void main()
 {
@@ -72,58 +119,131 @@ void main()
     // relax tolerance according to distance to avoid speckling artifacts, as angles and distances are a lot more abrupt within a small screen area at larger distances
     float pointplanedist_tolerance_pow2 = pos.z*pos.z*0.00005;
 
-    // perturb sampling origin slightly in screen-space to hide edge-ghosting artifacts where smoothing radius is quite large
+    // <FS:Trish> The plane the taps are tested against is the surface's geometric one (getGeoNorm,
+    // which legacy surfaces answer with their shading normal as before). With the normal-mapped
+    // shading normal the plane tilted with every bump, so on a bumpy wall or floor most taps a few
+    // centimetres away fell outside the tolerance and were dropped: the AO and shadow noise the
+    // blur exists to remove (GTAO's step pattern, the cascade dither) stayed on those surfaces.
+    // The plane is now the depth buffer's own (fsBlurDepthNormal): legacy surfaces answer
+    // getGeoNorm with their normal-mapped normal, which left the same noise on them.
+    vec3 plane_n = fsBlurDepthNormal(tc, pos, getGeoNorm(tc));
+    // </FS:Trish>
+
     // Each tap only needs its distance from this fragment's plane, dot(n, P) - dot(n, pos), where
     // P = inv_proj * ndc / w. Fold n into the matrix once here and that becomes two dot products
     // per tap instead of a full unprojection.
+    // <FS:Trish> the geometric plane, see plane_n
+    vec4 nRow = vec4(dot(plane_n, inv_proj[0].xyz), dot(plane_n, inv_proj[1].xyz),
+                     dot(plane_n, inv_proj[2].xyz), dot(plane_n, inv_proj[3].xyz));
+    // </FS:Trish>
     vec4 wRow = vec4(inv_proj[0].w, inv_proj[1].w, inv_proj[2].w, inv_proj[3].w);
+    // <FS:Trish> the geometric plane, see plane_n
+    float nDotPos = dot(plane_n, pos.xyz);
+    // </FS:Trish>
 
+    // <FS:Trish> No checkerboard offset: the taps below read between pixels instead (see there)
+    //// perturb sampling origin slightly in screen-space to hide edge-ghosting artifacts where smoothing radius is quite large
+    //tc *= screen_res;
+    //float tc_mod = 0.5*(tc.x + tc.y);
+    //tc_mod -= floor(tc_mod);
+    //tc_mod *= 2.0;
+    //tc += ( (tc_mod - 0.5) * kern[1].z * dlt * 0.5 );
     tc *= screen_res;
-    float tc_mod = 0.5*(tc.x + tc.y);
-    tc_mod -= floor(tc_mod);
-    tc_mod *= 2.0;
-    tc += ( (tc_mod - 0.5) * kern[1].z * dlt * 0.5 );
+    // </FS:Trish>
 
-    // TODO: move this to kern instead of building kernel per pixel
-    vec3 k[7];
-    k[0] = kern[0];
-    k[2] = kern[1];
-    k[4] = kern[2];
-    k[6] = kern[3];
+    // <FS:Trish> The kernel is written out below (fs_kx0 and the rest)
+    //// TODO: move this to kern instead of building kernel per pixel
+    //vec3 k[7];
+    //k[0] = kern[0];
+    //k[2] = kern[1];
+    //k[4] = kern[2];
+    //k[6] = kern[3];
+    //
+    //k[1] = (k[0]+k[2])*0.5f;
+    //k[3] = (k[2]+k[4])*0.5f;
+    //k[5] = (k[4]+k[6])*0.5f;
+    // </FS:Trish>
 
-    k[1] = (k[0]+k[2])*0.5f;
-    k[3] = (k[2]+k[4])*0.5f;
-    k[5] = (k[4]+k[6])*0.5f;
+    // <FS:Trish> Each tap reads the two pixels either side of it along the blur's axis, weighted by how near it is
+    // to each, and tests each against the plane at its own centre. The taps are about two pixels apart and fall
+    // between pixels; read as the one pixel they fall in, a hard edge came out in steps, which the checkerboard
+    // offset above turned into a dither. Where the plane test keeps the taps of one side only (along an object's
+    // outline) the dither stayed: a row of bright and dark dots along the edge of a shadow. The plane test also
+    // took the tap's position with the depth of a pixel up to one away, and on a surface seen at an angle dropped
+    // taps that were on the plane.
+    //for (int i = 1; i < 7; i++)
+    //{
+    //    vec2 samptc = tc + k[i].z*dlt*2.0;
+    //    samptc /= screen_res;
+    //    vec4 sampndc = vec4(samptc * 2.0 - 1.0, ndcZFromScreenDepth(getDepth(samptc)), 1.0);
+    //
+    //    float d = dot(nRow, sampndc) / dot(wRow, sampndc) - nDotPos; // dist from plane
+    //
+    //    if (d*d <= pointplanedist_tolerance_pow2)
+    //    {
+    //        col += texture(lightMap, samptc)*k[i].xyxx;
+    //        defined_weight += k[i].xy;
+    //    }
+    //}
+    //
+    //for (int i = 1; i < 7; i++)
+    //{
+    //    vec2 samptc = tc - k[i].z*dlt*2.0;
+    //    samptc /= screen_res;
+    //    vec4 sampndc = vec4(samptc * 2.0 - 1.0, ndcZFromScreenDepth(getDepth(samptc)), 1.0);
+    //
+    //    float d = dot(nRow, sampndc) / dot(wRow, sampndc) - nDotPos; // dist from plane
+    //
+    //    if (d*d <= pointplanedist_tolerance_pow2)
+    //    {
+    //        col += texture(lightMap, samptc)*k[i].xyxx;
+    //        defined_weight += k[i].xy;
+    //    }
+    //}
+    // The pixels are visited once each, with the weight all twelve taps give them, instead of tap by tap: at a
+    // distance the taps close up and fall on the same few pixels again and again. The sums are the same.
+    // The kernel (kern, and the values half way between its entries) is written out rather than put in a local array:
+    // Vulkan's driver keeps an array read by a loop's index in memory, which made this pass half as slow again.
+    float fs_step = dot(dlt, abs(delta));               // pixels from one tap to the next
+    vec3 fs_at0 = vec3(1.0, 2.0, 3.0) * fs_step;        // the taps' distances, near half
+    vec3 fs_at1 = vec3(4.0, 5.0, 6.0) * fs_step;        // and far half
+    vec3 fs_kx0 = vec3((kern[0].x + kern[1].x) * 0.5, kern[1].x, (kern[1].x + kern[2].x) * 0.5);
+    vec3 fs_kx1 = vec3(kern[2].x, (kern[2].x + kern[3].x) * 0.5, kern[3].x);
+    vec3 fs_ky0 = vec3((kern[0].y + kern[1].y) * 0.5, kern[1].y, (kern[1].y + kern[2].y) * 0.5);
+    vec3 fs_ky1 = vec3(kern[2].y, (kern[2].y + kern[3].y) * 0.5, kern[3].y);
 
-    for (int i = 1; i < 7; i++)
+    // the pixel itself, from the taps of both sides less than a pixel away
+    vec3 fs_w0 = max(1.0 - fs_at0, 0.0) * 2.0;
+    vec3 fs_w1 = max(1.0 - fs_at1, 0.0) * 2.0;
+    vec2 fs_own = vec2(dot(fs_kx0, fs_w0) + dot(fs_kx1, fs_w1), dot(fs_ky0, fs_w0) + dot(fs_ky1, fs_w1));
+    col += ccol * fs_own.xyxx;
+    defined_weight += fs_own;
+
+    int fs_last = int(ceil(fs_at1.z + 1.0)) - 1;        // the last pixel a tap reaches
+    for (int i = 1; i <= fs_last; ++i)
     {
-        vec2 samptc = tc + k[i].z*dlt*2.0;
-        samptc /= screen_res;
-        vec3 samppos = getPosition(samptc).xyz;
-
-        float d = dot(norm.xyz, samppos.xyz-pos.xyz);// dist from plane
-
-        if (d*d <= pointplanedist_tolerance_pow2)
+        fs_w0 = max(1.0 - abs(fs_at0 - float(i)), 0.0);
+        fs_w1 = max(1.0 - abs(fs_at1 - float(i)), 0.0);
+        vec2 w = vec2(dot(fs_kx0, fs_w0) + dot(fs_kx1, fs_w1), dot(fs_ky0, fs_w0) + dot(fs_ky1, fs_w1));
+        if (w.x + w.y <= 0.0)
         {
-            col += texture(lightMap, samptc)*k[i].xyxx;
-            defined_weight += k[i].xy;
+            continue; // between two taps
+        }
+        for (int fs_side = -1; fs_side <= 1; fs_side += 2)
+        {
+            vec2 samptc = (tc + delta * float(i * fs_side)) / screen_res;
+            vec4 sampndc = vec4(samptc * 2.0 - 1.0, ndcZFromScreenDepth(getDepth(samptc)), 1.0);
+
+            float d = dot(nRow, sampndc) / dot(wRow, sampndc) - nDotPos; // dist from plane
+
+            if (d*d <= pointplanedist_tolerance_pow2)
+            {
+                col += textureLod(lightMap, samptc, 0.0) * w.xyxx;
+                defined_weight += w;
+            }
         }
     }
-
-    for (int i = 1; i < 7; i++)
-    {
-        vec2 samptc = tc - k[i].z*dlt*2.0;
-        samptc /= screen_res;
-        vec3 samppos = getPosition(samptc).xyz;
-
-        float d = dot(norm.xyz, samppos.xyz-pos.xyz);// dist from plane
-
-        if (d*d <= pointplanedist_tolerance_pow2)
-        {
-            col += texture(lightMap, samptc)*k[i].xyxx;
-            defined_weight += k[i].xy;
-        }
-    }
+    // </FS:Trish>
 
     col /= defined_weight.xyxx;
     //col.y *= col.y;

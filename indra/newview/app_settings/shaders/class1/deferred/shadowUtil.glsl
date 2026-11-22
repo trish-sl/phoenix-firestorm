@@ -136,6 +136,13 @@ float pcfShadow(sampler2DShadow shadowMap, vec3 norm, vec4 stc, float bias_mul, 
     // Each map's own size: the far cascades can be smaller than the near ones
     vec2 res = vec2(textureSize(shadowMap, 0));
     vec2 texel = 1.0 / res;
+    // <FS:Trish> No snap: x was floored onto the texel grid, so the taps filtered nothing across x and
+    // the edge came in whole texel steps, which a per screen row jitter then dithered. Only a blur
+    // shadow edges and soft shadows were hatched and speckled. Unsnapped, each tap's hardware 2x2
+    // comparison interpolates across x as it does across y, and the kernel's result is smooth.
+    //float x0 = stc.x;
+    //stc.x = floor(stc.x*res.x + fract(pos_screen.y*res.y))/res.x; // add some chaotic jitter to X sample pos according to Y to disguise the snapping going on here
+    // </FS:Trish>
     // <FS:Trish> 2026-12-19: the signed plane slope tells us which
     // corner of each bilinear footprint is nearest the light. Taking
     // absolute offsets biased both sides as if they ran uphill.
@@ -214,6 +221,7 @@ bool fsOutsideSpotMap(vec4 stc)
 }
 // </FS:Trish>
 
+// pos_screen: window position in pixels (gl_FragCoord.xy), unused since the snap's jitter went // <FS:Trish/>
 float pcfSpotShadow(sampler2DShadow shadowMap, vec4 stc, float bias_scale, vec2 pos_screen)
 {
 #if defined(SPOT_SHADOW)
@@ -233,6 +241,10 @@ float pcfSpotShadow(sampler2DShadow shadowMap, vec4 stc, float bias_scale, vec2 
     {
         return texture(shadowMap, stc.xyz);
     }
+    // <FS:Trish> No snap, as in pcfShadow: the dithered texel steps stayed on screen as a stipple
+    // whenever nothing blurred the light map
+    //stc.x = floor(proj_shadow_res.x * stc.x + fract(pos_screen.y*0.666666666)) / proj_shadow_res.x; // snap
+    // </FS:Trish>
 
     float cs = texture(shadowMap, stc.xyz);
     float shadow = cs;
