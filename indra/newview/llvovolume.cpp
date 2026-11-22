@@ -3220,6 +3220,16 @@ void LLVOVolume::mediaNavigated(LLViewerMediaImpl *impl, LLPluginClassMedia* plu
         // "bounce back" to the current URL from the media entry
         mediaNavigateBounceBack(face_index);
     }
+    // <FS:Trish> Only navigations the user started are broadcast, see LLViewerMediaImpl::fsIsUserNavigation
+    else if (fs_is_internal_media_url(new_location))
+    {
+        LL_DEBUGS("MediaOnAPrim") << "NOT broadcasting navigate to the browser's own URI " << new_location.substr(0, 64) << LL_ENDL;
+    }
+    else if (!impl->fsIsUserNavigation())
+    {
+        LL_DEBUGS("MediaOnAPrim") << "NOT broadcasting navigate the user didn't start, URI " << new_location << LL_ENDL;
+    }
+    // </FS:Trish>
     else if (sObjectMediaNavigateClient)
     {
 
@@ -3252,12 +3262,18 @@ void LLVOVolume::mediaEvent(LLViewerMediaImpl *impl, LLPluginClassMedia* plugin,
 
                 case LLViewerMediaImpl::MEDIANAVSTATE_SERVER_FIRST_LOCATION_CHANGED:
                     // This is the first location changed event after the start of a server-directed nav.  Don't broadcast it.
-                    LL_INFOS("MediaOnAPrim") << "   NOT broadcasting navigate (server-directed)" << LL_ENDL;
+                    // <FS:Trish> Every media load and redirect, debug only
+                    //LL_INFOS("MediaOnAPrim") << "   NOT broadcasting navigate (server-directed)" << LL_ENDL;
+                    LL_DEBUGS("MediaOnAPrim") << "   NOT broadcasting navigate (server-directed)" << LL_ENDL;
+                    // </FS:Trish>
                 break;
 
                 default:
                     // This is a subsequent location-changed due to a redirect.  Don't broadcast.
-                    LL_INFOS("MediaOnAPrim") << "   NOT broadcasting navigate (redirect)" << LL_ENDL;
+                    // <FS:Trish>
+                    //LL_INFOS("MediaOnAPrim") << "   NOT broadcasting navigate (redirect)" << LL_ENDL;
+                    LL_DEBUGS("MediaOnAPrim") << "   NOT broadcasting navigate (redirect)" << LL_ENDL;
+                    // </FS:Trish>
                 break;
             }
         }
@@ -3281,7 +3297,10 @@ void LLVOVolume::mediaEvent(LLViewerMediaImpl *impl, LLPluginClassMedia* plugin,
 
                 case LLViewerMediaImpl::MEDIANAVSTATE_SERVER_COMPLETE_BEFORE_LOCATION_CHANGED:
                     // This is the the navigate complete event from a server-directed nav.  Don't broadcast it.
-                    LL_INFOS("MediaOnAPrim") << "   NOT broadcasting navigate (server-directed)" << LL_ENDL;
+                    // <FS:Trish>
+                    //LL_INFOS("MediaOnAPrim") << "   NOT broadcasting navigate (server-directed)" << LL_ENDL;
+                    LL_DEBUGS("MediaOnAPrim") << "   NOT broadcasting navigate (server-directed)" << LL_ENDL;
+                    // </FS:Trish>
                 break;
 
                 default:

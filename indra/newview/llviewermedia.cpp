@@ -433,7 +433,10 @@ std::string LLViewerMedia::getCurrentUserAgent()
     codec << "SecondLife/";
     codec << LLVersionInfo::instance().getVersion();
     codec << " (" << channel << "; " << skin_name << " skin)";
-    LL_INFOS() << codec.str() << LL_ENDL;
+    // <FS:Trish> Logged for every media created and every HTTP request that asks for it, debug only
+    //LL_INFOS() << codec.str() << LL_ENDL;
+    LL_DEBUGS("Media") << codec.str() << LL_ENDL;
+    // </FS:Trish>
 
     return codec.str();
 }
@@ -2030,6 +2033,7 @@ bool LLViewerMediaImpl::initializePlugin(const std::string& media_type)
     mFSFrameRate = frame_rate;
     mFSHidden = false;
     mFSUnhidden = false;
+    mFSCrashReloadAt = -1.0; // a new browser has its own renderer
     mFSAudioMuted = false;
     if (media_source)
     {
@@ -2296,6 +2300,11 @@ void LLViewerMediaImpl::updateVolume()
         // always scale the volume by the global media volume
         F32 volume = mRequestedVolume * LLViewerMedia::getInstance()->getVolume();
 
+        // <FS:Trish> The distance now: the priority pass that also measures it runs at about 4 Hz, and
+        // the volume stepped while the camera moved
+        mProximityCamera = fsCameraDistance();
+        // </FS:Trish>
+
         if (mProximityCamera > 0)
         {
             static LLCachedControl<F32> media_rolloff_min(gSavedSettings, "MediaRollOffMin");
@@ -2344,8 +2353,26 @@ void LLViewerMediaImpl::updateVolume()
     // <FS:Trish>
     }
 }
+    // </FS:Trish>
+
+// <FS:Trish> Distance from the ear position (MediaSoundsEarLocation: the camera or the avatar) to this
+// media's first object, as calculateInterest measures it. 0 for HUD attachments and media without an object.
+F64 LLViewerMediaImpl::fsCameraDistance() const
+{
+    if (mObjectList.empty())
+    {
+        return 0.0;
     }
+    LLVOVolume* objp = mObjectList.front();
+    if (!objp || objp->isHUDAttachment())
+    {
+        return 0.0;
+    }
+    static LLUICachedControl<S32> ear_location("MediaSoundsEarLocation", 0);
+    const LLVector3d ear_position = (ear_location() == 1) ? gAgent.getPositionGlobal() : gAgentCamera.getCameraPositionGlobal();
+    return (ear_position - objp->getPositionGlobal()).magVec();
 }
+// </FS:Trish>
 
 //////////////////////////////////////////////////////////////////////////////////////////
 F32 LLViewerMediaImpl::getVolume()
@@ -2417,6 +2444,7 @@ void LLViewerMediaImpl::setPageZoomFactor( double factor )
 //////////////////////////////////////////////////////////////////////////////////////////
 void LLViewerMediaImpl::mouseDown(S32 x, S32 y, MASK mask, S32 button)
 {
+    mFSUserInputTime = LLFrameTimer::getElapsedSeconds(); // <FS:Trish/> see fsIsUserNavigation
     scaleMouse(&x, &y);
     mLastMouseX = x;
     mLastMouseY = y;
@@ -2430,6 +2458,7 @@ void LLViewerMediaImpl::mouseDown(S32 x, S32 y, MASK mask, S32 button)
 //////////////////////////////////////////////////////////////////////////////////////////
 void LLViewerMediaImpl::mouseUp(S32 x, S32 y, MASK mask, S32 button)
 {
+    mFSUserInputTime = LLFrameTimer::getElapsedSeconds(); // <FS:Trish/>
     scaleMouse(&x, &y);
     mLastMouseX = x;
     mLastMouseY = y;
@@ -2525,6 +2554,7 @@ void LLViewerMediaImpl::mouseDoubleClick(const LLVector2& texture_coords, MASK m
 //////////////////////////////////////////////////////////////////////////////////////////
 void LLViewerMediaImpl::mouseDoubleClick(S32 x, S32 y, MASK mask, S32 button)
 {
+    mFSUserInputTime = LLFrameTimer::getElapsedSeconds(); // <FS:Trish/>
     scaleMouse(&x, &y);
     mLastMouseX = x;
     mLastMouseY = y;
@@ -2671,6 +2701,7 @@ const std::string& LLViewerMediaImpl::getName() const
 //////////////////////////////////////////////////////////////////////////////////////////
 void LLViewerMediaImpl::navigateBack()
 {
+    mFSUserNavigateTime = LLFrameTimer::getElapsedSeconds(); // <FS:Trish/> see fsIsUserNavigation
     if (mMediaSource)
     {
         mMediaSource->browse_back();
@@ -2680,6 +2711,7 @@ void LLViewerMediaImpl::navigateBack()
 //////////////////////////////////////////////////////////////////////////////////////////
 void LLViewerMediaImpl::navigateForward()
 {
+    mFSUserNavigateTime = LLFrameTimer::getElapsedSeconds(); // <FS:Trish/>
     if (mMediaSource)
     {
         mMediaSource->browse_forward();
@@ -2735,6 +2767,14 @@ void LLViewerMediaImpl::navigateTo(const std::string& url, const std::string& mi
 
     // and if this was a server request, the navigate on load will also need to be one.
     mNavigateServerRequest = server_request;
+
+    // <FS:Trish> Not a server request: the user navigated (address bar, reload, home, focusing media
+    // that has no page yet), see fsIsUserNavigation
+    if (!server_request)
+    {
+        mFSUserNavigateTime = LLFrameTimer::getElapsedSeconds();
+    }
+    // </FS:Trish>
 
     // An explicit navigate resets the "failed" flag.
     mMediaSourceFailed = false;
@@ -2961,6 +3001,7 @@ void LLViewerMediaImpl::navigateStop()
 bool LLViewerMediaImpl::handleKeyHere(KEY key, MASK mask)
 {
     bool result = false;
+    mFSUserInputTime = LLFrameTimer::getElapsedSeconds(); // <FS:Trish/>
 
     if (mMediaSource)
     {
@@ -3011,6 +3052,7 @@ bool LLViewerMediaImpl::handleKeyUpHere(KEY key, MASK mask)
 bool LLViewerMediaImpl::handleUnicodeCharHere(llwchar uni_char)
 {
     bool result = false;
+    mFSUserInputTime = LLFrameTimer::getElapsedSeconds(); // <FS:Trish/>
 
     if (mMediaSource)
     {
@@ -3131,6 +3173,8 @@ void LLViewerMediaImpl::update()
         destroyMediaSource();
         return;
     }
+
+    fsReloadCrashedPage(); // <FS:Trish/>
 
     if(!mMediaSource->textureValid())
     {
@@ -4248,6 +4292,49 @@ void LLViewerMediaImpl::setPriority(LLPluginClassMedia::EPriority priority)
     // NOTE: loading (or reloading) media sources whose priority has risen above PRIORITY_UNLOADED is done in update().
 }
 
+// <FS:Trish> When the renderer process of this media's page ends abnormally (Dullahan 1.52 and later
+// report it), the page is left blank. It is loaded again, its current URL as a server-directed
+// navigation (so it isn't broadcast), after a delay that doubles with each crash of the page within
+// FS_MEDIA_CRASH_RESET_TIME of the last reload: 5 s, 10 s, 20 s and so on up to 10 minutes, so a page
+// that keeps crashing isn't reloaded in a tight loop.
+constexpr F64 FS_MEDIA_CRASH_RELOAD_DELAY = 5.0;
+constexpr F64 FS_MEDIA_CRASH_RELOAD_DELAY_MAX = 600.0;
+constexpr F64 FS_MEDIA_CRASH_RESET_TIME = 600.0;
+
+void LLViewerMediaImpl::fsReloadCrashedPage()
+{
+    const F64 now = LLFrameTimer::getElapsedSeconds();
+    S32 status = 0;
+    S32 error_code = 0;
+    if (mMediaSource->fsTakeRenderProcessTerminated(status, error_code))
+    {
+        if (mFSCrashReloadTime >= 0.0 && now - mFSCrashReloadTime > FS_MEDIA_CRASH_RESET_TIME)
+        {
+            mFSCrashCount = 0;
+        }
+        const F64 delay = llmin(FS_MEDIA_CRASH_RELOAD_DELAY * (F64)(1u << llmin(mFSCrashCount, 10u)), FS_MEDIA_CRASH_RELOAD_DELAY_MAX);
+        ++mFSCrashCount;
+        if (mFSCrashReloadAt < 0.0)
+        {
+            mFSCrashReloadAt = now + delay;
+        }
+        LL_WARNS("Media") << "Renderer process of media id " << mTextureId << " ended (status " << status << ", error "
+            << error_code << "), reloading its page in " << delay << " seconds" << LL_ENDL;
+    }
+    if (mFSCrashReloadAt >= 0.0 && now >= mFSCrashReloadAt)
+    {
+        mFSCrashReloadAt = -1.0;
+        mFSCrashReloadTime = now;
+        const std::string url = getCurrentMediaURL();
+        if (!url.empty())
+        {
+            setNavState(MEDIANAVSTATE_SERVER_SENT);
+            mMediaSource->loadURI(url);
+        }
+    }
+}
+// </FS:Trish>
+
 // <FS:Trish> Stock keeps media out of view (PRIORITY_HIDDEN) loaded, its browser process and memory,
 // until the PluginInstancesTotal limit forces it out. In-world media that has been out of view and
 // inaudible (see fsIsInaudible) for FSMediaUnloadHiddenDelay seconds in a row is unloaded instead,
@@ -4258,6 +4345,7 @@ void LLViewerMediaImpl::setPriority(LLPluginClassMedia::EPriority priority)
 bool LLViewerMediaImpl::fsUnloadWhileHidden(LLPluginClassMedia::EPriority priority)
 {
     static LLCachedControl<F32> unload_delay(gSavedSettings, "FSMediaUnloadHiddenDelay", 90.f);
+    const F64 now = LLFrameTimer::getElapsedSeconds();
     if (unload_delay() <= 0.f || priority != LLPluginClassMedia::PRIORITY_HIDDEN || mUsedInUI || mIsParcelMedia || mHasFocus)
     {
         mFSHiddenSince = -1.0;
@@ -4302,6 +4390,29 @@ bool LLViewerMediaImpl::fsIsInaudible() const
 }
 // </FS:Trish>
 
+// <FS:Trish> Navigations of media on a prim that the server didn't direct are broadcast to everyone
+// seeing it (LLVOVolume::mediaNavigated). Stock broadcasts every one of them, so an ad board's own
+// rotations, script redirects and error pages were pushed to the prim's media URL by every viewer
+// with interact permission. Only a navigation the user started is broadcast: one shortly after the
+// user navigated this media from the viewer, or after the user clicked or typed into the page, which
+// with Dullahan 1.52 and later must also be one the page started from a user gesture.
+constexpr F64 FS_MEDIA_USER_NAVIGATION_TIME = 10.0;
+
+bool LLViewerMediaImpl::fsIsUserNavigation() const
+{
+    const F64 now = LLFrameTimer::getElapsedSeconds();
+    if (now - mFSUserNavigateTime < FS_MEDIA_USER_NAVIGATION_TIME)
+    {
+        return true;
+    }
+    if (now - mFSUserInputTime >= FS_MEDIA_USER_NAVIGATION_TIME)
+    {
+        return false;
+    }
+    return !mMediaSource || !mMediaSource->fsNavigationGestureKnown() || mMediaSource->fsNavigationUserGesture();
+}
+
+// The frame rate a browser renders at for this media's state. UI browsers and media the user
 // has focused get the stock 60, other in-world media FSMediaInWorldFrameRate at normal priority (parcel
 // media, and media at low priority while the viewer is in the background, which the stock priorities put
 // there: a video watched on another screen stays smooth), FSMediaLowPriorityFrameRate at low priority

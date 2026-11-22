@@ -230,11 +230,19 @@ public:
     void setVolume(F32 volume);
     void setMute(bool mute);
     void updateVolume();
+    F64 fsCameraDistance() const; // <FS:Trish/>
     F32 getVolume();
     void focus(bool focus);
     // <FS:Trish> Sends the browser frame rate and visibility for this media's state when they change
     void fsUpdateBrowserState();
     S32 fsBrowserFrameRate() const;
+    // </FS:Trish>
+    // <FS:Trish> Whether the navigation in progress was started by the user, so it may be broadcast to
+    // everyone seeing this media on a prim (see LLVOVolume::mediaNavigated)
+    bool fsIsUserNavigation() const;
+    // </FS:Trish>
+    // <FS:Trish> Reloads the page after its renderer process crashed
+    void fsReloadCrashedPage();
     // </FS:Trish>
     // <FS:Trish> Unloading of in-world media long out of view and inaudible
     bool fsUnloadWhileHidden(LLPluginClassMedia::EPriority priority);
@@ -502,10 +510,21 @@ private:
     bool mFSLastTexOnWorker = false;
     U32 mFSPendingTexName = 0;
     // </FS:Trish>
+    // <FS:Trish> When the user last clicked or typed into this media, and last navigated it from the
+    // viewer (address bar, back, forward, reload, home), see fsIsUserNavigation
+    F64 mFSUserInputTime = -1000.0;
+    F64 mFSUserNavigateTime = -1000.0;
+    // </FS:Trish>
     // <FS:Trish> Since when this media has been out of view and inaudible (-1: it isn't), and whether
     // that unloaded it (fsUnloadWhileHidden)
     F64 mFSHiddenSince = -1.0;
     bool mFSUnloadedHidden = false;
+    // </FS:Trish>
+    // <FS:Trish> Renderer crashes of this media's page (fsReloadCrashedPage): when the page is to be
+    // loaded again (-1: not), when it last was and how many crashes in a row back off the next reload
+    F64 mFSCrashReloadAt = -1.0;
+    F64 mFSCrashReloadTime = -1.0;
+    U32 mFSCrashCount = 0;
     // </FS:Trish>
     bool mFSAudioMuted = false; // <FS:Trish/> the browser's audio is muted (updateVolume)
     // <FS:Trish> Half size rendering at low priority (fsUpdateBrowserState): whether it is on, and since

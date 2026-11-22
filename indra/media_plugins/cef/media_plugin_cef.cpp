@@ -66,8 +66,11 @@ private:
     bool init();
 
     void onPageChangedCallback(const unsigned char* pixels, int x, int y, const int width, const int height);
+    void onPageChangedExCallback(const unsigned char* pixels, int x, int y, int width, int height, int buffer_width, int buffer_height); // <FS:Trish/>
     void requestFullPage(); // <FS:Trish/>
     void onCustomSchemeURLCallback(std::string url, bool user_gesture, bool is_redirect);
+    void onNavigationCallback(const std::string url, bool user_gesture, bool is_redirect); // <FS:Trish/>
+    void onRenderProcessTerminatedCallback(int status, int error_code); // <FS:Trish/>
     void onConsoleMessageCallback(std::string message, std::string source, int line);
     void onStatusMessageCallback(std::string value);
     void onTitleChangeCallback(std::string title);
@@ -79,6 +82,7 @@ private:
     void onAddressChangeCallback(std::string url);
     void onOpenPopupCallback(std::string url, std::string target);
     bool onHTTPAuthCallback(const std::string host, const std::string realm, std::string& username, std::string& password);
+    void onHTTPAuthRequestCallback(const std::string host, const std::string realm); // <FS:Trish/>
     void onCursorChangedCallback(dullahan::ECursorType type);
     const std::vector<std::string> onFileDialog(dullahan::EFileDialogType dialog_type, const std::string dialog_title, const std::string default_file, const std::string dialog_accept_filter, bool& use_default);
     void onFileDownloadProgressCallback(int percent, bool complete);
@@ -280,17 +284,49 @@ void MediaPluginCEF::onPageChangedCallback(const unsigned char* pixels, int x, i
 #endif // <FS:Trish/>
 }
 
+// <FS:Trish> Dullahan 1.52 and later also report the size of the buffer pixels points to, so a report
+// from a buffer of another size (painted before a resize took effect, which may even be a whole page of
+// the old size at 0, 0) is told apart for sure. It is skipped: the browser repaints the whole page once
+// it has the new size. A buffer of the shared memory's size always holds the whole page (its first
+// paint at a size is whole), so while the shared memory doesn't hold the page yet the whole buffer is
+// copied, whatever part changed.
+void MediaPluginCEF::onPageChangedExCallback(const unsigned char* pixels, int x, int y, int width, int height, int buffer_width, int buffer_height)
+{
     if (!mPixels || !pixels || mWidth <= 0 || mHeight <= 0)
     {
         return;
     }
+    if (buffer_width != mWidth || buffer_height != mHeight)
+    {
         mFullPagePending = true;
         return;
     }
+    if (mFullPagePending)
+    {
+        memcpy(mPixels, pixels, (size_t)mWidth * mHeight * mDepth);
+        mFullPagePending = false;
+        setDirty(0, 0, mWidth, mHeight);
+        return;
+    }
+    const int left = llclamp(x, 0, mWidth);
+    const int top = llclamp(y, 0, mHeight);
+    const int right = llclamp(x + width, left, mWidth);
+    const int bottom = llclamp(y + height, top, mHeight);
+    if (right <= left || bottom <= top)
+    {
+        return;
+    }
     const size_t stride = (size_t)mWidth * mDepth;
+    const size_t offset = (size_t)left * mDepth;
+    const size_t span = (size_t)(right - left) * mDepth;
+    for (int row = top; row < bottom; ++row)
     {
         memcpy(mPixels + row * stride + offset, pixels + row * stride + offset, span);
     }
+    setDirty(left, top, right, bottom);
+}
+// </FS:Trish>
+
 // <FS:Trish> See mPageScale
 void MediaPluginCEF::applyPageZoom()
 {
@@ -440,6 +476,28 @@ void MediaPluginCEF::onCustomSchemeURLCallback(std::string url, bool user_gestur
     sendMessage(message);
 }
 
+// <FS:Trish> A main frame navigation is starting (Dullahan 1.52 and later). The viewer uses
+// user_gesture to only broadcast navigations of media on a prim the user started to everyone.
+void MediaPluginCEF::onNavigationCallback(const std::string url, bool user_gesture, bool is_redirect)
+{
+    LLPluginMessage message(LLPLUGIN_MESSAGE_CLASS_MEDIA_BROWSER, "navigation");
+    message.setValue("uri", url);
+    message.setValueBoolean("user_gesture", user_gesture);
+    message.setValueBoolean("is_redirect", is_redirect);
+    sendMessage(message);
+}
+
+// The page's renderer process ended abnormally (crashed, killed, out of memory; Dullahan 1.52 and
+// later). The page is left blank, the viewer loads it again.
+void MediaPluginCEF::onRenderProcessTerminatedCallback(int status, int error_code)
+{
+    LLPluginMessage message(LLPLUGIN_MESSAGE_CLASS_MEDIA_BROWSER, "render_process_terminated");
+    message.setValueS32("status", status);
+    message.setValueS32("error_code", error_code);
+    sendMessage(message);
+}
+// </FS:Trish>
+
 ////////////////////////////////////////////////////////////////////////////////
 //
 bool MediaPluginCEF::onHTTPAuthCallback(const std::string host, const std::string realm, std::string& username, std::string& password)
@@ -462,6 +520,19 @@ bool MediaPluginCEF::onHTTPAuthCallback(const std::string host, const std::strin
 
     return mAuthOK;
 }
+
+// <FS:Trish> Dullahan 1.52 and later ask for HTTP credentials on the plugin's main thread and wait for
+// authResponse() without blocking anything. onHTTPAuthCallback above is called on CEF's IO thread and
+// sends a blocking request from it, which can abort the plugin when other messages cross it. The
+// viewer side is the same: it answers this auth_request with an auth_response.
+void MediaPluginCEF::onHTTPAuthRequestCallback(const std::string host, const std::string realm)
+{
+    LLPluginMessage message(LLPLUGIN_MESSAGE_CLASS_MEDIA, "auth_request");
+    message.setValue("url", host);
+    message.setValue("realm", realm);
+    sendMessage(message);
+}
+// </FS:Trish>
 
 ////////////////////////////////////////////////////////////////////////////////
 //
@@ -736,7 +807,13 @@ void MediaPluginCEF::receiveMessage(const char* message_string)
             if (message_name == "init")
             {
                 // event callbacks from Dullahan
+                // <FS:Trish> Dullahan 1.52 and later report the buffer size too, see onPageChangedExCallback
+#if DULLAHAN_VERSION_MINOR >= 52
+                mCEFLib->setOnPageChangedExCallback(std::bind(&MediaPluginCEF::onPageChangedExCallback, this, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4, std::placeholders::_5, std::placeholders::_6, std::placeholders::_7));
+#else
+                // </FS:Trish>
                 mCEFLib->setOnPageChangedCallback(std::bind(&MediaPluginCEF::onPageChangedCallback, this, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4, std::placeholders::_5));
+#endif // <FS:Trish/>
                 mCEFLib->setOnCustomSchemeURLCallback(std::bind(&MediaPluginCEF::onCustomSchemeURLCallback, this, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3));
                 mCEFLib->setOnConsoleMessageCallback(std::bind(&MediaPluginCEF::onConsoleMessageCallback, this, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3));
                 mCEFLib->setOnStatusMessageCallback(std::bind(&MediaPluginCEF::onStatusMessageCallback, this, std::placeholders::_1));
@@ -752,13 +829,25 @@ void MediaPluginCEF::receiveMessage(const char* message_string)
                 //mCEFLib->setOnLoadErrorCallback(std::bind(&MediaPluginCEF::onLoadError, this, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3));
                 mCEFLib->setOnAddressChangeCallback(std::bind(&MediaPluginCEF::onAddressChangeCallback, this, std::placeholders::_1));
                 mCEFLib->setOnOpenPopupCallback(std::bind(&MediaPluginCEF::onOpenPopupCallback, this, std::placeholders::_1, std::placeholders::_2));
+                // <FS:Trish> See onHTTPAuthRequestCallback
+#if DULLAHAN_VERSION_MINOR >= 52
+                mCEFLib->setOnHTTPAuthRequestCallback(std::bind(&MediaPluginCEF::onHTTPAuthRequestCallback, this, std::placeholders::_1, std::placeholders::_2));
+#else
+                // </FS:Trish>
                 mCEFLib->setOnHTTPAuthCallback(std::bind(&MediaPluginCEF::onHTTPAuthCallback, this, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4));
+#endif // <FS:Trish/>
                 mCEFLib->setOnFileDialogCallback(std::bind(&MediaPluginCEF::onFileDialog, this, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4, std::placeholders::_5));
                 mCEFLib->setOnFileDownloadProgressCallback(std::bind(&MediaPluginCEF::onFileDownloadProgressCallback, this, std::placeholders::_1, std::placeholders::_2));
                 mCEFLib->setOnCursorChangedCallback(std::bind(&MediaPluginCEF::onCursorChangedCallback, this, std::placeholders::_1));
                 mCEFLib->setOnRequestExitCallback(std::bind(&MediaPluginCEF::onRequestExitCallback, this));
                 mCEFLib->setOnJSDialogCallback(std::bind(&MediaPluginCEF::onJSDialogCallback, this, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3));
                 mCEFLib->setOnJSBeforeUnloadCallback(std::bind(&MediaPluginCEF::onJSBeforeUnloadCallback, this));
+                // <FS:Trish>
+#if DULLAHAN_VERSION_MINOR >= 52
+                mCEFLib->setOnNavigationCallback(std::bind(&MediaPluginCEF::onNavigationCallback, this, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3));
+                mCEFLib->setOnRenderProcessTerminatedCallback(std::bind(&MediaPluginCEF::onRenderProcessTerminatedCallback, this, std::placeholders::_1, std::placeholders::_2));
+#endif
+                // </FS:Trish>
 
                 dullahan::dullahan_settings settings;
 #if LL_WINDOWS
@@ -831,6 +920,7 @@ void MediaPluginCEF::receiveMessage(const char* message_string)
                 // <FS:Trish> The viewer asks for a lower rate for in-world media
                 //settings.frame_rate = 60;
                 settings.frame_rate = mFrameRate;
+#if DULLAHAN_VERSION_MINOR >= 52
                 // </FS:Trish>
                 settings.force_wave_audio = true;
                 settings.initial_height = 1024;
@@ -863,6 +953,7 @@ void MediaPluginCEF::receiveMessage(const char* message_string)
                     mCEFLib->setHidden(true);
                 }
 #endif
+#if DULLAHAN_VERSION_MINOR >= 52
                 if (result && mAudioMuted)
                 {
                     mCEFLib->setAudioMuted(true);
@@ -1124,6 +1215,11 @@ void MediaPluginCEF::receiveMessage(const char* message_string)
             if (message_name == "auth_response")
             {
                 authResponse(message_in);
+                // <FS:Trish> See onHTTPAuthRequestCallback
+#if DULLAHAN_VERSION_MINOR >= 52
+                mCEFLib->authResponse(mAuthOK, mAuthOK ? mAuthUsername : std::string(), mAuthOK ? mAuthPassword : std::string());
+#endif
+                // </FS:Trish>
             }
             if (message_name == "edit_undo")
             {
@@ -1238,6 +1334,7 @@ void MediaPluginCEF::receiveMessage(const char* message_string)
                 if (muted != mAudioMuted)
                 {
                     mAudioMuted = muted;
+#if DULLAHAN_VERSION_MINOR >= 52
                     if (mBrowserStarted)
                     {
                         mCEFLib->setAudioMuted(mAudioMuted);

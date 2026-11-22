@@ -530,6 +530,27 @@ public:
     void setFlipY( bool );
     // </FS:ND>
 
+    // <FS:Trish> Main frame navigations the browser plugin reports (Dullahan 1.52 and later): whether the
+    // last one that was not a redirect was started by a user gesture (a click or a key in the page).
+    // Unknown (fsNavigationGestureKnown false) with older plugins and before the first report.
+public:
+    bool fsNavigationGestureKnown() const { return mFSNavigationGestureKnown; }
+    bool fsNavigationUserGesture() const { return mFSNavigationUserGesture; }
+private:
+    bool mFSNavigationGestureKnown = false;
+    bool mFSNavigationUserGesture = false;
+    // </FS:Trish>
+
+    // <FS:Trish> Whether the browser plugin reported that its page's renderer process ended
+    // abnormally since the last call (Dullahan 1.52 and later), and with which CEF termination status
+public:
+    bool fsTakeRenderProcessTerminated(S32& status, S32& error_code);
+private:
+    bool mFSRenderProcessTerminated = false;
+    S32 mFSRenderProcessStatus = 0;
+    S32 mFSRenderProcessErrorCode = 0;
+    // </FS:Trish>
+
     // <FS:Trish> Half size rendering (fsSetHalfSize): asked for, supported by the plugin, and whether the
     // requested size is halved now
     bool mFSHalfSize = false;
