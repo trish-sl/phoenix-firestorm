@@ -282,8 +282,13 @@ static void add_common_permutations(LLGLSLShader* shader)
 bool fs_make_rigged_variant(LLGLSLShader& shader, LLGLSLShader& riggedShader)
 {
     return make_rigged_variant(shader, riggedShader);
+}
+
 void fs_add_common_permutations(LLGLSLShader* shader)
+{
     add_common_permutations(shader);
+}
+// </FS:Trish>
 
 static bool make_gltf_variant(LLGLSLShader& shader, LLGLSLShader& variant, bool alpha_blend, bool rigged, bool unlit, bool multi_uv, bool use_sun_shadow)
 {
@@ -1869,8 +1874,9 @@ bool LLViewerShaderMgr::loadShadersDeferred()
 
         add_common_permutations(&gDeferredLightProgram);
         fs_add_skin_lighting(gDeferredLightProgram, false); // <FS:Trish/>
+        fs_add_local_light_shadows(gDeferredLightProgram); // <FS:Trish/>
 
-        success = gDeferredLightProgram.createShader();
+        //success = gDeferredLightProgram.createShader();
         success = fs_create_light_program(*this, gDeferredLightProgram); // <FS:Trish/>
         llassert(success);
     }
@@ -1896,8 +1902,9 @@ bool LLViewerShaderMgr::loadShadersDeferred()
 
             add_common_permutations(&gDeferredMultiLightProgram[i]);
             fs_add_skin_lighting(gDeferredMultiLightProgram[i], false); // <FS:Trish/>
+            fs_add_local_light_shadows(gDeferredMultiLightProgram[i]); // <FS:Trish/>
 
-            success = gDeferredMultiLightProgram[i].createShader();
+            //success = gDeferredMultiLightProgram[i].createShader();
             success = fs_create_light_program(*this, gDeferredMultiLightProgram[i]); // <FS:Trish/>
             llassert(success);
         }

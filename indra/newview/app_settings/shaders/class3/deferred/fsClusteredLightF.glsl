@@ -41,9 +41,13 @@ uniform int classic_mode;
 
 in vec4 vary_fragcoord;
 
+float getDepth(vec2 pos_screen);
+bool isFarDepth(float d);
+vec4 getPositionWithDepth(vec2 pos_screen, float depth);
 vec2 getScreenCoord(vec4 clip);
 GBufferInfo getGBuffer(vec2 screenpos);
 // Weather: the rain's wetness and puddles and the lying snow or sand, from the weather pass's layer
+
 
 vec3 heatColor(float t)
 {
@@ -56,10 +60,22 @@ void main()
     vec2 tc          = getScreenCoord(vary_fragcoord);
     // The sky has no surface to light. It fell in the last depth slice, so it walked that
     // slice's lights only to find every one out of range (or a far plane at infinity). The
+    // debug heat map still covers it.
+    // Nothing added instead of discard (the pass blends additively, without depth): a discard
+    // ahead of the light loop's texture lookups can hang AMD GPUs.
+    float depth      = getDepth(tc);
+    vec3 pos         = getPositionWithDepth(tc, depth).xyz;
+    if (isFarDepth(depth) && fs_cl_debug == 0)
+    {
+        frag_color = vec4(0.0);
+        return;
+    }
 
 
     if (count <= 0)
     {
+        frag_color = vec4(0.0);
+        return;
     }
 
     // Debug view: blue for one light in the cluster, through green to red at 32 or more

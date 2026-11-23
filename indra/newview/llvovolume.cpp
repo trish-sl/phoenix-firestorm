@@ -1809,6 +1809,10 @@ bool LLVOVolume::calcLOD()
         {
             return false;
         }
+        // <FS:Trish> FSRenderLocalLightShadows: within the reach of a light with a shadow map, at least the
+        // detail seen from the light, so that the map doesn't change with the camera's distance
+        distance = gFSPointLightShadows.lodDistance(mDrawable->getPositionAgent(), radius, distance);
+        // </FS:Trish>
     }
 
     //hold onto unmodified distance for debugging

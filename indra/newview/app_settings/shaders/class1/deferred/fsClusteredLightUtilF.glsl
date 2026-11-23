@@ -68,14 +68,30 @@ vec3 fsSkinLocalTranslucency(vec3 albedo, vec3 n, vec3 l, float thickness_mm, fl
 vec3 fsSkinAlbedo(GBufferInfo gb);
 #endif
 
+#ifdef FS_POINT_SHADOW_MAP
+// Shadow maps of the local point lights (FSRenderLocalLightShadows, fsPointShadowMapF.glsl).
+// fsclusteredlights.cpp moves the lights that have one to the front of the light buffer: light
+// idx < fs_lls_count samples slot fs_lls_index[idx].
+uniform int fs_lls_count;
+uniform int fs_lls_index[FS_LLS_MAX];
+
 // The surface's position and normal along the agent axes, taken once per pixel (fsPointShadowMapF.glsl)
 vec3 fsPointShadowPosAgent(vec3 pos);
 vec3 fsPointShadowDirAgent(vec3 v);
 vec3 fsPointShadowMapAgent(int slot, vec3 pos_agent, vec3 n_agent, vec3 shading_light);
+
 // The shadow on a lit pixel from light idx: its shadow map where it has one. pos_agent, n_agent:
 // the pixel's position and normal along the agent axes
 vec3 fsLocalShadow(int idx, vec3 pos_agent, vec3 n_agent, vec3 shading_light)
+{
+    if (idx < min(fs_lls_count, FS_LLS_MAX)) // never past the end of fs_lls_index
+    {
         return fsPointShadowMapAgent(fs_lls_index[idx], pos_agent, n_agent, shading_light);
+    }
+    return vec3(1.0);
+}
+#endif
+
 // The cluster of a pixel, as fsclusteredlights.cpp bins them
 {
     ivec2 tile = clamp(ivec2(tc * fs_cl_scale.xy), ivec2(0), fs_cl_dims.xy - ivec2(1));
@@ -99,6 +115,7 @@ vec3 fsLocalShadow(int idx, vec3 pos_agent, vec3 n_agent, vec3 shading_light)
 #endif
 
     vec3 n = gb.normal;
+#ifdef FS_POINT_SHADOW_MAP
     // Along the agent axes once, not once per shadowed light
     vec3 fs_pos_agent = fsPointShadowPosAgent(pos);
     vec3 fs_n_agent = fsPointShadowDirAgent(n);
@@ -163,7 +180,9 @@ vec3 fsLocalShadow(int idx, vec3 pos_agent, vec3 n_agent, vec3 shading_light)
 #endif
                 intensity *= fsMicroShadow(nl, orm.r);
                 intensity *= fsGeoHorizon(gb.geoNormal, lv); // the bumps of a surface facing away from the light stay dark
+#ifdef FS_POINT_SHADOW_MAP
                 intensity *= fsLocalShadow(idx, fs_pos_agent, fs_n_agent, light.xyz);
+#endif
                 final_color += intensity * clampRadiance(nl * (diff + specPunc));
             }
 #ifdef FS_SKIN_TRANS_LOCAL
@@ -225,8 +244,11 @@ vec3 fsLocalShadow(int idx, vec3 pos_agent, vec3 n_agent, vec3 shading_light)
 #endif
 
                     // Bounded per light, as the stock passes do
+#ifdef FS_POINT_SHADOW_MAP
                     final_color += clampRadiance(col) * fsLocalShadow(idx, fs_pos_agent, fs_n_agent, light.xyz);
+#else
                     final_color += clampRadiance(col);
+#endif
                 }
 #ifdef FS_SKIN_TRANS_LOCAL
                 else if (fs_thick > 0.0) // skin: light through it from behind

@@ -115,7 +115,9 @@ bool LLRenderTarget::allocate(U32 resx, U32 resy, U32 color_fmt, bool depth, LLT
 
     // <FS:Trish> FSRenderReverseZ: and a depth buffer of the format the depth convention now wants
     //if(mResX == resx && mResY == resy && mUsage == usage && depth == mUseDepth && mGenerateMipMaps == generateMipMaps)
+    // and again when the render thread found the last allocation failed (FSRenderThread)
     if(mResX == resx && mResY == resy && mUsage == usage && depth == mUseDepth && mGenerateMipMaps == generateMipMaps &&
+       (!depth || !mDepth || mFSDepthFormat == (U32)FSReverseZ::depthFormat()) && !fsAllocFailed())
     // </FS:Trish>
     {
         return true;
@@ -256,6 +258,7 @@ bool LLRenderTarget::addColorAttachment(U32 color_fmt)
         LLImageGL::setManualImage(LLTexUnit::getInternalType(mUsage), 0, color_fmt, mResX, mResY, GL_RGBA, GL_UNSIGNED_BYTE, NULL, false);
         // <FS:Trish> FSRenderThread
         //if (glGetError() != GL_NO_ERROR)
+        if (fs_alloc_failed(false, fsAllocFlag()))
         // </FS:Trish>
         {
             LL_WARNS() << "Could not allocate color buffer for render target." << LL_ENDL;
@@ -338,6 +341,7 @@ bool LLRenderTarget::allocateDepth()
 
     // <FS:Trish> FSRenderThread
     //if (glGetError() != GL_NO_ERROR)
+    if (fs_alloc_failed(true, fsAllocFlag()))
     // </FS:Trish>
     {
         LL_WARNS() << "Unable to allocate depth buffer for render target." << LL_ENDL;
@@ -448,6 +452,7 @@ void LLRenderTarget::release()
 
     mTex.clear();
     mInternalFormat.clear();
+    mFSAllocFailed.reset(); // <FS:Trish/> the next allocation gets a flag of its own
 
     mResX = mResY = 0;
 }
@@ -589,7 +594,10 @@ void LLRenderTarget::flush()
 
 bool LLRenderTarget::isComplete() const
 {
-    return !mTex.empty() || mDepth;
+    // <FS:Trish> Not when the render thread found its allocation failed (FSRenderThread)
+    //return !mTex.empty() || mDepth;
+    return (!mTex.empty() || mDepth) && !fsAllocFailed();
+    // </FS:Trish>
 }
 
 void LLRenderTarget::getViewport(S32* viewport)
@@ -638,4 +646,5 @@ void LLRenderTarget::swapFBORefs(LLRenderTarget& other)
 
     std::swap(mFBO, other.mFBO);
     std::swap(mTex, other.mTex);
+    std::swap(mFSAllocFailed, other.mFSAllocFailed); // <FS:Trish/> with the textures it marks
 }

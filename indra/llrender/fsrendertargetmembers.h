@@ -70,6 +70,13 @@ public:
 
 protected:
     U32 mFSDepthFormat = 0; // FSRenderReverseZ: mDepth's internal format (float or 24 bit)
+    // FSRenderThread: set on the render thread when the check of this allocation, made
+    // there after the fact, finds it failed; isComplete() is then false and allocate() makes it
+    // again. Shared with the queued check, so the check may run after the target is gone. Replaced
+    // with each allocation (release() drops it), so a late check can't mark a newer one.
+    std::shared_ptr<std::atomic<bool>> mFSAllocFailed;
+    const std::shared_ptr<std::atomic<bool>>& fsAllocFlag();
+    bool fsAllocFailed() const { return mFSAllocFailed && mFSAllocFailed->load(std::memory_order_acquire); }
     // FSRenderReverseZ, GCP (fsrendertarget.cpp): the depth texture's format and Hi-Z mip chain, for resize(),
     // allocateDepth() and release()
     void fsResizeDepth(U32 internal_type, S32 pix_diff);

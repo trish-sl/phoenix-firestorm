@@ -103,10 +103,15 @@ vec3 fsSkinLocalTranslucency(vec3 albedo, vec3 n, vec3 l, float thickness_mm, fl
 vec3 fsSkinAlbedo(GBufferInfo gb);
 #endif
 // </FS:Trish>
+// <FS:Trish> Shadow maps of the local point lights (FSRenderLocalLightShadows, fsPointShadowMapF.glsl)
+#ifdef FS_POINT_SHADOW_MAP
+uniform int fs_lls_slots[LIGHT_COUNT];  // per light: its shadow map slot, -1 for none
 // The surface's position and normal along the agent axes, taken once per pixel
 vec3 fsPointShadowPosAgent(vec3 pos);
 vec3 fsPointShadowDirAgent(vec3 v);
 vec3 fsPointShadowMapAgent(int slot, vec3 pos_agent, vec3 n_agent, vec3 shading_light);
+#endif
+// </FS:Trish>
 
 void main()
 {
@@ -115,7 +120,12 @@ void main()
     vec3 pos         = getPosition(tc).xyz;
     if (pos.z < far_z)
     {
-        discard;
+        // <FS:Trish> Nothing added instead of discard (the pass blends additively, without depth):
+        // a discard ahead of the light loop's shadow map lookups can hang AMD GPUs
+        //discard;
+        frag_color = vec4(0.0);
+        return;
+        // </FS:Trish>
     }
 
     GBufferInfo gb = getGBuffer(tc);
@@ -134,6 +144,7 @@ void main()
 
     vec3 n = gb.normal;
     // <FS:Trish> Along the agent axes once, not once per shadowed light
+#ifdef FS_POINT_SHADOW_MAP
     vec3 fs_pos_agent = fsPointShadowPosAgent(pos);
     vec3 fs_n_agent = fsPointShadowDirAgent(n);
 #endif
@@ -203,7 +214,14 @@ void main()
                 // </FS:Trish>
                 intensity *= fsMicroShadow(nl, orm.r);
                 intensity *= fsGeoHorizon(gb.geoNormal, lv); // <FS:Trish/> the bumps of a surface facing away from the light stay dark
+                // <FS:Trish> Shadowed by the light's own shadow map, where it has one
+#ifdef FS_POINT_SHADOW_MAP
+                if (fs_lls_slots[light_idx] >= 0)
+                {
                     intensity *= fsPointShadowMapAgent(fs_lls_slots[light_idx], fs_pos_agent, fs_n_agent, light[light_idx].xyz);
+                }
+#endif
+                // </FS:Trish>
                 final_color += intensity * clampRadiance(nl * (diff + specPunc));
             }
             // <FS:Trish> Skin: light through it from behind (FSRenderSkinTranslucencyLocal)
@@ -280,7 +298,14 @@ void main()
                     // angles that product runs past what a half-float target can hold, and an
                     // inf here spreads to the whole frame through bloom. Colour-preserving, so
                     // a highlight that hits the ceiling dims rather than changing hue.
+                    // <FS:Trish> Shadowed by the light's own shadow map, where it has one
+#ifdef FS_POINT_SHADOW_MAP
+                    if (fs_lls_slots[i] >= 0)
+                    {
                         col *= fsPointShadowMapAgent(fs_lls_slots[i], fs_pos_agent, fs_n_agent, light[i].xyz);
+                    }
+#endif
+                    // </FS:Trish>
                     final_color += clampRadiance(col);
                 }
                 // <FS:Trish> Skin: light through it from behind (FSRenderSkinTranslucencyLocal)
@@ -308,5 +333,11 @@ void main()
     vec4 dummy2 = light_col[0];
     vec4 dummy3 = light[LIGHT_COUNT - 1];
     vec4 dummy4 = light_col[LIGHT_COUNT - 1];
+    // <FS:Trish> AMD: the point shadow slot array referenced by static index too, like the arrays above
+#ifdef FS_POINT_SHADOW_MAP
+    int dummy5 = fs_lls_slots[0];
+    int dummy6 = fs_lls_slots[LIGHT_COUNT - 1];
+#endif
+    // </FS:Trish>
 #endif
 }

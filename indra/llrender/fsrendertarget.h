@@ -36,6 +36,8 @@
 #include <atomic>
 #include <memory>
 
+// True when the allocation just made failed (while recording, false until a failure has been seen
+// once; a failure found later sets flag)
 bool fs_alloc_failed(bool depth, const std::shared_ptr<std::atomic<bool>>& flag);
 
 #endif // FS_RENDERTARGET_H

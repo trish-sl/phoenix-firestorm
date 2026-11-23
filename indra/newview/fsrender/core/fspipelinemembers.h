@@ -455,6 +455,7 @@ public:
         bool                mStaticOnly = false;            // only static casters (fsSpotShadowRecord)
         bool                mDirty = false;                 // static geometry in its frustum changed since
         bool                mStaticDirty = false;           // ...not counting moving objects (FSPerfSpotShadowSplit)
+        bool                mAnimated = false;              // kept with animated textures in it: to be refreshed often
         F32                 mRenderTime = 0.f;
         glm::mat4           mClip;                          // proj * view it was rendered with
         glm::vec3           mClipMin = glm::vec3(0.f);      // agent space box around that frustum
@@ -493,7 +494,14 @@ public:
     bool                    fsSpotShadowStill(U32 slot, LLCamera& shadow_cam);
     void                    fsSpotShadowRecord(U32 slot, LLCullResult& result, const glm::mat4& clip);
     bool                    fsSpotMasksUnchanged(const SpotShadowState& state) const;
+    // Shared with the local light shadow maps (fspointlightshadows.cpp), whose cube faces keep a
+    // SpotShadowState each
+    // keep_animated: casters with an animated texture don't stop the map from being kept (mAnimated says it has some)
+    void                    fsShadowStateRecord(SpotShadowState& state, LLCullResult& result, const glm::mat4& clip, bool cacheable, bool keep_animated = false);
+    bool                    fsShadowStateNoteChanges(SpotShadowState& state);  // true when now dirty
     const std::vector<FSDynamicShadowBounds>& fsShadowDynamicBounds();           // collected once a frame
+    static bool             fsBoxInClip(const glm::mat4& clip, const LLVector4a& lo, const LLVector4a& hi);
+    bool                    mFSPointShadowCacheInUse = false;                   // the local light shadow maps take the change notes
     // FSPerfSpotShadowSplit (pipeline.cpp): a projector with avatars or moving objects in view keeps its
     // static casters' depth and only culls and draws the dynamic ones over a copy of it each frame
     enum EFSShadowPartitions { FS_SHADOW_PARTS_ALL = 0, FS_SHADOW_PARTS_STATIC, FS_SHADOW_PARTS_DYNAMIC };

@@ -91,6 +91,9 @@ namespace
     LLStaticHashedString s_scatter_look("fs_scatter_look");
     LLStaticHashedString s_scatter_noise_origin("fs_scatter_noise_origin");
     LLStaticHashedString s_scatter_noise_basis("fs_scatter_noise_basis");
+    LLStaticHashedString s_lls_count("fs_lls_count");
+    LLStaticHashedString s_lls_index("fs_lls_index");
+
     // The point light glow: at most this many lights (drawScatter's clamp of
     // FSRenderPointLightScatterMaxLights), and the share of the last wanted light's score below
     // which the lights past it fade out
@@ -108,6 +111,72 @@ namespace
     constexpr F32 GLOW_ISOTROPIC = 0.3f;
     constexpr F64 GLOW_NOISE_CELL = 2.0;
     constexpr F64 GLOW_NOISE_PERIOD = 256.0;
+}
+
+// static
+// How much a light weighs on screen: brightness times the share of the view its sphere takes (its
+// size over its distance from the camera, squared, capped where the camera is inside it).
+// d2: squared distance from the camera to its centre.
+F32 FSClusteredLights::screenWeight(F32 d2, F32 size, const LLColor3& linear_color)
+{
+    const F32 size2 = size * size;
+    const F32 lum = 0.2126f * linear_color.mV[VX] + 0.7152f * linear_color.mV[VY] + 0.0722f * linear_color.mV[VZ];
+    return lum * size2 / llmax(d2, size2, 0.01f);
+}
+
+// Moves the lights with a shadow map (FSRenderLocalLightShadows, add()'s shadow_slot) to the front
+// of the list, keeping their order, and notes each one's slot in mMappedSlots. Only called before
+// binning, so the lists and the glow follow the new order. Returns how many lead the list.
+U32 FSClusteredLights::moveMappedLights()
+{
+    static_assert(FSPointLightShadows::MAX_LIGHTS <= sizeof(mMappedSlots) / sizeof(mMappedSlots[0]), "mMappedSlots too small");
+    const U32 count = (U32)(mLights.size() / 2);
+    if (mSlots.size() != count)
+    {
+        return 0;
+    }
+    U32 mapped = 0;
+    for (U32 i = 0; i < count && mapped < FSPointLightShadows::MAX_LIGHTS; ++i)
+    {
+        if (mSlots[i] >= 0)
+        {
+            mMappedSlots[mapped++] = mSlots[i];
+        }
+    }
+    if (mapped == 0)
+    {
+        return 0;
+    }
+
+    static std::vector<LLVector4> sorted;  // kept between frames (main thread): swapped with mLights below
+    sorted.clear();
+    sorted.reserve(mLights.size());
+    U32 front = 0;
+    for (U32 i = 0; i < count; ++i)
+    {
+        if (mSlots[i] >= 0 && front < mapped)
+        {
+            ++front;
+            sorted.push_back(mLights[i * 2]);
+            sorted.push_back(mLights[i * 2 + 1]);
+        }
+    }
+    front = 0;
+    for (U32 i = 0; i < count; ++i)
+    {
+        if (mSlots[i] >= 0 && front < mapped)
+        {
+            ++front;
+            continue;
+        }
+        sorted.push_back(mLights[i * 2]);
+        sorted.push_back(mLights[i * 2 + 1]);
+    }
+    mLights.swap(sorted);
+    mSlots.clear(); // out of step with the list now
+    return mapped;
+}
+
 // The point light glow's lights, chosen once for the whole screen: the max_lights whose glow weighs
 // most on screen, scored as screenWeight scores. Chosen per screen tile instead, a light kept in
 // one tile could be dropped in the next, cutting its halo along the tile edges; chosen once, a
@@ -123,6 +192,8 @@ namespace
 // snapshot, which must all choose the same lights. Fills mGlowWeights; returns how many lights
 // were chosen.
 U32 FSClusteredLights::chooseGlowLights(U32 max_lights)
+{
+    const U32 count = (U32)(mLights.size() / 2);
     mGlowWeights.assign(count, 0);
     max_lights = llclamp(max_lights, 1u, GLOW_MAX_LIGHTS);
 
@@ -147,7 +218,13 @@ U32 FSClusteredLights::chooseGlowLights(U32 max_lights)
         }
     }
 
+    static std::vector<std::pair<F32, U32>> score; // kept between frames (main thread)
+    score.clear();
     score.reserve(count);
+    for (U32 i = 0; i < count; ++i)
+    {
+        const LLVector4& c = mLights[i * 2];
+        const LLVector4& col = mLights[i * 2 + 1];
         const F32 size = c.mV[VW];
         if (size <= 0.f || -c.mV[VZ] + size <= 0.f)
         {
@@ -163,6 +240,7 @@ U32 FSClusteredLights::chooseGlowLights(U32 max_lights)
         {
             continue; // wholly beside, above or below the view
         }
+        const F32 lum = 0.2126f * col.mV[VX] + 0.7152f * col.mV[VY] + 0.0722f * col.mV[VZ];
         if (!(lum > 0.f))
         {
             continue;
@@ -211,6 +289,7 @@ bool FSClusteredLights::begin(const glm::mat4& modelview, const glm::mat4& proje
 {
 
     mLights.clear();
+    mSlots.clear();
     mFarDepth = SLICE_NEAR;
     mActive = false;
     mShade = false;
@@ -253,6 +332,7 @@ bool FSClusteredLights::begin(const glm::mat4& modelview, const glm::mat4& proje
     // Lights handed over for shading must be drawn, so everything that could stop flush() from
     // drawing them is checked here, before the loop: room in the buffer texture for the grid's
     // header (clusters and tile lists) and a useful number of list entries, and two texture
+    // units past the program's own samplers (three with the local light shadow maps)
     bool shade = enabled && gFSClusteredLightProgram.isComplete();
     const U64 header = (U64)((mWidth + TILE_PIXELS - 1) / TILE_PIXELS) * ((mHeight + TILE_PIXELS - 1) / TILE_PIXELS) * (DEPTH_SLICES + 1) * 2;
     if ((U64)mMaxTexels < header + 65536)
@@ -260,6 +340,8 @@ bool FSClusteredLights::begin(const glm::mat4& modelview, const glm::mat4& proje
         shade = false;
     }
     const S32 units = llmin(gGLManager.mNumTextureImageUnits, (S32)LL_NUM_TEXTURE_LAYERS);
+    const S32 extra_units = FSPointLightShadows::programSamples(gFSClusteredLightProgram) ? 3 : 2;
+    if (shade && gFSClusteredLightProgram.mActiveTextureChannels + extra_units > units)
     {
         if (!mWarned)
         {
@@ -282,6 +364,7 @@ bool FSClusteredLights::begin(const glm::mat4& modelview, const glm::mat4& proje
     return true;
 }
 
+bool FSClusteredLights::add(const F32* center_agent, F32 size, const LLColor3& linear_color, F32 falloff, S32 shadow_slot)
 {
     if (!mActive || mLights.size() >= (size_t)MAX_LIGHTS * 2)
     {
@@ -291,6 +374,13 @@ bool FSClusteredLights::begin(const glm::mat4& modelview, const glm::mat4& proje
     const glm::vec3 c = mul_mat4_vec3(mModelview, glm::vec3(center_agent[0], center_agent[1], center_agent[2]));
     mLights.emplace_back(c.x, c.y, c.z, size);
     mLights.emplace_back(linear_color.mV[0], linear_color.mV[1], linear_color.mV[2], falloff);
+    // the slot list is only kept once some light has a map (moveMappedLights): the lights before
+    // that one had none
+    if (shadow_slot >= 0 || !mSlots.empty())
+    {
+        mSlots.resize(mLights.size() / 2 - 1, -1);
+        mSlots.push_back((S8)llclamp(shadow_slot, -1, 127));
+    }
     mFarDepth = llmax(mFarDepth, -c.z + size);
     return mShade;
 }
@@ -575,6 +665,10 @@ void FSClusteredLights::unbindBuffers()
     {
     }
 
+    // Lights with a shadow map (FSRenderLocalLightShadows) lead the list: the main view only,
+    // never a probe face
+    const bool shadow_maps = !mProbe && FSPointLightShadows::programSamples(gFSClusteredLightProgram);
+
     // The glow's tile lists are binned with the clusters, while the lights are at hand (not for
     // a probe face, which has no glow)
     mTileLists = !mProbe && scatterWanted();
@@ -605,7 +699,23 @@ void FSClusteredLights::flush(LLVertexBuffer* screen_tri)
     LLSettingsSky::ptr_t psky = LLEnvironment::instance().getCurrentSky();
     shader.uniform1i(LLShaderMgr::CLASSIC_MODE, (psky && psky->canAutoAdjust()) ? 1 : 0);
     shader.uniform1i(s_debug, debug ? 1 : 0);
+    // The shadow maps take the unit after the two buffer textures (begin() checked it is there)
+    const bool maps_bound = gFSPointLightShadows.bind(shader, mUnits[1] + 1);
+    if (maps_bound)
+    {
+        GLint index[FSPointLightShadows::MAX_LIGHTS] = {};
+        for (U32 i = 0; i < mapped; ++i)
+        {
+            index[i] = mMappedSlots[i];
+        }
+        shader.uniform1i(s_lls_count, (GLint)mapped);
+        shader.uniform1iv(s_lls_index, FSPointLightShadows::MAX_LIGHTS, index);
+    }
     fsDrawScreenTriangle(screen_tri);
+    if (maps_bound)
+    {
+        gFSPointLightShadows.unbind();
+    }
     unbindBuffers();
     gPipeline.unbindDeferredShader(shader);
 }
@@ -802,6 +912,8 @@ void FSClusteredLights::release()
     }
     mLights.clear();
     mLights.shrink_to_fit();
+    mSlots.clear();
+    mSlots.shrink_to_fit();
     mSpans.clear();
     mSpans.shrink_to_fit();
     mCounts.clear();

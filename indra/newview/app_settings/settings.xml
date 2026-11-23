@@ -27716,6 +27716,50 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>0</integer>
     </map>
+    <key>FSRenderLocalLightShadows</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. Real shadows from this many local point lights, 0 (off) to 8: the ones that matter most on screen (bright, large and near the camera's focus), not worn ones. Each gets a shadow map of six faces drawn from the light, so walls, furniture and avatars block it wherever they are, on screen or not, with smooth edges. A face is only drawn again when something in it changes, so a still scene costs no drawing; moving avatars and objects near the light do. Needs shadows (RenderShadowDetail 1 or more). Turning it on or off rebuilds shaders.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>S32</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSRenderLocalLightShadowDebug</key>
+    <map>
+      <key>Comment</key>
+      <string>Debug aid for FSRenderLocalLightShadows. 1: lights with a shadow map are tinted by its slot (red, green, blue, yellow, magenta, cyan, orange, white), and the FSLocalLightShadows log lists the ranking and slot changes. 2: as 1, plus the shadow map atlas in the lower left (a row per slot, faces +X..-Z across). 3: as 2, every face redrawn every frame (costly). 4: as 2, maps never redrawn (frozen). 5: as 2, each mapped light paints half metre bands from its map's centre, which must stay fixed to floors and walls. 6: as 2, green where the light pass lights from the map's centre, red where it doesn't.</string>
+      <key>Persist</key>
+      <integer>0</integer>
+      <key>Type</key>
+      <string>S32</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSRenderLocalLightShadowResolution</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. Texels across each of the six faces of a local light shadow map, 128-2048. 512 keeps edges about 2 cm wide at 5 m from the light; memory is 6 x this squared x 4 bytes per light, twice that once static casters are kept (12 MB per light at 512, 48 MB at 1024, 192 MB at 2048). Each face also costs this squared to redraw, so 2048 is for photos or few lights.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>S32</string>
+      <key>Value</key>
+      <integer>512</integer>
+    </map>
+    <key>FSRenderLocalLightShadowDistance</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. Local lights whose reach starts farther than this from the camera (meters) get no shadow map; the shadows fade out over the last fifth of it.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>32.0</real>
+    </map>
     <key>FSRenderProjectorShadowAvatarDistance</key>
     <map>
       <key>Comment</key>
@@ -27748,6 +27792,39 @@ Change of this parameter will affect the layout of buttons in notification toast
       <string>F32</string>
       <key>Value</key>
       <real>6.0</real>
+    </map>
+    <key>FSRenderLocalLightShadowStrength</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. How dark the local light shadow maps make their shadows, 0-1: 1 takes all of that light away.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>1.0</real>
+    </map>
+    <key>FSRenderLocalLightShadowFacesPerFrame</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. At most this many local light shadow map faces (six per light) are drawn per frame, 1-36: new lights first, then the faces whose casters changed longest ago. Lower spreads the cost of many moving avatars over more frames; their shadows then lag a little.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>S32</string>
+      <key>Value</key>
+      <integer>6</integer>
+    </map>
+    <key>FSRenderLocalLightShadowNearClip</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. What lies within this distance of a light (meters, 0.02-1, along each face's axis) casts no local light shadow, so a lamp shade or fitting closed around the light doesn't put everything in shadow. The light's own prim never casts.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>0.1</real>
     </map>
     <key>FSRenderVerticalCullDistance</key>
     <map>

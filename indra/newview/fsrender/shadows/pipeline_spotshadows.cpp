@@ -737,8 +737,10 @@ namespace
 // Right after a shadow map's renderShadow (a projector slot, a local light's cube face): notes what
 // it drew, and whether that was static only, so the map may be kept while nothing changes.
 // cacheable false: the map is never kept (its cache is off, or it holds coloured casters).
+void LLPipeline::fsShadowStateRecord(SpotShadowState& state, LLCullResult& result, const glm::mat4& clip, bool cacheable, bool keep_animated)
 {
     state.mStaticOnly = false;
+    state.mAnimated = false;
     state.mDirty = false;
     state.mStaticDirty = false;
     state.mRenderTime = gFrameTimeSeconds;
@@ -811,9 +813,14 @@ namespace
                 // so such a caster's shadow moves about once a second instead of every frame, which a flickering flame or
                 // a scrolling sign never shows. Rejected, one of them anywhere in the cone made the projector cull, sort
                 // and draw its whole frustum every frame (two projectors over a crowded place: 40 ms a frame on the main
+                // thread). The static part of a local light's cube face is kept the same way, refreshed more often
+                // (FSPointLightShadows::renderFace). Whole maps (FSPerfSpotShadowCache) still reject it.
+                if (params->mTextureMatrix && !sFSStaticPartRecord && !keep_animated)
                 {
                     return;
                 }
+                state.mAnimated = state.mAnimated || params->mTextureMatrix;
+                if (params->mTextureMatrix && sFSStaticPartRecord)
                 {
                     ++sFSStaticRejects[type == LLRenderPass::PASS_ALPHA ? FS_SR_TEX_ANIM_BLEND : FS_SR_TEX_ANIM]; // counted, kept
                 }

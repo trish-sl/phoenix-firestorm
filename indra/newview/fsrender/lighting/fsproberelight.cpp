@@ -36,9 +36,13 @@
     // left, for the refresh under way
     U32 sRelitSameRefresh = 0;
         return (U32)llmin(budget / sLayout.mBytesPerProbe, paused() ? (U64)1 : (U64)256);
+        static std::vector<GLuint> names;   // kept: this runs every frame the relight is on (main thread)
+        names.resize(count + 1);
         // The formats the render target allocated, not glGetTexLevelParameteriv: with the render thread on, each
         // query (and the binding query around them) waited for it to replay everything queued, 300 ms and more
         // with the GPU behind. Unsized formats get the sized format the driver picks for them.
+        static std::vector<GLint> formats;
+        formats.resize(count + 1);
             GLint fmt = (GLint)(i < count ? gbuffer.getFSInternalFormat(i) : gbuffer.getFSDepthFormat());
             if (fmt == GL_RGBA)
             {

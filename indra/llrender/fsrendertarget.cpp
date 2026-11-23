@@ -48,6 +48,9 @@ void check_framebuffer_status(); // llrendertarget.cpp
 // the check waits for its answer, so the callers see the failure and take their fallbacks. Each failure
 // found starts the 30 s again; after that the checks go back to the render thread (they stayed synchronous
 // for the rest of the session, a wait for every impostor and resolution change).
+// A failure found after the fact marks its target (LLRenderTarget::mFSAllocFailed): isComplete()
+// is false from then on and allocate() makes it again, instead of the owner drawing into and
+// sampling a texture without storage.
 static std::atomic<S64> sFSAllocFailedAtMs{ 0 }; // steady clock, 0 for never
 static constexpr S64 FS_ALLOC_FAILED_SYNC_MS = 30000;
 
@@ -61,15 +64,41 @@ static bool fs_alloc_failed_recently()
     const S64 at = sFSAllocFailedAtMs.load(std::memory_order_relaxed);
     return at != 0 && fs_alloc_now_ms() - at < FS_ALLOC_FAILED_SYNC_MS;
 }
+
+// What the render thread checks: the target's flag (shared, so it outlives the target) and which buffer
+struct FSAllocCheck
 {
+    std::shared_ptr<std::atomic<bool>> mFailed;
+    bool mDepth;
+};
+
+// Render thread, in stream order. Owns and frees the check.
+static void fs_check_alloc_error(U64 value)
+{
+    FSAllocCheck* check = reinterpret_cast<FSAllocCheck*>(value);
+    if (glGetError() != GL_NO_ERROR)
+    {
+        LL_WARNS() << (check->mDepth ? "Unable to allocate depth buffer for render target."
+                                     : "Could not allocate color buffer for render target.")
+                   << " Found after the fact (render thread): that target is incomplete until it is allocated again;"
+                   << " later allocations are checked at once." << LL_ENDL;
+        if (check->mFailed)
         {
+            check->mFailed->store(true, std::memory_order_release);
         }
         sFSAllocFailedAtMs.store(fs_alloc_now_ms(), std::memory_order_relaxed);
     }
+    delete check;
+}
 
+// True when the allocation just made failed (while recording, false until a failure has been seen
+// once; a failure found later sets flag)
 bool fs_alloc_failed(bool depth, const std::shared_ptr<std::atomic<bool>>& flag)
+{
     if (FSGLStream::isRecording() && !fs_alloc_failed_recently())
     {
+        FSGLStream::recordCall(&fs_check_alloc_error, reinterpret_cast<U64>(new FSAllocCheck{ flag, depth }));
+        return false;
     }
     const bool failed = glGetError() != GL_NO_ERROR;
     if (failed)
@@ -77,6 +106,16 @@ bool fs_alloc_failed(bool depth, const std::shared_ptr<std::atomic<bool>>& flag)
         sFSAllocFailedAtMs.store(fs_alloc_now_ms(), std::memory_order_relaxed);
     }
     return failed;
+}
+
+// This allocation's flag, made with its first buffer
+const std::shared_ptr<std::atomic<bool>>& LLRenderTarget::fsAllocFlag()
+{
+    if (!mFSAllocFailed)
+    {
+        mFSAllocFailed = std::make_shared<std::atomic<bool>>(false);
+    }
+    return mFSAllocFailed;
 }
 
 // GCP: screen-space reflections

@@ -235,7 +235,20 @@ void main()
 #endif
 #else
 
-    vec3 col = vertex_color.rgb * basecolor.rgb;
+#ifdef FS_HAIR
+    // <FS:Trish> Hybrid OIT pass 3 writes depth only and keeps every fragment the alpha test keeps,
+    // so it returns before the normal, ORM and emissive fetches. A uniform branch: derivatives
+    // for the other passes are unaffected.
+    if (fs_hair_pass == 3)
+    {
+        mirrorClip(vary_position);
+        waterClip(pos);
+#ifdef HAS_ALPHA_MASK
+        if (basecolor.a < minimum_alpha)
+        {
+            discard;
+        }
+#endif
         frag_color = vec4(0.0);
         return;
     }
@@ -246,9 +259,40 @@ void main()
 #ifdef FS_GLASS_SCATTER
     bool fs_alpha_decides = (fs_glass & 1) == 0 || fs_hair_cut > 1.0;
 #else
+    bool fs_alpha_decides = true;
+#endif
+#ifndef FS_VBOIT_SPLAT
+    fs_alpha_decides = fs_alpha_decides && fs_hair_pass == 4;
+#endif
+    if (fs_alpha_decides)
+    {
+        mirrorClip(vary_position);
+        waterClip(pos);
+#ifdef HAS_ALPHA_MASK
+        if (basecolor.a < minimum_alpha)
+        {
+            discard;
+        }
+#endif
+        float fs_a = basecolor.a * vertex_color.a;
+        bool fs_core = fs_a >= fs_hair_cut;
+        if ((fs_hair_pass == 1 && !fs_core) || (fs_hair_pass == 2 && fs_core) ||
+            (fs_hair_pass == 4 && (!fs_core || (fs_hair_opaque_at_cut == 0 && fs_a < 0.998))))
+        {
+            discard;
+        }
+#ifdef FS_VBOIT_SPLAT
+        if (fs_hair_pass < 3)
+        {
+            fsVBOITSplat(fs_a);
+        }
+        fs_wboit_weight = vec4(0.0);
+#endif
         frag_color = vec4(0.0);
         return;
     }
+    // </FS:Trish>
+#endif
 
     vec3 vNt = texture(bumpMap, normal_texcoord.xy).xyz*2.0-1.0;
     float sign = vary_sign;

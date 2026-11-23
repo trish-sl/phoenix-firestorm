@@ -440,7 +440,28 @@ void fs_add_spot_shadow_extra(LLGLSLShader& shader)
 
 
 // Shadow maps of the local point lights (FSRenderLocalLightShadows): the local light
+// programs look up the light's map (fsPointShadowMapF.glsl). Not the batched point lights: a light
+// with a map is drawn by the stock light volume instead.
 void fs_add_local_light_shadows(LLGLSLShader& shader)
+{
+    if (FSPointLightShadows::wantedByShaders())
+    {
+        shader.addPermutation("FS_POINT_SHADOW_MAP", "1");
+        shader.addPermutation("FS_LLS_MAX", llformat("%d", (S32)FSPointLightShadows::MAX_LIGHTS));
+        shader.mShaderFiles.push_back(make_pair("deferred/fsPointShadowMapF.glsl", GL_FRAGMENT_SHADER));
+    }
+}
+
+// Takes out what fs_add_local_light_shadows put in, to build the program again without it
+static void fs_remove_local_light_shadows(LLGLSLShader& shader)
+{
+    shader.removePermutation("FS_POINT_SHADOW_MAP");
+    shader.removePermutation("FS_LLS_MAX");
+    auto& files = shader.mShaderFiles;
+    files.erase(std::remove_if(files.begin(), files.end(),
+                               [](const std::pair<std::string, GLenum>& file) { return file.first == "deferred/fsPointShadowMapF.glsl"; }),
+                files.end());
+}
 
 // Hash sorted relative names and contents, including shared GLSL helpers. Run once
 // per reload so same-version developer edits cannot reuse stale program binaries.

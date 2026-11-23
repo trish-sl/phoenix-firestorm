@@ -31,6 +31,10 @@
 
 #include "llgl.h"
 #include "llrender.h"
+// <FS:Trish>
+#include <atomic>
+#include <memory>
+// </FS:Trish>
 
 /*
  Wrapper around OpenGL framebuffer objects for use in render-to-texture
