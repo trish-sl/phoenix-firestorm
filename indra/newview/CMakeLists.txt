@@ -123,6 +123,7 @@ set(viewer_SOURCE_FILES
     fsexportperms.cpp
     fsfloateraddtocontactset.cpp
     fsfavoritegroups.cpp
+    fsgamecontrolhold.cpp
     fspinnedfriends.cpp
     fsinventorycustomtabs.cpp
     fsinventorypositionhistory.cpp
@@ -1148,6 +1149,7 @@ set(viewer_HEADER_FILES
     fsexportperms.h
     fsfloateraddtocontactset.h
     fsfavoritegroups.h
+    fsgamecontrolhold.h
     fspinnedfriends.h
     fsinventorycustomtabs.h
     fsinventorypositionhistory.h

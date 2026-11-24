@@ -136,6 +136,11 @@ namespace
         {
             return true;
         }
+        // The game controller hold ring at the cursor fills every frame
+        if (FSGameControlHold::isHolding())
+        {
+            return true;
+        }
         // Media playing in a visible UI control (web or video floaters, profiles)
         if (!LLViewerMedia::instanceExists())
         {

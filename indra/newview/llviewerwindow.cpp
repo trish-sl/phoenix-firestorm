@@ -241,6 +241,7 @@
 #include "fspanellogin.h"
 #include "fsrender/budget/fsdynamicresolution.h" // <FS:Trish/> Dynamic resolution
 #include "fsrender/core/fsviewerwindow.h" // <FS:Trish/>
+#include "fsgamecontrolhold.h" // <FS:Trish/> Game control: hold to perform action
 
 #include "lltracerecording.h"
 
@@ -3366,6 +3367,11 @@ void LLViewerWindow::draw()
             top_ctrl->draw();
             LLUI::popMatrix();
         }
+
+        // <FS:Trish> Game control: hold to perform action. The fill ring at the
+        // cursor while a controller button is held, over the rest of the UI.
+        FSGameControlHold::draw();
+        // </FS:Trish>
 
 
         if( gShowOverlayTitle && !mOverlayTitle.empty() )
