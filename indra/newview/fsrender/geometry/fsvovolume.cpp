@@ -377,6 +377,17 @@ bool fs_texture_anim_skipped(LLVOVolume* vol, bool& mTextureAnimWasVisible, bool
     static LLCachedControl<F32> vertical_dist(gSavedSettings, "FSRenderVerticalCullDistance", 400.f);
     const bool by_distance = near_dist > 0.f && near_dist < far_dist;
     const bool by_height = vertical_dist > 0.f && vertical_dist < far_dist;
+    // A child prim whose drawable isn't linked to its parent's yet counts as its own root, and its position is still its
+    // offset in the linkset: in a high skybox that reads as near the ground, far below the camera. Shown until linked.
+    const bool unlinked_child = drawable->isRoot() && vol->getParent();
+    if ((by_distance || by_height) && !unlinked_child && !gCubeSnapshot && !drawable->isState(LLDrawable::RIGGED) &&
+        !vol->isSelected())
+            // once a frame per linkset, by whichever of its prims comes first; again when the camera has moved since.
+            // Objects are created and updated before the camera moves, so on the frame of a teleport a linkset was
+            // judged from where the camera had been, and its prims in view took that verdict and kept it.
+            const LLVector3 camera = LLViewerCamera::getInstance()->getOrigin();
+            if (root->mFSLinksetFrame != frame || root->mFSLinksetCamera != camera)
+                root->mFSLinksetCamera = camera;
                 const F32 limit = by_distance ? llclamp(root->mFSLinksetRadius * (F32)scale, (F32)near_dist, far_dist)
                                               : far_dist;
                     const F32 dist = (root->mFSLinksetCenter - camera).length() - root->mFSLinksetRadius;
@@ -393,6 +404,77 @@ bool fs_texture_anim_skipped(LLVOVolume* vol, bool& mTextureAnimWasVisible, bool
                     root->mFSLinksetHeightHidden = false;
                 }
             hide = root->mFSLinksetHidden || root->mFSLinksetHeightHidden;
+// The hidden objects are judged again once, 3 seconds after something was hidden, the camera jumped or a setting changed:
+// updateLOD only runs when the group's distance changes enough, so one hidden on a position that was wrong for a moment
+// stayed so until the camera had moved well away or closer. Nothing is walked the rest of the time.
+static std::vector<LLUUID> sFSDistanceHiddenIDs; // each once (LLDrawable::mFSDistanceListed); shown and gone ones leave in the walk
+static F64 sFSDistanceRecheckAt = -1.0;          // when the next walk starts; below 0: none asked for
+
+static void fs_ask_distance_recheck()
+{
+    if (sFSDistanceRecheckAt < 0.0)
+    {
+        sFSDistanceRecheckAt = LLFrameTimer::getElapsedSeconds() + 3.0; // over FS_LINKSET_REMEASURE, so linksets are measured again
+    }
+}
+
+static void fs_recheck_distance_hidden()
+{
+    static LLCachedControl<F32> near_dist(gSavedSettings, "FSRenderEffectiveDrawDistance", 0.f);
+    static LLCachedControl<F32> vertical_dist(gSavedSettings, "FSRenderVerticalCullDistance", 400.f);
+    static F32 s_near = near_dist;
+    static F32 s_vertical = vertical_dist;
+    static LLVector3 s_camera;
+    static size_t s_left = 0; // entries this walk still has to look at, from the back
+    constexpr F32 CAMERA_JUMP = 20.f; // metres in one frame
+    constexpr size_t PER_FRAME = 256;
+
+    const LLVector3 camera = LLViewerCamera::getInstance()->getOrigin();
+    if (dist_vec_squared(camera, s_camera) > CAMERA_JUMP * CAMERA_JUMP || s_near != near_dist || s_vertical != vertical_dist)
+    {
+        fs_ask_distance_recheck();
+    }
+    s_camera = camera;
+    s_near = near_dist;
+    s_vertical = vertical_dist;
+
+    if (s_left == 0 && sFSDistanceRecheckAt >= 0.0 && LLFrameTimer::getElapsedSeconds() >= sFSDistanceRecheckAt)
+    {
+        sFSDistanceRecheckAt = -1.0; // what is hidden from here on asks for a walk of its own
+        s_left = sFSDistanceHiddenIDs.size();
+    }
+    for (size_t n = 0; n < PER_FRAME && s_left > 0; ++n)
+    {
+        LLUUID& id = sFSDistanceHiddenIDs[--s_left];
+        LLViewerObject* obj = gObjectList.findObject(id);
+        LLDrawable* drawable = obj && !obj->isDead() ? obj->mDrawable.get() : nullptr;
+        LLVOVolume* vol = drawable && !drawable->isDead() ? drawable->getVOVolume() : nullptr;
+        if (vol && drawable->mFSDistanceHidden)
+        {
+            fs_update_distance_cull(vol);
+        }
+        if (!vol || !drawable->mFSDistanceHidden)
+        {
+            if (drawable)
+            {
+                drawable->mFSDistanceListed = false;
+            }
+            id = sFSDistanceHiddenIDs.back(); // one already looked at, or added since
+            sFSDistanceHiddenIDs.pop_back();
+        }
+    }
+}
+
+    fs_recheck_distance_hidden();
+        if (drawable->mFSDistanceHidden && drawable->getVObj())
+        {
+            if (!drawable->mFSDistanceListed)
+            {
+                drawable->mFSDistanceListed = true;
+                sFSDistanceHiddenIDs.push_back(drawable->getVObj()->getID());
+            }
+            fs_ask_distance_recheck();
+        }
 
 namespace
 {

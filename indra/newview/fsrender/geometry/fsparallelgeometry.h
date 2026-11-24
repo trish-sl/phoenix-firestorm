@@ -74,6 +74,7 @@ public:
     static bool deferFill(LLFace* facep, unsigned short index_offset, bool force_rebuild,
                           bool no_debug_assert, LLSpatialGroup* mesh_group);
 
+    // Clear drawable state once queued fills have run, unless a pending drawable update still needs it.
     static void clearStateAfterFill(LLDrawable* drawablep, unsigned int state);
 
     // Several groups' mesh refills in one fill (fs_rebuild_mesh_groups, FSPerfParallelGeometryAcrossGroups).

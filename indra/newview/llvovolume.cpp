@@ -6240,6 +6240,18 @@ void LLVolumeGeometryManager::rebuildGeom(LLSpatialGroup* group)
                 continue;
             }
 
+            // <FS:Trish> A drawable still waiting for its own update (in the rebuild queue; the rebuild budget can
+            // hold it there for frames while the camera moves) has the relative transform of before that update:
+            // the identity of a new object, or one taken before it was linked to its parent. Its faces were filled
+            // from it here when a neighbour's change rebuilt the group, and it showed for a frame or two somewhere
+            // else entirely (far off, in the air) until its update ran. Taken from its position, rotation, scale and
+            // parent now, as that update will, so the faces are right however long the update waits.
+            if (drawablep->isState(LLDrawable::IN_REBUILD_Q) && !drawablep->isState(LLDrawable::ANIMATED_CHILD))
+            {
+                vobj->updateRelativeXform();
+            }
+            // </FS:Trish>
+
             // HACK -- brute force this check every time a drawable gets rebuilt
             S32 num_tex = llmin(vobj->getNumTEs(), drawablep->getNumFaces());
             for (S32 i = 0; i < num_tex; ++i)
@@ -6702,7 +6714,14 @@ void LLVolumeGeometryManager::rebuildGeom(LLSpatialGroup* group)
         for (LLSpatialGroup::element_iter drawable_iter = group->getDataBegin(); drawable_iter != group->getDataEnd(); ++drawable_iter)
         {
             LLDrawable* drawablep = (LLDrawable*)(*drawable_iter)->getDrawable();
-            if(drawablep)
+            // <FS:Trish> A drawable still queued for its own update (LLPipeline::updateGeom lets some wait
+            // while the camera moves fast) keeps its rebuild state: its faces were filled from the object's
+            // old transform, and the state is what makes the mesh rebuild its update asks for refill them.
+            // Cleared here, the update found nothing to refill and parts of linksets stayed missing or out
+            // of place until something else rebuilt their group.
+            //if(drawablep)
+            if (drawablep && !drawablep->isState(LLDrawable::IN_REBUILD_Q))
+            // </FS:Trish>
             {
                 drawablep->clearState(LLDrawable::REBUILD_ALL);
             }
@@ -6751,6 +6770,13 @@ void LLVolumeGeometryManager::rebuildMesh(LLSpatialGroup* group)
                     {
                         vobj->updateRelativeXform(true);
                     }
+                    // <FS:Trish> As in rebuildGeom: a drawable still waiting for its own update fills from its
+                    // transform as it is now, not the one from before that update
+                    else if (drawablep->isState(LLDrawable::IN_REBUILD_Q))
+                    {
+                        vobj->updateRelativeXform();
+                    }
+                    // </FS:Trish>
 
                     LLVolume* volume = vobj->getVolume();
                     if (!volume) continue;
@@ -6791,11 +6817,15 @@ void LLVolumeGeometryManager::rebuildMesh(LLSpatialGroup* group)
                         vobj->updateRelativeXform();
                     }
 
+                    // <FS:Trish> Parallel geometry: the queued fills read the rebuild flags.
+                    // As in rebuildGeom, a drawable awaiting its own update must keep them:
+                    // that update can change the transform after this mesh fill.
                     //drawablep->clearState(LLDrawable::REBUILD_ALL);
                     if (fs_deferred)
                     {
                         FSParallelGeometry::clearStateAfterFill(drawablep, LLDrawable::REBUILD_ALL);
                     }
+                    else if (!drawablep->isState(LLDrawable::IN_REBUILD_Q))
                     {
                         drawablep->clearState(LLDrawable::REBUILD_ALL);
                     }

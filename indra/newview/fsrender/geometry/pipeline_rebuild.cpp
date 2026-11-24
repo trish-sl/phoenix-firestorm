@@ -745,6 +745,9 @@ void LLPipeline::updateGeom(F32 max_dtime)
             // only the drawable updates count against the budget, not the queue preparation
                           (fs_loop_cap_s > 0.f && fs_loop_timer.getElapsedTimeF32() > fs_loop_cap_s);
         }
+        // What only moves (child prims moving against their root, scale changes, snaps) never waits: it is
+        // cheap, and a group rebuilt before it would take the object's old transform. Animated children
+        // don't wait for the FSRenderMovingRebuildBudget cap: they would lag or jump until the camera stops
             !(drawablep->isState(LLDrawable::REBUILD_POSITION) && !drawablep->isState(LLDrawable::REBUILD_VOLUME)) &&
             !(fs_loop_cap_s > 0.f && drawablep->isState(LLDrawable::ANIMATED_CHILD)))
         {
