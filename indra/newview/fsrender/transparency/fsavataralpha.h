@@ -33,6 +33,9 @@
 
 class LLDrawInfo;
 class LLSpatialGroup;
+class LLTextureEntry;
+class LLViewerObject;
+class LLViewerTexture;
 class LLVOAvatar;
 
 // Hair, lace, sheer clothing and PBR blend on avatars are drawn by the alpha pool (LLDrawPoolAlpha::renderAlpha)
