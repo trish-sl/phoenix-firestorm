@@ -73,6 +73,22 @@ bool LLPipeline::isBeyondAvatarShadowDistance(const LLVOAvatar* avatar)
 //static
 bool LLPipeline::fsShadowSkipsAvatar(const LLVOAvatar* avatar)
 {
+    // FSRenderLocalLightShadowAvatarDistance: while a local light's shadow map face is drawn, other avatars
+    // farther than that from the light cast nothing into it (checked at the same places as the cascades)
+    if (sShadowRender && avatar && !avatar->isSelf())
+    {
+        static LLCachedControl<F32> lls_avatar_distance(gSavedSettings, "FSRenderLocalLightShadowAvatarDistance", 0.f);
+        LLVector3 light_center;
+        if (lls_avatar_distance > 0.f && gFSPointLightShadows.renderingLight(light_center))
+        {
+            const F32 d = lls_avatar_distance;
+            if (dist_vec_squared(avatar->getPositionAgent(), light_center) > d * d)
+            {
+                return true;
+            }
+        }
+    }
+    // Projector and local light maps: an avatar beyond the light's reach (its radius, with 2 m for the avatar's size) can only
     // shadow ground the light doesn't light, yet every avatar in the cone (it reaches half as far again) was culled,
     // sorted and skinned into the map. FSRenderProjectorShadowAvatarDistance limits it further, as
     // FSRenderLocalLightShadowAvatarDistance does for the local light maps.
