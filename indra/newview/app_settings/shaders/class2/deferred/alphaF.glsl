@@ -288,27 +288,42 @@ void main()
 
 #else // FOR_IMPOSTOR
 
+    // <FS:Trish> With a vertex colour the colour is decoded once below, after the tint
+    //vec4 diffuse_linear = vec4(srgb_to_linear(diffuse_srgb.rgb), diffuse_srgb.a);
+#ifdef USE_VERTEX_COLOR
+    vec4 diffuse_linear = vec4(vec3(0.0), diffuse_srgb.a);
+#else
     vec4 diffuse_linear = vec4(srgb_to_linear(diffuse_srgb.rgb), diffuse_srgb.a);
+#endif
+    // </FS:Trish>
 
     vec3 light_dir = (sun_up_factor == 1) ? sun_dir: moon_dir; // TODO -- factor out "sun_up_factor" and just send in the appropriate light vector
 
     float final_alpha = diffuse_linear.a;
 
+// <FS:Trish> FSRenderAlphaRiggedNoDiscard: built without the alpha tests, for rigged draws whose texture has no
+// alpha channel and whose face colour alpha is above minimum_alpha, which could never fail them. A program
+// without discard lets the depth write go early.
+#ifndef FS_NO_DISCARD
+// </FS:Trish>
 #ifdef IS_AVATAR_SKIN
     if(final_alpha < minimum_alpha)
     {
         discard;
     }
 #endif
+#endif // FS_NO_DISCARD <FS:Trish/>
 
 #ifdef USE_VERTEX_COLOR
     final_alpha *= vertex_color.a;
 
+#ifndef FS_NO_DISCARD // <FS:Trish/>
     if (final_alpha < minimum_alpha)
     { // TODO: figure out how to get invisible faces out of
         // render batches without breaking glow
         discard;
     }
+#endif // FS_NO_DISCARD <FS:Trish/>
 
     diffuse_srgb.rgb *= vertex_color.rgb;
     diffuse_linear.rgb = srgb_to_linear(diffuse_srgb.rgb);

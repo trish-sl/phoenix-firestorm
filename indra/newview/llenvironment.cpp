@@ -1829,6 +1829,7 @@ void LLEnvironment::update(const LLViewerCamera * cam)
         }
     }
     fsGDDAlphaMarkUniformsDirty(); // <FS:Trish/> the GPU-driven alpha pass: its copies of the alpha programs
+    gFSDeferredSkinnedAlphaNoDiscardProgram.mUniformsDirty = true; // <FS:Trish/> FSRenderAlphaRiggedNoDiscard: nobody's rigged variant
 }
 
 void LLEnvironment::updateCloudScroll()

@@ -857,6 +857,15 @@ LLDrawPoolAlpha::FSGDDAlphaPassFlags LLDrawPoolAlpha::fsGDDAlphaPassFlags(bool d
     // (fsgpudrivenalpha.cpp). Not for HUDs, impostors and reflection probes, the depth of field pass, the WBOIT
     // residual phase, nor the core prepasses outside the hybrid OIT (FSRenderAlphaPlainCorePrepass's and VBOIT's own),
     // nor the low resolution particle passes (FSRenderLowResParticles); their programs are bound as the stock ones
+    // are (fs_bind_program).
+    // FSRenderAlphaRiggedNoDiscard: whether this pass may draw rigged draws of the legacy alpha program that could
+    // never fail the alpha test (FSAvatarAlpha::noDiscardDraw) with the program built without it. Only the plain
+    // rigged colour pass: the hair, hybrid OIT and WBOIT passes rely on the program's own tests, an impostor bake or
+    // HUD pass picks other programs anyway.
+    static LLCachedControl<bool> fs_no_discard_setting(gSavedSettings, "FSRenderAlphaRiggedNoDiscard", true);
+    const bool fs_no_discard = fs_no_discard_setting && rigged && !depth_only && wboit_phase == WBOIT_OFF && mHairPass == HAIR_OFF &&
+        !mFSHybridOIT && !LLPipeline::sImpostorRender && !LLPipeline::sRenderingHUDs && simple_shader == &gDeferredAlphaProgram &&
+        gFSDeferredSkinnedAlphaNoDiscardProgram.isComplete();
     // GPU-driven drawing: the VBOIT splat and accumulation of non-rigged draws too, the multi-draws blending as
     // The hybrid OIT's passes too, rigged and not: its core prepass and depth pass (depth only), its core, and its
     // fringe (the splat and accumulation, rigged ones too, or drawn sorted without the WBOIT targets); and its WBOIT

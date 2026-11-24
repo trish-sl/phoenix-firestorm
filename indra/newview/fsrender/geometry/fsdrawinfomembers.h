@@ -35,6 +35,10 @@ public:
     // False means unknown.
     bool mFSGlowFree = false;
     // FSRenderAlphaRiggedNoDiscard: every face of this batch has a face colour alpha of at least 0.01,
+    // above the alpha pass's minimum alpha, so with a texture without alpha channel none of its fragments could
+    // fail the alpha test (FSAvatarAlpha::noDiscardDraw). Set by registerFace; false means unknown.
+    bool mFSTintAboveMin = false;
+    // Skin SSS (FSRenderSkinBakesOnly): the faces of this batch are textured with one of the
     // avatar's bakes (Bakes on Mesh: an IMG_USE_BAKED_* diffuse, or PBR base colour), set by registerFace,
     // which never puts bake and other faces in one batch
     bool mFSSkinBake = false;

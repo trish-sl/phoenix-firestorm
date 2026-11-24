@@ -2026,17 +2026,37 @@ bool LLViewerShaderMgr::loadShadersDeferred()
 
     if (success)
     {
-        for (int i = 0; i < 3 && success; ++i)
+        // <FS:Trish> FSRenderAlphaRiggedNoDiscard: a fourth program, the rigged one without the alpha test discards,
+        // for rigged draws that could never fail them (LLDrawPoolAlpha::renderAlpha, FSAvatarAlpha::noDiscardDraw)
+        static LLCachedControl<bool> fs_rigged_no_discard(gSavedSettings, "FSRenderAlphaRiggedNoDiscard", true);
+        gFSDeferredSkinnedAlphaNoDiscardProgram.unload();
+        //for (int i = 0; i < 3 && success; ++i)
+        for (int i = 0; i < 4 && success; ++i)
         {
             LLGLSLShader* shader = nullptr;
-            bool rigged = (i == 1);
+            //bool rigged = (i == 1);
+            bool rigged = (i == 1 || i == 3);
             bool hud = (i == 2);
+            const bool no_discard = (i == 3);
+            if (no_discard && !fs_rigged_no_discard)
+            {
+                continue;
+            }
+        // </FS:Trish>
 
             if (hud)
             {
                 shader = &gHUDAlphaProgram;
                 shader->mName = "HUD Alpha Shader";
             }
+            // <FS:Trish>
+            else if (no_discard)
+            {
+                shader = &gFSDeferredSkinnedAlphaNoDiscardProgram;
+                shader->mName = "FS Skinned Deferred Alpha No Discard Shader";
+                shader->mFeatures.hasObjectSkinning = true;
+            }
+            // </FS:Trish>
             else if (!rigged)
             {
                 shader = &gDeferredAlphaProgram;
@@ -2093,6 +2113,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
             // <FS:Trish> The no discard program is optional: without it its draws take the stock rigged program (fsviewershaders.cpp)
             if (fs_no_discard_program_failed(shader, no_discard)) { continue; }
             if (!no_discard)
+            {
             // </FS:Trish>
             success = shader->createShader();
             llassert(success);

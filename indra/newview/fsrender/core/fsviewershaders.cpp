@@ -1756,6 +1756,12 @@ void fs_add_alpha_split_permutations(LLGLSLShader* shader, bool rigged, bool hud
             if (rigged)
             {
                 // The hair split. The no discard program is never bound in the hair passes (nor the
+                // hybrid OIT or WBOIT ones): it has no FS_HAIR or FS_WBOIT, and no discards at all
+                if (no_discard)
+                {
+                    shader->addPermutation("FS_NO_DISCARD", "1");
+                }
+                else if (fs_use_fs_hair())
                 {
                     shader->addPermutation("FS_HAIR", "1");
                 }
@@ -1769,6 +1775,7 @@ void fs_add_alpha_split_permutations(LLGLSLShader* shader, bool rigged, bool hud
 void fs_add_alpha_pass_permutations(LLGLSLShader* shader, bool rigged, bool hud, bool no_discard, bool use_wboit)
 {
             // WBOIT
+            if (use_wboit && !hud && !no_discard && (!rigged || gFSAlphaHybridOITShaders)) // rigged too for the hybrid OIT
             {
                 shader->addPermutation("FS_WBOIT", "1");
                 add_fs_vboit(*shader); // FSRenderAlphaVBOIT
@@ -1785,6 +1792,13 @@ void fs_add_alpha_pass_permutations(LLGLSLShader* shader, bool rigged, bool hud,
 bool fs_no_discard_program_failed(LLGLSLShader* shader, bool no_discard)
 {
             // The no discard program is optional: without it its draws take the stock rigged program
+            if (no_discard)
+            {
+                if (!shader->createShader())
+                {
+                    LL_WARNS("Shader") << "FSRenderAlphaRiggedNoDiscard: the no discard rigged alpha program failed to build; "
+                                       << "its draws take the stock rigged alpha program" << LL_ENDL;
+                    shader->unload();
                     return true;
                 }
             }

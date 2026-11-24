@@ -86,6 +86,8 @@ bool fsGDDAlphaAccumulated(const LLDrawInfo& params);
 // simple and fullbright are the pass's stock programs, which must be gDeferredAlphaProgram and
 // gDeferredFullbrightAlphaMaskAlphaProgram. alpha_s/alpha_d: the pass's alpha blend factors, minimum_alpha
 // what the pass sets on its programs.
+// no_discard: FSRenderAlphaRiggedNoDiscard, the rigged pass may draw the draws that could never fail the alpha test
+// with the program built without it (FSAvatarAlpha::noDiscardDraw), as the stock loop does.
 // accumulation and splat), plain source-over otherwise.
 // The splat (FS_GDD_ALPHA_PASS_SPLAT) is drawn with the copies of the stock programs' splat copies
 // (fsGDDAlphaSplatPrograms); a draw whose slot has none is left to the stock loop. The splat and the accumulation

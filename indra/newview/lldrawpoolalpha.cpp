@@ -213,6 +213,8 @@ void LLDrawPoolAlpha::renderPostDeferred(S32 pass)
     // <FS:Trish>
     //prepare_alpha_shader(simple_shader, true, water_sign); //prime simple shader (loads shadow relevant uniforms)
     fs_mark_for_prepare(simple_shader); // <FS:Trish/>
+    fs_mark_for_prepare(&gFSDeferredSkinnedAlphaNoDiscardProgram); // <FS:Trish/> FSRenderAlphaRiggedNoDiscard, prepared as the rigged variant is
+    // </FS:Trish>
 
     LLGLSLShader* materialShader = gDeferredMaterialProgram;
     for (int i = 0; i < LLMaterial::SHADER_COUNT*2; ++i)
@@ -556,7 +558,11 @@ bool LLDrawPoolAlpha::TexSetup(LLDrawInfo* draw, bool use_material)
                 current_shader->bindTexture(LLShaderMgr::SPECULAR_MAP, draw->mSpecularMap);
             }
         }
-        else if (current_shader == simple_shader || current_shader == simple_shader->mRiggedVariant)
+        // <FS:Trish> FSRenderAlphaRiggedNoDiscard: the no discard rigged program is the rigged variant's twin
+        //else if (current_shader == simple_shader || current_shader == simple_shader->mRiggedVariant)
+        else if (current_shader == simple_shader || current_shader == simple_shader->mRiggedVariant ||
+                 current_shader == &gFSDeferredSkinnedAlphaNoDiscardProgram)
+        // </FS:Trish>
         {
             current_shader->bindTexture(LLShaderMgr::BUMP_MAP, LLViewerFetchedTexture::sFlatNormalImagep);
             current_shader->bindTexture(LLShaderMgr::SPECULAR_MAP, LLViewerFetchedTexture::sWhiteImagep);
@@ -1085,7 +1091,18 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                     if (params.mAvatar != nullptr)
                     {
                         llassert(target_shader->mRiggedVariant != nullptr);
-                        target_shader = target_shader->mRiggedVariant;
+                        // <FS:Trish> FSRenderAlphaRiggedNoDiscard: the legacy alpha program's rigged variant without the
+                        // alpha test, where the draw could never fail it
+                        //target_shader = target_shader->mRiggedVariant;
+                        if (fs_no_discard && target_shader == simple_shader && FSAvatarAlpha::noDiscardDraw(params))
+                        {
+                            target_shader = &gFSDeferredSkinnedAlphaNoDiscardProgram;
+                        }
+                        else
+                        {
+                            target_shader = target_shader->mRiggedVariant;
+                        }
+                        // </FS:Trish>
                     }
 
                     if (fsNoSplatProgram(wboit_phase, target_shader)) { continue; } // <FS:Trish/> FSRenderAlphaVBOIT: the program's splat copy (as above)
