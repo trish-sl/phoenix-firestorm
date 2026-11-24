@@ -1985,6 +1985,7 @@ bool LLAppViewer::doFrame()
         FSAvatarCostLog::frame(gpu_timings && LLStartUp::getStartupState() >= STATE_STARTED, gpu_timings_interval);
         FSParticleRender::frame(gpu_timings && LLStartUp::getStartupState() >= STATE_STARTED, gpu_timings_interval);
         FSAvatarAlpha::frame(gpu_timings && LLStartUp::getStartupState() >= STATE_STARTED, gpu_timings_interval);
+        FSAvatarTriangleBudget::frame(gpu_timings && LLStartUp::getStartupState() >= STATE_STARTED, gpu_timings_interval); // runs whenever its setting is on, logs with the timings
         if (LLStartUp::getStartupState() >= STATE_STARTED)
         {
             FSGPUWorkDiag::frame(); // FSDiagnosticsGPUWork
