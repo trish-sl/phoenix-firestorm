@@ -96,6 +96,11 @@ bool LLPipeline::getVisibleExtents(LLCamera& camera, LLVector3& min, LLVector3& 
 
 static LLTrace::BlockTimerStatHandle FTM_CULL("Object Culling");
 
+// main camera, and keep their detail current while out of view. Out of the view they are not drawn; in it they
+// are drawn the frame they come into it, whatever a query from a frame or two before found.
+// The groups of the region partitions holding your avatar's bridge and its attachments' bridges, with all their
+// parents (an occluded parent culls its whole branch), for the main camera this frame. LLPipeline::doOcclusion
+// issues no query for them. Only compared, never followed; sorted once filled, for a binary search per group there.
 static std::vector<const LLSpatialGroup*> sFSKeepSelfGroups;
 
 static void fs_keep_self_group(LLDrawable* drawable)
@@ -465,6 +470,9 @@ void LLPipeline::doOcclusion(LLCamera& camera)
             LLSpatialGroup* group = *iter;
             if (!group->isDead())
             {
+                //group->doOcclusion(&camera);
+                if (sFSKeepSelfGroups.empty() || LLViewerCamera::sCurCameraID != LLViewerCamera::CAMERA_WORLD ||
+                    !std::binary_search(sFSKeepSelfGroups.begin(), sFSKeepSelfGroups.end(), (const LLSpatialGroup*)group))
                 {
                     group->doOcclusion(&camera);
                 }

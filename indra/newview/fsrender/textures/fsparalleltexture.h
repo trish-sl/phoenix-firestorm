@@ -77,6 +77,9 @@ struct FSTextureFaceBias
     F32 mCameraBoostCap = 0.f; // FSTextureCameraBoostMaxLevels as a multiplier (4 for one level), 0 when off
 
     static FSTextureFaceBias current();
+    // wherever the camera looks, so they are at full size the moment you see yourself again. They still give way
+    // to real video memory shortage like anything in view.
+    bool keepSelf(const LLFace* face) const;
     // What the virtual size of a face in view is multiplied by for its importance to the camera: importance x
     // boost (TextureCameraBoost), at least 1, and with FSTextureCameraBoostMaxLevels at most that many
     // discard levels (4 per level), so a texture inside a large object's bounding sphere (importance 1) isn't

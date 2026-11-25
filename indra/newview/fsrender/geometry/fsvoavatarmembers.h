@@ -92,6 +92,8 @@ public:
 public:
 
 public:
+    // attachments, animesh included
+    static bool fsIsSelfPart(const LLViewerObject* objp);
 
 protected:
     LLFrameTimer mLoadedTextureCountTimer; // throttles the recount in checkTextureLoading()

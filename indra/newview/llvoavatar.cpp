@@ -6312,6 +6312,8 @@ void LLVOAvatar::updateVisibility()
     else
     {
         if (mMeshValid &&
+        //if (mMeshValid &&
+        // </FS:Trish>
             (isControlAvatar() || mMeshInvisibleTime.getElapsedTimeF32() > TIME_BEFORE_MESH_CLEANUP))
         {
             releaseMeshData();

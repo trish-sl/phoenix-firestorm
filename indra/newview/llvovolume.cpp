@@ -939,6 +939,8 @@ void LLVOVolume::updateTextureVirtualSize(bool forced)
     if(!forced)
     {
         if(!isVisible())
+        //if(!isVisible())
+        // </FS:Trish>
         { //don't load textures for non-visible faces
             const S32 num_faces = mDrawable->getNumFaces();
             for (S32 i = 0; i < num_faces; i++)

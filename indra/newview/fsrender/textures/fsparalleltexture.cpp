@@ -81,6 +81,7 @@
 #include "llviewerobject.h"
 #include "llviewertexture.h"
 #include "llviewertextureanim.h"
+#include "llvoavatarself.h"
 #include "llvovolume.h"
 
 #include <atomic>
@@ -379,6 +380,12 @@ FSTextureFaceBias FSTextureFaceBias::current()
     return bias;
 }
 
+bool FSTextureFaceBias::keepSelf(const LLFace* face) const
+{
+    // The prepare() workers run while the main thread waits for them, so the parent chain holds still
+    return mKeepSelf && LLVOAvatar::fsIsSelfPart(face->getViewerObject());
+}
+
 F32 FSTextureFaceBias::avatarFloor(const LLViewerObject* objp, F32 vsize) const
 {
     if (mAvatarFloor <= vsize || !objp || !objp->isAttachment() || objp->isHUDAttachment())
@@ -552,6 +559,7 @@ void FSParallelTexture::reduceFaces(LLViewerFetchedTexture* imagep, const Params
                 vsize /= p.mFaceBias.scale(objp, te, te_offset, i, p.mScaleMin, p.mScaleMax);
 
                 // FSTextureBiasRamp, FSTextureBiasDistanceScale: as in updateImageDecodePriority
+                vsize /= p.mFaceBias.faceDivisor(in_view, importance, bias, bias_level, p.mDiscardBias,
                                                  face->getFSCameraDistance(), max_discard);
                 // FSTextureMaterialMapReduce: as in updateImageDecodePriority
                 vsize *= p.mFaceBias.materialMapScale(i, face, objp, map_reducible, occluded);
@@ -559,6 +567,7 @@ void FSParallelTexture::reduceFaces(LLViewerFetchedTexture* imagep, const Params
                 if (in_view)
                 {
                     // FSTextureCameraBoostMaxLevels: as in updateImageDecodePriority
+                    vsize *= p.mFaceBias.cameraBoost(importance, p.mCameraBoost);
                     vsize = p.mFaceBias.avatarFloor(objp, vsize); // FSTextureAvatarSmallParts: as in updateImageDecodePriority
                 }
                 if (occluded)
