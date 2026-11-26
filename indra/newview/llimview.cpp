@@ -1637,12 +1637,21 @@ void LLIMModel::LLIMSession::loadHistory()
         return;
     }
 
+    // <FS:Trish> FSChatHistoryLinesShown: only the most recent lines of the log are shown. Each one
+    // builds its own widgets in the conversation, and a full recall (about 200 lines) took about
+    // half a second when a session opened, in the middle of handling the message that opened it.
+    static LLCachedControl<U32> lines_shown(gSavedSettings, "FSChatHistoryLinesShown", 0);
+    // </FS:Trish>
+
     // Direct sessions subscribe to stitched history; the owner fences reloads and
     // lifetime changes before replacing this overlay. Live rows stay in the model.
     if (isP2P())
     {
         mChatServiceHistory.load(
-            mOtherParticipantID, mHistoryFileName, 200,
+            // <FS:Trish> FSChatHistoryLinesShown
+            //mOtherParticipantID, mHistoryFileName, 200,
+            mOtherParticipantID, mHistoryFileName, lines_shown > 0 ? llmin((U32)lines_shown, 200U) : 200U, // <FS:Trish/> FSChatHistoryLinesShown
+            // </FS:Trish>
             [this](const chat_message_list_t& history)
             {
                 // The settings callback may still be queued when a read completes.
@@ -1658,6 +1667,29 @@ void LLIMModel::LLIMSession::loadHistory()
     // Group and ad-hoc history retain the synchronous legacy loader.
     chat_message_list_t history;
     LLLogChat::loadChatHistory(mHistoryFileName, history, LLSD(), isGroupChat());
+    // <FS:Trish> The log ends with the logged copies of the messages received live, which stay
+    // live. Drop them (newest first) or a reload showed them a second time, greyed, as history.
+    // This is the case at login: transcripts read empty until the Chat Service state is loaded.
+    auto logged = history.rbegin();
+    for (const LLSD& message : mMsgs)
+    {
+        if (logged == history.rend())
+        {
+            break;
+        }
+        if (!message["is_history"].asBoolean() && (*logged)[LL_IM_TEXT].asString() == message["message"].asString())
+        {
+            ++logged;
+        }
+    }
+    history.erase(logged.base(), history.end());
+    // </FS:Trish>
+    // <FS:Trish> FSChatHistoryLinesShown
+    while (lines_shown > 0 && history.size() > (size_t)lines_shown)
+    {
+        history.pop_front();
+    }
+    // </FS:Trish>
     replaceHistoricalMessages(history);
 }
 
@@ -2235,14 +2267,19 @@ LLIMModel::LLIMSession* LLIMModel::addMessageSilently(const LLUUID& session_id, 
     //if (log2file)
 
     // Do announcements have to get recorded server side? Go with no for now...
-    if (session->isP2P() && !is_announcement)
+    // <FS:Trish> ...unless the announcement reports a message Chat Service keeps (sent auto-response), then it claims that copy
+    const bool record_announcement = is_announcement && history_context["fs_chat_service_announcement"].asBoolean();
+    //if (session->isP2P() && !is_announcement)
+    if (session->isP2P() && (!is_announcement || record_announcement))
+    // </FS:Trish>
     {
         history_context = LLChatServiceHistory::prepareLiveMessage(utf8_text, timestamp, history_context);
     }
     // Append without recomposing stale history. History loads and snapshot
     // updates reconcile copies when their source data is published.
     addToHistory(session_id, from_name, from_id, utf8_text, is_region_msg, timestamp, is_announcement);
-    if (session->isP2P() && !is_announcement)
+    //if (session->isP2P() && !is_announcement)
+    if (session->isP2P() && (!is_announcement || record_announcement)) // <FS:Trish/>
     {
         LLChatServiceHistory::recordLiveMessage(session->mMsgs.front(), history_context);
     }
@@ -4062,7 +4099,10 @@ void LLIMMgr::addMessage(
         LLIMModel::instance().addMessage(new_session_id, message_display_name, display_id, msg, true, is_region_msg, timestamp,
                                        incoming_direct
                                            ? LLChatServiceHistoryCore::incomingContext(original_text, !is_offline_msg)
-                                           : LLSD(),
+                                           // <FS:Trish> An announcement may bring the Chat Service context of what it reports (sent auto-response)
+                                           //: LLSD(),
+                                           : (is_announcement && original_text.isMap()) ? original_text : LLSD(),
+                                           // </FS:Trish>
                                        is_announcement, keyword_alert_performed); // <FS:Ansariel> Added is_announcement parameter
     }
 

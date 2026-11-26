@@ -2121,8 +2121,23 @@ bool clickTicks(U64& ticks)
     return ticks < UUID_TICK_LIMIT;
 }
 
-bool legacyWallEpoch(const std::string& text, F64& epoch)
+// <FS:Trish> Seconds in chat timestamps
+//bool legacyWallEpoch(const std::string& text, F64& epoch)
+bool legacyWallEpoch(const std::string& logged_text, F64& epoch)
+// </FS:Trish>
 {
+    // <FS:Trish> Lines logged with FSSecondsinChatTimestamps read "YYYY/MM/DD HH:MM:SS[ AM]". The seconds
+    // are disregarded: the matching works to the minute, and a line that failed to parse was never matched
+    // to its Chat Service copy nor to the live message, so the IM showed it twice.
+    std::string text = logged_text;
+    const size_t colon = text.find(':');
+    if (colon != std::string::npos && colon + 5 < text.size() && text[colon + 3] == ':' &&
+        isdigit((unsigned char)text[colon + 4]) && isdigit((unsigned char)text[colon + 5]))
+    {
+        text.erase(colon + 3, 3);
+    }
+    // </FS:Trish>
+
     if (text.size() < 15)
     {
         return false;
