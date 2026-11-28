@@ -118,6 +118,9 @@ void LLVOAvatar::fsExtentsFollowRenderPos()
 // FSPerfProfileLogInterval: where "FS Objects Idle Avatars" goes (nested, so each shows its own time)
 LLTrace::BlockTimerStatHandle FTM_FS_AV_OBJECT_IDLE("FS Avatar Object Idle");
 LLTrace::BlockTimerStatHandle FTM_FS_AV_CHARACTER("FS Avatar Character");
+static LLTrace::BlockTimerStatHandle FTM_FS_AV_MISC("FS Avatar Misc");
+static LLTrace::BlockTimerStatHandle FTM_FS_AV_EFFECTS("FS Avatar Effects");
+static LLTrace::BlockTimerStatHandle FTM_FS_AV_NAME_TAG("FS Avatar Name Tag");
 LLTrace::BlockTimerStatHandle FTM_FS_AV_COMPLEXITY("FS Avatar Complexity");
 LLTrace::BlockTimerStatHandle FTM_FS_AV_PREAMBLE("FS Avatar Pixel Area and Textures");
 

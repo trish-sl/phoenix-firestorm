@@ -43,6 +43,7 @@
 #include <psapi.h>
 #include <dbghelp.h>
 #include <tlhelp32.h>
+#include <intrin.h> // __rdtsc, the live CPU figure
 
 // llrender/fsglstream.cpp: the render thread's handle and stack range
 bool fs_render_thread_info(void*& handle, uintptr_t& stack_low, uintptr_t& stack_high);
@@ -61,6 +62,99 @@ std::atomic<U64> sFrameCpuStart{ 0 }; // main thread CPU time at frame start, 10
 std::atomic<bool> sWatching{ false };
 std::atomic<F32> sStackMs{ 0.f };
 std::atomic<bool> sShutdown{ false };
+F64 sLiveCpuMs = 0.0;
+bool sLiveCpuValid = false;
+
+#if LL_WINDOWS
+// The live CPU figure (FSStatusBarShowFrameTimes). GetThreadTimes charges a whole clock tick (15.6 ms,
+// whatever the timer resolution) to the thread running when it fires, so a frame's share of it is 0 or a
+// tick, and any average of those wanders by milliseconds. QueryThreadCycleTime counts the cycles the thread
+// actually ran (kernel included), in TSC ticks on current CPUs; the TSC rate comes from timing it against
+// QueryPerformanceCounter over the session. The figure is the mean over a half second window.
+struct LiveCpu
+{
+    U64 mLastCycles = 0;    // the thread's cycle count at the last frame mark
+    bool mHaveLast = false;
+    U64 mWindowCycles = 0;  // this window's cycles and frames
+    U32 mWindowFrames = 0;
+    F64 mWindowWallMs = 0.0; // the wall time of the frames counted
+    LARGE_INTEGER mLastQpc{}; // at the last frame mark
+    LARGE_INTEGER mWindowStart{};
+    // TSC rate: the TSC and QPC at the first frame mark
+    U64 mTsc0 = 0;
+    LARGE_INTEGER mQpc0{};
+    LARGE_INTEGER mQpcFreq{};
+    bool mCalibrating = false;
+};
+LiveCpu sLive;
+
+// TSC ticks per millisecond, 0 until a quarter second has passed to measure it over
+F64 tsc_per_ms(const LARGE_INTEGER& qpc_now)
+{
+    if (!sLive.mCalibrating || sLive.mQpcFreq.QuadPart <= 0)
+    {
+        return 0.0;
+    }
+    const F64 seconds = (F64)(qpc_now.QuadPart - sLive.mQpc0.QuadPart) / (F64)sLive.mQpcFreq.QuadPart;
+    if (seconds < 0.25)
+    {
+        return 0.0;
+    }
+    return (F64)(__rdtsc() - sLive.mTsc0) / (seconds * 1000.0);
+}
+
+void live_cpu_frame()
+{
+    LARGE_INTEGER qpc;
+    QueryPerformanceCounter(&qpc);
+    if (!sLive.mCalibrating)
+    {
+        QueryPerformanceFrequency(&sLive.mQpcFreq);
+        sLive.mQpc0 = qpc;
+        sLive.mTsc0 = __rdtsc();
+        sLive.mWindowStart = qpc;
+        sLive.mCalibrating = true;
+    }
+    ULONG64 cycles = 0;
+    if (!QueryThreadCycleTime(GetCurrentThread(), &cycles))
+    {
+        return;
+    }
+    // A frame over 250 ms (a shader rebuild, a teleport: the hitch log reports those) is left out of the mean, which
+    // it would hold far above every normal frame for its half second window
+    const F64 frame_wall_ms = (sLive.mHaveLast && sLive.mQpcFreq.QuadPart > 0)
+                                  ? (F64)(qpc.QuadPart - sLive.mLastQpc.QuadPart) * 1000.0 / (F64)sLive.mQpcFreq.QuadPart
+                                  : 0.0;
+    if (sLive.mHaveLast && cycles >= sLive.mLastCycles && frame_wall_ms < 250.0)
+    {
+        sLive.mWindowCycles += cycles - sLive.mLastCycles;
+        sLive.mWindowWallMs += frame_wall_ms;
+        ++sLive.mWindowFrames;
+    }
+    sLive.mLastCycles = cycles;
+    sLive.mLastQpc = qpc;
+    sLive.mHaveLast = true;
+
+    const F64 window = sLive.mQpcFreq.QuadPart > 0
+                           ? (F64)(qpc.QuadPart - sLive.mWindowStart.QuadPart) / (F64)sLive.mQpcFreq.QuadPart
+                           : 0.0;
+    if (window >= 0.5 && sLive.mWindowFrames > 0)
+    {
+        const F64 rate = tsc_per_ms(qpc);
+        if (rate > 0.0)
+        {
+            // one thread can't run longer than the frames lasted: where the cycle counter runs faster than the TSC
+            // (it isn't specified to match it) the figure is held to the frame time
+            sLiveCpuMs = llmin((F64)sLive.mWindowCycles / rate, sLive.mWindowWallMs) / (F64)sLive.mWindowFrames;
+            sLiveCpuValid = true;
+        }
+        sLive.mWindowCycles = 0;
+        sLive.mWindowFrames = 0;
+        sLive.mWindowWallMs = 0.0;
+        sLive.mWindowStart = qpc;
+    }
+}
+#endif
 
 #if LL_WINDOWS
 U64 filetime(const FILETIME& ft)
@@ -543,6 +637,7 @@ void FSStallWatch::frameMark(bool watching, F32 stack_ms)
         sLastFrame.mWrite = now.mWrite - sFrameCounters.mWrite;
         sHaveLastFrame = true;
     }
+    live_cpu_frame();
     sFrameCounters = now;
     sHaveCounters = true;
     sFrameCpuStart.store(now.mUser + now.mKernel);
@@ -568,6 +663,13 @@ std::string FSStallWatch::lastFrameCosts()
     }
 #endif
     return std::string();
+}
+
+bool FSStallWatch::liveCPUFrameMs(F64& ms)
+{
+    if (!sLiveCpuValid) return false;
+    ms = sLiveCpuMs;
+    return true;
 }
 
 void FSStallWatch::shutdown()
