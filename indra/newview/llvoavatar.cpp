@@ -13173,9 +13173,34 @@ void LLVOAvatar::updateImpostors()
     const size_t fs_count = LLCharacter::sInstances.size();
     const size_t fs_first = fs_count ? fs_start % fs_count : 0;
     U32 fs_done = 0;
+    // Just come into view: an avatar entering the view cone counts as visible before its occlusion query has
+    // answered (a frame or two later), behind a wall too, and its impostor, out of date for the new angle and
+    // distance, asked for a redraw at once. Motion redraws now wait for the first few frames of visibility; an
+    // avatar the occlusion test then hides stops being visible and isn't redrawn at all. Keyed by avatar, with
+    // the frame each one was last seen visible and the frame its current run of visibility began.
+    constexpr U32 FS_NEWLY_VISIBLE_FRAMES = 3;
+    struct FSVisibleRun
+    {
+        U32 mSince;
+        U32 mLastSeen;
+    };
+    static std::unordered_map<const LLVOAvatar*, FSVisibleRun> fs_visible_runs;
+    const U32 fs_frame = LLFrameTimer::getFrameCount();
+    auto fs_newly_visible = [&](const LLVOAvatar* avatar) -> bool
+    {
+        FSVisibleRun& run = fs_visible_runs[avatar];
+        if (run.mLastSeen + 1 < fs_frame || run.mSince == 0)
+        {
+            run.mSince = fs_frame; // a new run of visibility (or a new entry)
+        }
+        run.mLastSeen = fs_frame;
+        return fs_frame - run.mSince < FS_NEWLY_VISIBLE_FRAMES;
+    };
     auto fs_visit = [&](LLCharacter* character)
     {
         LLVOAvatar* avatar = (LLVOAvatar*)character;
+        // every visible avatar is noted, so a run of visibility is measured whether or not it needs a redraw
+        const bool fs_just_visible = !avatar->isDead() && avatar->isVisible() && fs_newly_visible(avatar);
         if (!avatar->isDead()
             && avatar->isVisible()
             && avatar->isImpostor()
@@ -13184,6 +13209,10 @@ void LLVOAvatar::updateImpostors()
             const U32 reason = avatar->mLastImpostorUpdateReason;
             const bool from_motion = (reason >= 2 && reason <= 5) || reason == 11;
             const bool urgent = !avatar->mImpostor.isComplete() || !from_motion;
+            if (!urgent && fs_just_visible)
+            {
+                return; // stays dirty: redrawn once its occlusion is known and it is still visible
+            }
             if (!urgent && fs_budget > 0)
             {
                 if (fs_done >= fs_budget ||
@@ -13215,6 +13244,14 @@ void LLVOAvatar::updateImpostors()
         fs_visit(character);
     }
     ++fs_start;
+    // forget avatars not seen visible for a while (gone, or out of view: a new run starts when they are back)
+    if ((fs_frame & 255) == 0)
+    {
+        for (auto it = fs_visible_runs.begin(); it != fs_visible_runs.end(); )
+        {
+            it = (it->second.mLastSeen + 64 < fs_frame) ? fs_visible_runs.erase(it) : std::next(it);
+        }
+    }
     //for (LLCharacter* character : LLCharacter::sInstances)
     //{
     //    LLVOAvatar* avatar = (LLVOAvatar*)character;
