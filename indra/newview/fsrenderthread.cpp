@@ -122,7 +122,7 @@ namespace
         }
         LL_INFOS("FSRenderThread") << "Live GL objects: " << objects
             << llformat("; queries pending %llu, tracked by the render thread %llu, results held %llu, issued %llu; "
-                        "per frame: query polls %.2f ms (%.0f availability reads), readback poll %.2f ms; LLImageGL %d (%llu MB)",
+                        "per frame: query polls %.2f ms (%.0f query checks), readback poll %.2f ms; LLImageGL %d (%llu MB)",
                         (unsigned long long)s.mQueriesPending, (unsigned long long)s.mQueryRenderIds,
                         (unsigned long long)s.mQueryResults, (unsigned long long)s.mQueryIssued,
                         s.mRenderPollMs / frames, (F64)s.mQueryAvailCalls / frames, s.mRenderPollHookMs / frames,
