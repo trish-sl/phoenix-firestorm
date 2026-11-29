@@ -529,7 +529,7 @@ void LLReflectionMapManager::update()
     // <FS:Trish> FSRenderProbeNewFacesPerFrame: a probe in view that has no map yet renders several cube faces a
     // frame instead of one, so it shows after 2 frames (6 faces) rather than 12. Refreshes of complete probes
     // stay at one face a frame.
-    static LLCachedControl<U32> fs_new_faces(gSavedSettings, "FSRenderProbeNewFacesPerFrame", 6);
+    static LLCachedControl<U32> fs_new_faces(gSavedSettings, "FSRenderProbeNewFacesPerFrame", 1);
     auto run_probe_faces = [this]()
     {
         LLReflectionMap* probe = mUpdatingProbe;
