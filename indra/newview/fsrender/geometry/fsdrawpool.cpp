@@ -146,7 +146,17 @@ void fs_upload_palette(const LLVOAvatar::MatrixPaletteCache& mpc, U32 count, con
 
 // Skip setting up avatar shadow passes disabled by RenderAvatarShadowDetail.
 S32 fsAvatarShadowDetail()
+{
+    static LLCachedControl<S32> detail(gSavedSettings, "RenderAvatarShadowDetail", 2);
+    return llclamp((S32)detail, 0, 2);
+}
+
 S32 fsAvatarShadowPass(S32 pass)
+{
+    // With detail 1 the second pass is the mask, not the disabled blend pass.
+    return fsAvatarShadowDetail() == 1 && pass == LLDrawPoolAvatar::SHADOW_PASS_AVATAR_ALPHA_BLEND
+        ? LLDrawPoolAvatar::SHADOW_PASS_AVATAR_ALPHA_MASK : pass;
+}
 
 // (LLDrawPoolAvatar::renderAvatars)
 // static

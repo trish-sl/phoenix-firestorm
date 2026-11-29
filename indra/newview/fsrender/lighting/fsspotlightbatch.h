@@ -35,6 +35,7 @@
 #include "v4math.h"
 
 #include "glm/mat4x4.hpp" // mInvView
+
 #include <vector>
 
 class LLCamera;

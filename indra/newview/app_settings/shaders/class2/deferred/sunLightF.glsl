@@ -52,6 +52,11 @@ vec3 fsDepthSlopeNormal(vec2 tc, vec3 pos, vec3 fallback, out float radius);
 float fsSampleDirectionalShadowCurved(vec3 pos, vec3 norm, vec2 pos_screen, float radius); // shadowUtil.glsl
 #endif
 // </FS:Trish>
+// <FS:Trish> Shared receiver offset and distance fade for the two projector slots.
+uniform float spot_shadow_offset;
+float fsSpotShadowFade(vec3 pos);
+float sampleSpotShadow(vec3 pos, vec3 norm, int index, vec2 pos_screen, float fade);
+// </FS:Trish>
 float fsSunShadowExtras(float shadow, vec3 pos, vec3 norm); // fsShadowExtrasF.glsl
 #endif
 
@@ -87,10 +92,22 @@ void main()
     col.r = fsSunShadowExtras(col.r, pos.xyz, norm.xyz);
 #endif
     col.g = 1.0f;
-    col.b = sampleSpotShadow(pos.xyz, norm.xyz, 0, pos_screen);
-    col.a = sampleSpotShadow(pos.xyz, norm.xyz, 1, pos_screen);
+    // <FS:Trish> Both slots use the same receiver and distance fade.
+    //col.b = spot_shadow_inactive.x != 0 ? 1.0 : sampleSpotShadow(pos.xyz, norm.xyz, 0, pos_screen);
+    //col.a = spot_shadow_inactive.y != 0 ? 1.0 : sampleSpotShadow(pos.xyz, norm.xyz, 1, pos_screen);
+    col.ba = vec2(1.0);
+    if (spot_shadow_inactive.x == 0 || spot_shadow_inactive.y == 0)
+    {
         //vec3 spot_pos = pos.xyz + norm.xyz * spot_shadow_offset;
         vec3 spot_pos = pos.xyz; // sampleSpotShadow adds each projector's normal offset, sized to its texels
+        float spot_fade = fsSpotShadowFade(spot_pos);
+        if (spot_fade > 0.0)
+        {
+            col.b = spot_shadow_inactive.x != 0 ? 1.0 : sampleSpotShadow(spot_pos, norm.xyz, 0, pos_screen, spot_fade);
+            col.a = spot_shadow_inactive.y != 0 ? 1.0 : sampleSpotShadow(spot_pos, norm.xyz, 1, pos_screen, spot_fade);
+        }
+    }
+    // </FS:Trish>
 
     frag_color = clamp(col, vec4(0), vec4(1));
 }

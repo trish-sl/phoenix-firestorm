@@ -252,6 +252,13 @@ void LLReflectionMapManager::updateProbeVisibility(const LLVector4a& camera_pos)
         constexpr F32 IN_VIEW_MARGIN = 8.f;
         probe->mInView = probe == mDefaultProbe ||
             camera->sphereInFrustum(LLVector3(probe->mOrigin.getF32ptr()), probe->mRadius + IN_VIEW_MARGIN) != 0;
+        // The cube slot order holds a probe as in view for a while after it leaves the view (see CompareProbeDistance)
+        constexpr F32 FS_PROBE_IN_VIEW_HOLD = 10.f;
+        if (probe->mInView)
+        {
+            probe->mFSLastInViewTime = gFrameTimeSeconds;
+        }
+        probe->mFSRecentlyInView = probe->mInView || (gFrameTimeSeconds - probe->mFSLastInViewTime) < FS_PROBE_IN_VIEW_HOLD;
 
         if (probe == mDefaultProbe)
         {
@@ -925,6 +932,9 @@ bool sMissingInView = false;
 // stay at one face a frame.
 void LLReflectionMapManager::fsRunProbeFaces()
 {
+    static LLCachedControl<U32> fs_new_faces(gSavedSettings, "FSRenderProbeNewFacesPerFrame", 1);
+    LLReflectionMap* probe = mUpdatingProbe;
+    const U32 faces = ((!probe->mComplete || mFSUrgentProbeUpdate) && (probe->mInView || probe == mDefaultProbe)) ?
         llclamp((U32)fs_new_faces, 1U, 12U) : 1U;
     for (U32 k = 0; k < faces && mUpdatingProbe == probe; ++k)
     {

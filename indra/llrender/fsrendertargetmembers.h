@@ -42,6 +42,8 @@ public:
     // GCP: screen-space reflections
     U32 getMipLevels() const { return mMipLevels; }
     // Whether flush() regenerates the colour mips (TMG_AUTO), for a target whose mips are filled another way
+    // on some frames. The mip storage is only made by a generation, so it must have run once for this allocation.
+    void setGenerateMipMaps(LLTexUnit::eTextureMipGeneration mode) { mGenerateMipMaps = mode; }
 
     // Rebind FBO depth attachment at a specific mip level and set viewport.
     // Used for Hi-Z pyramid generation. Caller must call resetDepthMipLevel() when done.

@@ -508,7 +508,19 @@ void LLPipeline::fsParallelShadowCullFlush()
         }
 
         // the object partitions are the big walks: start them first
+        // Stable two-class ordering, without stable_sort's temporary allocation or comparisons.
+        sJobOrder.clear();
+        sJobOrder.reserve(job_count);
+        for (bool heavy : { true, false })
         {
+            for (U32 i = 0; i < job_count; ++i)
+            {
+                const U32 type = sJobs[i].mPartition->mPartitionType;
+                if ((type == LLViewerRegion::PARTITION_VOLUME || type == LLViewerRegion::PARTITION_BRIDGE) == heavy)
+                {
+                    sJobOrder.push_back(i);
+                }
+            }
         }
     }
 
@@ -760,13 +772,20 @@ bool LLPipeline::fsParallelSpotShadowCull(LLCamera& camera, LLCullResult& result
         // the object partitions are the big walks: start them first; the root visits are done already
         sSpotJobOrder.clear();
         sSpotJobOrder.reserve(job_count);
+        for (bool heavy : { true, false })
         {
+            for (U32 i = 0; i < job_count; ++i)
+            {
                 if (!sSpotJobs[i].mNode)
                 {
                     continue;
                 }
                 const U32 type = sSpotJobs[i].mPartition->mPartitionType;
+                if ((type == LLViewerRegion::PARTITION_VOLUME || type == LLViewerRegion::PARTITION_BRIDGE) == heavy)
+                {
                     sSpotJobOrder.push_back(i);
+                }
+            }
         }
     }
 
@@ -1097,10 +1116,22 @@ bool LLPipeline::fsParallelMainCull(LLCamera& camera, LLCullResult& result, bool
         }
 
         // the big walks first
+        sMainJobOrder.clear();
+        sMainJobOrder.reserve(job_count);
+        for (bool heavy : { true, false })
         {
+            for (U32 i = 0; i < job_count; ++i)
             {
+                const FSMainCullJob& job = sMainJobs[i];
+                const bool is_heavy = job.mVOPartition ||
+                    job.mPartition->mPartitionType == LLViewerRegion::PARTITION_VOLUME ||
+                    job.mPartition->mPartitionType == LLViewerRegion::PARTITION_BRIDGE;
+                if (is_heavy == heavy)
                 {
+                    sMainJobOrder.push_back(i);
                 }
+            }
+        }
     }
 
     // 2. worker threads (and this one): the walks, read only

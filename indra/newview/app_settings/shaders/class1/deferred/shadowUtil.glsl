@@ -592,6 +592,15 @@ float fsSampleDirectionalShadowCheap(vec3 pos, vec3 norm)
 }
 // </FS:Trish>
 
+// <FS:Trish> The first two projectors use the same receiver offset and distance fade. Compute
+// those once in the lighting pass, rather than once for each occupied shadow slot.
+float fsSpotShadowFade(vec3 pos)
+{
+}
+
+float sampleSpotShadow(vec3 pos, vec3 norm, int index, vec2 pos_screen, float fade)
+{
+#if defined(SPOT_SHADOW)
     //vec4 spos = vec4(pos,1.0);
     float lit = 1.0;
     if (fade > 0.0) // past the fade the projector lights everything, no lookup needed

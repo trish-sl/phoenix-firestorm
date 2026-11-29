@@ -199,7 +199,18 @@ struct CompareProbeDistance
         // </FS:Trish>
 
         // <FS:Trish> Within each kind, probes in view first: in a wide view more probes are on screen than there
+        // are slots, and the ones behind the camera were keeping slots that visible ones went without.
+        // By recently in view, not in view this frame: going by this frame made every turn of the camera take
+        // the slots of the probes behind it (their maps thrown away) for the ones coming into view, each then
+        // captured anew at several cube faces a frame, and again on turning back, which tanked the frame rate
+        // while camming around.
+        //if (lhs->mInView != rhs->mInView)
+        //{
+        //    return lhs->mInView;
+        //}
+        if (lhs->mFSRecentlyInView != rhs->mFSRecentlyInView)
         {
+            return lhs->mFSRecentlyInView;
         }
         // </FS:Trish>
 

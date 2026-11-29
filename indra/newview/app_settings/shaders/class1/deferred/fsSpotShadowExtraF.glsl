@@ -50,6 +50,8 @@ float fsSampleSpotShadowExtra(vec3 pos, vec3 norm)
     }
 
     vec4 lpos = fs_spot_shadow_matrix * vec4(pos, 1.0);
+    // The contact and ordinary PCF filters check the map bounds themselves. Only the plain
+    // Poisson PCF path needs this test here; otherwise every inside pixel checked it twice.
     float shadow = pcfSpotShadow(fs_spot_shadow_map, fs_spot_shadow_matrix, fs_spot_shadow_plane_matrix, lpos, pos, norm);
     return mix(1.0, shadow, fade);
 }

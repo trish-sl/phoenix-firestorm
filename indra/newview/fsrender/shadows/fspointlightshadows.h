@@ -152,6 +152,7 @@ private:
     void assignSlots(U32 count);
     void clearSlot(U32 slot);
     // Whether a drawn face can be kept: -1 kept, 1 something in it changed, 2 due for a refresh
+    S32 facePriority(U32 slot, U32 face, std::vector<size_t>& candidates, bool& candidates_ready) const;
     void renderFace(U32 slot, U32 face, LLCamera& camera, bool split);
     U32 mStaticRefreshes = 0;               // kept static casters still to be drawn again for their age alone, this frame
     void clearTile(S32 x, S32 y);
@@ -160,6 +161,7 @@ private:
     glm::mat4 faceProjection(F32 znear, F32 zfar) const;
     F32 projectionScale() const;            // 1 / tan of a face's half angle, guard band included
 
+    std::vector<size_t> mShadowCandidates; // scratch for the faces of one light
     Slot mSlots[MAX_LIGHTS];
     // What each face's last render saw, for keeping it (the projector shadow cache's record);
     // mValid: drawn for the slot's current light

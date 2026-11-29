@@ -124,6 +124,10 @@ bool FSSpotLightBatch::begin()
     }
 
     // Once a pass: every light's screen to light matrix needs the view's inverse
+    if (mUBOAlignment > 0)
+    {
+        mInvView = glm::inverse(get_current_modelview());
+    }
     return mUBOAlignment > 0;
 }
 
@@ -164,6 +168,8 @@ void FSSpotLightBatch::add(LLDrawable* drawablep, const LLColor3& linear_color, 
     glm::mat4 light_to_screen = get_current_modelview() * light_to_agent;
 
     // The light's matrix is a rotation and a translation, the view's inverse is taken once a pass in
+    // begin(): an affine inverse and a product instead of a general 4x4 inverse for each of a few hundred lights
+    glm::mat4 screen_to_light = glm::affineInverse(light_to_agent) * mInvView;
 
     F32 s = volume->getLightRadius() * 1.5f;
     F32 near_clip = dist;

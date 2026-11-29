@@ -134,6 +134,7 @@ LLGLSLShader gFSGDDPBRProgram;
 LLGLSLShader gFSGDDPBRBindlessProgram;
 
 extern bool gCubeSnapshot;  // the build cache: the reflection probe faces' passes are kept apart
+
 namespace
 {
     constexpr GLuint FS_GDD_PBR_MATRIX_BINDING = 5;     // shader storage binding of FSGDDPBRMatrices
@@ -246,10 +247,22 @@ namespace
     FSGDDMatrixTable sMatrices;
 
     // The build cache: per material record, the material it was made from, and what of it the build
+    // used besides the record (its face culling, whether it got handles)
+    struct MaterialSource
+    {
+        LLFetchedGLTFMaterial* mMat;    // held by a draw info the kept pass holds
+        bool mDoubleSided;
+        bool mBindless;
         U32 mCheckedFrame = 0;          // a kept pass's: when its record was last made again and found the same
+    };
 
     // What a build makes of a pass besides the buffers: its ops, commands, records, materials
     struct PassLists
+    {
+        std::vector<Op> mOps;
+        std::vector<FSGDDDrawCommand> mCommands;
+        std::vector<Record> mRecords;
+        std::vector<Material> mMaterials;
         std::vector<MaterialSource> mSources;   // per material: the build cache
         std::vector<LLDrawInfo*> mParams;       // per command: its batch (verify, and the stock fallback)
 
@@ -273,8 +286,23 @@ namespace
     std::vector<LLDrawInfo*>& sCommandParams = sBuild.mParams;
     // The lists of the pass being drawn: sBuild, or with the build cache a kept pass's, used where it is
     PassLists* sCur = &sBuild;
+
     // The buffers the pass being drawn reads (the ones above, or with the build cache a kept pass's), and
+    // which of them execute uploads to
+    enum EUpload
+    {
+        UPLOAD_COMMANDS = 1,
+        UPLOAD_RECORDS = 2,
+        UPLOAD_MATERIALS = 4,
+        UPLOAD_ALL = 7
+    };
+    FSGDDBuffer* sCurIndirect = &sIndirectBuffer;
+    FSGDDBuffer* sCurRecords = &sRecordBuffer;
+    FSGDDBuffer* sCurMaterials = &sMaterialBuffer;
+    U32 sUploads = UPLOAD_ALL;
+
     // The build cache: the kept passes (static passes only), and by their slot what the build made besides
+    // the buffers
     // Room for the main view's passes and each reflection probe face's (cube_face_key): a probe's irradiance pass
     // draws its six faces, its radiance pass the same six again from the sixth frame on, so a face's kept pass is
     // held for 16 frames unused, and the realtime and mirror probes' faces come round every frame or two.
@@ -301,6 +329,8 @@ namespace
         const U64 hash = FSGDDBuildCache::hash((const uintptr_t*)&view[0][0], sizeof(glm::mat4) / sizeof(uintptr_t));
         return ((hash & 0xFFFFFFull) << 8) | 0x80; // never 0
     }
+    struct Kept
+    {
         PassLists mLists;
         U32 mCheckedEpoch = 0;          // the handle table's epoch when every material was last found the same
         // The arena check: when every arena entry was last found where it was, the arena's epoch and the
@@ -309,10 +339,17 @@ namespace
         U32 mArenaEpoch = 0;
         U32 mStoreReleases = 0;
         bool mAllStore = false;
+    };
     std::vector<Kept> sKept(FS_GDD_PBR_KEPT);   // never resized: sCur may point into it
     U32 sBuildEpoch = 0;                // the handle table's epoch when the pass being built started
     U32 sBuildArenaEpoch = 0;           // and the arena's, and the geometry store's releases
     U32 sBuildStoreReleases = 0;
+    // what a build that may be kept looked up, and whether it may be
+    std::vector<FSGDDArenaUse> sArenaUses;
+    std::vector<FSGDDMatrixUse> sMatrixUses;
+    bool sKeepable = false;
+    std::vector<U32> sRemap;
+
     struct MaterialInfo
     {
         U32 mIndex;
@@ -1350,6 +1387,14 @@ void fsGDDPBRLoadShaders()
 
 void fsGDDPBRReleaseGL()
 {
+    sCache.release();
+    for (Kept& kept : sKept)
+    {
+        kept = Kept();
+    }
+    sCurIndirect = &sIndirectBuffer;
+    sCurRecords = &sRecordBuffer;
+    sCurMaterials = &sMaterialBuffer;
     sArena.releaseGL();
     sRiggedArena.releaseGL();
     sIndirectBuffer.release();
@@ -1410,8 +1455,12 @@ void fsGDDSweepHandles(U32 frame)
 namespace
 {
     // The material's record: what LLFetchedGLTFMaterial::bind(nullptr) sets in the deferred pass, and, when
+    // bindless is wanted and every texture can have a handle, the handles of what it would bind. True when
+    // it has handles (then its textures were marked in use, as a bind would). The build and the check of a
     // kept pass (the build cache) both make it here, so they find the same.
+    bool make_material(LLFetchedGLTFMaterial* mat, bool want_bindless, U32 frame, Material& record)
     {
+        record = {};
         static const LLGLTFMaterial::TextureInfo infos[4] = { LLGLTFMaterial::GLTF_TEXTURE_INFO_BASE_COLOR,
                                                               LLGLTFMaterial::GLTF_TEXTURE_INFO_NORMAL,
                                                               LLGLTFMaterial::GLTF_TEXTURE_INFO_METALLIC_ROUGHNESS,
@@ -1460,6 +1509,9 @@ namespace
                 }
             }
         }
+        return bindless;
+    }
+
     // The records made this frame, so the frame's passes (the main view, a probe face, the check of a kept pass)
     // make each material's once. One stands while the handle table is unchanged (its epoch), as the handles in it do.
     struct FrameRecord
@@ -1502,6 +1554,7 @@ namespace
         {
             return { mat->mFSGDDIndex, mat->mFSGDDBindless };
         }
+        Material record;
         const bool bindless = frame_material(mat, want_bindless, frame, record);
         const MaterialInfo info = { (U32)sMaterials.size(), bindless };
         sMaterials.push_back(record);
@@ -1608,6 +1661,7 @@ namespace
                              first->mKind == OP_BOUND ? first->mMat : nullptr, first->mKind == OP_BOUND ? first->mTex : nullptr,
         };
 
+        const auto less = [](const Pending& a, const Pending& b)
         {
             if (a.mKind != b.mKind)
             {
@@ -1629,6 +1683,13 @@ namespace
                 return a.mDoubleSided < b.mDoubleSided;
             }
             return a.mSeq < b.mSeq;
+        };
+        // Bindless batches often already share a culling state and are collected in stock order.
+        // Avoid sorting those runs while preserving exactly the same ordering when a sort is needed.
+        if (!std::is_sorted(sPending.begin(), sPending.end(), less))
+        {
+            std::sort(sPending.begin(), sPending.end(), less);
+        }
 
         auto first = sPending.cbegin();
         for (auto it = sPending.cbegin(); it != sPending.cend(); ++it)
@@ -1650,6 +1711,9 @@ namespace
     }
 
     // The build cache: the kept pass, if a build now would make the same of it: every material record made
+    // again (its values, the textures bind() would pick, their handles) is the kept one, with the same face culling,
+    // and every arena copy is still where it was. Then its ops, commands, records and materials are the pass's, its
+    // buffers the ones drawn from, and the matrix table holds its matrices. False, with nothing taken, otherwise.
     // Frames between two checks of a kept pass's material: up to 8, and at most about a quarter second, so its
     // textures still count as bound within half a second (LLImageGL::isJustBound) and their handles' last use
     // stays well inside FS_GDD_HANDLE_REFRESH_FRAMES
@@ -1661,6 +1725,10 @@ namespace
         return interval > 0.f ? (U32)llclamp((S32)(0.25f / interval), 1, (S32)MOST) : 1;
     }
 
+    bool use_kept(FSGDDKeptPass& kept, FSGDDArena& arena, U32 frame, const glm::mat4& proj, const glm::mat4& view,
+                  bool bindless)
+    {
+        Kept& k = sKept[sCache.slotOf(&kept)];
         // The material records first: a material's values or textures can change under the same draw infos (its
         // asset arriving, a normal map reaching the detail bind() wants), and its handles with its textures.
         // While the handle table is unchanged every handle in the kept records is still resident and valid (any
@@ -1670,14 +1738,21 @@ namespace
         const U32 every = material_check_frames();
         const U32 epoch = sHandleEpoch;
         const size_t materials = k.mLists.mSources.size();
+        for (size_t m = 0; m < materials; ++m)
+        {
             MaterialSource& source = k.mLists.mSources[m];
             if (!all && frame - source.mCheckedFrame < every)
             {
                 continue;
             }
+            Material record;
             if (frame_material(source.mMat, bindless, frame, record) != source.mBindless ||
                 source.mMat->mDoubleSided != source.mDoubleSided || memcmp(&record, &k.mLists.mMaterials[m], sizeof(Material)))
+            {
+                return false;
+            }
             source.mCheckedFrame = frame;
+        }
         k.mCheckedEpoch = epoch;
         // Then the arena: every batch's entry where the kept commands say. A store view (FSPerfGeometryStore) is
         // its buffer's slice, which only a release can move or free, and an entry only goes with the arena's epoch
@@ -1692,6 +1767,7 @@ namespace
         {
             const size_t count = kept.mArena.size();
             for (size_t i = 0; i < count; ++i)
+            {
                 if (i + 8 < count)
                 {
                     arena.prefetchBuffer(kept.mArena[i + 8].mBuffer);
@@ -1707,16 +1783,50 @@ namespace
                 {
                     return false;
                 }
+            }
             // every entry found as it was, now: an eviction during the lookups left this frame's alone
             k.mArenaCheckedFrame = frame;
             k.mArenaEpoch = arena.epoch();
             k.mStoreReleases = releases;
+        }
+
         // the kept lists are the pass's, drawn from where they are
         sCur = &k.mLists;
+        sUploads = 0;
         sMatrices.begin(proj, view, true);
+        if (!sMatrices.replay(kept.mMatrices, proj, view, sRemap))
         {   // the matrices are at other indices than the kept records say (the shared matrix table): the
+            // records follow, kept so, and go up again
             for (Record& record : k.mLists.mRecords)
+            {
+                record.mMatrix = record.mMatrix < sRemap.size() ? sRemap[record.mMatrix] : record.mMatrix;
+                record.mTexMatrix = record.mTexMatrix < sRemap.size() ? sRemap[record.mTexMatrix] : record.mTexMatrix;
+            }
+            sUploads = UPLOAD_RECORDS;
+        }
+        sCurIndirect = &kept.mCommandBuffer;
+        sCurRecords = &kept.mRecordBuffer;
+        sCurMaterials = &kept.mDataBuffer;
+        sStatBatches += kept.mBatches;
+        return true;
+    }
+
     // The build cache: keeps the pass just built, which then uploads to and draws from the kept buffers
+    void keep(U64 key, U64 hash, LLCullResult::drawinfo_iterator begin, LLCullResult::drawinfo_iterator end, U32 batches)
+    {
+        FSGDDKeptPass* kept = sCache.claim(key);
+        if (!kept)
+        {
+            sCache.countUnkept();
+            return;
+        }
+        kept->keepInput(key, hash, (const uintptr_t*)begin, (size_t)(end - begin), 1);
+        kept->mArena.swap(sArenaUses);
+        FSGDDMatrixTable::finishUses(sMatrixUses);
+        kept->mMatrices.swap(sMatrixUses);
+        kept->mBatches = batches;
+        kept->mValid = true;
+        Kept& k = sKept[sCache.slotOf(kept)];
         // the lists move to the kept pass, which is drawn from now (sBuild gets its old ones, cleared at the next build)
         k.mLists.swap(sBuild);
         sCur = &k.mLists;
@@ -1740,6 +1850,12 @@ namespace
                 break;
             }
         }
+        sCurIndirect = &kept->mCommandBuffer;
+        sCurRecords = &kept->mRecordBuffer;
+        sCurMaterials = &kept->mDataBuffer;
+        sCache.countKept();
+    }
+
     // Turns the pass's batches into ops (grouped, emit_grouped) and commands. cache: the build cache may keep the
     // pass, or use a kept one (key: which pass this is).
     void build(LLCullResult::drawinfo_iterator begin, LLCullResult::drawinfo_iterator end, bool bindless, bool cache,
@@ -1749,6 +1865,10 @@ namespace
         LL_RECORD_BLOCK_TIME(FTM_FS_GDD_BUILD_PBR);
         FSGDDBuildScope scope(FS_GDD_BUILDER_PBR);
         scope.addBatches((size_t)(end - begin));
+        sCurIndirect = &sIndirectBuffer;
+        sCurRecords = &sRecordBuffer;
+        sCurMaterials = &sMaterialBuffer;
+        sUploads = UPLOAD_ALL;
         sCur = &sBuild;
         sBuildEpoch = sHandleEpoch;
 
@@ -1759,10 +1879,29 @@ namespace
         sBuildStoreReleases = FSGeometryStore::releases();
         const glm::mat4 proj = FSReverseZ::rasterProjection(gGL.getProjectionMatrix()); // as LLRender::syncMatrices gives the shaders (FSRenderReverseZ)
         const glm::mat4 view = get_current_modelview();
+
+        U64 hash = 0;
+        cache = cache && !sRiggedPass;  // a rigged pass's palettes move every frame
+        if (cache)
+        {
+            FSGDDKeptPass* kept = sCache.find(key, (const uintptr_t*)begin, (size_t)(end - begin), hash);
+            const bool used = kept && use_kept(*kept, arena, frame, proj, view, bindless);
             if (kept && !used)
             {
                 sCache.reject(kept);
             }
+            fsGDDLap(FS_GDD_STAGE_CACHE);
+            if (used)
+            {
+                scope.setReused();
+                sCache.countHit();
+                return;
+            }
+            sArenaUses.clear();
+            sMatrixUses.clear();
+            sKeepable = true;
+        }
+
         sPending.clear();
         sStockParams.clear();
         sStockRigged.clear();
@@ -1770,6 +1909,7 @@ namespace
         sCommands.clear();
         sRecords.clear();
         sMaterials.clear();
+        sMaterialSources.clear();
         sCommandParams.clear();
         if (++sMaterialPass == 0)
         {
@@ -1777,6 +1917,11 @@ namespace
         }
 
         sMatrices.begin(proj, view, true);   // texture matrix 0: identity
+        U32 batches = 0;
+        if (cache)
+        {
+            sMatrices.record(&sMatrixUses);
+        }
 
         // One batch, from what walk_batch read of it. Everything here changes shared state (the arena, handles,
         // the matrix table, the ops), so it runs on the main thread in the batches' order. epoch: the arena's when
@@ -1810,6 +1955,9 @@ namespace
             {
                 count(reason);
                 if (reason == R_RIGGED || reason >= R_ARENA)
+                {   // a rigged batch's avatar mustn't be held; the others may come out differently next frame
+                    sKeepable = false;
+                }
                 if (sRiggedPass)
                 {
                     sStockRigged.push_back(&params);
@@ -1842,7 +1990,10 @@ namespace
             // skin SSS: the skin exclusion rides in the palette offset's top bit (assign_palettes keeps it)
             const U32 skin_exclude = sRiggedPass && LLRenderPass::fsSkinExcluded(params) ? FS_GDD_SKIN_EXCLUDE_BIT : 0;
             fsGDDLap(FS_GDD_STAGE_MATRICES);
+            if (cache)
+            {
                 sArenaUses.push_back({ w.mVB, entry->mVertex, entry->mIndex, entry->mSource });
+            }
 
             sPending.push_back({ &params, mat, media, w.mCount, entry->mIndex + w.mOffset, (GLint)entry->mVertex,
                                  record, kind, double_sided, (U32)sPending.size(), entry->mSource });
@@ -1898,7 +2049,21 @@ namespace
         }
 
         emit_grouped();
+
+        if (cache)
+        {
+            sMatrices.record(nullptr);
             fsGDDLap(FS_GDD_STAGE_RECORDS);
+            if (sKeepable && !sCommands.empty())
+            {
+                keep(key, hash, begin, end, batches);
+            }
+            else
+            {
+                sCache.countUnkept();
+            }
+            fsGDDLap(FS_GDD_STAGE_CACHE);
+        }
     }
 
     // the arena, the record attribute and the storage buffers for program `which` (bound)
@@ -1997,10 +2162,19 @@ namespace
         }
 
         // a kept pass used again (the build cache) has its commands, records and materials up already
+        if (sUploads & UPLOAD_COMMANDS)
+        {
             sCurIndirect->upload(GL_DRAW_INDIRECT_BUFFER, sCur->mCommands.data(), sCur->mCommands.size() * sizeof(FSGDDDrawCommand));
+        }
+        if (sUploads & UPLOAD_RECORDS)
+        {
             sCurRecords->upload(GL_ARRAY_BUFFER, sCur->mRecords.data(), sCur->mRecords.size() * sizeof(Record));
+        }
         sMatrices.upload();
+        if (sUploads & UPLOAD_MATERIALS)
+        {
             sCurMaterials->upload(GL_SHADER_STORAGE_BUFFER, sCur->mMaterials.data(), sCur->mMaterials.size() * sizeof(Material));
+        }
         glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
         glBindBuffer(GL_DRAW_INDIRECT_BUFFER, 0);
         glBindBuffer(GL_ARRAY_BUFFER, 0);

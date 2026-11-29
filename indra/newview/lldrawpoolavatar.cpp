@@ -282,12 +282,16 @@ void LLDrawPoolAvatar::renderPostDeferred(S32 pass)
 S32 LLDrawPoolAvatar::getNumShadowPasses()
 {
     // avatars opaque, avatar alpha, avatar alpha mask, alpha attachments, alpha mask attachments, opaque attachments...
-    return NUM_SHADOW_PASSES;
+    // <FS:Trish> RenderAvatarShadowDetail
+    //return NUM_SHADOW_PASSES;
+    return fsAvatarShadowDetail() + 1; // </FS>
+    // </FS:Trish>
 }
 
 void LLDrawPoolAvatar::beginShadowPass(S32 pass)
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_AVATAR;
+    pass = fsAvatarShadowPass(pass); // </FS> RenderAvatarShadowDetail
 
     if (pass == SHADOW_PASS_AVATAR_OPAQUE)
     {
@@ -359,6 +363,7 @@ void LLDrawPoolAvatar::endShadowPass(S32 pass)
 void LLDrawPoolAvatar::renderShadow(S32 pass)
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_AVATAR;
+    pass = fsAvatarShadowPass(pass); // </FS> RenderAvatarShadowDetail
 
     if (mDrawFace.empty())
     {

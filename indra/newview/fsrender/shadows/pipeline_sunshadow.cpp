@@ -1029,6 +1029,10 @@ void LLPipeline::fsShadowSunCascades(FSSunShadowFrame& f)
                 //updateCull(ucam, sUnionShadowResult);
                 {
                     FS_RECORD_BLOCK_TIME(FTM_FS_SHADOW_UNION_CULL);
+                    // Groups smaller than any cascade can show were still culled, and with the shared sort then
+                    // state sorted and rebuilt for nothing. Cascade 0 has the finest texels and its caster scale
+                    // is always 1, so half of its last minimum is below every cascade's this frame too.
+                    sShadowMinCasterSize = llmax(sFSCascadeMinCaster[0], 0.f) * 0.5f;
                     // FSPerfParallelShadowCull: the walk on the cull workers, as a projector's
                     gFSParallelUnionShadowCull = true;
                     updateCull(ucam, sUnionShadowResult);

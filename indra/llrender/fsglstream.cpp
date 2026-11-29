@@ -3362,11 +3362,40 @@ namespace
             }
             constexpr GLuint64 NOT_WRITTEN = ~(GLuint64)0;
             GLuint64 value = NOT_WRITTEN;
+            // GL 4.4's no-wait read leaves the destination untouched until the result is ready.
+            // Reading it directly avoids an availability call for every completed query, notably
+            // the many timestamps produced by FSRenderGPUTimings. Older GL needs the availability
+            // check before GL_QUERY_RESULT, which otherwise blocks the render thread.
+            if (sGLVersion < 4.4f)
+            {
+                GLuint avail = 0;
+                avail_fn(q.mId, GL_QUERY_RESULT_AVAILABLE, &avail);
+                ++avail_calls;
+                if (!avail)
                 {
+                    if (now > q.mEndNs && now - q.mEndNs > QUERY_GIVE_UP_NS)
                     {
+                        {
+                            std::lock_guard<std::mutex> lock(sQueryResultMutex);
+                            sQueryResults[q.mId] = { q.mGen, 0, true };
+                        }
+                        static U32 s_given_up = 0;  // render thread only
+                        if (++s_given_up <= 5)
+                        {
+                            LL_WARNS("FSRenderThread") << "Query " << q.mId << " still had no result "
+                                                       << (now - q.mEndNs) / 1000000ull << " ms after its end: no longer collected"
+                                                       << LL_ENDL;
+                        }
+                        continue;
                     }
+                    ++misses;
+                    sQueryPending[keep++] = q;
                     continue;
                 }
+            }
+            if (sGLVersion >= 4.4f)
+            {
+                ++avail_calls; // this no-wait read also checks whether the result is ready
             }
             if (res64_fn)
             {
@@ -3380,12 +3409,14 @@ namespace
             }
             if (value == NOT_WRITTEN)
             {
+                // Not ready, or the driver did not write a result. Keep polling for a bounded time.
                 if (now > q.mEndNs && now - q.mEndNs > QUERY_GIVE_UP_NS)
                 {
                     {
                         std::lock_guard<std::mutex> lock(sQueryResultMutex);
                         sQueryResults[q.mId] = { q.mGen, 0, true };
                     }
+                    static U32 s_given_up = 0; // render thread only
                     if (++s_given_up <= 5)
                     {
                         LL_WARNS("FSRenderThread") << "Query " << q.mId << " still had no result "

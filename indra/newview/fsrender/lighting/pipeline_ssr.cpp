@@ -220,6 +220,8 @@ void LLPipeline::renderSSRTrace()
     gGL.setColorMask(true, true);
     mSSRBuffer.bindTarget();
     // Changed from GCP: The full screen trace below writes every pixel (screenSpaceReflTraceF: no discard, a colour on
+    // every path, blending off), so clearing the colour first was a full buffer write for nothing
+    //mSSRBuffer.clear(GL_COLOR_BUFFER_BIT);
 
     LLGLDepthTest depth(GL_FALSE, GL_FALSE);
     LLGLDisable blend(GL_BLEND);
@@ -245,6 +247,7 @@ void LLPipeline::renderSSRWater()
     LLDrawPool* pool = findPool(LLDrawPool::POOL_WATER);
     if (!pool) return;
     // Changed from GCP: No water in view: the bind and flush (with a whole mip chain) drew nothing
+    if (static_cast<LLFacePool*>(pool)->mDrawFace.empty()) return;
 
     // Changed from GCP: At reduced resolution (RenderScreenSpaceReflectionsResolutionMultiplier < 1) the SSR buffer has
     // a depth buffer of its own. Only the care package's alpha pass copied the scene's depth into it, and that pass is
@@ -508,6 +511,11 @@ void LLPipeline::filterSSRBuffer()
     S32 diffuseChannel = gGaussianProgram.enableTexture(LLShaderMgr::DEFERRED_DIFFUSE, LLTexUnit::TT_TEXTURE);
 
     // Changed from GCP: The lighting reads the SSR buffer only below roughness 0.7 (reflectionProbeF.glsl), at mip
+    // roughness * (mipLevels - 1) at most, so the levels above that (and one more for trilinear) were blurred
+    // for nothing. They keep whatever they held; nothing samples them.
+    const U32 fs_last_read_mip = llmin(mipLevels - 1, (U32)ceilf(0.7f * (F32)(mipLevels - 1)) + 1);
+    //for (U32 m = 1; m < mipLevels && (m - 1) < mSSRMipTemp.size(); m++)
+    for (U32 m = 1; m <= fs_last_read_mip && (m - 1) < mSSRMipTemp.size(); m++)
     {
         LL_PROFILE_GPU_ZONE("SSR mip blur");
 

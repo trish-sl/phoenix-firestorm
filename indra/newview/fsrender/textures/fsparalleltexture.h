@@ -77,6 +77,9 @@ struct FSTextureFaceBias
     F32 mCameraBoostCap = 0.f; // FSTextureCameraBoostMaxLevels as a multiplier (4 for one level), 0 when off
 
     static FSTextureFaceBias current();
+    // Compute visibility and occlusion together: both use the same self and hidden-group tests.
+    void visibility(const LLFace* face, bool self, bool& in_view, bool& occluded) const;
+    // prioritised as if it were in view, unoccluded and of the highest importance to the camera,
     // wherever the camera looks, so they are at full size the moment you see yourself again. They still give way
     // to real video memory shortage like anything in view.
     bool keepSelf(const LLFace* face) const;
@@ -91,10 +94,18 @@ struct FSTextureFaceBias
     F32 avatarFloor(const LLViewerObject* objp, F32 vsize) const;
     // the smaller of the face's texture repeats in S and T for a texture in channel (LLRender::eTexIndex)
     F32 repeats(const LLTextureEntry* te, U32 channel) const;
+    F32 scale(const LLViewerObject* objp, const LLTextureEntry* te, S32 te_offset, U32 channel, F32 scale_min,
+              F32 scale_max) const;
+    // Convert a bias level to the divisor of an off-screen face's virtual size.
+    static F32 vsizeBiasFromLevel(F32 bias_level);
+    // Compute that level from the texture's lowest level and the desired bias. Above bias 4,
+    // FSTextureMaxDiscardBias allows a texture to discard one more level per step.
     static F32 biasLevel(F32 max_discard, F32 desired_bias);
+    // What a face's virtual size is divided by for the texture bias: vsize_bias (vsizeBiasFromLevel()) for a face out of
     // view; for one in view, vsize_bias once desired_bias is over 1.9 + importance / 2, or 1 below that (the
     // stock rule), or with FSTextureBiasRamp a smooth part of it (bias_level is biasLevel()), and at least
     // (desired_bias - 1) * (1 + distance * FSTextureBiasDistanceScale) as the Alchemy viewer does, so far faces
+    // give memory back first; never below the texture's own floor (max_discard as for biasLevel()).
     // distance is the face's distance from the camera in metres (LLFace::getFSCameraDistance()).
     F32 faceDivisor(bool in_view, F32 importance, F32 vsize_bias, F32 bias_level, F32 desired_bias, F32 distance,
                     F32 max_discard) const;
