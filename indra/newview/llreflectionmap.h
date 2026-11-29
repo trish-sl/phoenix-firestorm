@@ -170,6 +170,10 @@ public:
     F32 mOccludedSince = 0.f;   // frame time of the first of the mOccludedResults occluded results in a row
     bool mDiscardOcclusionResult = false;
     bool mInView = false;
+    // In view now or a short while ago (FS_PROBE_IN_VIEW_HOLD): what the cube slot order goes by, so turning the
+    // camera doesn't take slots from the probes just looked at
+    bool mFSRecentlyInView = false;
+    F32 mFSLastInViewTime = -1000.f;
     S32 mRetainedCubeIndex = -1;
     bool mRetainedComplete = false;
     bool mOrphaned = false;

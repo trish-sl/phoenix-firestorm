@@ -232,10 +232,18 @@ struct CompareProbeDistance
         }
 
         // <FS:Trish> Within each kind, probes in view first: in a wide view more probes are on screen than there
-        // are slots, and the ones behind the camera were keeping slots that visible ones went without
-        if (lhs->mInView != rhs->mInView)
+        // are slots, and the ones behind the camera were keeping slots that visible ones went without.
+        // By recently in view, not in view this frame: going by this frame made every turn of the camera take
+        // the slots of the probes behind it (their maps thrown away) for the ones coming into view, each then
+        // captured anew at several cube faces a frame, and again on turning back, which tanked the frame rate
+        // while camming around.
+        //if (lhs->mInView != rhs->mInView)
+        //{
+        //    return lhs->mInView;
+        //}
+        if (lhs->mFSRecentlyInView != rhs->mFSRecentlyInView)
         {
-            return lhs->mInView;
+            return lhs->mFSRecentlyInView;
         }
         // </FS:Trish>
 
@@ -667,6 +675,13 @@ void LLReflectionMapManager::update()
         constexpr F32 IN_VIEW_MARGIN = 8.f;
         probe->mInView = probe == mDefaultProbe ||
             camera->sphereInFrustum(LLVector3(probe->mOrigin.getF32ptr()), probe->mRadius + IN_VIEW_MARGIN) != 0;
+        // The cube slot order holds a probe as in view for a while after it leaves the view (see CompareProbeDistance)
+        constexpr F32 FS_PROBE_IN_VIEW_HOLD = 10.f;
+        if (probe->mInView)
+        {
+            probe->mFSLastInViewTime = gFrameTimeSeconds;
+        }
+        probe->mFSRecentlyInView = probe->mInView || (gFrameTimeSeconds - probe->mFSLastInViewTime) < FS_PROBE_IN_VIEW_HOLD;
         // </FS:Trish>
 
         if (probe == mDefaultProbe)
@@ -683,6 +698,7 @@ void LLReflectionMapManager::update()
           // while close to the camera used to hold its slot indefinitely
             probe->mDistance = FLT_MAX;
             probe->mInView = false; // <FS:Trish/> or the in-view ordering would sort it ahead of relevant ones
+            probe->mFSRecentlyInView = false; // <FS:Trish/>
             continue;
         }
 
@@ -1375,7 +1391,8 @@ bool LLReflectionMapManager::evictCubeIndex(U32 budget)
             victim = probe;
         }
 
-        if (!probe->mInView)
+        // not seen for a while, rather than just out of view this frame (see CompareProbeDistance)
+        if (!probe->mFSRecentlyInView)
         {
             victim = probe;
             break;
