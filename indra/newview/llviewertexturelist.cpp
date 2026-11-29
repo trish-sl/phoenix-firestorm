@@ -1959,6 +1959,15 @@ F32 LLViewerTextureList::updateImagesFetchTextures(F32 max_time)
         LL_PROFILE_ZONE_NAMED_CATEGORY_TEXTURE("vtluift - visible first");
         FS_RECORD_BLOCK_TIME(FTM_FS_TEX_FETCH_LANES); // FSPerfProfileLogInterval
         U32 budget = llmin((U32)fs_visible_first_max, (U32)mFSVisibleFirstList.size());
+        // FSPerfTextureSweepSeconds: each visible texture at most every fifth of that (0.1 s at the
+        // default), not every frame, so the lane doesn't cost more the faster the viewer runs
+        static LLCachedControl<F32> fs_sweep_seconds(gSavedSettings, "FSPerfTextureSweepSeconds", 0.f);
+        if (fs_sweep_seconds > 0.f)
+        {
+            const F32 dt = llclamp((F32)gFrameIntervalSeconds.value(), 0.001f, 0.1f);
+            const F32 period = llmax((F32)fs_sweep_seconds * 0.2f, 0.02f);
+            budget = llmin(budget, (U32)llceil((F32)mFSVisibleFirstList.size() * dt / period));
+        }
         while (budget-- > 0 && !mFSVisibleFirstList.empty())
         {
             if (timer.getElapsedTimeF32() >= max_time * 0.25f)
@@ -2122,6 +2131,19 @@ F32 LLViewerTextureList::updateImagesFetchTextures(F32 max_time)
 
     //update MIN_UPDATE_COUNT or 5% of other textures, whichever is greater
     update_count = llmax((U32) MIN_UPDATE_COUNT, (U32) mUUIDMap.size()/20);
+    // <FS:Trish> FSPerfTextureSweepSeconds: 5% a frame goes round every texture in 20 frames, a third of a
+    // second at 60 fps and a quarter at 85, so the sweep costs more the faster the viewer runs. Take no
+    // more than one round in this many seconds instead (5% a frame still caps it, so below about 40 fps
+    // nothing changes). Newly visible and fetching textures have their own passes above, and the
+    // faster rounds under memory pressure (the bias below) and during a teleport are kept.
+    static LLCachedControl<F32> fs_sweep_seconds(gSavedSettings, "FSPerfTextureSweepSeconds", 0.f);
+    if (fs_sweep_seconds > 0.f && !gTeleportDisplay)
+    {
+        const F32 dt = llclamp((F32)gFrameIntervalSeconds.value(), 0.001f, 0.1f);
+        const U32 timed = (U32)llceil((F32)mUUIDMap.size() * dt / llmax((F32)fs_sweep_seconds, 0.1f));
+        update_count = llmax((U32)MIN_UPDATE_COUNT, llmin(update_count, timed));
+    }
+    // </FS:Trish>
     // <FS:Trish> FSPerfTextureUpdateSlice: with the camera still for a second, a settled texture
     // (see fs_texture_settled) is looked at on one sweep out of every FSPerfTextureUpdateSlicePasses
     // instead of on every sweep (a sweep goes round in 10 to 20 frames). Everything else keeps the

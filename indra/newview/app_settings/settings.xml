@@ -32033,6 +32033,17 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>0</integer>
     </map>
+    <key>FSPerfTextureSweepSeconds</key>
+    <map>
+      <key>Comment</key>
+      <string>The texture sweep (each texture's priority and fetch looked at again) goes round every texture in no less than this many seconds. The standard 5% of textures a frame goes round in a third of a second at 60 fps and a quarter at 85, costing more main thread time the faster the viewer runs; below about 40 fps this changes nothing. Newly visible and loading textures keep their own faster passes, and memory pressure and teleports keep the faster rounds. 0 is the standard rate.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>0.5</real>
+    </map>
     <key>FSPerfTextureUpdateSlicePasses</key>
     <map>
       <key>Comment</key>

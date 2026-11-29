@@ -578,7 +578,8 @@ void LLDrawPoolWater::renderSSR()
     LLSettingsWater::ptr_t pwater = environment.getCurrentWater();
     if (!pwater) return;
 
-    bool has_normal_mips = gSavedSettings.getBOOL("RenderWaterMipNormal");
+    //bool has_normal_mips = gSavedSettings.getBOOL("RenderWaterMipNormal");
+    static LLCachedControl<bool> has_normal_mips(gSavedSettings, "RenderWaterMipNormal", true); // <FS:Trish/> every frame
     LLTexUnit::eTextureFilterOptions filter_mode = has_normal_mips ? LLTexUnit::TFO_ANISOTROPIC : LLTexUnit::TFO_POINT;
 
     F32 phase_time = (F32)LLFrameTimer::getElapsedSeconds() * 0.5f;

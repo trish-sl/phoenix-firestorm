@@ -27,6 +27,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "llvoavatar.h"
+#include "fsblocktimer.h" // <FS:Trish/> FSPerfProfileLogInterval
 
 #include <stdio.h>
 #include <ctype.h>
@@ -3185,6 +3186,16 @@ void LLVOAvatar::dumpAnimationState()
 //------------------------------------------------------------------------
 // idleUpdate()
 //------------------------------------------------------------------------
+// <FS:Trish> FSPerfProfileLogInterval: where "FS Objects Idle Avatars" goes (nested, so each shows its own time)
+static LLTrace::BlockTimerStatHandle FTM_FS_AV_OBJECT_IDLE("FS Avatar Object Idle");
+static LLTrace::BlockTimerStatHandle FTM_FS_AV_CHARACTER("FS Avatar Character");
+static LLTrace::BlockTimerStatHandle FTM_FS_AV_MISC("FS Avatar Misc");
+static LLTrace::BlockTimerStatHandle FTM_FS_AV_EFFECTS("FS Avatar Effects");
+static LLTrace::BlockTimerStatHandle FTM_FS_AV_NAME_TAG("FS Avatar Name Tag");
+static LLTrace::BlockTimerStatHandle FTM_FS_AV_COMPLEXITY("FS Avatar Complexity");
+static LLTrace::BlockTimerStatHandle FTM_FS_AV_PREAMBLE("FS Avatar Pixel Area and Textures");
+// </FS:Trish>
+
 void LLVOAvatar::idleUpdate(LLAgent &agent, const F64 &time)
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_AVATAR;
@@ -3270,10 +3281,15 @@ void LLVOAvatar::idleUpdate(LLAgent &agent, const F64 &time)
         mNeedsExtentUpdate = ((thisFrame + mID.mData[0]) % upd_freq == 0);
     }
 
+    // <FS:Trish> FSPerfProfileLogInterval
+    {
+    FS_RECORD_BLOCK_TIME(FTM_FS_AV_PREAMBLE);
+    // </FS:Trish>
     checkTextureLoading() ;
 
     // force immediate pixel area update on avatars using last frames data (before drawable or camera updates)
     setPixelAreaAndAngle(gAgent);
+    } // <FS:Trish/>
 
     if (!isSelf())
     {
@@ -3327,6 +3343,10 @@ void LLVOAvatar::idleUpdate(LLAgent &agent, const F64 &time)
     // set alpha flag depending on state
     //--------------------------------------------------------------------
 
+    // <FS:Trish> FSPerfProfileLogInterval
+    {
+    FS_RECORD_BLOCK_TIME(FTM_FS_AV_OBJECT_IDLE);
+    // </FS:Trish>
     if (isSelf())
     {
         LLViewerObject::idleUpdate(agent, time);
@@ -3350,11 +3370,19 @@ void LLVOAvatar::idleUpdate(LLAgent &agent, const F64 &time)
     {
         lazyAttach();
     }
+    } // <FS:Trish/>
 
     // animate the character
     // store off last frame's root position to be consistent with camera position
     mLastRootPos = mRoot->getWorldPosition();
-    bool detailed_update = updateCharacter(agent);
+    //bool detailed_update = updateCharacter(agent);
+    // <FS:Trish> FSPerfProfileLogInterval
+    bool detailed_update;
+    {
+        FS_RECORD_BLOCK_TIME(FTM_FS_AV_CHARACTER);
+        detailed_update = updateCharacter(agent);
+    }
+    // </FS:Trish>
     // <FS:Trish> FSRenderKeepSelfLoaded: your own avatar gets the detailed update (attachment moves, lip sync,
     // wind) out of view too, so nothing has to catch up the frame it comes back into view. updateCharacter
     // already poses it in full when out of view.
@@ -3385,18 +3413,40 @@ void LLVOAvatar::idleUpdate(LLAgent &agent, const F64 &time)
     }
     // </FS:Trish>
 
-    idleUpdateVoiceVisualizer(voice_enabled, hud_name_pos);
-    idleUpdateMisc( detailed_update );
-    idleUpdateAppearanceAnimation();
-    if (detailed_update)
+    // <FS:Trish> FSPerfProfileLogInterval: timed in parts
+    //idleUpdateVoiceVisualizer(voice_enabled, hud_name_pos);
+    //idleUpdateMisc( detailed_update );
+    //idleUpdateAppearanceAnimation();
+    //if (detailed_update)
+    //{
+    //    idleUpdateLipSync( voice_enabled );
+    //    idleUpdateLoadingEffect();
+    //    idleUpdateBelowWater(); // wind effect uses this
+    //    idleUpdateWindEffect();
+    //}
+    //
+    //idleUpdateNameTag(hud_name_pos);
     {
-        idleUpdateLipSync( voice_enabled );
-        idleUpdateLoadingEffect();
-        idleUpdateBelowWater(); // wind effect uses this
-        idleUpdateWindEffect();
+        FS_RECORD_BLOCK_TIME(FTM_FS_AV_MISC);
+        idleUpdateMisc( detailed_update );
     }
-
-    idleUpdateNameTag(hud_name_pos);
+    {
+        FS_RECORD_BLOCK_TIME(FTM_FS_AV_EFFECTS);
+        idleUpdateVoiceVisualizer(voice_enabled, hud_name_pos);
+        idleUpdateAppearanceAnimation();
+        if (detailed_update)
+        {
+            idleUpdateLipSync( voice_enabled );
+            idleUpdateLoadingEffect();
+            idleUpdateBelowWater(); // wind effect uses this
+            idleUpdateWindEffect();
+        }
+    }
+    {
+        FS_RECORD_BLOCK_TIME(FTM_FS_AV_NAME_TAG);
+        idleUpdateNameTag(hud_name_pos);
+    }
+    // </FS:Trish>
 
     // Complexity has stale mechanics, but updates still can be very rapid
     // so spread avatar complexity calculations over frames to lesen load from
@@ -3431,6 +3481,7 @@ void LLVOAvatar::idleUpdate(LLAgent &agent, const F64 &time)
         // replace with LLPipeline::profileAvatar?
         // Avatar profile takes ~ 0.5ms while idleUpdateRenderComplexity takes ~5ms
         // (both are unacceptably costly)
+        FS_RECORD_BLOCK_TIME(FTM_FS_AV_COMPLEXITY); // <FS:Trish/> FSPerfProfileLogInterval
         idleUpdateRenderComplexity();
     }
     idleUpdateDebugInfo();
