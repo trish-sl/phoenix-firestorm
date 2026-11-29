@@ -577,6 +577,7 @@ private:
 
     void lockWorkMutex() { mWorkMutex.lock(); }
     void unlockWorkMutex() { mWorkMutex.unlock(); }
+    bool tryLockWorkMutex() { return mWorkMutex.trylock(); } // <FS:Trish/> see getRequestFinished
 
     // Threads:  Ttf
     // Locks:  Mw
@@ -3973,9 +3974,16 @@ bool LLTextureFetch::getRequestFinished(const LLUUID& id, S32& discard_level, S3
                 }
             }
         }
-        else
+        // <FS:Trish> Only look at a part done request when its worker isn't holding the lock: the
+        // worker holds it while it works on the request, and the main thread waited for it there
+        // (stalls of 300 ms and more while the camera moves and many requests change priority).
+        // A busy worker's partial image is looked at again next frame.
+        //else
+        //{
+        //    worker->lockWorkMutex();                                    // +Mw
+        else if (worker->tryLockWorkMutex())                            // +Mw
         {
-            worker->lockWorkMutex();                                    // +Mw
+        // </FS:Trish>
             if ((worker->mDecodedDiscard >= 0) &&
                 (worker->mDecodedDiscard < discard_level || discard_level < 0) &&
                 (worker->mState >= LLTextureFetchWorker::WAIT_ON_WRITE))

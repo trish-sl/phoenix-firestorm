@@ -11348,7 +11348,7 @@
              bottom="-1">
                 <panel
                  follows="left|top"
-                 height="700"
+                 height="720"
                  layout="topleft"
                  left="0"
                  name="experimental_logging_settings"
@@ -11659,7 +11659,7 @@
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
-                         parameter="FSRenderVRSLogInterval,FSDebugReflectionProbeCulls,FSDiagnosticsGPUWork,FSRenderUICapStats,FSRenderMotionStats" />
+                         parameter="FSRenderVRSLogInterval,FSDebugReflectionProbeCulls,FSDiagnosticsGPUWork,FSRenderUICapStats,FSRenderMotionStats,FSRenderWaterRippleStats" />
                     </button>
                     <text
                      follows="left|top"
@@ -11731,6 +11731,19 @@
                      name="fs_fsrendermotionstats"
                      tool_tip="Every 10 seconds, logs (FSMotion) the time spent still, walking and moving fast, the rebuild budget while moving, level of detail changes held and caught up, texture bias holds, far shadow maps held or rendered and why, static shadow cache filtering, reflection probe refreshes put off, and occlusion results read without and with waiting. A few counters per frame."
                      top="654"
+                     width="455" />
+                    <!-- </FS:Trish> -->
+                    <!-- <FS:Trish> FSRenderWaterRippleStats -->
+                    <check_box
+                     control_name="FSRenderWaterRippleStats"
+                     follows="left|top"
+                     height="20"
+                     label="Log water ripple obstacle statistics (stalls)"
+                     layout="topleft"
+                     left="35"
+                     name="fs_fsrenderwaterripplestats"
+                     tool_tip="Diagnostics. Logs (FSWaterRipples) each time the ripple obstacle mask is drawn: why, the faces gathered and left out, the cells marked solid and the time, and every 10 seconds whether the obstacles are active. Counting the cells reads the mask back from the GPU, which stalls the frame, and the mask is redrawn as the camera moves: leave it off unless you are looking into water ripples."
+                     top="682"
                      width="455" />
                     <!-- </FS:Trish> -->
                 </panel>

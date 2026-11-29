@@ -428,8 +428,12 @@ GLuint FSGDDArena::allocBuffer(U32 new_bytes, bool& checked)
         return 0;
     }
     glBindBuffer(GL_COPY_WRITE_BUFFER, grown);
-    // Checked at once only when video memory is short: that check waits for the render thread
-    const bool check = LLViewerTexture::sFreeVRAMMegabytes < (F32)(new_bytes >> 20) + FS_GDD_GROW_CHECK_FREE_MB;
+    // Checked at once only when video memory is short. With the render thread that check (glGetError)
+    // waits for it to catch up, a stall of up to several hundred milliseconds while the camera moves and
+    // the arenas grow, so there the check in stream order is used instead whenever the arena has a check
+    // slot: it reads the new buffer's size, and the arena draws from its old buffers until it is back.
+    const bool low_vram = LLViewerTexture::sFreeVRAMMegabytes < (F32)(new_bytes >> 20) + FS_GDD_GROW_CHECK_FREE_MB;
+    const bool check = low_vram && (!FSGLStream::isRecording() || mSlot >= FS_GDD_CHECK_SLOTS);
     // clear older errors first, so the check below sees only this allocation's GL_OUT_OF_MEMORY
     if (check)
     {
