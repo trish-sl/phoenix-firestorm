@@ -10666,7 +10666,10 @@ void LLPipeline::renderSSRTrace()
 
     gGL.setColorMask(true, true);
     mSSRBuffer.bindTarget();
-    mSSRBuffer.clear(GL_COLOR_BUFFER_BIT);
+    // <FS:Trish> The full screen trace below writes every pixel (screenSpaceReflTraceF: no discard, a colour on
+    // every path, blending off), so clearing the colour first was a full buffer write for nothing
+    //mSSRBuffer.clear(GL_COLOR_BUFFER_BIT);
+    // </FS:Trish>
 
     LLGLDepthTest depth(GL_FALSE, GL_FALSE);
     LLGLDisable blend(GL_BLEND);
@@ -12989,6 +12992,12 @@ static void fs_bind_water_caustics(LLGLSLShader& shader)
                      1.f / llclamp((F32)scale, 0.1f, 20.f),
                      phase,
                      0.f);
+    // Probe faces: strength 0, and fsWaterCaustics returns before reading anything else, so the inverse view and
+    // the region list below (built and sorted on every bind) are not needed
+    if (gCubeSnapshot)
+    {
+        return;
+    }
 
     const glm::mat4 inv_view = glm::inverse(get_current_modelview());
     shader.uniformMatrix4fv(s_inv_view, 1, GL_FALSE, glm::value_ptr(inv_view));
@@ -14456,7 +14465,11 @@ void LLPipeline::renderDeferredLighting()
     // </FS:Trish>
 
     static LLCachedControl<bool> rlv_sphere_opaque_depth(gSavedSettings, "RLVaDebugSphereUseOpaqueDepth", false);
-    if (rlv_sphere_opaque_depth() && RlvActions::hasBehaviour(RLV_BHVR_SETSPHERE))
+    // <FS:Trish> Main view only: the sphere effect is applied to the final image. A probe face or mirror render
+    // reallocated the snapshot at its own size and the main view reallocated it back, every time
+    //if (rlv_sphere_opaque_depth() && RlvActions::hasBehaviour(RLV_BHVR_SETSPHERE))
+    if (rlv_sphere_opaque_depth() && !gCubeSnapshot && !sReflectionRender && RlvActions::hasBehaviour(RLV_BHVR_SETSPHERE))
+    // </FS:Trish>
     {
         const U32 depth_w = mRT->deferredScreen.getWidth();
         const U32 depth_h = mRT->deferredScreen.getHeight();
@@ -14556,6 +14569,13 @@ void LLPipeline::doAtmospherics()
 
     if (RenderDeferredAtmospheric)
     {
+        // <FS:Trish> The haze draws with depth test and writes off, so it can read the scene depth in place
+        // (mRT->deferredScreen shares mRT->screen's depth, as the soften and full screen light passes read it)
+        // instead of a copy. The copy stays under opaque water: there this runs just before the water pass, and
+        // the opaque water shader reads the depth this left in the water displacement target.
+        const bool fs_copy_depth = sUnderWaterRender && !sRenderTransparentWater;
+        if (fs_copy_depth)
+        // </FS:Trish>
         {
             // copy depth buffer for use in haze shader (use water displacement map as temp storage)
             LLGLDepthTest depth(GL_TRUE, GL_TRUE, GL_ALWAYS);
@@ -14579,7 +14599,7 @@ void LLPipeline::doAtmospherics()
 
         LL_PROFILE_GPU_ZONE("haze");
         //bindDeferredShader(haze_shader, nullptr, &mWaterDis);
-        bindDeferredShader(haze_shader, nullptr, &getWaterDisTarget()); // <FS:Trish/>
+        bindDeferredShader(haze_shader, nullptr, fs_copy_depth ? &getWaterDisTarget() : nullptr); // <FS:Trish/>
 
         LLEnvironment& environment = LLEnvironment::instance();
         haze_shader.uniform1i(LLShaderMgr::SUN_UP_FACTOR, environment.getIsSunUp() ? 1 : 0);

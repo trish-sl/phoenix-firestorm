@@ -1713,7 +1713,11 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                 // <FS:Trish> Without glow draws in this group, switching to the glow blend and
                 // back is two blend calls for nothing: every draw sets its own blend, and the
                 // scene blend is set again after the loop
-                if (!emissives.empty() || !pbr_emissives.empty() || !rigged_emissives.empty() || !pbr_rigged_emissives.empty())
+                // Not in a reflection probe face: glow goes to the alpha channel only, and the probe's cube maps have
+                // no alpha (R11G11B10 or RGB8)
+                //if (!emissives.empty() || !pbr_emissives.empty() || !rigged_emissives.empty() || !pbr_rigged_emissives.empty())
+                if (!gCubeSnapshot &&
+                    (!emissives.empty() || !pbr_emissives.empty() || !rigged_emissives.empty() || !pbr_rigged_emissives.empty()))
                 {
                 // </FS:Trish>
                 // install glow-accumulating blend mode
