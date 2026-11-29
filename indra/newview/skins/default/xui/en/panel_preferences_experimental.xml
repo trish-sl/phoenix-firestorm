@@ -11348,7 +11348,7 @@
              bottom="-1">
                 <panel
                  follows="left|top"
-                 height="720"
+                 height="750"
                  layout="topleft"
                  left="0"
                  name="experimental_logging_settings"
@@ -11659,7 +11659,7 @@
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
-                         parameter="FSRenderVRSLogInterval,FSDebugReflectionProbeCulls,FSDiagnosticsGPUWork,FSRenderUICapStats,FSRenderMotionStats,FSRenderWaterRippleStats" />
+                         parameter="FSRenderVRSLogInterval,FSDebugReflectionProbeCulls,FSDiagnosticsGPUWork,FSRenderUICapStats,FSRenderMotionStats,FSRenderWaterRippleStats,FSLogNewObjectJumps" />
                     </button>
                     <text
                      follows="left|top"
@@ -11744,6 +11744,19 @@
                      name="fs_fsrenderwaterripplestats"
                      tool_tip="Diagnostics. Logs (FSWaterRipples) each time the ripple obstacle mask is drawn: why, the faces gathered and left out, the cells marked solid and the time, and every 10 seconds whether the obstacles are active. Counting the cells reads the mask back from the GPU, which stalls the frame, and the mask is redrawn as the camera moves: leave it off unless you are looking into water ripples."
                      top="682"
+                     width="455" />
+                    <!-- </FS:Trish> -->
+                    <!-- <FS:Trish> FSLogNewObjectJumps -->
+                    <check_box
+                     control_name="FSLogNewObjectJumps"
+                     follows="left|top"
+                     height="20"
+                     label="Log new objects that jump to another place"
+                     layout="topleft"
+                     left="35"
+                     name="fs_fslognewobjectjumps"
+                     tool_tip="Diagnostics. Logs (FSObjectJump) each object, not an avatar, that an update moves more than 8 m within 5 seconds of it being made, and whether it was made from the object cache. When objects that pop into view show up in the wrong place for a moment, a line at that moment means the object was made at a stale position and the region corrected it; no line means it was drawn in the wrong place."
+                     top="710"
                      width="455" />
                     <!-- </FS:Trish> -->
                 </panel>

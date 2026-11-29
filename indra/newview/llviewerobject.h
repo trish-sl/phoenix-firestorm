@@ -1022,6 +1022,11 @@ protected:
     LLViewerRegion  *mRegionp;                  // Region that this object belongs to.
     bool            mDead;
     bool            mOrphaned;                  // This is an orphaned child
+    // <FS:Trish> FSLogNewObjectJumps: when the object was made, and whether its first data came from the object cache
+    F64             mFSCreatedAt = 0.0;
+    bool            mFSFromCache = false;
+    bool            mFSHadUpdate = false;
+    // </FS:Trish>
     bool            mUserSelected;              // Cached user select information
     bool            mOnActiveList;
     bool            mOnMap;                     // On the map.

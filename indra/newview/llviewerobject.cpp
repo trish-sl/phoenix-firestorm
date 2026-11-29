@@ -1282,6 +1282,16 @@ U32 LLViewerObject::processUpdateMessage(LLMessageSystem *mesgsys,
     LL_PROFILE_ZONE_SCOPED;
     LL_DEBUGS_ONCE("SceneLoadTiming") << "Received viewer object data" << LL_ENDL;
 
+    // <FS:Trish> FSLogNewObjectJumps: the first update is the one the object is made from
+    const bool fs_first_update = !mFSHadUpdate;
+    if (fs_first_update)
+    {
+        mFSHadUpdate = true;
+        mFSCreatedAt = LLFrameTimer::getElapsedSeconds();
+        mFSFromCache = update_type == OUT_FULL_CACHED;
+    }
+    // </FS:Trish>
+
     LL_DEBUGS("ObjectUpdate") << " mesgsys " << mesgsys << " dp " << dp << " id " << getID() << " update_type " << (S32) update_type << LL_ENDL;
 
     // The new OBJECTDATA_FIELD_SIZE_124, OBJECTDATA_FIELD_SIZE_140, OBJECTDATA_FIELD_SIZE_80
@@ -2431,7 +2441,30 @@ U32 LLViewerObject::processUpdateMessage(LLMessageSystem *mesgsys,
         F32 mag_sqr = diff.magVecSquared() ;
         if(llfinite(mag_sqr))
         {
+            // <FS:Trish> FSLogNewObjectJumps: a new object that an update moves far tells a stale position (often
+            // from the object cache) apart from a drawing problem, when objects show up in the wrong place
+            static LLCachedControl<bool> fs_log_jumps(gSavedSettings, "FSLogNewObjectJumps", false);
+            const LLVector3 fs_old_region = fs_log_jumps ? getPositionRegion() : LLVector3::zero;
+            // </FS:Trish>
             setPositionParent(new_pos_parent);
+            // <FS:Trish> FSLogNewObjectJumps
+            if (fs_log_jumps && !isAvatar() && !fs_first_update)
+            {
+                const F64 age = LLFrameTimer::getElapsedSeconds() - mFSCreatedAt;
+                const LLVector3 fs_new_region = getPositionRegion();
+                const F32 moved = dist_vec(fs_old_region, fs_new_region);
+                if (age < 5.0 && moved > 8.f)
+                {
+                    LL_INFOS("FSObjectJump") << "New object " << mID << " (local " << mLocalID << ", "
+                                             << (mParent ? "child" : "root") << ", " << getPCodeString()
+                                             << ", made " << llformat("%.2f", age) << " s ago"
+                                             << (mFSFromCache ? " from the object cache" : " from a region update")
+                                             << ") moved " << llformat("%.1f", moved) << " m by an update (type "
+                                             << (S32)update_type << "): " << fs_old_region << " -> " << fs_new_region
+                                             << LL_ENDL;
+                }
+            }
+            // </FS:Trish>
         }
         else
         {
