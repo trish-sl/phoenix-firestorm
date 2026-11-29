@@ -536,6 +536,7 @@ public:
     bool verify();                      // Verify that all data in the pipeline is "correct"
 
     S32  getLightCount() const { return static_cast<S32>(mLights.size()); }
+    const LLDrawable::ordered_drawable_set_t& getLights() const { return mLights; } // <FS:Trish/> probe light signatures
 
     void calcNearbyLights(LLCamera& camera);
     void setupHWLights();

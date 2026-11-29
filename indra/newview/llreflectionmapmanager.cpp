@@ -64,6 +64,8 @@
 #endif
 #include "fslighterwhilemoving.h" // <FS:Trish/> FSRenderMovingProbeHold
 #include "fsprobeblend.h" // <FS:Trish/> FSRenderProbeRefreshBlend
+#include "llvovolume.h" // <FS:Trish/> probe light signatures
+static U64 fs_probe_light_signature(const LLReflectionMap* probe); // <FS:Trish/> defined with the unchanged-probe checks
 
 LLPointer<LLImageGL> gEXRImage;
 
@@ -973,6 +975,7 @@ void LLReflectionMapManager::update()
         probe->mFSEnvVersion = mEnvVersion;
         probe->mFSSceneCheckTime = gFrameTimeSeconds;
         probe->mFSSceneDirty = false;
+        probe->mFSLightSig = fs_probe_light_signature(probe); // the lights near it now
         // FSPerfProbeReuseIrradiance: a refresh of a complete probe whose irradiance was captured under the same
         // light, not too long ago, with nothing near it rebuilt since, keeps that irradiance and renders only
         // the six radiance faces. Its irradiance only feeds the bounce light, which the radiance pass bakes in.
@@ -1483,6 +1486,7 @@ void LLReflectionMapManager::doProbeUpdate()
             // <FS:Trish> FSPerfProbeReuseIrradiance: what this irradiance was captured under
             mUpdatingProbe->mFSIrradianceTime = mUpdatingProbe->mFSUpdateStart;
             mUpdatingProbe->mFSIrradianceEnv = mUpdatingProbe->mFSEnvVersion;
+            mUpdatingProbe->mFSIrradianceLightSig = mUpdatingProbe->mFSLightSig;
             mUpdatingProbe->mFSIrradianceIndex = mUpdatingProbe->mCubeIndex;
             ++mFSIrradianceMade;
             // </FS:Trish>
@@ -2676,6 +2680,63 @@ namespace
     }
 }
 
+// The local lights a probe's capture can see, as a hash: each light whose radius reaches into twice the probe's
+// radius (at least 8 m past it, as scene_changed_near), by drawable, position, colour, intensity, radius, falloff
+// and projector. A light switched, recoloured, moved or turned into a projector near the probe changes it; lights
+// elsewhere in the scene don't. Unchanged-probe skipping and irradiance reuse used to give up whenever any local
+// light existed anywhere, which in practice meant always: every probe in range was captured again on the refresh
+// schedule while nothing changed.
+static U64 fs_probe_light_signature(const LLReflectionMap* probe)
+{
+    U64 h = 0xcbf29ce484222325ULL;
+    auto mix = [&h](const void* data, size_t bytes)
+    {
+        const U8* p = (const U8*)data;
+        for (size_t i = 0; i < bytes; ++i)
+        {
+            h = (h ^ p[i]) * 0x100000001b3ULL;
+        }
+    };
+    const F32 reach = llmax(probe->mRadius * 2.f, probe->mRadius + 8.f);
+    const LLVector3 origin(probe->mOrigin.getF32ptr());
+    for (LLDrawable* drawable : gPipeline.getLights())
+    {
+        if (!drawable || drawable->isDead())
+        {
+            continue;
+        }
+        LLVOVolume* light = drawable->getVOVolume();
+        if (!light || !light->getIsLight())
+        {
+            continue;
+        }
+        const LLVector3 pos = drawable->getPositionAgent();
+        const F32 radius = light->getLightRadius();
+        if (dist_vec_squared(pos, origin) > (reach + radius) * (reach + radius))
+        {
+            continue;
+        }
+        const LLDrawable* id = drawable;
+        mix(&id, sizeof(id));
+        mix(pos.mV, sizeof(pos.mV));
+        const LLColor3 color = light->getLightLinearColor();
+        mix(color.mV, sizeof(color.mV));
+        const F32 values[] = { light->getLightIntensity(), radius, light->getLightFalloff() };
+        mix(values, sizeof(values));
+        const bool spot = light->isLightSpotlight();
+        mix(&spot, sizeof(spot));
+        if (spot)
+        {
+            mix(light->getLightTextureID().mData, UUID_BYTES);
+            const LLVector3& params = light->getSpotLightParams();
+            mix(params.mV, sizeof(params.mV));
+            const LLQuaternion rot = drawable->getWorldRotation();
+            mix(rot.mQ, sizeof(rot.mQ));
+        }
+    }
+    return h;
+}
+
 // Once a frame: has the light the probes were captured under moved on? Sun or moon direction
 // past a threshold angle, or sun, moon or ambient colour past 5%, bump the version. Sky swaps
 // already go through invalidate().
@@ -2728,8 +2789,10 @@ void LLReflectionMapManager::updateEnvironmentVersion(F32 angle_threshold_deg)
 bool LLReflectionMapManager::reuseIrradiance(LLReflectionMap* probe)
 {
     static LLCachedControl<F32> max_age(gSavedSettings, "FSPerfProbeIrradianceMaxAge", 60.f);
-    // <FS:Trish> Light changes need not rebuild geometry, so recapture in lit scenes.
-    if (probe != mDefaultProbe && gPipeline.getLightCount() > 0)
+    // <FS:Trish> Light changes need not rebuild geometry, so recapture when the lights near the probe changed since
+    // its irradiance was captured (not whenever any local light exists anywhere, which was always)
+    //if (probe != mDefaultProbe && gPipeline.getLightCount() > 0)
+    if (probe != mDefaultProbe && probe->mFSLightSig != probe->mFSIrradianceLightSig)
     {
         return false;
     }
@@ -2774,11 +2837,12 @@ void LLReflectionMapManager::logIrradianceReuse()
 // changes the picture without rebuilding anything).
 bool LLReflectionMapManager::isProbeUnchanged(LLReflectionMap* probe, F32 max_stale)
 {
-    // <FS:Trish> Geometry checks alone cannot detect every local light change.
-    if (gPipeline.getLightCount() > 0)
-    {
-        return false;
-    }
+    // <FS:Trish> Geometry checks alone cannot detect every local light change: the lights near the probe are
+    // checked with them below, rather than giving up whenever any local light exists anywhere (always)
+    //if (gPipeline.getLightCount() > 0)
+    //{
+    //    return false;
+    //}
     // </FS:Trish>
     if (!probe->mComplete || probe == mDefaultProbe || probe->getIsDynamic() || probe->mFSUpdateStart < 0.f)
     {
@@ -2806,7 +2870,8 @@ bool LLReflectionMapManager::isProbeUnchanged(LLReflectionMap* probe, F32 max_st
     {
         ++mSceneChecksThisFrame;
         probe->mFSSceneCheckTime = gFrameTimeSeconds;
-        probe->mFSSceneDirty = scene_changed_near(probe, probe->mFSUpdateStart);
+        probe->mFSSceneDirty = scene_changed_near(probe, probe->mFSUpdateStart) ||
+                               fs_probe_light_signature(probe) != probe->mFSLightSig; // <FS:Trish/> the lights near it
     }
 
     return !probe->mFSSceneDirty;

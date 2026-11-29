@@ -186,6 +186,8 @@ public:
     U32 mFSEnvVersion = 0;         // manager environment version when it started
     F32 mFSSceneCheckTime = -1.f;  // when the surroundings were last checked
     bool mFSSceneDirty = true;     // geometry near the probe rebuilt since mFSUpdateStart
+    U64 mFSLightSig = 0;           // the local lights within its reach when the last full update started
+    U64 mFSIrradianceLightSig = 0; // the same, for the update its irradiance comes from (FSPerfProbeReuseIrradiance)
     // </FS:Trish>
 
     // <FS:Trish> Irradiance kept across refreshes (FSPerfProbeReuseIrradiance): when its last irradiance
