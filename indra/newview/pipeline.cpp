@@ -6003,6 +6003,21 @@ void LLPipeline::renderGeomPostDeferred(LLCamera& camera)
     LL_PROFILE_ZONE_SCOPED_CATEGORY_DRAWPOOL;
     LL_PROFILE_GPU_ZONE("renderGeomPostDeferred");
 
+    // <FS:Trish> GCP: mInForwardAlphaPass (set by the caller around this whole pass) makes bindDeferredShader treat
+    // a shader as tracing its own screen-space reflections: last frame's scene bound as sceneMap, no SSR mip scale.
+    // Only the transparent shaders trace. Set around the whole pass it also caught the other post-deferred shaders
+    // (fullbright shiny, glow, the haze passes), which then got the trace bindings and uniforms set up for nothing:
+    // none of them traces (fullbright shiny passes glossiness 0, below the SSR roughness cut, and isn't transparent).
+    // Here it holds only while the alpha pools draw.
+    struct FSForwardAlphaScope
+    {
+        bool& mFlag;
+        const bool mOuter;
+        explicit FSForwardAlphaScope(bool& flag) : mFlag(flag), mOuter(flag) { mFlag = false; }
+        ~FSForwardAlphaScope() { mFlag = mOuter; }
+    } fs_forward_alpha(mInForwardAlphaPass);
+    // </FS:Trish>
+
     if (gUseWireframe)
     {
         glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
@@ -6164,6 +6179,11 @@ void LLPipeline::renderGeomPostDeferred(LLCamera& camera)
             gGLLastMatrix = NULL;
             gGL.loadMatrix(gGLModelView);
 
+            // <FS:Trish> GCP: transparent surfaces trace their own reflections (see FSForwardAlphaScope above)
+            mInForwardAlphaPass = fs_forward_alpha.mOuter &&
+                (cur_type == LLDrawPool::POOL_ALPHA_PRE_WATER || cur_type == LLDrawPool::POOL_ALPHA_POST_WATER);
+            // </FS:Trish>
+
             for( S32 i = 0; i < poolp->getNumPostDeferredPasses(); i++ )
             {
                 LLVertexBuffer::unbind();
@@ -6186,6 +6206,7 @@ void LLPipeline::renderGeomPostDeferred(LLCamera& camera)
                     LLGLState::checkStates(GL_FALSE);
                 }
             }
+            mInForwardAlphaPass = false; // <FS:Trish/> GCP: only while the alpha pools draw
         }
         else
         {
@@ -10841,6 +10862,17 @@ void LLPipeline::renderSSRWater()
     if (!pool) return;
     // <FS:Trish> No water in view: the bind and flush (with a whole mip chain) drew nothing
     if (static_cast<LLFacePool*>(pool)->mDrawFace.empty()) return;
+    // </FS:Trish>
+
+    // <FS:Trish> At reduced resolution (RenderScreenSpaceReflectionsResolutionMultiplier < 1) the SSR buffer has
+    // a depth buffer of its own. Only renderSSRAlpha copied the scene's depth into it, and that pass isn't run any
+    // more, so the water below tested against a depth buffer nothing ever wrote: water behind opaque geometry was
+    // written into the SSR buffer (or none at all, depending on what the buffer held). At full resolution the
+    // buffer shares the scene's depth and nothing is copied.
+    if (mSSRBuffer.getDepth() != 0 && mSSRBuffer.getDepth() != mRT->deferredScreen.getDepth())
+    {
+        mSSRBuffer.blitDepthFrom(mRT->deferredScreen);
+    }
     // </FS:Trish>
 
     LL_PROFILE_GPU_ZONE("SSR water");
