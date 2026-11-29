@@ -17451,20 +17451,20 @@ bool LLPipeline::fsSpotShadowStill(U32 slot, LLCamera& shadow_cam)
         return false;
     }
 
-    const std::vector<LLVector4a>& dynamic_bounds = fsShadowDynamicBounds();
+    const std::vector<FSDynamicShadowBounds>& dynamic_bounds = fsShadowDynamicBounds();
     LLVector4a sphere_center;
     sphere_center.set(state.mClipCenter.x, state.mClipCenter.y, state.mClipCenter.z);
-    for (size_t i = 0; i + 1 < dynamic_bounds.size(); i += 2)
+    for (const FSDynamicShadowBounds& bounds : dynamic_bounds)
     {
         // the frustum's bounding sphere first, the six planes only for what it can't rule out
         LLVector4a delta;
-        delta.setSub(dynamic_bounds[i], sphere_center);
-        const F32 reach = state.mClipRadius + dynamic_bounds[i + 1].getLength3().getF32();
+        delta.setSub(bounds.mCenter, sphere_center);
+        const F32 reach = state.mClipRadius + bounds.mRadius;
         if (delta.dot3(delta).getF32() > reach * reach)
         {
             continue;
         }
-        if (shadow_cam.AABBInFrustum(dynamic_bounds[i], dynamic_bounds[i + 1]))
+        if (shadow_cam.AABBInFrustum(bounds.mCenter, bounds.mHalfSize))
         {
             return false;
         }
@@ -17473,8 +17473,8 @@ bool LLPipeline::fsSpotShadowStill(U32 slot, LLCamera& shadow_cam)
 }
 
 // Avatars that cast a shadow (attachments are in their bounds) and active objects: centre, half
-// size pairs in agent space, gathered once a frame
-const std::vector<LLVector4a>& LLPipeline::fsShadowDynamicBounds()
+// sizes and bounding radii in agent space, gathered once a frame
+const std::vector<LLPipeline::FSDynamicShadowBounds>& LLPipeline::fsShadowDynamicBounds()
 {
     const U32 frame = LLFrameTimer::getFrameCount();
     if (mFSDynamicBoundsFrame != frame)
@@ -17492,8 +17492,7 @@ const std::vector<LLVector4a>& LLPipeline::fsShadowDynamicBounds()
                 center.mul(0.5f);
                 half.setSub(ext[1], ext[0]);
                 half.mul(0.5f);
-                mFSDynamicBounds.push_back(center);
-                mFSDynamicBounds.push_back(half);
+                mFSDynamicBounds.push_back({ center, half, half.getLength3().getF32() });
             }
         };
         for (LLCharacter* character : LLCharacter::sInstances)

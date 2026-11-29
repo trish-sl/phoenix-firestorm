@@ -367,20 +367,20 @@ S32 FSPointLightShadows::facePriority(U32 slot, U32 face) const
     LLVector4a center;
     center.load3(s.mCenter.mV);
     const F32 cube_reach = s.mFar * 1.7321f;
-    const std::vector<LLVector4a>& bounds = gPipeline.fsShadowDynamicBounds();
-    for (size_t i = 0; i + 1 < bounds.size(); i += 2)
+    const auto& bounds = gPipeline.fsShadowDynamicBounds();
+    for (const auto& bound : bounds)
     {
         LLVector4a delta;
-        delta.setSub(bounds[i], center);
-        const F32 reach = cube_reach + bounds[i + 1].getLength3().getF32();
+        delta.setSub(bound.mCenter, center);
+        const F32 reach = cube_reach + bound.mRadius;
         if (delta.dot3(delta).getF32() > reach * reach)
         {
             continue;
         }
         LLVector4a lo;
         LLVector4a hi;
-        lo.setSub(bounds[i], bounds[i + 1]);
-        hi.setAdd(bounds[i], bounds[i + 1]);
+        lo.setSub(bound.mCenter, bound.mHalfSize);
+        hi.setAdd(bound.mCenter, bound.mHalfSize);
         if (LLPipeline::fsBoxInClip(state.mClip, lo, hi))
         {
             return 1;

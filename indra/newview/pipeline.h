@@ -1133,7 +1133,13 @@ public:
     // could show changed: the light, static geometry in its frustum, its alpha masks, and no avatar or
     // moving object inside it
     bool                    mFSSpotCacheInUse = false;
-    std::vector<LLVector4a> mFSDynamicBounds;               // centre, half size of avatars and moving objects
+    struct FSDynamicShadowBounds
+    {
+        LLVector4a mCenter;
+        LLVector4a mHalfSize;
+        F32 mRadius;
+    };
+    std::vector<FSDynamicShadowBounds> mFSDynamicBounds;     // avatars and moving objects
     U32                     mFSDynamicBoundsFrame = 0;
     std::vector<LLVector4a> mFSMovedBounds;                 // agent space extents (min, max) moved since the last fsSpotCacheBeginFrame
     bool                    mFSMovedAll = false;            // ...too many to keep
@@ -1149,7 +1155,7 @@ public:
     // SpotShadowState each
     void                    fsShadowStateRecord(SpotShadowState& state, LLCullResult& result, const glm::mat4& clip, bool cacheable);
     bool                    fsShadowStateNoteChanges(SpotShadowState& state);  // true when now dirty
-    const std::vector<LLVector4a>& fsShadowDynamicBounds();                    // centre, half size pairs, once a frame
+    const std::vector<FSDynamicShadowBounds>& fsShadowDynamicBounds();           // collected once a frame
     static bool             fsBoxInClip(const glm::mat4& clip, const LLVector4a& lo, const LLVector4a& hi);
     bool                    mFSPointShadowCacheInUse = false;                   // the local light shadow maps take the change notes
     // FSPerfSpotShadowSplit (pipeline.cpp): a projector with avatars or moving objects in view keeps its
