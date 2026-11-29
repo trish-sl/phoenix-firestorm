@@ -592,12 +592,6 @@
     <integer>1</integer>
     <key>FSRenderVignetteInTonemap</key>
     <boolean>1</boolean>
-    <key>FSRenderVRS</key>
-    <boolean>0</boolean>
-    <key>FSRenderVRSPeriphery</key>
-    <real>0.0</real>
-    <key>FSRenderVRSQuality</key>
-    <real>0.9</real>
     <key>FSRenderWaterCaustics</key>
     <boolean>1</boolean>
     <key>FSRenderWaterCausticsScale</key>

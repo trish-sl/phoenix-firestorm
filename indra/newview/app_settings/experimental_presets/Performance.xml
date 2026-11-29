@@ -246,10 +246,6 @@
     <boolean>1</boolean>
     <key>FSRenderUICap</key>
     <integer>30</integer>
-    <key>FSRenderVRS</key>
-    <boolean>1</boolean>
-    <key>FSRenderVRSPeriphery</key>
-    <real>0.0</real>
     <key>FSTextureOccludedDiscard</key>
     <boolean>1</boolean>
     <key>RenderAMDDisableTextureThreading</key>
