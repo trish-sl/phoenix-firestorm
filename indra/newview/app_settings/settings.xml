@@ -11642,6 +11642,18 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>1.0</real>
     </map>
+  <key>RenderShadowSplitExponent</key>
+  <map>
+    <key>Comment</key>
+    <string>Near clip plane split distances for shadow map frusta (x=perspective, y=ortho, z=transition rate).</string>
+    <key>Persist</key>
+    <integer>1</integer>
+    <key>Type</key>
+    <string>Vector3</string>
+    <key>Value</key>
+    <array>
+      <real>3.0</real>
+      <real>3.0</real>
       <real>2.0</real>
     </array>
     <key>Backup</key>
@@ -11840,10 +11852,17 @@ Change of this parameter will affect the layout of buttons in notification toast
     <key>Type</key>
     <string>F32</string>
     <key>Value</key>
-    <real>0.001</real>
     <real>2.0</real>
   </map>
+  <key>RenderScreenSpaceReflectionGlossySamples</key>
+  <map>
+    <key>Comment</key>
     <string>Maximum number of samples to apply for glossy SSR.</string>
+    <key>Persist</key>
+    <integer>1</integer>
+    <key>Type</key>
+    <string>S32</string>
+    <key>Value</key>
     <integer>2</integer>
   </map>
   <key>RenderScreenSpaceReflectionMaxDepth</key>
@@ -14642,7 +14661,6 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
-      <string>String</string>
       <string>Boolean</string>
       <key>Value</key>
       <integer>0</integer>
@@ -14658,6 +14676,25 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>0</integer>
     </map>
+    <key>RenderShaderCacheEnabled</key>
+    <map>
+      <key>Comment</key>
+      <string>Enable binary shader cache</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>RenderShaderCacheVersion</key>
+    <map>
+      <key>Comment</key>
+      <string>Current version hash for shader cache</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>String</string>
       <key>Value</key>
       <string>00000000-0000-0000-0000-000000000000</string>
     </map>
@@ -18221,7 +18258,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Type</key>
       <string>S32</string>
       <key>Value</key>
-      <integer>3</integer>
+      <integer>20</integer>
     </map>
     <key>UseCircuitCodeTimeout</key>
     <map>
@@ -23491,7 +23528,7 @@ Change of this parameter will affect the layout of buttons in notification toast
     <key>Type</key>
     <string>U32</string>
     <key>Value</key>
-    <integer>128</integer>
+    <integer>512</integer>
   </map>
   <key>ResetUIScaleOnFirstRun</key>
   <map>
@@ -26241,10 +26278,6 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Type</key>
       <string>Boolean</string>
       <key>Value</key>
-      <integer>1</integer>
-    </map>
-    <!-- <FS:Zi> Do not allow "Restore To Last Position" for no-copy items -->
-    <key>AllowNoCopyRezRestoreToWorld</key>
     <key>FSPerfDeepSnowNodeRate</key>
       <map>
       <key>Comment</key>
@@ -26256,6 +26289,94 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>10</real>
       </map>
+    <key>FSMouselookCombatFeatures</key>
+      <map>
+      <key>Comment</key>
+      <string>Enable combat features (target distance etc.) when in mouselook</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>ExodusMouselookIFF</key>
+      <map>
+      <key>Comment</key>
+      <string>Draw tracking markers in mouselook for people in range if combat features are enabled</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>ExodusMouselookIFFRange</key>
+      <map>
+      <key>Comment</key>
+      <string>Draw tracking markers in mouselook for people in range if combat features are enabled</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>380.0</real>
+    </map>
+    <key>ExodusMouselookTextOffsetX</key>
+      <map>
+      <key>Comment</key>
+      <string>Text X offset for target information text in mouselook if combat features are enabled</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>0.0</real>
+    </map>
+    <key>ExodusMouselookTextOffsetY</key>
+      <map>
+      <key>Comment</key>
+      <string>Text Y offset for target information text in mouselook if combat features are enabled</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>-150.0</real>
+    </map>
+    <key>ExodusMouselookTextHAlign</key>
+      <map>
+      <key>Comment</key>
+      <string>Text alignment for target information text in mouselook if combat features are enabled</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>U32</string>
+      <key>Value</key>
+      <integer>2</integer>
+    </map>
+    <key>FSNoScreenShakeOnRegionRestart</key>
+      <map>
+      <key>Comment</key>
+      <string>Don't shake my screen when region restart alert message is shown</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSUseNewRegionRestartNotification</key>
+      <map>
+      <key>Comment</key>
+      <string>Use the new region restart notification instead of the old one with toasts</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
     <key>FSMenuFPSLimit</key>
     <map>
       <key>Comment</key>
@@ -26267,6 +26388,364 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>60</integer>
     </map>
+    <key>FSLimitFramerate</key>
+      <map>
+      <key>Comment</key>
+      <string>Enable framerate limitation defined by FramePerSecondLimit</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSSoundCacheLocation</key>
+    <map>
+      <key>Comment</key>
+      <string>Location for caching sound files (.DSF); Uses default cache directory if empty</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>String</string>
+      <key>Value</key>
+      <string/>
+    </map>
+    <key>FSTurnAvatarToSelectedObject</key>
+    <map>
+      <key>Comment</key>
+      <string>If enabled, the avatar turns towards an selected object</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSRadarShowMutedAndDerendered</key>
+    <map>
+      <key>Comment</key>
+      <string>If enabled, show blocked/muted or derendered avatars in radar list</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <!-- <FS:Zi> Do not allow "Restore To Last Position" for no-copy items -->
+    <key>AllowNoCopyRezRestoreToWorld</key>
+    <map>
+      <key>Comment</key>
+      <string>Allow Restore to Last Position for no-copy objects on Second Life grids. This can lead to content loss, and is only meant to be used for testing a potential server side fix.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <!-- </FS:Zi> -->
+    <!-- <FS:Zi> Optionally disable the usage of timesteps - FIRE-3657 -->
+    <key>UseAnimationTimeSteps</key>
+    <map>
+      <key>Comment</key>
+      <string>Enable the use of animation timesteps to reduce render load for distant avatars.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <!-- <FS:Zi> Optionally disable the usage of timesteps - FIRE-3657 -->
+    <key>FSStatbarLegacyMeanPerSec</key>
+    <map>
+      <key>Comment</key>
+      <string>Use legacy period mean per second display for stat bars.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>AutoQueryGridStatus</key>
+    <map>
+      <key>Comment</key>
+      <string>Query status.secondlifegrid.net for latest news at login.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>AutoQueryGridStatusURL</key>
+    <map>
+      <key>Comment</key>
+      <string>URL for AutoQueryGridStatus. WordPress RSS 2.0 format.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>String</string>
+      <key>Value</key>
+      <string>https://phoenixviewer.com/app/loginV3/secondlifegrid.xml</string>
+    </map>
+    <key>FSIgnoreAdHocSessions</key>
+    <map>
+      <key>Comment</key>
+      <string>Automatically ignore and leave all conference (ad-hoc) chats.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSReportIgnoredAdHocSession</key>
+    <map>
+      <key>Comment</key>
+      <string>Reports to nearby chat if a conference (ad-hoc) has been ignored.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSDontIgnoreAdHocFromFriends</key>
+    <map>
+      <key>Comment</key>
+      <string>Allow my friends to start conference chats with me.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSFriendListColumnShowUserName</key>
+    <map>
+      <key>Comment</key>
+      <string>Enables the username column in the legacy friend list.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSFriendListColumnShowDisplayName</key>
+    <map>
+      <key>Comment</key>
+      <string>Enables the display name column in the legacy friend list.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSFriendListColumnShowFullName</key>
+    <map>
+      <key>Comment</key>
+      <string>Enables the full name column in the legacy friend list.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+  <key>FSFriendListFullNameFormat</key>
+    <map>
+      <key>Comment</key>
+      <string>Defines the order of how the full name in the contacts list is shown (0 = username (display name), 1 = display name (username))</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>S32</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSRadarColumnConfig</key>
+    <map>
+      <key>Comment</key>
+      <string>Stores the column visibility of the radar</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>U32</string>
+      <key>Value</key>
+      <integer>1023</integer>
+    </map>
+    <key>FSParcelMusicAutoPlay</key>
+    <map>
+      <key>Comment</key>
+      <string>Auto play parcel music when available</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSTypingChevronPrefix</key>
+    <map>
+      <key>Comment</key>
+      <string>Adds an additional chevron prefix to the IM window as typing indicator</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSScrollWheelExitsMouselook</key>
+    <map>
+      <key>Comment</key>
+      <string>If enabled, mouselook can be left by turning the scroll wheel</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSFriendListColumnShowPermissions</key>
+    <map>
+      <key>Comment</key>
+      <string>If enabled, show permission columns in the contacts list</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSOpenInventoryAfterSnapshot</key>
+    <map>
+      <key>Comment</key>
+      <string>If enabled, the inventory window will open and show the snapshot after upload</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSAreaSearchColumnConfig</key>
+    <map>
+      <key>Comment</key>
+      <string>Stores the column visibility for the area search</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>U32</string>
+      <key>Value</key>
+      <integer>1023</integer>
+    </map>
+    <key>FSLogSnapshotsToLocal</key>
+    <map>
+      <key>Comment</key>
+      <string>Log filename of saved snapshots in to chat history</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSLatencyOneTimeFixRun</key>
+    <map>
+        <key>Comment</key>
+        <string>One time fix has run for this install for script dialog colors on Latency</string>
+        <key>Persist</key>
+        <integer>1</integer>
+        <key>HideFromEditor</key>
+        <integer>1</integer>
+        <key>Type</key>
+        <string>Boolean</string>
+        <key>Value</key>
+        <integer>0</integer>
+    </map>
+    <key>FSUseCtrlShout</key>
+    <map>
+      <key>Comment</key>
+      <string>Set to TRUE to use the keyboard shortcut Ctrl+Enter to Shout in Nearby Chat.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSUseShiftWhisper</key>
+    <map>
+      <key>Comment</key>
+      <string>Set to TRUE to use the keyboard shortcut Shift+Enter to Whisper in Nearby Chat.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSUseAltOOC</key>
+    <map>
+      <key>Comment</key>
+      <string>Set to TRUE to use the keyboard shortcut Alt+Enter to send ((OOC)) messages to Nearby Chat.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSComboboxSubstringSearch</key>
+    <map>
+      <key>Comment</key>
+      <string>Allows fulltext search on comboboxes</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>LastSelectedGrass</key>
+    <map>
+      <key>Comment</key>
+      <string>The last selected grass option from the build tools</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>String</string>
+      <key>Value</key>
+      <string />
+    </map>
+    <key>LastSelectedTree</key>
+    <map>
+      <key>Comment</key>
+      <string>The last selected tree option from the build tools</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>String</string>
+      <key>Value</key>
+      <string />
+    </map>
+    <key>GroupSnoozeTime</key>
+    <map>
+      <key>Comment</key>
+      <string>Amount of time (in seconds) group chat will be snoozed for</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>S32</string>
+      <key>Value</key>
+      <integer>900</integer>
+    </map>
     <key>FSGroupChatCloseGracePeriod</key>
     <map>
       <key>Comment</key>
@@ -26277,6 +26756,515 @@ Change of this parameter will affect the layout of buttons in notification toast
       <string>S32</string>
       <key>Value</key>
       <integer>30</integer>
+    </map>
+    <key>FSLastSnapshotToFacebookHeight</key>
+    <map>
+      <key>Comment</key>
+      <string>The height of the last Facebook snapshot, in px</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>S32</string>
+      <key>Value</key>
+      <integer>768</integer>
+    </map>
+    <key>FSLastSnapshotToFacebookWidth</key>
+    <map>
+      <key>Comment</key>
+      <string>The width of the last Facebook snapshot, in px</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>S32</string>
+      <key>Value</key>
+      <integer>1024</integer>
+    </map>
+    <key>FSLastSnapshotToFacebookResolution</key>
+    <map>
+      <key>Comment</key>
+      <string>At what resolution should snapshots be posted on Facebook. 0=Current Window, 1=320x240, 2=640x480, 3=800x600, 4=1024x768, 5=1280x1024, 6=1600x1200, 7=Custom</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>S32</string>
+      <key>Value</key>
+      <integer>4</integer>
+    </map>
+    <key>FSLastSnapshotToFlickrHeight</key>
+    <map>
+      <key>Comment</key>
+      <string>The height of the last Flickr snapshot, in px</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>S32</string>
+      <key>Value</key>
+      <integer>768</integer>
+    </map>
+    <key>FSLastSnapshotToFlickrWidth</key>
+    <map>
+      <key>Comment</key>
+      <string>The width of the last Flickr snapshot, in px</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>S32</string>
+      <key>Value</key>
+      <integer>1024</integer>
+    </map>
+    <key>FSLastSnapshotToFlickrResolution</key>
+    <map>
+      <key>Comment</key>
+      <string>At what resolution should snapshots be posted on Flickr. 0=Current Window, 1=320x240, 2=640x480, 3=800x600, 4=1024x768, 5=1280x1024, 6=1600x1200, 7=Custom</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>S32</string>
+      <key>Value</key>
+      <integer>4</integer>
+    </map>
+    <key>FSLastSnapshotToPrimfeedHeight</key>
+    <map>
+      <key>Comment</key>
+      <string>The height of the last Primfeed snapshot, in px</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>S32</string>
+      <key>Value</key>
+      <integer>768</integer>
+    </map>
+    <key>FSLastSnapshotToPrimfeedWidth</key>
+    <map>
+      <key>Comment</key>
+      <string>The width of the last Primfeed snapshot, in px</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>S32</string>
+      <key>Value</key>
+      <integer>1024</integer>
+    </map>
+    <key>FSLastSnapshotToPrimfeedResolution</key>
+    <map>
+      <key>Comment</key>
+      <string>At what resolution should snapshots be posted on Primfeed. 0=Current Window, 1=320x240, 2=640x480, 3=800x600, 4=1024x768, 5=1280x1024, 6=1600x1200, 7=Custom</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>S32</string>
+      <key>Value</key>
+      <integer>4</integer>
+    </map>
+    <key>FSLastSnapshotToTwitterHeight</key>
+    <map>
+      <key>Comment</key>
+      <string>The height of the last Twitter snapshot, in px</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>S32</string>
+      <key>Value</key>
+      <integer>768</integer>
+    </map>
+    <key>FSLastSnapshotToTwitterWidth</key>
+    <map>
+      <key>Comment</key>
+      <string>The width of the last Twitter snapshot, in px</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>S32</string>
+      <key>Value</key>
+      <integer>1024</integer>
+    </map>
+    <key>FSLastSnapshotToTwitterResolution</key>
+    <map>
+      <key>Comment</key>
+      <string>At what resolution should snapshots be posted on Twitter. 0=Current Window, 1=320x240, 2=640x480, 3=800x600, 4=1024x768, 5=1280x1024, 6=1600x1200, 7=Custom</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>S32</string>
+      <key>Value</key>
+      <integer>3</integer>
+    </map>
+    <key>FSSnapshotLocalFormat</key>
+    <map>
+      <key>Comment</key>
+      <string>Save snapshots to disk in this format (0 = PNG, 1 = JPEG, 2 = BMP)</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>S32</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>  
+    <key>FSUseAis3Api</key>
+    <map>
+      <key>Comment</key>
+      <string>Option to disable the use of the AISv3 inventory API. NOTE: This setting has NO EFFECT in Second Life!</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSDisableTurningAroundWhenWalkingBackwards</key>
+    <map>
+      <key>Comment</key>
+      <string>Disables your avatar turning around locally when moving backwards.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSNotifyUnreadChatMessages</key>
+    <map>
+      <key>Comment</key>
+      <string>Notify about new unread chat messages in history if scrolled back</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSNotifyUnreadIMMessages</key>
+    <map>
+      <key>Comment</key>
+      <string>Notify about new unread IM messages in history if scrolled back</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSAlwaysTrackPayments</key>
+    <map>
+      <key>Comment</key>
+      <string>Always track payments even if the money tracker is closed</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>DeferProfilingUntilConnected</key>
+    <map>
+      <key>Comment</key>
+      <string>Enable profiling data collection only after server connects. Lowers memory overhead and allows profiling from a specific point in time</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>ProfilingActive</key>
+    <map>
+      <key>Comment</key>
+      <string>notes whether profiling is currently active. Used by the dev menu item</string>
+      <key>Persist</key>
+      <integer>0</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSFilterGrowlKeywordDuplicateIMs</key>
+    <map>
+      <key>Comment</key>
+      <string>Filters duplicate IMs in Growl if they have already been shown as part of a keyword alert.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSReportBlockToNearbyChat</key>
+    <map>
+      <key>Comment</key>
+      <string>Reports changes to the blocklist in nearby chat</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSBeyondNearbyChatColorDiminishFactor</key>
+    <map>
+      <key>Comment</key>
+      <string>The factor the color for nearby chat diminishes if the sender is beyond chat range</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>0.8</real>
+    </map>
+    <key>FSDisableWMIProbing</key>
+    <map>
+      <key>Comment</key>
+      <string>Disables VRAM detection via WMI probing on Windows systems</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSUseStatsInsteadOfLagMeter</key>
+    <map>
+      <key>Comment</key>
+      <string>Clicking on traffic indicator (upper right) toggles Statistics window, not the Lag Meter window</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSShowCurrencyBalanceInStatusbar</key>
+    <map>
+      <key>Comment</key>
+      <string>Show the current balance in the statusbar if enabled</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSLetterKeysFocusNearbyChatBar</key>
+    <map>
+      <key>Comment</key>
+      <string>If enabled, the chat bar in the Nearby Chat window will be preferred if it contains a chat bar and LetterKeysAffectsMovementNotFocusChatBar is FALSE.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSScriptEditorRecompileButton</key>
+    <map>
+      <key>Comment</key>
+      <string>Enables the save button to recompile scripts when no change in the opened script has occurred. Very useful for preproc scripts that consist of only includes. Only enabled with preproc since its pointless otherwise.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSLastSnapshotPanel</key>
+    <map>
+      <key>Comment</key>
+      <string>The last snapshot panel that was opened and will be restored the next time the snapshot floater is opened.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>String</string>
+      <key>Value</key>
+      <string/>
+    </map>
+    <key>FSEnablePerGroupSnoozeDuration</key>
+    <map>
+      <key>Comment</key>
+      <string>Enables input of a snooze duration per group.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSConfirmPayments</key>
+    <map>
+      <key>Comment</key>
+      <string>Enables confirmation dialogs for payments.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSPaymentConfirmationThreshold</key>
+    <map>
+      <key>Comment</key>
+      <string>Threshold when payment confirmation dialogs are triggered</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>S32</string>
+      <key>Value</key>
+      <integer>200</integer>
+    </map>
+    <key>FSEnabledLanguages</key>
+    <map>
+      <key>Comment</key>
+      <string>Languages that are enabled and can be used in this install.</string>
+      <key>Persist</key>
+      <integer>0</integer>
+      <key>Type</key>
+      <string>LLSD</string>
+      <key>Value</key>
+      <array>
+        <string>az</string>
+        <string>de</string>
+        <string>en</string>
+        <string>es</string>
+        <string>fr</string>
+        <string>it</string>
+        <string>ja</string>
+        <string>pl</string>
+        <string>pt</string>
+        <string>ru</string>
+        <string>zh</string>
+      </array>
+    </map>
+    <key>FSRememberUsername</key>
+    <map>
+      <key>Comment</key>
+      <string>Stores the username used for logging in.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSNoVersionPopup</key>
+    <map>
+      <key>Comment</key>
+      <string>Disables version popup on the Firestorm Login page</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+      <key>HideFromEditor</key>
+      <integer>1</integer>
+    </map>
+    <key>FSSplashScreenHideTopBar</key>
+    <map>
+      <key>Comment</key>
+      <string>Hide the top bar section on the splash screen</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSSplashScreenHideBlogs</key>
+    <map>
+      <key>Comment</key>
+      <string>Hide the blogs section on the splash screen</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSSplashScreenHideDestinations</key>
+    <map>
+      <key>Comment</key>
+      <string>Hide the destinations section on the splash screen</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSSplashScreenUseGrayMode</key>
+    <map>
+      <key>Comment</key>
+      <string>Enable grayscale mode on the splash screen</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSSplashScreenUseHighContrast</key>
+    <map>
+      <key>Comment</key>
+      <string>Enable high contrast mode on the splash screen</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSSplashScreenUseAllCaps</key>
+    <map>
+      <key>Comment</key>
+      <string>Enable all caps mode on the splash screen</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSSplashScreenUseLargerFonts</key>
+    <map>
+      <key>Comment</key>
+      <string>Use larger fonts on the splash screen</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSSplashScreenNoTransparency</key>
+    <map>
+      <key>Comment</key>
+      <string>Disable transparency effects on the splash screen</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSllOwnerSayToScriptDebugWindowRouting</key>
+    <map>
+      <key>Comment</key>
+      <string>Routing options for FSllOwnerSayToScriptDebugWindow (0 = both tabs, 1 = only object's own tab, 2 = only [ALL SCRIPTS] tab). Errors will still go to both.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>U32</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSScriptDebugWindowClearOnClose</key>
+    <map>
+      <key>Comment</key>
+      <string>Clear [ALL SCRIPTS] tab of script debug/error window on close.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
     </map>
     <key>FSDebugSoftenSkip</key>
     <map>

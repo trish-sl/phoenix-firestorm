@@ -287,6 +287,7 @@ U32 FSClusteredLights::chooseGlowLights(U32 max_lights)
 
 bool FSClusteredLights::begin(const glm::mat4& modelview, const glm::mat4& projection, U32 width, U32 height, bool probe)
 {
+    static LLCachedControl<bool> enabled(gSavedSettings, "FSRenderClusteredLights", true);
 
     mLights.clear();
     mSlots.clear();
@@ -720,6 +721,7 @@ void FSClusteredLights::flush(LLVertexBuffer* screen_tri)
     gPipeline.unbindDeferredShader(shader);
 }
 
+    static LLCachedControl<bool> enabled(gSavedSettings, "FSRenderClusteredLights", true);
     static LLCachedControl<bool> debug(gSavedSettings, "FSRenderClusteredLightsDebug", false);
     const S32 units = llmin(gGLManager.mNumTextureImageUnits, (S32)LL_NUM_TEXTURE_LAYERS);
     bindBuffers(shader);
@@ -854,6 +856,7 @@ void FSClusteredLights::setAirUniforms(LLGLSLShader& shader, bool use_fog)
 {
     // The height fog's values as fs_upload_height_fog_uniforms (llviewershadermgr.cpp) sends them
     static LLCachedControl<bool> fog_on(gSavedSettings, "FSRenderHeightFog", false);
+    static LLCachedControl<F32> fog_density(gSavedSettings, "FSRenderHeightFogDensity", 0.0005f);
     static LLCachedControl<F32> fog_falloff(gSavedSettings, "FSRenderHeightFogFalloff", 0.02f);
     static LLCachedControl<F32> fog_base(gSavedSettings, "FSRenderHeightFogBaseHeight", 0.f);
     static LLCachedControl<bool> fog_base_absolute(gSavedSettings, "FSRenderHeightFogBaseAbsolute", false);
