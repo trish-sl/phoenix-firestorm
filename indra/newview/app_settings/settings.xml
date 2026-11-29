@@ -30764,6 +30764,17 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>0</integer>
     </map>
+    <key>FSRenderMaxFramesQueued</key>
+    <map>
+      <key>Comment</key>
+      <string>Most frames that may wait in the graphics driver's queue (1 to 7, 0 = no limit, as before). After each frame is presented the viewer waits until the GPU has finished the frame this many back. Without a limit, a very high uncapped frame rate keeps the driver's queue full: input lags behind and the desktop stutters, as if the computer locked up. 1 gives the lowest input latency, 2 keeps the CPU and GPU overlapping. Takes effect at once.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>U32</string>
+      <key>Value</key>
+      <integer>2</integer>
+    </map>
     <key>FSRenderThread</key>
     <map>
       <key>Comment</key>

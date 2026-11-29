@@ -4871,3 +4871,51 @@ namespace FSGLStream
 }
 
 #endif // LL_WINDOWS
+
+// <FS:Trish> FSRenderMaxFramesQueued (both platforms). Without a limit the render thread (or the main thread
+// without one) hands the driver a new frame as fast as it can make them, and only the driver's own queue, a
+// few frames deep, holds it back. Uncapped at a couple of hundred frames a second that queue stays full: input
+// lags by those frames, and the desktop compositor waits behind them, so the whole computer stutters. A fence
+// after each present, and a wait for the one max_queued frames back, keep the queue that short.
+namespace
+{
+    constexpr U32 FS_FRAME_FENCES = 8;
+    GLsync sFSFrameFences[FS_FRAME_FENCES] = {};   // GL thread only
+    U32 sFSFrameFenceNext = 0;
+}
+
+void FSGLStream::limitQueuedFrames(U32 max_queued)
+{
+    if (max_queued == 0 || gGLManager.mGLVersion < 3.19f) // sync objects are core in GL 3.2
+    {
+        for (GLsync& fence : sFSFrameFences)
+        {
+            if (fence)
+            {
+                glDeleteSync(fence);
+                fence = nullptr;
+            }
+        }
+        return;
+    }
+    max_queued = max_queued < FS_FRAME_FENCES - 1 ? max_queued : FS_FRAME_FENCES - 1;
+
+    const U32 slot = sFSFrameFenceNext % FS_FRAME_FENCES;
+    if (sFSFrameFences[slot])
+    {
+        glDeleteSync(sFSFrameFences[slot]);
+    }
+    sFSFrameFences[slot] = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+
+    const U32 wait_slot = (sFSFrameFenceNext + FS_FRAME_FENCES - max_queued) % FS_FRAME_FENCES;
+    ++sFSFrameFenceNext;
+    GLsync wait = sFSFrameFences[wait_slot];
+    if (wait)
+    {
+        // at most 100 ms, so a fence that never signals can't hang the frame
+        glClientWaitSync(wait, GL_SYNC_FLUSH_COMMANDS_BIT, 100000000ULL);
+        glDeleteSync(wait);
+        sFSFrameFences[wait_slot] = nullptr;
+    }
+}
+// </FS:Trish>

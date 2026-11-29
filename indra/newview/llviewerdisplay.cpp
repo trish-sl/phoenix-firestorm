@@ -81,6 +81,7 @@
 #include "llprogressview.h" // <FS:Trish/> FSRenderUICap
 #include "fsgamecontrolhold.h" // <FS:Trish/> Game control: hold to perform action
 #include "llviewercontrol.h"
+#include "fsglstream.h" // <FS:Trish/> FSRenderMaxFramesQueued
 #include "llviewernetwork.h"
 #include "llviewerobjectlist.h"
 #include "llviewerparcelmgr.h"
@@ -1866,6 +1867,14 @@ void swap()
     if (gDisplaySwapBuffers)
     {
         gViewerWindow->getWindow()->swapBuffers();
+        // <FS:Trish> FSRenderMaxFramesQueued: without the render thread the swap above ran here, on this thread
+        // (with it, the render thread applies the limit after its own swap: fsrenderthread.cpp)
+        if (!FSGLStream::isRecording())
+        {
+            static LLCachedControl<U32> max_queued(gSavedSettings, "FSRenderMaxFramesQueued", 2);
+            FSGLStream::limitQueuedFrames(max_queued);
+        }
+        // </FS:Trish>
     }
     gDisplaySwapBuffers = true;
 }

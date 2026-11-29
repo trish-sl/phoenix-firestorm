@@ -66,9 +66,13 @@ namespace
             return false;
         }
         HDC dc = sDC;
-        FSGLStream::present([dc]()
+        // FSRenderMaxFramesQueued: read here on the main thread, applied by the render thread after its swap
+        static LLCachedControl<U32> max_queued(gSavedSettings, "FSRenderMaxFramesQueued", 2);
+        const U32 queued = max_queued;
+        FSGLStream::present([dc, queued]()
         {
             SwapBuffers(dc);
+            FSGLStream::limitQueuedFrames(queued);
         });
         return true;
     }

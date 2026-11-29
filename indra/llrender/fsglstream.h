@@ -136,6 +136,11 @@ namespace FSGLStream
     // thread is never more than one frame ahead of the render thread.
     void present(std::function<void()> fn);
 
+    // FSRenderMaxFramesQueued: call on the thread that owns the GL context right after a buffer swap.
+    // Fences the frame just presented and waits until the GPU has finished the one max_queued frames
+    // before it, so at most max_queued frames wait in the driver's queue. 0 turns the limit off.
+    void limitQueuedFrames(U32 max_queued);
+
     // FSRenderThreadCheck: log GL calls made on a thread that has no GL
     // context, and the first synchronous call of each entry point.
     void setCheck(bool check);
