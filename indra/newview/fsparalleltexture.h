@@ -79,19 +79,13 @@ struct FSTextureFaceBias
     bool mKeepSelf = false; // FSRenderKeepSelfLoaded
 
     static FSTextureFaceBias current();
-    // face->mInFrustum, unless hidden as above. FSRenderKeepSelfLoaded: always for a face of your own avatar or
-    // its world attachments (keepSelf()).
-    bool inView(const LLFace* face) const;
-    // FSTextureOccludedDiscard: in the frustum, but in a group hidden for the grace. Never a keepSelf() face.
-    bool occluded(const LLFace* face) const;
+    // Compute visibility and occlusion together: both use the same self and hidden-group tests.
+    void visibility(const LLFace* face, bool self, bool& in_view, bool& occluded) const;
     // FSRenderKeepSelfLoaded: a face of your own avatar or of one of its world attachments. Its textures are
-    // prioritised as if it were in view, unoccluded and of the highest importance to the camera (importance()),
+    // prioritised as if it were in view, unoccluded and of the highest importance to the camera,
     // wherever the camera looks, so they are at full size the moment you see yourself again. They still give way
     // to real video memory shortage like anything in view.
     bool keepSelf(const LLFace* face) const;
-    // The face's importance to the camera for the corrections below: importance (face->mImportanceToCamera), or 1
-    // for a keepSelf() face
-    F32 importance(const LLFace* face, F32 importance) const;
     // What the virtual size of a face in view is multiplied by for its importance to the camera: importance x
     // boost (TextureCameraBoost), at least 1, and with FSTextureCameraBoostMaxLevels at most that many
     // discard levels (4 per level), so a texture inside a large object's bounding sphere (importance 1) isn't
@@ -108,17 +102,16 @@ struct FSTextureFaceBias
     // (TextureScaleMinAreaFactor, TextureScaleMaxAreaFactor). te may be null (scale 1).
     F32 scale(const LLViewerObject* objp, const LLTextureEntry* te, S32 te_offset, U32 channel, F32 scale_min,
               F32 scale_max) const;
-    // The texture bias as the divisor of an off screen face's virtual size, for a texture whose lowest level
-    // is max_discard. FSTextureMaxDiscardBias: each step of desired_bias above 4 lets a texture go one level
-    // deeper (a 2048 one 512 -> 256 -> 128), as below 4 the per texture limit already stops it at the same size.
-    static F32 vsizeBias(F32 max_discard, F32 desired_bias);
-    // The bias level vsizeBias() turns into a divisor (1 or more)
+    // Convert a bias level to the divisor of an off-screen face's virtual size.
+    static F32 vsizeBiasFromLevel(F32 bias_level);
+    // Compute that level from the texture's lowest level and the desired bias. Above bias 4,
+    // FSTextureMaxDiscardBias allows a texture to discard one more level per step.
     static F32 biasLevel(F32 max_discard, F32 desired_bias);
-    // What a face's virtual size is divided by for the texture bias: vsize_bias (vsizeBias()) for a face out of
+    // What a face's virtual size is divided by for the texture bias: vsize_bias (vsizeBiasFromLevel()) for a face out of
     // view; for one in view, vsize_bias once desired_bias is over 1.9 + importance / 2, or 1 below that (the
     // stock rule), or with FSTextureBiasRamp a smooth part of it (bias_level is biasLevel()), and at least
     // (desired_bias - 1) * (1 + distance * FSTextureBiasDistanceScale) as the Alchemy viewer does, so far faces
-    // give memory back first; never below the texture's own floor (max_discard as for vsizeBias()).
+    // give memory back first; never below the texture's own floor (max_discard as for biasLevel()).
     // distance is the face's distance from the camera in metres (LLFace::getFSCameraDistance()).
     F32 faceDivisor(bool in_view, F32 importance, F32 vsize_bias, F32 bias_level, F32 desired_bias, F32 distance,
                     F32 max_discard) const;

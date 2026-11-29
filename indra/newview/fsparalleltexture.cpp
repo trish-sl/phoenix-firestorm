@@ -394,11 +394,6 @@ bool FSTextureFaceBias::keepSelf(const LLFace* face) const
     return mKeepSelf && LLVOAvatar::fsIsSelfPart(face->getViewerObject());
 }
 
-F32 FSTextureFaceBias::importance(const LLFace* face, F32 importance) const
-{
-    return keepSelf(face) ? 1.f : importance;
-}
-
 F32 FSTextureFaceBias::avatarFloor(const LLViewerObject* objp, F32 vsize) const
 {
     if (mAvatarFloor <= vsize || !objp || !objp->isAttachment() || objp->isHUDAttachment())
@@ -408,41 +403,26 @@ F32 FSTextureFaceBias::avatarFloor(const LLViewerObject* objp, F32 vsize) const
     return mAvatarFloor;
 }
 
-bool FSTextureFaceBias::inView(const LLFace* face) const
+void FSTextureFaceBias::visibility(const LLFace* face, bool self, bool& in_view, bool& occluded) const
 {
-    if (keepSelf(face))
+    in_view = self || face->mInFrustum;
+    occluded = false;
+    if (self || !face->mInFrustum || (!mHidden && !mOccludedDiscard))
     {
-        return true;
+        return;
     }
-    if (!face->mInFrustum)
-    {
-        return false;
-    }
-    if (!mHidden)
-    {
-        return true;
-    }
-    // the group of the face's drawable (for a moving object, a group of its bridge's own tree)
+    // Both options use the same group and grace period; look them up only once per face.
     const LLDrawable* drawable = face->getDrawable();
     const LLSpatialGroup* group = drawable ? drawable->getSpatialGroup() : nullptr;
-    return !(group && group->fsHiddenFor(mNow, mGrace));
-}
-
-bool FSTextureFaceBias::occluded(const LLFace* face) const
-{
-    if (!mOccludedDiscard || !face->mInFrustum || keepSelf(face))
-    {
-        return false;
-    }
-    const LLDrawable* drawable = face->getDrawable();
-    const LLSpatialGroup* group = drawable ? drawable->getSpatialGroup() : nullptr;
-    return group && group->fsHiddenFor(mNow, mGrace);
+    const bool hidden = group && group->fsHiddenFor(mNow, mGrace);
+    in_view = !mHidden || !hidden;
+    occluded = mOccludedDiscard && hidden;
 }
 
 // static
-F32 FSTextureFaceBias::vsizeBias(F32 max_discard, F32 desired_bias)
+F32 FSTextureFaceBias::vsizeBiasFromLevel(F32 bias_level)
 {
-    return (F32)llroundf(powf(4, biasLevel(max_discard, desired_bias) - 1.f));
+    return (F32)llroundf(powf(4, bias_level - 1.f));
 }
 
 // static
@@ -474,7 +454,7 @@ F32 FSTextureFaceBias::faceDivisor(bool in_view, F32 importance, F32 vsize_bias,
     // FSTextureBiasDistanceScale, from the Alchemy viewer 7.1.9 (vsize /= max(1, (bias - 1) * (1 + distance *
     // TextureBiasDistanceScale))): far faces give memory back first, what the camera is close to keeps its
     // detail. At bias 1.15 a face 50 m away loses three levels and one at 2 m none. Never below the texture's
-    // own floor (as vsizeBias(): a 2048 texture stops at 256).
+    // own floor (as biasLevel(): a 2048 texture stops at 256).
     if (mDistanceScale > 0.f && desired_bias > 1.f)
     {
         const F32 by_distance = (desired_bias - 1.f) * (1.f + llmax(distance, 0.f) * mDistanceScale);
@@ -576,8 +556,8 @@ void FSParallelTexture::reduceFaces(LLViewerFetchedTexture* imagep, const Params
     // get adjusted bias based on image resolution, as a vsize scaler
     LLImageGL* img = imagep->getGLTexture();
     F32 max_discard = F32(img ? img->getMaxDiscardLevel() : MAX_DISCARD_LEVEL);
-    const F32 bias = FSTextureFaceBias::vsizeBias(max_discard, p.mDiscardBias);
     const F32 bias_level = FSTextureFaceBias::biasLevel(max_discard, p.mDiscardBias);
+    const F32 bias = FSTextureFaceBias::vsizeBiasFromLevel(bias_level);
     // FSTextureMaterialMapReduce: as in updateImageDecodePriority
     const bool map_reducible = imagep->getType() == LLViewerTexture::LOD_TEXTURE
                                && imagep->getBoostLevel() == LLViewerTexture::BOOST_NONE;
@@ -596,10 +576,11 @@ void FSParallelTexture::reduceFaces(LLViewerFetchedTexture* imagep, const Params
                 F32 vsize = face->getPixelArea();
 
                 // FSTexturePriorityHiddenFaces: as in updateImageDecodePriority
-                const bool in_view = p.mFaceBias.inView(face);
+                const bool self = p.mFaceBias.keepSelf(face);
+                bool in_view, occluded;
+                p.mFaceBias.visibility(face, self, in_view, occluded);
                 on_screen |= in_view;
                 // FSTextureOccludedDiscard: as in updateImageDecodePriority
-                const bool occluded = p.mFaceBias.occluded(face);
                 if (face->mInFrustum)
                 {
                     any_in_frustum = true;
@@ -614,7 +595,7 @@ void FSParallelTexture::reduceFaces(LLViewerFetchedTexture* imagep, const Params
 
                 // FSTextureBiasRamp, FSTextureBiasDistanceScale: as in updateImageDecodePriority
                 // FSRenderKeepSelfLoaded: as in updateImageDecodePriority
-                const F32 importance = p.mFaceBias.importance(face, face->mImportanceToCamera);
+                const F32 importance = self ? 1.f : face->mImportanceToCamera;
                 vsize /= p.mFaceBias.faceDivisor(in_view, importance, bias, bias_level, p.mDiscardBias,
                                                  face->getFSCameraDistance(), max_discard);
                 // FSTextureMaterialMapReduce: as in updateImageDecodePriority
@@ -786,7 +767,10 @@ bool FSParallelTexture::prepare(const entries_t& entries, const skip_set_t& skip
     const bool verify = verifying();
     {
         LL_PROFILE_ZONE_NAMED_CATEGORY_TEXTURE("fs tex priority - pixel areas");
-        sFaceChecks.resize(sFaces.size());
+        if (verify)
+        {
+            sFaceChecks.resize(sFaces.size());
+        }
         const F32 now = gFrameTimeSeconds;
         const U32 face_chunks = ((U32)sFaces.size() + FACES_PER_CHUNK - 1) / FACES_PER_CHUNK;
         std::function<void(U32)> job = [now, verify](U32 chunk)
@@ -885,8 +869,8 @@ void FSParallelTexture::verify(const LLViewerFetchedTexture* imagep, const FSTex
         return; // boosted since prepare(): the serial path skipped its face loop
     }
     ++sVerifiedTextures;
-    if (parallel.mOnScreen != serial.mOnScreen || parallel.mFaceCount != serial.mFaceCount
-        || !nearly_equal(parallel.mMaxVSize, serial.mMaxVSize))
+    if (parallel.mOnScreen != serial.mOnScreen || parallel.mOnlyOccluded != serial.mOnlyOccluded ||
+        parallel.mFaceCount != serial.mFaceCount || !nearly_equal(parallel.mMaxVSize, serial.mMaxVSize))
     {
         ++sTextureMismatches;
         if (sLoggedMismatches < MAX_LOGGED_MISMATCHES)
@@ -895,6 +879,7 @@ void FSParallelTexture::verify(const LLViewerFetchedTexture* imagep, const FSTex
             LL_WARNS("Texture") << "FSPerfParallelTexturePriorityVerify: texture " << imagep->getID()
                                 << " max_vsize " << parallel.mMaxVSize << "/" << serial.mMaxVSize
                                 << " on_screen " << parallel.mOnScreen << "/" << serial.mOnScreen
+                                << " only_occluded " << parallel.mOnlyOccluded << "/" << serial.mOnlyOccluded
                                 << " faces " << parallel.mFaceCount << "/" << serial.mFaceCount
                                 << " (parallel/serial)" << LL_ENDL;
         }

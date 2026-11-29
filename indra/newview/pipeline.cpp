@@ -3267,8 +3267,10 @@ void LLPipeline::updateCull(LLCamera& camera, LLCullResult& result, bool hud_att
     if (!fsParallelMainCull(camera, result, hud_attachments, avatars_only))
     {
     // </FS:Trish>
-    for (LLWorld::region_list_t::const_iterator iter = LLWorld::getInstance()->getRegionList().begin();
-            iter != LLWorld::getInstance()->getRegionList().end(); ++iter)
+    // <FS:Trish> Resolve the singleton once rather than on every region iteration.
+    const LLWorld::region_list_t& fs_regions = LLWorld::getInstance()->getRegionList();
+    for (LLWorld::region_list_t::const_iterator iter = fs_regions.begin(); iter != fs_regions.end(); ++iter)
+    // </FS:Trish>
     {
         LLViewerRegion* region = *iter;
 
@@ -5420,10 +5422,18 @@ void LLPipeline::fsShadowSharedSortBegin(LLCamera& camera, LLCullResult& union_r
     {
         total += chunks[c].mInfos.size();
     }
-    sFSSharedShadowInfos.reserve(total);
-    for (U32 c = 0; c < chunk_count && group_count; ++c)
+    if (!parallel && group_count)
     {
-        sFSSharedShadowInfos.insert(sFSSharedShadowInfos.end(), chunks[c].mInfos.begin(), chunks[c].mInfos.end());
+        // The single chunk is already in order. Reuse its storage without copying draw infos.
+        sFSSharedShadowInfos.swap(chunks[0].mInfos);
+    }
+    else
+    {
+        sFSSharedShadowInfos.reserve(total);
+        for (U32 c = 0; c < chunk_count && group_count; ++c)
+        {
+            sFSSharedShadowInfos.insert(sFSSharedShadowInfos.end(), chunks[c].mInfos.begin(), chunks[c].mInfos.end());
+        }
     }
     U32 offset = 0;
     U32 drawn_index = 0;

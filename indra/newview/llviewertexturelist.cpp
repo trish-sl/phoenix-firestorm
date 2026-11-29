@@ -1102,13 +1102,14 @@ void LLViewerTextureList::updateImageDecodePriority(LLViewerFetchedTexture* imag
         LLImageGL* img = imagep->getGLTexture();
         F32 max_discard = F32(img ? img->getMaxDiscardLevel() : MAX_DISCARD_LEVEL);
         // <FS:Trish> FSTextureMaxDiscardBias: each step of bias above 4 lets a texture go one level deeper;
-        // one formula with FSParallelTexture::reduceFaces (FSTextureFaceBias::vsizeBias)
+        // one formula with FSParallelTexture::reduceFaces (FSTextureFaceBias::biasLevel and vsizeBiasFromLevel)
         //F32 bias = llclamp(max_discard - 2.f, 1.f, LLViewerTexture::sDesiredDiscardBias);
         //
         //// convert bias into a vsize scaler
         //bias = (F32) llroundf(powf(4, bias - 1.f));
-        const F32 bias = FSTextureFaceBias::vsizeBias(max_discard, LLViewerTexture::sDesiredDiscardBias);
-        const F32 fs_bias_level = FSTextureFaceBias::biasLevel(max_discard, LLViewerTexture::sDesiredDiscardBias); // FSTextureBiasRamp
+        // The parallel face pass already applied the bias; these values are used only by the serial loop.
+        const F32 fs_bias_level = fs_pre ? 1.f : FSTextureFaceBias::biasLevel(max_discard, LLViewerTexture::sDesiredDiscardBias);
+        const F32 bias = fs_pre ? 1.f : FSTextureFaceBias::vsizeBiasFromLevel(fs_bias_level);
         // FSTextureMaterialMapReduce: only unboosted LOD textures (others never shrink back anyway)
         const bool fs_map_reducible = imagep->getType() == LLViewerTexture::LOD_TEXTURE
                                       && imagep->getBoostLevel() == LLViewerTexture::BOOST_NONE;
@@ -1150,11 +1151,12 @@ void LLViewerTextureList::updateImageDecodePriority(LLViewerFetchedTexture* imag
                     // <FS:Trish> FSTexturePriorityHiddenFaces: a face hidden by the occlusion test for a while
                     // counts as off screen
                     //on_screen |= face->mInFrustum;
-                    const bool in_view = face_bias.inView(face);
+                    const bool fs_self = face_bias.keepSelf(face);
+                    bool in_view, fs_occluded;
+                    face_bias.visibility(face, fs_self, in_view, fs_occluded);
                     on_screen |= in_view;
                     // </FS:Trish>
                     // <FS:Trish> FSTextureOccludedDiscard (FSParallelTexture::reduceFaces does the same)
-                    const bool fs_occluded = face_bias.occluded(face);
                     if (face->mInFrustum)
                     {
                         fs_any_in_frustum = true;
@@ -1194,7 +1196,7 @@ void LLViewerTextureList::updateImageDecodePriority(LLViewerFetchedTexture* imag
                     //}
                     // FSTextureBiasDistanceScale: far faces give memory back first (the Alchemy viewer's rule)
                     // FSRenderKeepSelfLoaded: your own avatar's faces count as the most important to the camera
-                    const F32 fs_importance = face_bias.importance(face, face->mImportanceToCamera);
+                    const F32 fs_importance = fs_self ? 1.f : face->mImportanceToCamera;
                     vsize /= face_bias.faceDivisor(in_view, fs_importance, bias, fs_bias_level,
                                                    LLViewerTexture::sDesiredDiscardBias, face->getFSCameraDistance(), max_discard);
                     vsize *= face_bias.materialMapScale(i, face, objp, fs_map_reducible, fs_occluded);

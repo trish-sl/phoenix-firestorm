@@ -491,19 +491,20 @@ void LLPipeline::fsParallelShadowCullFlush()
         }
 
         // the object partitions are the big walks: start them first
-        sJobOrder.resize(job_count);
-        for (U32 i = 0; i < job_count; ++i)
+        // Stable two-class ordering, without stable_sort's temporary allocation or comparisons.
+        sJobOrder.clear();
+        sJobOrder.reserve(job_count);
+        for (bool heavy : { true, false })
         {
-            sJobOrder[i] = i;
+            for (U32 i = 0; i < job_count; ++i)
+            {
+                const U32 type = sJobs[i].mPartition->mPartitionType;
+                if ((type == LLViewerRegion::PARTITION_VOLUME || type == LLViewerRegion::PARTITION_BRIDGE) == heavy)
+                {
+                    sJobOrder.push_back(i);
+                }
+            }
         }
-        std::stable_sort(sJobOrder.begin(), sJobOrder.end(), [](U32 a, U32 b)
-        {
-            const U32 ta = sJobs[a].mPartition->mPartitionType;
-            const U32 tb = sJobs[b].mPartition->mPartitionType;
-            const bool heavy_a = ta == LLViewerRegion::PARTITION_VOLUME || ta == LLViewerRegion::PARTITION_BRIDGE;
-            const bool heavy_b = tb == LLViewerRegion::PARTITION_VOLUME || tb == LLViewerRegion::PARTITION_BRIDGE;
-            return heavy_a && !heavy_b;
-        });
     }
 
     // 2. worker threads (and this one): the octree walks, read only
@@ -921,24 +922,22 @@ bool LLPipeline::fsParallelMainCull(LLCamera& camera, LLCullResult& result, bool
         }
 
         // the big walks first
-        sMainJobOrder.resize(job_count);
-        for (U32 i = 0; i < job_count; ++i)
+        sMainJobOrder.clear();
+        sMainJobOrder.reserve(job_count);
+        for (bool heavy : { true, false })
         {
-            sMainJobOrder[i] = i;
-        }
-        std::stable_sort(sMainJobOrder.begin(), sMainJobOrder.end(), [](U32 a, U32 b)
-        {
-            auto heavy = [](const FSMainCullJob& job)
+            for (U32 i = 0; i < job_count; ++i)
             {
-                if (job.mVOPartition)
+                const FSMainCullJob& job = sMainJobs[i];
+                const bool is_heavy = job.mVOPartition ||
+                    job.mPartition->mPartitionType == LLViewerRegion::PARTITION_VOLUME ||
+                    job.mPartition->mPartitionType == LLViewerRegion::PARTITION_BRIDGE;
+                if (is_heavy == heavy)
                 {
-                    return true;
+                    sMainJobOrder.push_back(i);
                 }
-                const U32 type = job.mPartition->mPartitionType;
-                return type == LLViewerRegion::PARTITION_VOLUME || type == LLViewerRegion::PARTITION_BRIDGE;
-            };
-            return heavy(sMainJobs[a]) && !heavy(sMainJobs[b]);
-        });
+            }
+        }
     }
 
     // 2. worker threads (and this one): the walks, read only
