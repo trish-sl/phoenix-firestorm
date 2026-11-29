@@ -195,6 +195,27 @@ float pcfShadow(sampler2DShadow shadowMap, vec3 norm, vec4 stc, float bias_mul, 
     vec2 snap = 0.5 * texel;
     // </FS:Trish>
     float cs = texture(shadowMap, vec3(stc.xy, stc.z - min(dot(grad, snap), PCF_RPDB_MAX)));
+#ifdef FS_SHADOW_SMOOTH_PCF
+    // <FS:Trish> FSRenderShadowSmoothPCF: a 3x3 grid of the hardware 2x2 comparisons one texel apart,
+    // weighted 1-2-1 each way, a 4x4 tent: smooth edges instead of the rotated four taps' steps. With
+    // FS_SHADOW_FAST_PCF, flat areas still leave after three taps; only edges take all nine.
+#define FS_PCF_TAP(o) texture(shadowMap, vec3(stc.xy + (o) * texel, stc.z - min(dot(grad, snap + abs(o) * texel), PCF_RPDB_MAX)))
+    float sp = FS_PCF_TAP(vec2( 1.0,  1.0));
+    float sn = FS_PCF_TAP(vec2(-1.0, -1.0));
+#ifdef FS_SHADOW_FAST_PCF
+    if ((cs < 0.001 || cs > 0.999) && abs(sp - cs) + abs(sn - cs) < 0.002)
+    {
+        return cs;
+    }
+#endif
+    float tent = cs * 4.0 + sp + sn
+               + FS_PCF_TAP(vec2( 1.0, -1.0)) + FS_PCF_TAP(vec2(-1.0,  1.0))
+               + 2.0 * (FS_PCF_TAP(vec2( 1.0, 0.0)) + FS_PCF_TAP(vec2(-1.0, 0.0)) +
+                        FS_PCF_TAP(vec2( 0.0, 1.0)) + FS_PCF_TAP(vec2( 0.0, -1.0)));
+#undef FS_PCF_TAP
+    return clamp(tent * 0.0625, 0.0, 1.0);
+    // </FS:Trish>
+#else
     float shadow = cs * 4.0;
     float a = texture(shadowMap, vec3(stc.xy + vec2( 1.5,  0.5) * texel, stc.z - min(dot(grad, snap + vec2(1.5, 0.5) * texel), PCF_RPDB_MAX)));
     float b = texture(shadowMap, vec3(stc.xy + vec2(-1.5, -0.5) * texel, stc.z - min(dot(grad, snap + vec2(1.5, 0.5) * texel), PCF_RPDB_MAX)));
@@ -213,6 +234,7 @@ float pcfShadow(sampler2DShadow shadowMap, vec3 norm, vec4 stc, float bias_mul, 
     shadow += texture(shadowMap, vec3(stc.xy + vec2( 0.5, -1.5) * texel, stc.z - min(dot(grad, snap + vec2(0.5, 1.5) * texel), PCF_RPDB_MAX)));
     shadow += texture(shadowMap, vec3(stc.xy + vec2(-0.5,  1.5) * texel, stc.z - min(dot(grad, snap + vec2(0.5, 1.5) * texel), PCF_RPDB_MAX)));
     return clamp(shadow * 0.125, 0.0, 1.0);
+#endif // FS_SHADOW_SMOOTH_PCF
 #else
     return 1.0;
 #endif

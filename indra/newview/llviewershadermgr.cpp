@@ -1483,6 +1483,12 @@ std::string LLViewerShaderMgr::loadBasicShaders()
             attribs["FS_SHADOW_FAST_PCF"] = "1";
         }
         // </FS:Trish>
+        // <FS:Trish> Smoother sun shadow edges: a 4x4 tent of hardware comparisons
+        if (gSavedSettings.getBOOL("FSRenderShadowSmoothPCF"))
+        {
+            attribs["FS_SHADOW_SMOOTH_PCF"] = "1";
+        }
+        // </FS:Trish>
 
         // <FS:Trish> Smooth sun shadow fade at the far end of the range and dithered cascade
         // transitions (fsShadowFadeF.glsl). The fade's share of the range (FSRenderShadowFadeLength)
