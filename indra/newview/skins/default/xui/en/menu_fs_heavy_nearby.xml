@@ -25,6 +25,17 @@
 		 parameter="look"/>
 	</menu_item_call>
 	<menu_item_call
+	 label="Zoom To"
+	 layout="topleft"
+	 name="zoom">
+		<menu_item_call.on_click
+		 function="HeavyNearby.Action"
+		 parameter="zoom"/>
+		<menu_item_call.on_enable
+		 function="HeavyNearby.Enable"
+		 parameter="zoom"/>
+	</menu_item_call>
+	<menu_item_call
 	 label="Linkset Costs"
 	 layout="topleft"
 	 name="costs">

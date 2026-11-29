@@ -1922,6 +1922,15 @@
              function="Floater.Toggle"
              parameter="fs_heavy_nearby" />
         </menu_item_check>
+        <menu_item_check
+           label="Top Scripts"
+           name="Top Scripts">
+          <menu_item_check.on_check
+             function="Floater.Visible"
+             parameter="top_objects" />
+          <menu_item_check.on_click
+             function="Tools.ShowTopScripts" />
+        </menu_item_check>
         <!-- </FS:Trish> -->
         <menu
          create_jump_keys="true"

@@ -906,7 +906,7 @@ bool FSFloaterHeavyNearby::onMenuEnable(const std::string& action)
     {
         return false;
     }
-    if (action == "look")
+    if (action == "look" || action == "zoom")
     {
         return true;
     }
@@ -931,6 +931,11 @@ void FSFloaterHeavyNearby::onMenuAction(const std::string& action)
     if (action == "look")
     {
         onDoubleClick();
+        return;
+    }
+    if (action == "zoom")
+    {
+        handle_zoom_to_object(mList->getCurrentID());
         return;
     }
     LLViewerObject* object = gObjectList.findObject(mList->getCurrentID());

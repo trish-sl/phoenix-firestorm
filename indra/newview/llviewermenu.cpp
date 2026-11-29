@@ -63,6 +63,7 @@
 #include "llcompilequeue.h"
 #include "fsfloaterscriptprofiler.h" // <FS:Trish/>
 #include "fscameralinks.h" // <FS:Trish/>
+#include "llfloatertopobjects.h" // <FS:Trish/> Top Scripts in the Build menu
 #include "fsregionluascripts.h"
 #include "llconsole.h"
 #include "lldebugview.h"
@@ -13461,6 +13462,7 @@ void initialize_menus()
     commit.add("Tools.ScriptProfilerAdd", boost::bind(&FSFloaterScriptProfiler::addSelection)); // <FS:Trish/>
     commit.add("View.CopyCameraLink", boost::bind(&FSCameraLinks::copyCurrentViewLink)); // <FS:Trish/>
     commit.add("Tools.SaveBuildCheckpoint", [](LLUICtrl*, const LLSD&) { FSFloaterBuildCheckpoints::saveSelection(); }); // <FS:Trish/>
+    commit.add("Tools.ShowTopScripts", [](LLUICtrl*, const LLSD&) { LLFloaterTopObjects::showTopScripts(); }); // <FS:Trish/>
     commit.add("Tools.BuyOrTake", boost::bind(&handle_buy_or_take));
     // <FS:Trish> Take (Copy) into the folder selected in the inventory window
     //commit.add("Tools.TakeCopy", boost::bind(&handle_take_copy));

@@ -46,6 +46,12 @@
      name="memory">
         Memory (KB)
     </floater.string>
+    <!-- <FS:Trish> Shown when the region doesn't answer: it may only send this list to its estate managers -->
+    <floater.string
+     name="no_reply_text">
+        The region didn't send a list. It may only send it to its estate managers.
+    </floater.string>
+    <!-- </FS:Trish> -->
 
 
 

@@ -55,6 +55,50 @@
 
 #include "llavataractions.h"
 
+// <FS:Trish> Right click menu: zoom to, edit
+#include "lllistcontextmenu.h"
+#include "llmenugl.h"
+#include "llselectmgr.h"
+#include "llviewermenu.h"
+#include "rlvactions.h"
+
+namespace
+{
+    class FSTopObjectsMenu : public LLListContextMenu
+    {
+    public:
+        explicit FSTopObjectsMenu(const LLHandle<LLFloaterTopObjects>& floater) : mFloater(floater) {}
+
+    protected:
+        LLContextMenu* createMenu() override
+        {
+            LLUICtrl::CommitCallbackRegistry::ScopedRegistrar registrar;
+            LLUICtrl::EnableCallbackRegistry::ScopedRegistrar enable_registrar;
+            const LLHandle<LLFloaterTopObjects> floater = mFloater;
+            registrar.add("TopObjects.MenuAction", [floater](LLUICtrl*, const LLSD& param)
+            {
+                if (LLFloaterTopObjects* instance = floater.get())
+                {
+                    instance->onMenuAction(param.asString());
+                }
+            });
+            enable_registrar.add("TopObjects.MenuEnable", [floater](LLUICtrl*, const LLSD& param)
+            {
+                LLFloaterTopObjects* instance = floater.get();
+                return instance && instance->onMenuEnable(param.asString());
+            });
+            return createFromFile("menu_fs_top_objects.xml");
+        }
+
+    private:
+        LLHandle<LLFloaterTopObjects> mFloater;
+    };
+
+    // Seconds to wait for the region's answer before saying it didn't send one
+    constexpr F32 FS_TOP_OBJECTS_REPLY_TIMEOUT = 10.f;
+}
+// </FS:Trish>
+
 // <FS:Ansariel> Name returned if object is not an avatar (with and without display names)
 const std::string OBJECT_NOT_AVATAR_NAME = "(?\?\?) (?\?\?)";
 
@@ -121,6 +165,27 @@ bool LLFloaterTopObjects::postBuild()
     mFlags = 0;
     mFilter.clear();
 
+    // <FS:Trish> Right click a row: select it, then the menu acts on it
+    mMenu = std::make_unique<FSTopObjectsMenu>(getDerivedHandle<LLFloaterTopObjects>());
+    mObjectsScrollList->setRightMouseDownCallback([this](LLUICtrl*, S32 x, S32 y, MASK)
+    {
+        LLScrollListItem* item = mObjectsScrollList->hitItem(x, y);
+        if (!item)
+        {
+            return;
+        }
+        if (!item->getSelected())
+        {
+            mObjectsScrollList->deselectAllItems(true);
+            mObjectsScrollList->selectByID(item->getUUID());
+            updateSelectionInfo();
+            onSelectionChanged();
+        }
+        mMenu->show(mObjectsScrollList, uuid_vec_t{ item->getUUID() }, x, y);
+    });
+    updateManagerButtons();
+    // </FS:Trish>
+
     return true;
 }
 // static
@@ -162,6 +227,8 @@ void LLFloaterTopObjects::handleReply(LLMessageSystem *msg, void** data)
     U32 request_flags;
     U32 total_count;
     U64 total_memory = 0;
+
+    mAwaitingReply = false; // <FS:Trish/> the region answered
 
     msg->getU32Fast(_PREHASH_RequestData, _PREHASH_RequestFlags, request_flags);
     msg->getU32Fast(_PREHASH_RequestData, _PREHASH_TotalObjectCount, total_count);
@@ -495,6 +562,12 @@ void LLFloaterTopObjects::onRefresh()
 
     mFilter.clear();
     mFlags = 0;
+
+    // <FS:Trish> Say so if the region doesn't answer (see draw())
+    mAwaitingReply = true;
+    mRequestTimer.reset();
+    updateManagerButtons();
+    // </FS:Trish>
 }
 
 void LLFloaterTopObjects::disableRefreshBtn()
@@ -589,7 +662,98 @@ void LLFloaterTopObjects::onSelectionChanged()
     childSetEnabled("profile_btn", enabled);
     childSetEnabled("script_info_btn", enabled);
     childSetEnabled("estate_kick_btn", enabled);
+    updateManagerButtons(); // <FS:Trish/>
 }
+
+// <FS:Trish> Top Scripts for anyone, from the Build menu, with a right click menu
+// Returning objects and kicking avatars only work for the region's estate managers
+void LLFloaterTopObjects::updateManagerButtons()
+{
+    LLViewerRegion* region = gAgent.getRegion();
+    const bool manager = gAgent.isGodlike() || (region && region->canManageEstate());
+    childSetEnabled("return_selected_btn", manager);
+    childSetEnabled("return_all_btn", manager);
+    if (!manager)
+    {
+        childSetEnabled("estate_kick_btn", false);
+    }
+}
+
+// static
+void LLFloaterTopObjects::showTopScripts()
+{
+    LLFloaterTopObjects* instance = LLFloaterReg::showTypedInstance<LLFloaterTopObjects>("top_objects");
+    if (!instance)
+    {
+        return;
+    }
+    instance->mCurrentMode = STAT_REPORT_TOP_SCRIPTS;
+    instance->mFlags = 0;
+    instance->mFilter.clear();
+    instance->onRefresh();
+}
+
+void LLFloaterTopObjects::draw()
+{
+    if (mAwaitingReply && mRequestTimer.getElapsedTimeF32() > FS_TOP_OBJECTS_REPLY_TIMEOUT)
+    {
+        mAwaitingReply = false;
+        if (mObjectsScrollList->getItemCount() == 0)
+        {
+            mObjectsScrollList->setCommentText(getString("no_reply_text"));
+        }
+        getChildView("refresh_btn")->setEnabled(true);
+    }
+    LLFloater::draw();
+}
+
+bool LLFloaterTopObjects::onMenuEnable(const std::string& action)
+{
+    LLScrollListItem* item = mObjectsScrollList->getFirstSelected();
+    if (!item)
+    {
+        return false;
+    }
+    if (action == "zoom")
+    {
+        return true; // to the reported position if the object isn't loaded here
+    }
+    if (action == "edit")
+    {
+        LLViewerObject* object = gObjectList.findObject(item->getUUID());
+        return object && !object->isDead() && !object->isAvatar() &&
+               (!RlvActions::isRlvEnabled() || RlvActions::canEdit(object));
+    }
+    return false;
+}
+
+void LLFloaterTopObjects::onMenuAction(const std::string& action)
+{
+    if (!onMenuEnable(action))
+    {
+        return;
+    }
+    LLScrollListItem* item = mObjectsScrollList->getFirstSelected();
+    const LLUUID id = item->getUUID();
+    if (action == "zoom")
+    {
+        std::optional<LLVector3d> reported;
+        F32 x, y, z;
+        if (sscanf(item->getColumn(3)->getValue().asString().c_str(), "<%g,%g,%g>", &x, &y, &z) == 3)
+        {
+            reported = gAgent.getPosGlobalFromAgent(LLVector3(x, y, z));
+        }
+        handle_zoom_to_object(id, reported);
+    }
+    else if (action == "edit")
+    {
+        LLViewerObject* object = gObjectList.findObject(id);
+        LLSelectMgr::getInstance()->deselectAll();
+        LLSelectMgr::getInstance()->selectObjectAndFamily(object);
+        handle_object_edit();
+    }
+}
+// </FS:Trish>
 
 void LLFloaterTopObjects::onTeleportToObject()
 {
