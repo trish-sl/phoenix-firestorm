@@ -3695,7 +3695,11 @@ void LLVOAvatar::idleUpdateMisc(bool detailed_update)
     // </FS:Trish>
     {
         U32 draw_order = 0;
-        bool attachment_selected = LLSelectMgr::getInstance()->getSelection()->getObjectCount() > 0 && LLSelectMgr::getInstance()->getSelection()->isAttachment();
+        // <FS:Trish> One selection handle, not two
+        //bool attachment_selected = LLSelectMgr::getInstance()->getSelection()->getObjectCount() > 0 && LLSelectMgr::getInstance()->getSelection()->isAttachment();
+        LLObjectSelectionHandle fs_selection = LLSelectMgr::getInstance()->getSelection();
+        bool attachment_selected = fs_selection->getObjectCount() > 0 && fs_selection->isAttachment();
+        // </FS:Trish>
         for (const auto& [attachment_point_id, attachment] : mAttachmentPoints)
         {
             // <FS:Ansariel> Possible crash fix
@@ -3723,13 +3727,21 @@ void LLVOAvatar::idleUpdateMisc(bool detailed_update)
                     bool rigged = false;
                     if (bridge)
                     {
-                        //transform avatar bounding box into attachment's coordinate frame
-                        LLVector4a extents[2];
-                        bridge->transformExtents(mDrawable->getSpatialExtents(), extents);
+                        // <FS:Trish> Only rigged attachments use the transformed box: the transform (a copy and a
+                        // general inverse of the bridge matrix, then 8 corners) ran for every attachment of every
+                        // avatar each detailed update
+                        ////transform avatar bounding box into attachment's coordinate frame
+                        //LLVector4a extents[2];
+                        //bridge->transformExtents(mDrawable->getSpatialExtents(), extents);
+                        // </FS:Trish>
 
                         if (attached_object->mDrawable->isState(LLDrawable::RIGGED | LLDrawable::RIGGED_CHILD))
                         {
                             rigged = true;
+                            // <FS:Trish> transform avatar bounding box into attachment's coordinate frame
+                            LLVector4a extents[2];
+                            bridge->transformExtents(mDrawable->getSpatialExtents(), extents);
+                            // </FS:Trish>
                             // <FS:Trish> Skip the octree update when the box did not change
                             //override_bbox(attached_object->mDrawable, extents);
                             static LLCachedControl<bool> attachment_extents_cache(gSavedSettings, "FSPerfAttachmentExtentsCache", false);
@@ -4263,12 +4275,15 @@ void LLVOAvatar::idleUpdateNameTag(const LLVector3& root_pos_last)
 
 void LLVOAvatar::idleUpdateNameTagText(bool new_name)
 {
-    LLNameValue *title = getNVPair("Title");
-    LLNameValue* firstname = getNVPair("FirstName");
-    LLNameValue* lastname = getNVPair("LastName");
-
-    // Avatars must have a first and last name
-    if (!firstname || !lastname) return;
+    // <FS:Trish> After the refresh throttle below: each lookup builds a string, hashes it and searches the name
+    // value table, for every tag every frame, and the throttle then usually returned
+    //LLNameValue *title = getNVPair("Title");
+    //LLNameValue* firstname = getNVPair("FirstName");
+    //LLNameValue* lastname = getNVPair("LastName");
+    //
+    //// Avatars must have a first and last name
+    //if (!firstname || !lastname) return;
+    // </FS:Trish>
 
     // <FS:Trish> Status, colors (contact sets, mute, radar, marks), distance and complexity were evaluated
     // for every tag every frame. Plain name tags re-check them a few times a second, chat bubbles still
@@ -4280,6 +4295,13 @@ void LLVOAvatar::idleUpdateNameTagText(bool new_name)
         return;
     }
     mNameTagStateTimer.reset();
+
+    LLNameValue *title = getNVPair("Title");
+    LLNameValue* firstname = getNVPair("FirstName");
+    LLNameValue* lastname = getNVPair("LastName");
+
+    // Avatars must have a first and last name
+    if (!firstname || !lastname) return;
     // </FS:Trish>
 
     // <FS:Ansariel> OpenSim chat distance compatibility

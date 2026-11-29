@@ -488,10 +488,12 @@ void LLVOVolume::markDead()
     if (!mDead)
     {
         LL_PROFILE_ZONE_SCOPED;
-        if (getVolume())
-        {
-            LLSculptIDSize::instance().rem(getVolume()->getParams().getSculptID());
-        }
+        // <FS:Trish> LLSculptIDSize is never read (see LLFace::setVertexBuffer)
+        //if (getVolume())
+        //{
+        //    LLSculptIDSize::instance().rem(getVolume()->getParams().getSculptID());
+        //}
+        // </FS:Trish>
 
         if(getMDCImplCount() > 0)
         {
@@ -1352,9 +1354,12 @@ void LLVOVolume::updateTextureVirtualSize(bool forced)
 
     if (getLightTextureID().notNull())
     {
-        LLLightImageParams* params = getLightImageParams();
-        LLUUID id = params->getLightTexture();
-        mLightTexture = LLViewerTextureManager::getFetchedTexture(id, FTT_DEFAULT, true, LLGLTexture::BOOST_NONE);
+        // <FS:Trish> getLightTexture() looks the texture up again only when its ID changed, not on every update
+        //LLLightImageParams* params = getLightImageParams();
+        //LLUUID id = params->getLightTexture();
+        //mLightTexture = LLViewerTextureManager::getFetchedTexture(id, FTT_DEFAULT, true, LLGLTexture::BOOST_NONE);
+        getLightTexture();
+        // </FS:Trish>
         if (mLightTexture.notNull())
         {
             F32 rad = getLightRadius();
@@ -1661,7 +1666,7 @@ bool LLVOVolume::setVolume(const LLVolumeParams &params_in, const S32 detail, bo
     }
     else if (NO_LOD == lod)
     {
-        LLSculptIDSize::instance().resetSizeSum(volume_params.getSculptID());
+        //LLSculptIDSize::instance().resetSizeSum(volume_params.getSculptID()); // <FS:Trish/> never read (see LLFace::setVertexBuffer)
     }
 
     return false;
@@ -2211,14 +2216,18 @@ bool LLVOVolume::updateLOD()
 
     bool lod_changed = false;
 
-    if (!LLSculptIDSize::instance().isUnloaded(getVolume()->getParams().getSculptID()))
-    {
-        lod_changed = calcLOD();
-    }
-    else
-    {
-        return false;
-    }
+    // <FS:Trish> LLSculptIDSize's unloaded set is never filled (nothing calls addToUnloaded()), so this was a
+    // lookup in an empty set per LOD update
+    //if (!LLSculptIDSize::instance().isUnloaded(getVolume()->getParams().getSculptID()))
+    //{
+    //    lod_changed = calcLOD();
+    //}
+    //else
+    //{
+    //    return false;
+    //}
+    lod_changed = calcLOD();
+    // </FS:Trish>
 
     if (lod_changed)
     {

@@ -11500,6 +11500,14 @@ bool LLPipeline::renderSnapshotFrame(LLRenderTarget* src, LLRenderTarget* dst)
     mSnapshotGuideState.active = false;
     mSnapshotGuideState.show_guides = false;
 
+    // <FS:Trish> The cheap tests first: the style string copy and comparisons and the four floater lookups by
+    // name below ran every frame, then this returned anyway whenever the capture frame is off
+    if (!show_frame || !gPipeline.hasRenderDebugFeatureMask(LLPipeline::RENDER_DEBUG_FEATURE_UI))
+    {
+        return false;
+    }
+    // </FS:Trish>
+
     float left   = 0.f;
     float top    = 0.f;
     float right  = 1.f;

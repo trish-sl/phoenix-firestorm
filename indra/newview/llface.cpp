@@ -2869,15 +2869,19 @@ void LLFace::setDefaultTexture(U32 nChannel, bool fShowDefault) const
 
 void LLFace::setVertexBuffer(LLVertexBuffer* buffer)
 {
-    if (buffer)
-    {
-        LLSculptIDSize::instance().inc(mDrawablep, buffer->getSize() + buffer->getIndicesSize());
-    }
-
-    if (mVertexBuffer)
-    {
-        LLSculptIDSize::instance().dec(mDrawablep);
-    }
+    // <FS:Trish> LLSculptIDSize's totals are never read (nothing calls getSizeInfo() or addToUnloaded(), so its
+    // unloaded set stays empty), yet every face buffer change allocated container nodes and walked every drawable
+    // sharing the mesh (popular bodies and heads: many), on every geometry rebuild of other avatars' attachments
+    //if (buffer)
+    //{
+    //    LLSculptIDSize::instance().inc(mDrawablep, buffer->getSize() + buffer->getIndicesSize());
+    //}
+    //
+    //if (mVertexBuffer)
+    //{
+    //    LLSculptIDSize::instance().dec(mDrawablep);
+    //}
+    // </FS:Trish>
 
     mVertexBuffer = buffer;
     llassert(verify());
@@ -2885,10 +2889,12 @@ void LLFace::setVertexBuffer(LLVertexBuffer* buffer)
 
 void LLFace::clearVertexBuffer()
 {
-    if (mVertexBuffer)
-    {
-        LLSculptIDSize::instance().dec(mDrawablep);
-    }
+    // <FS:Trish> See setVertexBuffer
+    //if (mVertexBuffer)
+    //{
+    //    LLSculptIDSize::instance().dec(mDrawablep);
+    //}
+    // </FS:Trish>
 
     mVertexBuffer = NULL;
 }
