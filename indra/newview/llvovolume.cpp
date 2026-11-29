@@ -6552,6 +6552,18 @@ void LLVolumeGeometryManager::rebuildGeom(LLSpatialGroup* group)
                 continue;
             }
 
+            // <FS:Trish> A drawable still waiting for its own update (in the rebuild queue; the rebuild budget can
+            // hold it there for frames while the camera moves) has the relative transform of before that update:
+            // the identity of a new object, or one taken before it was linked to its parent. Its faces were filled
+            // from it here when a neighbour's change rebuilt the group, and it showed for a frame or two somewhere
+            // else entirely (far off, in the air) until its update ran. Taken from its position, rotation, scale and
+            // parent now, as that update will, so the faces are right however long the update waits.
+            if (drawablep->isState(LLDrawable::IN_REBUILD_Q) && !drawablep->isState(LLDrawable::ANIMATED_CHILD))
+            {
+                vobj->updateRelativeXform();
+            }
+            // </FS:Trish>
+
             // HACK -- brute force this check every time a drawable gets rebuilt
             S32 num_tex = llmin(vobj->getNumTEs(), drawablep->getNumFaces());
             for (S32 i = 0; i < num_tex; ++i)
@@ -7077,6 +7089,13 @@ void LLVolumeGeometryManager::rebuildMesh(LLSpatialGroup* group)
                     {
                         vobj->updateRelativeXform(true);
                     }
+                    // <FS:Trish> As in rebuildGeom: a drawable still waiting for its own update fills from its
+                    // transform as it is now, not the one from before that update
+                    else if (drawablep->isState(LLDrawable::IN_REBUILD_Q))
+                    {
+                        vobj->updateRelativeXform();
+                    }
+                    // </FS:Trish>
 
                     LLVolume* volume = vobj->getVolume();
                     if (!volume) continue;
