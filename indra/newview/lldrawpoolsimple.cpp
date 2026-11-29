@@ -48,6 +48,14 @@ static LLTrace::BlockTimerStatHandle FTM_RENDER_GRASS_DEFERRED("Deferred Grass")
 void LLDrawPoolGlow::renderPostDeferred(S32 pass)
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_DRAWPOOL;
+    // <FS:Trish> Glow writes alpha only, and a reflection probe's cube maps have no alpha (R11G11B10 or RGB8):
+    // in a probe face this drew every glowing batch for nothing
+    extern bool gCubeSnapshot;
+    if (gCubeSnapshot)
+    {
+        return;
+    }
+    // </FS:Trish>
     LLGLSLShader* shader = &gDeferredEmissiveProgram;
 
     LLGLEnable blend(GL_BLEND);

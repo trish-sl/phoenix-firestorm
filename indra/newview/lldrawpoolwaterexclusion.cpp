@@ -60,8 +60,11 @@ void LLDrawPoolWaterExclusion::render(S32 pass)
         LLGLDisable cullface(GL_CULL_FACE);
         pwaterpool->pushWaterPlanes(0);
 
-        // Take care of the edge water tiles.
-        pwaterpool->pushWaterPlanes(1);
+        // <FS:Trish> pushWaterPlanes ignores its pass since the single pass water (2025): the first call already
+        // drew every water face, edge tiles included, and this drew them all into the mask again
+        //// Take care of the edge water tiles.
+        //pwaterpool->pushWaterPlanes(1);
+        // </FS:Trish>
     }
 
     gDrawColorProgram.uniform4f(LLShaderMgr::DIFFUSE_COLOR, 0, 0, 0, 1);

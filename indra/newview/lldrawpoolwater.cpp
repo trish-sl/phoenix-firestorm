@@ -101,6 +101,13 @@ void LLDrawPoolWater::prerender()
 
 S32 LLDrawPoolWater::getNumPostDeferredPasses()
 {
+    // <FS:Trish> No water in this view: the pass copied the whole screen (colour and depth) for the water shader
+    // and set it up to draw nothing, in the main view and every probe face
+    if (mDrawFace.empty())
+    {
+        return 0;
+    }
+    // </FS:Trish>
     if (LLViewerCamera::getInstance()->getOrigin().mV[2] < 1024.f)
     {
         return 1;

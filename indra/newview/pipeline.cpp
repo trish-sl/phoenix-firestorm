@@ -6014,7 +6014,11 @@ void LLPipeline::renderGeomPostDeferred(LLCamera& camera)
 
     bool done_atmospherics = LLPipeline::sRenderingHUDs; //skip atmospherics on huds
     bool done_water_haze = done_atmospherics;
-    bool done_water_exclusion = false;
+    // <FS:Trish> Nor the water exclusion mask: the HUD pass cleared the full screen mask and drew the main view's
+    // water faces (its state sort doesn't reset them) into it with HUD matrices, for nothing to read
+    //bool done_water_exclusion = false;
+    bool done_water_exclusion = LLPipeline::sRenderingHUDs;
+    // </FS:Trish>
     bool fs_foam_depth_done = false; // <FS:Trish/> shoreline foam depth
     bool fs_tag_depth_done = false; // <FS:Trish/> FSNameTagIgnoreAlpha
     bool fs_ssr_staged = false; // <FS:Trish/> fsStageScreenSpaceReflections
@@ -6130,7 +6134,16 @@ void LLPipeline::renderGeomPostDeferred(LLCamera& camera)
         if (cur_type >= water_haze_pass && !done_water_haze)
         { // do water haze against depth buffer before rendering alpha
             FS_RECORD_BLOCK_TIME(FTM_FS_POST_HAZE); // <FS:Trish/>
-            doWaterHaze();
+            // <FS:Trish> Above water the haze only draws over the water faces: with none in this view it bound the
+            // full deferred shader (and in probe faces copied depth first) to draw nothing
+            //doWaterHaze();
+            LLDrawPool* fs_water_pool = findPool(LLDrawPool::POOL_WATER);
+            if (LLPipeline::sUnderWaterRender ||
+                (fs_water_pool && !static_cast<LLFacePool*>(fs_water_pool)->mDrawFace.empty()))
+            {
+                doWaterHaze();
+            }
+            // </FS:Trish>
             done_water_haze = true;
         }
 
@@ -10590,6 +10603,37 @@ static void fsRestoreBoundTarget()
     }
 }
 
+// <FS:Trish> SSR buffer mips. The buffer generated its whole mip chain on every flush (the trace and the water
+// pass), and filterSSRBuffer then wrote over every level it reads with the Gaussian blur: two full chains a
+// frame thrown away. A flush now skips the generation when the blur will run this frame, once the chain exists
+// for this allocation (the mip storage is only made by a generation). Otherwise it generates as before.
+namespace
+{
+    U32 sFSSSRMipTex = 0;   // the texture and size the chain was last generated for
+    U32 sFSSSRMipW = 0;
+    U32 sFSSSRMipH = 0;
+
+    void fs_flush_ssr_buffer(LLRenderTarget& rt, bool blur_will_run)
+    {
+        const U32 tex = rt.getTexture();
+        const bool have_chain = tex && tex == sFSSSRMipTex && rt.getWidth() == sFSSSRMipW && rt.getHeight() == sFSSSRMipH;
+        const bool skip = blur_will_run && have_chain;
+        if (skip)
+        {
+            rt.setGenerateMipMaps(LLTexUnit::TMG_MANUAL);
+        }
+        rt.flush();
+        if (skip)
+        {
+            rt.setGenerateMipMaps(LLTexUnit::TMG_AUTO);
+        }
+        sFSSSRMipTex = tex;
+        sFSSSRMipW = rt.getWidth();
+        sFSSSRMipH = rt.getHeight();
+    }
+}
+// </FS:Trish>
+
 void LLPipeline::renderSSRTrace()
 {
     if (!RenderScreenSpaceReflections || gCubeSnapshot) return;
@@ -10612,7 +10656,11 @@ void LLPipeline::renderSSRTrace()
     mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
 
     unbindDeferredShader(gScreenSpaceReflTraceProgram);
-    mSSRBuffer.flush();
+    // <FS:Trish> no mip chain when filterSSRBuffer will write it (see fs_flush_ssr_buffer)
+    //mSSRBuffer.flush();
+    fs_flush_ssr_buffer(mSSRBuffer, gGaussianProgram.isComplete() && mSSRBuffer.getMipLevels() > 1 &&
+                                    mSSRMipTemp.size() + 1 >= mSSRBuffer.getMipLevels());
+    // </FS:Trish>
 }
 
 void LLPipeline::renderSSRAlpha()
@@ -10791,6 +10839,9 @@ void LLPipeline::renderSSRWater()
 
     LLDrawPool* pool = findPool(LLDrawPool::POOL_WATER);
     if (!pool) return;
+    // <FS:Trish> No water in view: the bind and flush (with a whole mip chain) drew nothing
+    if (static_cast<LLFacePool*>(pool)->mDrawFace.empty()) return;
+    // </FS:Trish>
 
     LL_PROFILE_GPU_ZONE("SSR water");
 
@@ -10804,7 +10855,11 @@ void LLPipeline::renderSSRWater()
 
     static_cast<LLDrawPoolWater*>(pool)->renderSSR();
 
-    mSSRBuffer.flush();
+    // <FS:Trish> no mip chain when filterSSRBuffer will write it (see fs_flush_ssr_buffer)
+    //mSSRBuffer.flush();
+    fs_flush_ssr_buffer(mSSRBuffer, gGaussianProgram.isComplete() && mSSRBuffer.getMipLevels() > 1 &&
+                                    mSSRMipTemp.size() + 1 >= mSSRBuffer.getMipLevels());
+    // </FS:Trish>
 
     // Same matrix reset as renderSSRAlpha: water geometry may leave a stale
     // modelview that would corrupt light volume positions in deferred lighting.
@@ -10850,7 +10905,13 @@ void LLPipeline::filterSSRBuffer()
     gGaussianProgram.bind();
     S32 diffuseChannel = gGaussianProgram.enableTexture(LLShaderMgr::DEFERRED_DIFFUSE, LLTexUnit::TT_TEXTURE);
 
-    for (U32 m = 1; m < mipLevels && (m - 1) < mSSRMipTemp.size(); m++)
+    // <FS:Trish> The lighting reads the SSR buffer only below roughness 0.7 (reflectionProbeF.glsl), at mip
+    // roughness * (mipLevels - 1) at most, so the levels above that (and one more for trilinear) were blurred
+    // for nothing. They keep whatever they held; nothing samples them.
+    const U32 fs_last_read_mip = llmin(mipLevels - 1, (U32)ceilf(0.7f * (F32)(mipLevels - 1)) + 1);
+    //for (U32 m = 1; m < mipLevels && (m - 1) < mSSRMipTemp.size(); m++)
+    for (U32 m = 1; m <= fs_last_read_mip && (m - 1) < mSSRMipTemp.size(); m++)
+    // </FS:Trish>
     {
         LL_PROFILE_GPU_ZONE("SSR mip blur");
 
