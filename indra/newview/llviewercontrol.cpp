@@ -1537,12 +1537,27 @@ bool fs_revert_shader_settings_after_failure(const char* phase)
     if (changes.empty())
     {
         // Nothing changed at runtime (startup, or the saved settings): fall back on the defaults
-        // of the FS shader options that are not at theirs. FS options are off by default.
+        // of the FS shader options that are not at theirs, but never turn an option on: one that
+        // is on by default and off now may have been turned off by the step below
         for (auto& control : sFSShaderControls)
         {
-            if (!control->isDefault())
+            const bool turns_on = control->type() == TYPE_BOOLEAN && control->getDefault().asBoolean() &&
+                                  !control->getValue().asBoolean();
+            if (!control->isDefault() && !turns_on)
             {
                 changes.emplace_back(control, control->getDefault());
+            }
+        }
+        if (changes.empty())
+        {
+            // All at their defaults, and some (the validated performance options) are on by
+            // default: turn those off, so a driver that can't build one still gets shaders
+            for (auto& control : sFSShaderControls)
+            {
+                if (control->type() == TYPE_BOOLEAN && control->getValue().asBoolean())
+                {
+                    changes.emplace_back(control, LLSD(false));
+                }
             }
         }
         if (changes.empty())

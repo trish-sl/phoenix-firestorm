@@ -54,6 +54,10 @@
     <boolean>1</boolean>
     <key>FSPerfAnimationLOD</key>
     <boolean>1</boolean>
+    <key>FSPerfAnimationLODMaxPeriod</key>
+    <integer>4</integer>
+    <key>FSPerfAnimationLODScreenSize</key>
+    <real>0.3</real>
     <key>FSPerfAttachmentExtentsCache</key>
     <boolean>1</boolean>
     <key>FSPerfAudioThread</key>
@@ -279,7 +283,7 @@
     <key>FSRenderChromaticAberrationDoFOnly</key>
     <boolean>1</boolean>
     <key>FSRenderCloudShadows</key>
-    <boolean>1</boolean>
+    <integer>0</integer>
     <key>FSRenderCloudShadowSoftness</key>
     <real>0.3</real>
     <key>FSRenderCloudShadowStrength</key>
@@ -296,6 +300,10 @@
     <boolean>1</boolean>
     <key>FSRenderCreaseAO</key>
     <boolean>1</boolean>
+    <key>FSRenderCreaseAORadius</key>
+    <real>0.2</real>
+    <key>FSRenderCreaseAOStrength</key>
+    <real>1.0</real>
     <key>FSRenderDeband</key>
     <boolean>1</boolean>
     <key>FSRenderDebandStrength</key>
@@ -324,6 +332,8 @@
     <real>60.0</real>
     <key>FSRenderExposureCenterWeight</key>
     <real>0.0</real>
+    <key>FSRenderExposureLogMetering</key>
+    <integer>0</integer>
     <key>FSRenderExposureRangeLimit</key>
     <real>0.0</real>
     <key>FSRenderExposureSpeedToBright</key>
@@ -334,6 +344,8 @@
     <boolean>0</boolean>
     <key>FSRenderFadeInTime</key>
     <real>0.6</real>
+    <key>FSRenderFadeLOD</key>
+    <integer>0</integer>
     <key>FSRenderFilmGrain</key>
     <real>0.0</real>
     <key>FSRenderFilmGrainSize</key>
@@ -386,24 +398,50 @@
     <boolean>1</boolean>
     <key>FSRenderHeightFogTint</key>
     <array><real>1.0</real><real>1.0</real><real>1.0</real></array>
+    <key>FSRenderKeepSelfLoaded</key>
+    <integer>1</integer>
     <key>FSRenderLensFlare</key>
     <real>0.35</real>
+    <key>FSRenderLensFlareBlades</key>
+    <integer>6</integer>
     <key>FSRenderLensFlareHQ</key>
     <boolean>1</boolean>
+    <key>FSRenderLensFlareLights</key>
+    <real>0.5</real>
     <key>FSRenderLensFlareMoon</key>
     <real>0.15</real>
+    <key>FSRenderLensFlareStarburst</key>
+    <real>1.0</real>
     <key>FSRenderLighterWhileMoving</key>
     <boolean>0</boolean>
+    <key>FSRenderLocalLightShadowDistance</key>
+    <real>32.0</real>
+    <key>FSRenderLocalLightShadowFacesPerFrame</key>
+    <integer>6</integer>
     <key>FSRenderLocalLightShadowResolution</key>
     <integer>2048</integer>
+    <key>FSRenderLocalLightShadows</key>
+    <integer>0</integer>
+    <key>FSRenderLocalLightShadowStrength</key>
+    <real>1.0</real>
     <key>FSRenderMergePostPasses</key>
     <boolean>1</boolean>
     <key>FSRenderMicroShadows</key>
     <boolean>1</boolean>
     <key>FSRenderMicroShadowsStrength</key>
     <real>1.0</real>
+    <key>FSRenderMirrorAvatars</key>
+    <integer>0</integer>
+    <key>FSRenderMirrorDrawDistance</key>
+    <real>128.0</real>
     <key>FSRenderMirrorPlanar</key>
     <boolean>1</boolean>
+    <key>FSRenderMirrorPlanarAdaptiveRate</key>
+    <integer>1</integer>
+    <key>FSRenderMirrorPlanarMaxResolution</key>
+    <integer>1024</integer>
+    <key>FSRenderMirrorPlanarScale</key>
+    <real>1.0</real>
     <key>FSRenderMoonCorona</key>
     <real>0.1</real>
     <key>FSRenderMoonGlade</key>
@@ -428,6 +466,14 @@
     <real>0.0</real>
     <key>FSRenderOcclusionAfterOpaque</key>
     <boolean>1</boolean>
+    <key>FSRenderPhotoShadows</key>
+    <integer>0</integer>
+    <key>FSRenderPhotoShadowsFrames</key>
+    <integer>64</integer>
+    <key>FSRenderPhotoShadowsSnapshotFrames</key>
+    <integer>24</integer>
+    <key>FSRenderPhotoShadowsSoftness</key>
+    <real>1.0</real>
     <key>FSRenderPointLightScatter</key>
     <boolean>1</boolean>
     <key>FSRenderPointLightScatterAnisotropy</key>
@@ -439,7 +485,7 @@
     <key>FSRenderPointLightScatterDensity</key>
     <real>0.02</real>
     <key>FSRenderPointLightScatterMaxLights</key>
-    <integer>64</integer>
+    <integer>32</integer>
     <key>FSRenderPointLightScatterStrength</key>
     <real>1.0</real>
     <key>FSRenderPointLightScatterVariation</key>
@@ -450,8 +496,16 @@
     <real>1.0</real>
     <key>FSRenderProbeRefreshBlend</key>
     <boolean>1</boolean>
+    <key>FSRenderProbeRefreshBlendTime</key>
+    <real>0.3</real>
     <key>FSRenderReverseZ</key>
     <boolean>0</boolean>
+    <key>FSRenderShadowBiasMetres</key>
+    <real>0.05</real>
+    <key>FSRenderShadowBiasTexels</key>
+    <real>1.0</real>
+    <key>FSRenderShadowCascadeBand</key>
+    <real>0.25</real>
     <key>FSRenderSSRPrecise</key>
     <boolean>0</boolean>
     <key>FSRenderSeaHorizon</key>
@@ -682,6 +736,8 @@
     <real>1.0</real>
     <key>FSRenderWaterFoam</key>
     <boolean>1</boolean>
+    <key>FSRenderWaterFoamDetail</key>
+    <integer>1</integer>
     <key>FSRenderWaterFoamStrength</key>
     <real>0.15</real>
     <key>FSRenderWaterFoamWidth</key>
@@ -714,6 +770,8 @@
     <real>1.0</real>
     <key>FSRenderWaterRipplesStrength</key>
     <real>1.0</real>
+    <key>FSRenderWaterRippleWaterline</key>
+    <integer>1</integer>
     <key>FSRenderWaterRippleWaterlineStrength</key>
     <real>0.4</real>
     <key>FSRenderWaterWindStrength</key>
@@ -736,6 +794,12 @@
     <boolean>1</boolean>
     <key>FSTextureAvatarSmallPartsSize</key>
     <integer>128</integer>
+    <key>FSTextureBiasRamp</key>
+    <integer>1</integer>
+    <key>FSTextureMaterialMapDistance</key>
+    <real>16.0</real>
+    <key>FSTextureMaterialMapReduce</key>
+    <integer>1</integer>
     <key>FSTextureOccludedDiscard</key>
     <boolean>1</boolean>
     <key>FSTexturePriorityGLTFScale</key>
@@ -744,6 +808,10 @@
     <boolean>1</boolean>
     <key>FSTexturePriorityHiddenGrace</key>
     <real>3.0</real>
+    <key>FSTextureReleaseFaceless</key>
+    <integer>1</integer>
+    <key>FSTextureReleaseFacelessDelay</key>
+    <real>20.0</real>
     <key>RenderAlphaBlendShadows</key>
     <boolean>0</boolean>
     <key>RenderAMDDisableTextureThreading</key>
@@ -769,11 +837,17 @@
     <key>RenderScreenSpaceReflectionGlossySamples</key>
     <integer>2</integer>
     <key>RenderScreenSpaceReflectionIterations</key>
-    <integer>56</integer>
+    <integer>64</integer>
+    <key>RenderScreenSpaceReflectionMaxDepth</key>
+    <real>208.0</real>
     <key>RenderScreenSpaceReflectionMaxRoughness</key>
-    <real>0.7</real>
+    <real>0.35</real>
+    <key>RenderScreenSpaceReflectionMaxThickness</key>
+    <real>1.0</real>
     <key>RenderScreenSpaceReflections</key>
     <boolean>1</boolean>
+    <key>RenderScreenSpaceReflectionsFilterScale</key>
+    <real>2.0</real>
     <key>RenderScreenSpaceReflectionsResolutionMultiplier</key>
     <real>1.0</real>
     <key>RenderShadowCullMode</key>
