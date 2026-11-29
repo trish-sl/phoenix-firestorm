@@ -5510,6 +5510,7 @@ void LLViewerObject::setNumTEs(const U8 num_tes)
     U32 i;
     if (num_tes != getNumTEs())
     {
+        mFSTEMaterialSig.clear(); // <FS:Trish/> the faces' map slots are made again: resolve them all again
         if (num_tes)
         {
             LLPointer<LLViewerTexture> *new_images;
@@ -5732,6 +5733,85 @@ void LLViewerObject::setTE(const U8 te, const LLTextureEntry& texture_entry)
 
     updateTEMaterialTextures(te);
 }
+
+// <FS:Trish> Geometry rebuilds called updateTEMaterialTextures on every face of every object in the group ("HACK --
+// brute force this check every time a drawable gets rebuilt", SL-18458: a face's legacy material, GLTF material and
+// overrides arrive in any order, and nothing said when the face had them all). While the camera moves, groups are
+// rebuilt all the time, and each face of each of their objects looked its maps up and refetched them again. Here
+// each face runs it only when what it resolves from changed since its last run: the legacy material and its map
+// IDs, the GLTF material ID, the base and render GLTF materials, and the render material's texture IDs. A face
+// whose GLTF material is still loading, isn't attached yet or uses a baked texture (bakes are swapped underneath,
+// as while editing an appearance) runs every time, as before.
+bool LLViewerObject::fsUpdateTEMaterialTexturesIfChanged(U8 te)
+{
+    const LLTextureEntry* tep = getTE(te);
+    if (!tep)
+    {
+        return updateTEMaterialTextures(te);
+    }
+
+    // The inputs as a hash; 0 means "resolve every time"
+    auto signature = [this, te, tep]() -> U64
+    {
+        U64 h = 0xcbf29ce484222325ULL;
+        auto mix = [&h](const void* data, size_t bytes)
+        {
+            const U8* p = (const U8*)data;
+            for (size_t i = 0; i < bytes; ++i)
+            {
+                h = (h ^ p[i]) * 0x100000001b3ULL;
+            }
+        };
+        const LLMaterial* legacy = tep->getMaterialParams().get();
+        mix(&legacy, sizeof(legacy));
+        if (legacy)
+        {
+            mix(legacy->getNormalID().mData, UUID_BYTES);
+            mix(legacy->getSpecularID().mData, UUID_BYTES);
+        }
+        const LLUUID mat_id = getRenderMaterialID(te);
+        mix(mat_id.mData, UUID_BYTES);
+        const LLGLTFMaterial* base = tep->getGLTFMaterial();
+        mix(&base, sizeof(base));
+        const LLFetchedGLTFMaterial* render = (const LLFetchedGLTFMaterial*)tep->getGLTFRenderMaterial();
+        mix(&render, sizeof(render));
+        if (mat_id.notNull() && !render)
+        {
+            return 0; // not attached yet
+        }
+        if (render)
+        {
+            if (render->isFetching())
+            {
+                return 0; // still loading
+            }
+            for (const LLUUID& id : render->mTextureId)
+            {
+                if (id.notNull() && LLAvatarAppearanceDefines::LLAvatarAppearanceDictionary::isBakedImageId(id))
+                {
+                    return 0; // a bake, which can change under the same ID
+                }
+                mix(id.mData, UUID_BYTES);
+            }
+        }
+        return h ? h : 1;
+    };
+
+    if ((size_t)te >= mFSTEMaterialSig.size())
+    {
+        mFSTEMaterialSig.resize(llmax((size_t)getNumTEs(), (size_t)te + 1), 0);
+    }
+    const U64 before = signature();
+    if (before && mFSTEMaterialSig[te] == before)
+    {
+        return false; // resolved from the same inputs last time: nothing to do
+    }
+    const bool changed = updateTEMaterialTextures(te);
+    // what it resolved from now (it may have attached the GLTF material)
+    mFSTEMaterialSig[te] = signature();
+    return changed;
+}
+// </FS:Trish>
 
 bool LLViewerObject::updateTEMaterialTextures(U8 te)
 {

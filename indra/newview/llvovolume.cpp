@@ -6568,7 +6568,10 @@ void LLVolumeGeometryManager::rebuildGeom(LLSpatialGroup* group)
             S32 num_tex = llmin(vobj->getNumTEs(), drawablep->getNumFaces());
             for (S32 i = 0; i < num_tex; ++i)
             {
-                vobj->updateTEMaterialTextures(i);
+                // <FS:Trish> Only faces whose material inputs changed, or that are still loading (see there)
+                //vobj->updateTEMaterialTextures(i);
+                vobj->fsUpdateTEMaterialTexturesIfChanged((U8)i);
+                // </FS:Trish>
             }
 
             // apply any pending material overrides

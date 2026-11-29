@@ -389,6 +389,10 @@ public:
     /*virtual*/ void    setNumTEs(const U8 num_tes);
     /*virtual*/ void    setTE(const U8 te, const LLTextureEntry &texture_entry);
     bool updateTEMaterialTextures(U8 te);
+    // <FS:Trish> updateTEMaterialTextures only when what it resolves from changed since its last run on this face,
+    // or the face's material is still loading or uses a baked texture (geometry rebuilds; see its definition)
+    bool fsUpdateTEMaterialTexturesIfChanged(U8 te);
+    // </FS:Trish>
     /*virtual*/ S32     setTETexture(const U8 te, const LLUUID &uuid);
     /*virtual*/ S32     setTENormalMap(const U8 te, const LLUUID &uuid);
     /*virtual*/ S32     setTESpecularMap(const U8 te, const LLUUID &uuid);
@@ -1022,6 +1026,10 @@ protected:
     LLViewerRegion  *mRegionp;                  // Region that this object belongs to.
     bool            mDead;
     bool            mOrphaned;                  // This is an orphaned child
+    // <FS:Trish> fsUpdateTEMaterialTexturesIfChanged: per face, the inputs its material textures were last resolved
+    // from (0: resolve again next time)
+    std::vector<U64> mFSTEMaterialSig;
+    // </FS:Trish>
     // <FS:Trish> FSLogNewObjectJumps: when the object was made, and whether its first data came from the object cache
     F64             mFSCreatedAt = 0.0;
     bool            mFSFromCache = false;
