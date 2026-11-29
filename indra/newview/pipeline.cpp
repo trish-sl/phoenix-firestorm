@@ -17298,6 +17298,24 @@ void LLPipeline::fsSpotCacheBeginFrame()
     }
     mFSSpotCacheInUse = true;
 
+    // A kept map keeps its coloured map too (FSRenderColoredShadowsProjectors): the translucent casters it
+    // holds are checked with the others by fsShadowStateRecord, what they were drawn with here
+    {
+        static LLCachedControl<F32> absorption(gSavedSettings, "FSRenderColoredShadowAbsorption", 0.25f);
+        static bool s_colored_on = false;
+        static F32 s_absorption = -1.f;
+        static bool s_sun_up = false;
+        const bool colored_on = fsSpotColoredShadowsOn();
+        const bool sun_up = LLEnvironment::instance().getIsSunUp();
+        if (colored_on != s_colored_on || (F32)absorption != s_absorption || sun_up != s_sun_up)
+        {
+            s_colored_on = colored_on;
+            s_absorption = absorption;
+            s_sun_up = sun_up;
+            fsSpotCacheForgetAll();
+        }
+    }
+
     for (SpotShadowState& state : mSpotShadowState)
     {
         fsShadowStateNoteChanges(state);
@@ -17513,8 +17531,12 @@ void LLPipeline::fsSpotShadowRecord(U32 slot, LLCullResult& result, const glm::m
     {
         return;
     }
-    fsShadowStateRecord(mSpotShadowState[slot], result, clip,
-                        mFSSpotCacheInUse && !gCubeSnapshot && !mFSSpotColoredDrawn[slot]);
+    // coloured casters no longer stop the map from being kept: their batches are checked as the others
+    // (PASS_ALPHA, with its textures and texture matrices), and fsSpotCacheBeginFrame drops kept maps when
+    // the settings they were coloured with change
+    //fsShadowStateRecord(mSpotShadowState[slot], result, clip,
+    //                    mFSSpotCacheInUse && !gCubeSnapshot && !mFSSpotColoredDrawn[slot]);
+    fsShadowStateRecord(mSpotShadowState[slot], result, clip, mFSSpotCacheInUse && !gCubeSnapshot);
 }
 
 // Right after a shadow map's renderShadow (a projector slot, a local light's cube face): notes what
@@ -17626,10 +17648,60 @@ void LLPipeline::fsShadowStateRecord(SpotShadowState& state, LLCullResult& resul
 //    avatars, animesh, trees and grass) are culled and drawn over it.
 // While the static part is still valid by the FSPerfSpotShadowCache rules (light unchanged, no static
 // change noted in the frustum, same masks, less than a second old), a frame copies it back and draws
-// the dynamic pass only. A static part that can't be kept (an animated alpha mask, coloured casters)
-// leaves the slot to the whole render for a couple of seconds. Coloured translucent casters are only
-// drawn by the static pass: dynamic ones stay grey in the colour map while it is kept.
+// the dynamic pass only. A static part that can't be kept (an animated alpha mask) leaves the slot to
+// the whole render for a couple of seconds. Coloured translucent casters are only drawn by the static
+// pass, and their colour map is kept with it: dynamic ones stay grey in the colour map while it is kept.
 // Returns false when the caller renders the slot whole, as before.
+
+// What the projector shadow slots did, logged every 10 s with FSPerfProfileLogInterval's lines
+namespace
+{
+    struct FSSpotShadowStats
+    {
+        U32 mFrames = 0;
+        U32 mSkipped = 0;       // FSRenderSpotShadowUpdateInterval
+        U32 mStill = 0;         // FSPerfSpotShadowCache: kept whole
+        U32 mKept = 0;          // FSPerfSpotShadowSplit: static part copied back
+        U32 mStaticDrawn = 0;   // FSPerfSpotShadowSplit: static part drawn
+        U32 mWhole = 0;         // drawn whole
+        U32 mColored = 0;       // of the drawn ones, with a coloured map
+        U32 mDynamic = 0;       // FSPerfSpotShadowSplit dynamic passes that drew something
+        F64 mDynamicMs = 0.0;   // all dynamic passes
+        F64 mStaticMs = 0.0;    // static parts and whole renders
+        LLTimer mLogTimer;
+    };
+    FSSpotShadowStats sFSSpotStats;
+}
+
+static void fs_log_spot_shadow_stats()
+{
+    FSSpotShadowStats& s = sFSSpotStats;
+    if (gCubeSnapshot)
+    {
+        return;
+    }
+    ++s.mFrames;
+    if (s.mLogTimer.getElapsedTimeF32() < 10.f)
+    {
+        return;
+    }
+    if (s.mStill + s.mKept + s.mStaticDrawn + s.mWhole + s.mSkipped)
+    {
+        const F64 frames = (F64)llmax(s.mFrames, 1U);
+        LL_INFOS("FSShadows") << llformat("Projector shadows over %u frames, per frame: kept whole %.2f, static part kept %.2f, "
+                                          "static part drawn %.2f, drawn whole %.2f (with a coloured map %.2f), skipped %.2f; "
+                                          "dynamic passes that drew something %.2f; ms per frame: dynamic passes %.2f, "
+                                          "static parts and whole renders %.2f",
+                                          s.mFrames, s.mStill / frames, s.mKept / frames, s.mStaticDrawn / frames,
+                                          s.mWhole / frames, s.mColored / frames, s.mSkipped / frames, s.mDynamic / frames,
+                                          s.mDynamicMs / frames, s.mStaticMs / frames)
+                              << LL_ENDL;
+    }
+    s.mFrames = s.mSkipped = s.mStill = s.mKept = s.mStaticDrawn = s.mWhole = s.mColored = s.mDynamic = 0;
+    s.mDynamicMs = s.mStaticMs = 0.0;
+    s.mLogTimer.reset();
+}
+
 bool LLPipeline::fsRenderSpotShadowSplit(U32 slot, LLDrawable* light, const glm::mat4& view, const glm::mat4& proj,
                                          LLCamera& shadow_cam, LLCullResult& result, bool light_unchanged)
 {
@@ -17668,14 +17740,17 @@ bool LLPipeline::fsRenderSpotShadowSplit(U32 slot, LLDrawable* light, const glm:
                       fsSpotMasksUnchanged(state);
 
     RenderSpotLight = light;
+    LLTimer fs_stat_timer; // <FS:Trish/> fs_log_spot_shadow_stats
     if (kept)
     {
+        ++sFSSpotStats.mKept; // <FS:Trish/>
         target.bindTarget();
         target.getViewport(gGLViewport);
         target.copyContents(cache, 0, 0, width, height, 0, 0, width, height, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
     }
     else
     {
+        ++sFSSpotStats.mStaticDrawn; // <FS:Trish/>
         fsBeginSpotColoredShadow(slot, light); // before the target is bound
         target.bindTarget();
         target.getViewport(gGLViewport);
@@ -17709,13 +17784,19 @@ bool LLPipeline::fsRenderSpotShadowSplit(U32 slot, LLDrawable* light, const glm:
         {
             state.mSplitRetryTime = gFrameTimeSeconds + 2.f;
         }
+        sFSSpotStats.mColored += mFSSpotColoredDrawn[slot] ? 1 : 0; // <FS:Trish/>
     }
+    sFSSpotStats.mStaticMs += fs_stat_timer.getElapsedTimeAndResetF64() * 1000.0; // <FS:Trish/>
 
     // the dynamic casters over the static depth
     mFSShadowParts = FS_SHADOW_PARTS_DYNAMIC;
     renderShadow(view, proj, shadow_cam, result, false);
     mFSShadowParts = FS_SHADOW_PARTS_ALL;
     state.mHasDynamic = result.getVisibleGroupsSize() || result.getVisibleBridgeSize() || result.getVisibleListSize();
+    // <FS:Trish> fs_log_spot_shadow_stats
+    sFSSpotStats.mDynamicMs += fs_stat_timer.getElapsedTimeF64() * 1000.0;
+    sFSSpotStats.mDynamic += state.mHasDynamic ? 1 : 0;
+    // </FS:Trish>
 
     RenderSpotLight = nullptr;
     target.flush();
@@ -21426,6 +21507,12 @@ void LLPipeline::generateSunShadow(LLCamera& camera)
                 shadow_cam_set = true;
                 spot_still = fsSpotShadowStill(i, shadow_cam);
             }
+            // fs_log_spot_shadow_stats
+            if (!gCubeSnapshot)
+            {
+                sFSSpotStats.mSkipped += spot_skip ? 1 : 0;
+                sFSSpotStats.mStill += (!spot_skip && spot_still) ? 1 : 0;
+            }
             //if (!gCubeSnapshot) //skip updating spot shadow maps during cubemap updates
             if (!gCubeSnapshot && !spot_skip && !spot_still) //skip updating spot shadow maps during cubemap updates
             // </FS:Trish>
@@ -21454,6 +21541,7 @@ void LLPipeline::generateSunShadow(LLCamera& camera)
                 if (!fsRenderSpotShadowSplit(i, drawable, view[i + 4], proj[i + 4], shadow_cam, result[i], spot_unchanged))
                 {
                 // </FS:Trish>
+                LLTimer fs_stat_timer; // <FS:Trish/> fs_log_spot_shadow_stats
                 fsBeginSpotColoredShadow(i, drawable); // <FS:Trish/> coloured projector shadows, before the target is bound
                 mSpotShadow[i].bindTarget();
                 mSpotShadow[i].getViewport(gGLViewport);
@@ -21472,11 +21560,17 @@ void LLPipeline::generateSunShadow(LLCamera& camera)
                 RenderSpotLight = nullptr;
 
                 mSpotShadow[i].flush();
+                // <FS:Trish> fs_log_spot_shadow_stats
+                ++sFSSpotStats.mWhole;
+                sFSSpotStats.mColored += mFSSpotColoredDrawn[i] ? 1 : 0;
+                sFSSpotStats.mStaticMs += fs_stat_timer.getElapsedTimeF64() * 1000.0;
+                // </FS:Trish>
                 } // <FS:Trish/>
             }
         }
 
         fsRenderExtraSpotShadows(camera, saved_view, saved_proj, inv_view); // <FS:Trish/> slots 2+
+        fs_log_spot_shadow_stats(); // <FS:Trish/>
     }
     else
     { //no spotlight shadows
