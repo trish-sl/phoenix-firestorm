@@ -440,6 +440,7 @@ protected:
     U8      mFSUses = 0;            // frames the buffer was drawn in, counted to 2
     U32     mFSLastUseFrame = 0;    // sFSFrame of the last counted one
     void    fsReleaseVAOs();
+    void    fsNoteArenaDeath(); // FSGDDArenaReleaseFreed, from the destructor
     static void fsBindDefaultVAO();
     static bool sFSVAOEnabled;
     static U32  sFSDefaultVAO;
@@ -495,6 +496,22 @@ public:
     // <FS:Trish> Vertex memory held outside the pool (the GPU-driven draw arenas, fsgddarena.cpp):
     // counted in getBytesAllocated, so the texture budget sees it
     static void fsAddExternalBytes(S64 delta);
+    // </FS:Trish>
+    // <FS:Trish> The vertex memory breakdown (FSVertexMemory, newview/fsgddarena.cpp): the bytes added above; the
+    // pool's buffers as asked for, as held (rounded up to the pool's sizes) and freed ones kept for reuse
+    static U64 fsGetExternalBytes();
+    static void fsGetPoolStats(U64& asked, U64& held, U64& cached);
+    // FSVBOPoolTightKeepSeconds: frees the freed buffers the pool kept for longer than keep_seconds (main thread)
+    static U32 fsTrimPool(F32 keep_seconds, U64& freed_bytes);
+    // FSGDDArenaReleaseFreed: a buffer that had an arena copy notes its address and content serial as it is
+    // destroyed, and each arena reads the notes since its last read (read: its position) at its next frame
+    struct FSDeadBuffer
+    {
+        const LLVertexBuffer* mBuffer;  // only compared, never followed
+        U32 mSerial;
+    };
+    static void fsSetArenaDeathNotices(bool on);
+    static void fsTakeArenaDeaths(U64& read, std::vector<FSDeadBuffer>& out);
     // </FS:Trish>
     static const U32 sTypeSize[TYPE_MAX];
     static const U32 sGLMode[LLRender::NUM_MODES];

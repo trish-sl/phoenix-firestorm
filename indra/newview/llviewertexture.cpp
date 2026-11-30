@@ -65,6 +65,7 @@
 #include "fstexturerelease.h" // <FS:Trish/> FSTextureReleaseFaceless
 #include <atomic> // <FS:Trish/>
 #include <thread> // <FS:Trish/>
+#include "fsgddarena.h" // <FS:Trish/> fsVertexMemoryTick
 #include "llface.h"
 #include "llviewercamera.h"
 #include "lltextureentry.h"
@@ -1418,6 +1419,7 @@ void LLViewerTexture::updateClass()
             }
         }
     }
+    fsVertexMemoryTick(); // <FS:Trish/> FSVertexMemory, FSVBOPoolTightKeepSeconds, FSGDDArenaReleaseFreed
     // </FS:Trish>
 
     // <FS:Trish> Backgrounded or minimized, memory is handed back whatever the headroom

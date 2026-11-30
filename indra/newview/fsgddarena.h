@@ -160,6 +160,11 @@ public:
     U32 fallbacks() const       { return mFallbacks; }
     void clearCounts();
 
+    // FSVertexMemory: every arena's name, allocated and used MB, as one list; their totals in bytes (growing: the
+    // buffers of growths still waiting for their check, held but not yet counted as vertex memory); and the copies
+    // let go because their buffer was freed (FSGDDArenaReleaseFreed) since the last call, and their bytes
+    static std::string memorySummary(U64& allocated, U64& used, U64& growing, U32& freed_copies, U64& freed_bytes);
+
 private:
     void limits(U32 frame, U32& max_verts, U32& max_indices);
     bool allocate(U32 verts, U32 indices, U32 frame, U32& vertex_offset, U32& index_offset);
@@ -183,6 +188,10 @@ private:
     void loadHistory();
     void notePeak(F64 now);
     void fitWhenTight(F64 now);
+    // FSGDDArenaReleaseFreed (fsgddarena.cpp): lets go of the copies of buffers destroyed since the last frame
+    void releaseFreed(U32 frame);
+    // FSGDDArenaTrimAtCap (fsgddarena.cpp): the frames a copy may go undrawn before a growth drops it
+    U32 staleEvictFrames() const;
 
     std::string mName;
     std::vector<U32> mTypes;
@@ -228,6 +237,11 @@ private:
     F64 mStableSince = 0.0;
     F64 mFitRefillUntil = -1.0;     // after a shrink to fit: until then the refill waits for room rather than giving up
     U32 mStaleEvictFrame = U32_MAX; // frame an allocation last dropped stale copies before growing, at most once per frame
+    // FSGDDArenaReleaseFreed: how far this arena read the destroyed buffers' notes (LLVertexBuffer::fsTakeArenaDeaths);
+    // the copies let go for them since memorySummary last read it, and their bytes
+    U64 mDeadRead = ~0ull;          // past the end: the first read starts at what the notes still hold
+    U32 mFreedCopies = 0;
+    U64 mFreedBytes = 0;
 
     GLuint mIB = 0;
     FSGDDRangeAllocator mVerts;     // in vertices
@@ -237,6 +251,7 @@ private:
     // indices. Given back at the next frame: commands of this frame (FSRenderGPUOcclusionCulling's phase 2
     // replays) still read them.
     std::vector<U32> mHeld;
+    std::vector<LLVertexBuffer::FSDeadBuffer> mDead; // FSGDDArenaReleaseFreed: scratch for releaseFreed
     U32 mFrame = 0;
     U32 mCopies = 0;                // this frame
     U32 mLastSweep = 0;
@@ -257,5 +272,10 @@ private:
     U32 mFullTimes = 0;
     F64 mFullWarnedAt = -1.0e9;
 };
+
+// FSVertexMemory, FSVBOPoolTightKeepSeconds: once a frame (LLViewerTexture::updateClass). While textures are being
+// cut for video memory, trims the freed buffers the vertex buffer pool keeps for reuse; every 30 s logs what the
+// vertex memory the texture budget counts is made of.
+void fsVertexMemoryTick();
 
 #endif // FS_GDDARENA_H

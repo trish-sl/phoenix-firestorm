@@ -359,6 +359,12 @@ class LLVBOPool
     virtual void allocate(GLenum type, U32 size, GLuint& name, U8*& data) = 0;
     virtual void free(GLenum type, U32 size, GLuint name, U8* data) = 0;
     virtual U64 getVramBytesUsed() = 0;
+    // <FS:Trish> FSVertexMemory log: what the buffers asked for, what they hold (rounded up to the pool's
+    // sizes), and what freed buffers kept for reuse hold. FSVBOPoolTightKeepSeconds: frees the kept buffers
+    // older than keep_seconds; how many, and their bytes in freed_bytes.
+    virtual void fsGetStats(U64& asked, U64& held, U64& cached) = 0;
+    virtual U32 fsTrim(F32 keep_seconds, U64& freed_bytes) { freed_bytes = 0; return 0; }
+    // </FS:Trish>
 };
 
 // VBO Pool for Apple GPUs (as in M1/M2 etc, not Intel macs)
@@ -372,6 +378,15 @@ public:
     {
         return mAllocated;
     }
+
+    // <FS:Trish> FSVertexMemory: no pooling here
+    void fsGetStats(U64& asked, U64& held, U64& cached) override
+    {
+        asked = mAllocated;
+        held = mAllocated;
+        cached = 0;
+    }
+    // </FS:Trish>
 
     void allocate(GLenum type, U32 size, GLuint& name, U8*& data) override
     {
@@ -457,6 +472,65 @@ public:
     {
         return mAllocated + mReserved;
     }
+
+    // <FS:Trish> FSVertexMemory
+    void fsGetStats(U64& asked, U64& held, U64& cached) override
+    {
+        asked = mDistributed;
+        held = mAllocated;
+        cached = mReserved;
+    }
+
+    // FSVBOPoolTightKeepSeconds: while textures are being cut for video memory, freed buffers are kept for
+    // reuse this long instead of the 5 s clean() keeps them. The oldest of each size go first, at most 0.5 ms a
+    // call, as in clean(). Only buffers nothing uses: the pool hands out another (or a new one) for them later.
+    U32 fsTrim(F32 keep_seconds, U64& freed_bytes) override
+    {
+        LL_PROFILE_ZONE_SCOPED_CATEGORY_VERTEX;
+        freed_bytes = 0;
+        U32 freed = 0;
+        if (!mReserved)
+        {
+            return 0;
+        }
+        const Time now = std::chrono::steady_clock::now();
+        const Time cutoff = now - std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                                      std::chrono::duration<F32>(llmax(keep_seconds, 0.f)));
+        const Time budget_end = now + std::chrono::microseconds(500);
+        Pool* pools[] = { &mVBOPool, &mIBOPool };
+        for (Pool* pool : pools)
+        {
+            for (Pool::iterator iter = pool->begin(); iter != pool->end(); )
+            {
+                auto& entries = iter->second;
+                while (!entries.empty() && entries.back().mAge < cutoff)
+                {
+                    if ((freed & 7) == 7 && std::chrono::steady_clock::now() > budget_end)
+                    {
+                        return freed;
+                    }
+                    Entry& entry = entries.back();
+                    ll_aligned_free_16(entry.mData);
+                    delete_buffers(1, &entry.mGLName);
+                    llassert(mReserved >= iter->first);
+                    mReserved -= iter->first;
+                    freed_bytes += iter->first;
+                    ++freed;
+                    entries.pop_back();
+                }
+                if (entries.empty())
+                {
+                    iter = pool->erase(iter);
+                }
+                else
+                {
+                    ++iter;
+                }
+            }
+        }
+        return freed;
+    }
+    // </FS:Trish>
 
     // increase the size to some common value (e.g. a power of two) to increase hit rate
     void adjustSize(U32& size)
@@ -768,6 +842,87 @@ namespace
 void LLVertexBuffer::fsAddExternalBytes(S64 delta)
 {
     sFSExternalBytes.fetch_add(delta, std::memory_order_relaxed);
+}
+
+//static
+U64 LLVertexBuffer::fsGetExternalBytes()
+{
+    return (U64)llmax(sFSExternalBytes.load(std::memory_order_relaxed), (S64)0);
+}
+
+//static
+void LLVertexBuffer::fsGetPoolStats(U64& asked, U64& held, U64& cached)
+{
+    asked = held = cached = 0;
+    if (sVBOPool)
+    {
+        sVBOPool->fsGetStats(asked, held, cached);
+    }
+}
+
+//static
+U32 LLVertexBuffer::fsTrimPool(F32 keep_seconds, U64& freed_bytes)
+{
+    freed_bytes = 0;
+    return sVBOPool ? sVBOPool->fsTrim(keep_seconds, freed_bytes) : 0;
+}
+
+// FSGDDArenaReleaseFreed: buffers that had an arena copy, as they are destroyed (on any thread), for the arenas to
+// let their copies go at their next frame. A ring: an arena that reads too late (or never, its feature off) just
+// misses the oldest, and its sweep drops those copies as it always did.
+namespace
+{
+    constexpr U32 FS_DEAD_RING = 1u << 16;
+    std::mutex sFSDeadArenaMutex;
+    std::vector<LLVertexBuffer::FSDeadBuffer> sFSDeadArenaRing;
+    U64 sFSDeadArenaWritten = 0;
+    std::atomic<bool> sFSDeadArenaOn{ false };
+}
+
+//static
+void LLVertexBuffer::fsSetArenaDeathNotices(bool on)
+{
+    sFSDeadArenaOn.store(on, std::memory_order_relaxed);
+}
+
+void LLVertexBuffer::fsNoteArenaDeath()
+{
+    if (!sFSDeadArenaOn.load(std::memory_order_relaxed))
+    {
+        return;
+    }
+    bool copied = false;
+    for (U32 slot = 0; slot < FS_ARENA_SLOTS; ++slot)
+    {
+        copied = copied || mFSArenaEntry[slot] != nullptr;
+    }
+    if (!copied)
+    {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(sFSDeadArenaMutex);
+    if (sFSDeadArenaRing.size() != FS_DEAD_RING)
+    {
+        sFSDeadArenaRing.resize(FS_DEAD_RING);
+    }
+    sFSDeadArenaRing[(size_t)(sFSDeadArenaWritten % FS_DEAD_RING)] = { this, mFSContentSerial };
+    ++sFSDeadArenaWritten;
+}
+
+//static
+void LLVertexBuffer::fsTakeArenaDeaths(U64& read, std::vector<FSDeadBuffer>& out)
+{
+    out.clear();
+    std::lock_guard<std::mutex> lock(sFSDeadArenaMutex);
+    if (read > sFSDeadArenaWritten || sFSDeadArenaWritten - read > FS_DEAD_RING)
+    {   // fell behind (or the first read): only what the ring still holds
+        read = sFSDeadArenaWritten > FS_DEAD_RING ? sFSDeadArenaWritten - FS_DEAD_RING : 0;
+    }
+    out.reserve((size_t)(sFSDeadArenaWritten - read));
+    for (; read < sFSDeadArenaWritten; ++read)
+    {
+        out.push_back(sFSDeadArenaRing[(size_t)(read % FS_DEAD_RING)]);
+    }
 }
 // </FS:Trish>
 
@@ -1387,6 +1542,7 @@ LLVertexBuffer::~LLVertexBuffer()
     destroyGLBuffer();
     destroyGLIndices();
     fsReleaseVAOs(); // <FS:Trish/>
+    fsNoteArenaDeath(); // <FS:Trish/> FSGDDArenaReleaseFreed
 
     if (mMappedData)
     {
