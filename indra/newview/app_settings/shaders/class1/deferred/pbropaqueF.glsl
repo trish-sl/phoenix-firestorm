@@ -100,6 +100,55 @@ float fsSpecularAARoughness(float perceptualRoughness, vec3 n, vec3 mapNormal);
 
 uniform mat3 normal_matrix;
 
+// <FS:Trish> FSRenderNormalMapAO: occlusion from the normal map itself, for the many materials without an
+// occlusion map. After Chan 2018 ("Material Advances in Call of Duty: WWII"), which integrates the normal map's
+// slopes (dh/du = -n.x / n.z) into a height map offline and runs GTAO on it. Here the same is done locally, per
+// pixel: the slopes four texels away and the pixel's own give each neighbour's height by the trapezoid rule, and
+// its horizon elevation above the pixel's own tangent plane. For a neighbour at distance R that comes down to
+//   sin(elevation) = (s_neighbour - s_here) R / 2 / (sqrt(h^2 + R^2) sqrt(1 + s_here^2))
+// so a flat or evenly tilted surface is never occluded, only one whose slope bends up around it (a groove, a
+// gap between bricks). Visibility is 1 - the mean of the four positive sines (two GTAO slices with a cosine
+// weight), at two radii. 8 normal map taps, only with the setting on; 1 when off.
+uniform float fs_normal_map_ao; // FSRenderNormalMapAO ? its strength : 0
+
+float fsNormalMapAOSlope(vec2 uv, int axis)
+{
+    vec3 n = texture(bumpMap, uv).xyz * 2.0 - 1.0;
+    return -n[axis] / max(n.z, 0.2);
+}
+
+float fsNormalMapAOVisibility(vec2 uv, vec2 slope, vec2 texel, float radius)
+{
+    float occ = 0.0;
+    for (int axis = 0; axis < 2; ++axis)
+    {
+        vec2 offset = axis == 0 ? vec2(texel.x * radius, 0.0) : vec2(0.0, texel.y * radius);
+        float s0 = slope[axis];
+        float inv = inversesqrt(1.0 + s0 * s0);
+        // forward: the neighbour's height over the pixel's own plane, and backward the same mirrored
+        float sf = fsNormalMapAOSlope(uv + offset, axis);
+        float sb = fsNormalMapAOSlope(uv - offset, axis);
+        float hf = 0.5 * (s0 + sf) * radius;
+        float hb = -0.5 * (s0 + sb) * radius;
+        occ += max(0.5 * (sf - s0) * radius * inversesqrt(hf * hf + radius * radius) * inv, 0.0);
+        occ += max(0.5 * (s0 - sb) * radius * inversesqrt(hb * hb + radius * radius) * inv, 0.0);
+    }
+    return 1.0 - clamp(occ * 0.25, 0.0, 1.0);
+}
+
+float fsNormalMapAO(vec2 uv, vec3 n)
+{
+    if (fs_normal_map_ao <= 0.0)
+    {
+        return 1.0;
+    }
+    vec2 texel = 1.0 / vec2(textureSize(bumpMap, 0));
+    vec2 slope = -n.xy / max(n.z, 0.2);
+    float vis = 0.5 * (fsNormalMapAOVisibility(uv, slope, texel, 3.0) + fsNormalMapAOVisibility(uv, slope, texel, 10.0));
+    return mix(1.0, vis, min(fs_normal_map_ao, 1.0));
+}
+// </FS:Trish>
+
 #ifdef FS_FADE_IN
 void fsFadeIn(); // fsFadeInF.glsl
 #endif
@@ -136,6 +185,10 @@ void main()
 
     spec.g *= roughnessFactor;
     spec.b *= metallicFactor;
+    // <FS:Trish> FSRenderNormalMapAO: the lower of the authored occlusion and the normal map's own, so a
+    // material that has an occlusion map isn't darkened twice for the same detail
+    spec.r = min(spec.r, fsNormalMapAO(normal_texcoord.xy, vNt));
+    // </FS:Trish>
 
     // Widen roughness by whatever normal detail this pixel lost to minification, before the
     // value is frozen into the GBuffer -- every light that reads it then gets the corrected

@@ -29704,6 +29704,72 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>1.0</real>
     </map>
+    <key>FSRenderMultiscatterDiffuse</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. PBR materials: the multiple-scattering diffuse model of Chan 2018 (Call of Duty: WWII) for the sun and local lights, in place of Lambert. Rough surfaces look flatter and brighter towards grazing angles, smooth ones darken towards their edges as their reflection takes the light, so materials of different roughness look more different. Changes how existing content looks. Uniform-driven, no shader rebuild.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSRenderMultiscatterDiffuseStrength</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSRenderMultiscatterDiffuse: blend from Lambert (0) to the full multiple-scattering diffuse model (1).</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>1.0</real>
+    </map>
+    <key>FSRenderConeSpecularOcclusion</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. PBR materials: occlude reflections with a cone of visibility from the material's occlusion (Chan 2018, Call of Duty: WWII), integrating the reflection only over the directions the cone leaves open, in place of the usual approximation. Darkens reflections in cracks and creases more faithfully, and keeps glossy surfaces seen at grazing angles from losing their reflection. Works best with an occlusion map or FSRenderNormalMapAO. Uniform-driven, no shader rebuild.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSRenderConeSpecularOcclusionStrength</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSRenderConeSpecularOcclusion: blend from the usual reflection occlusion (0) to the cone-based one (1).</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>1.0</real>
+    </map>
+    <key>FSRenderNormalMapAO</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. PBR materials: occlusion worked out from the normal map for materials without an occlusion map (after Chan 2018, Call of Duty: WWII): grooves, gaps between bricks and folds darken in ambient light, and micro-shadows and reflection occlusion get something to work with. Where a material has its own occlusion map, the darker of the two is used. Costs 8 extra normal map lookups per pixel in the G-buffer pass. Uniform-driven, no shader rebuild.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSRenderNormalMapAOStrength</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSRenderNormalMapAO: blend from none (0) to the full occlusion from the normal map (1).</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>1.0</real>
+    </map>
     <key>FSRenderMicroShadows</key>
     <map>
       <key>Comment</key>

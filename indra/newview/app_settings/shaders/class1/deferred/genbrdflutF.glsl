@@ -110,7 +110,10 @@ float V_SmithGGXCorrelated(float dotNV, float dotNL, float roughness)
     return ggx > 0.0 ? 0.5 / ggx : 0.0;
 }
 
-vec2 BRDF(float NoV, float roughness)
+// <FS:Trish> cone_cos: light directions with N.L below it are left out (FSRenderConeSpecularOcclusion), -1 for none
+//vec2 BRDF(float NoV, float roughness)
+vec2 BRDF(float NoV, float roughness, float cone_cos)
+// </FS:Trish>
 {
     // Normal always points along z-axis for the 2D lookup
     const vec3 N = vec3(0.0, 0.0, 1.0);
@@ -127,7 +130,8 @@ vec2 BRDF(float NoV, float roughness)
         float dotVH = max(dot(V, H), 0.0);
         float dotNH = max(dot(H, N), 0.0);
 
-        if (dotNL > 0.0 && dotNH > 0.0) {
+        //if (dotNL > 0.0 && dotNH > 0.0) {
+        if (dotNL > 0.0 && dotNH > 0.0 && dotNL >= cone_cos) { // <FS:Trish/>
             // Importance sampling D cancels the distribution term against the pdf and leaves
             // Vis * VdotH * NdotL / NdotH, short by the 4 that Vis carries in its denominator
             // -- restored once on the way out rather than per sample.
@@ -141,7 +145,30 @@ vec2 BRDF(float NoV, float roughness)
     return 4.0 * LUT / float(NUM_SAMPLES);
 }
 
+// <FS:Trish> 512 x 1024 (LLPipeline::createLUTBuffers). Rows 0-511: the stock table, row k for 1 - roughness =
+// k / 511 (BRDF() in deferredUtil.glsl reads it at texel centres). Rows 512-1023: eight slices of 64 rows for
+// FSRenderConeSpecularOcclusion (fsConeBRDF), slice s keeping only light directions with N.L >= s / 7: slice 0 is
+// the whole hemisphere (the stock table again), slice 7 nothing (0).
+//void main()
+//{
+//    outColor = vec4(BRDF(vary_uv.s, 1.0-vary_uv.t), 0.0, 1.0);
+//}
 void main()
 {
-    outColor = vec4(BRDF(vary_uv.s, 1.0-vary_uv.t), 0.0, 1.0);
+    float row = floor(vary_uv.t * 1024.0);
+    float gloss;
+    float cone_cos = -1.0;
+    if (row < 512.0)
+    {
+        gloss = row / 511.0;
+    }
+    else
+    {
+        float r = row - 512.0;
+        float slice = floor(r / 64.0);
+        gloss = (r - slice * 64.0) / 63.0;
+        cone_cos = slice / 7.0;
+    }
+    outColor = vec4(BRDF(vary_uv.s, 1.0 - gloss, cone_cos), 0.0, 1.0);
 }
+// </FS:Trish>

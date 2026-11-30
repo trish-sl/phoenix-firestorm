@@ -5356,6 +5356,23 @@ static void fs_upload_shading_occlusion(LLGLSLShader& shader)
     shader.uniform1f(sSpecularOcclusion, spec_occ ? llclamp((F32)spec_occ_strength, 0.f, 1.f) : 0.f);
     shader.uniform1f(sMicroShadow, micro ? llclamp((F32)micro_strength, 0.f, 1.f) : 0.f);
 
+    // <FS:Trish> Chan 2018 material models (deferredUtil.glsl, pbropaqueF.glsl): the multiple-scattering diffuse
+    // BRDF, cone-based specular occlusion and occlusion from the normal map. 0 is off, and each is then exactly
+    // the stock path.
+    static LLCachedControl<bool> ms_diffuse(gSavedSettings, "FSRenderMultiscatterDiffuse", false);
+    static LLCachedControl<F32> ms_diffuse_strength(gSavedSettings, "FSRenderMultiscatterDiffuseStrength", 1.f);
+    static LLCachedControl<bool> cone_so(gSavedSettings, "FSRenderConeSpecularOcclusion", false);
+    static LLCachedControl<F32> cone_so_strength(gSavedSettings, "FSRenderConeSpecularOcclusionStrength", 1.f);
+    static LLCachedControl<bool> nm_ao(gSavedSettings, "FSRenderNormalMapAO", false);
+    static LLCachedControl<F32> nm_ao_strength(gSavedSettings, "FSRenderNormalMapAOStrength", 1.f);
+    static LLStaticHashedString sMsDiffuse("fs_ms_diffuse");
+    static LLStaticHashedString sConeSO("fs_cone_spec_occ");
+    static LLStaticHashedString sNormalMapAO("fs_normal_map_ao");
+    shader.uniform1f(sMsDiffuse, ms_diffuse ? llclamp((F32)ms_diffuse_strength, 0.f, 1.f) : 0.f);
+    shader.uniform1f(sConeSO, cone_so ? llclamp((F32)cone_so_strength, 0.f, 1.f) : 0.f);
+    shader.uniform1f(sNormalMapAO, nm_ao ? llclamp((F32)nm_ao_strength, 0.f, 1.f) : 0.f);
+    // </FS:Trish>
+
     // FSRenderAOFullRange (softenLightF.glsl): how far the ambient occlusion may darken, 0 as standard
     static LLCachedControl<F32> ao_full_range(gSavedSettings, "FSRenderAOFullRange", 0.f);
     static LLStaticHashedString sAOFullRange("fs_ao_full_range");

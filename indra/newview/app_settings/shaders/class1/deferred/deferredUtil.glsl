@@ -517,10 +517,33 @@ vec3 hue_to_rgb(float hue)
 
 // PBR Utils
 
+// <FS:Trish> The LUT is 512 x 1024 (genbrdflutF.glsl): rows 0-511 are the stock table, row k for (1 - roughness)
+// = k / 511, and rows 512-1023 hold the cone-limited slices of FSRenderConeSpecularOcclusion (fsConeBRDF). The
+// stock half is read at its texel centres, so nothing bleeds in from the slices below it.
+//vec2 BRDF(float NoV, float roughness)
+//{
+//    return texture(brdfLut, vec2(NoV, roughness)).rg;
+//}
 vec2 BRDF(float NoV, float roughness)
 {
-    return texture(brdfLut, vec2(NoV, roughness)).rg;
+    return texture(brdfLut, vec2(NoV, (0.5 + clamp(roughness, 0.0, 1.0) * 511.0) / 1024.0)).rg;
 }
+
+// FSRenderConeSpecularOcclusion (Chan 2018, "Material Advances in Call of Duty: WWII"): the split-sum scale and
+// bias of BRDF() with every light direction outside a cone around the normal rejected while integrating. Eight
+// slices of 64 rows each, for cos(cone half-angle) 0 (the whole hemisphere, the stock table) to 1 (nothing open,
+// scale and bias 0), blended between the two nearest. gloss is 1 - perceptual roughness, as BRDF() takes it.
+vec2 fsConeBRDF(float NoV, float gloss, float cone_cos)
+{
+    float z = clamp(cone_cos, 0.0, 1.0) * 7.0;
+    float s0 = floor(z);
+    float s1 = min(s0 + 1.0, 7.0);
+    float row = 0.5 + clamp(gloss, 0.0, 1.0) * 63.0;
+    vec2 a = texture(brdfLut, vec2(NoV, (512.0 + s0 * 64.0 + row) / 1024.0)).rg;
+    vec2 b = texture(brdfLut, vec2(NoV, (512.0 + s1 * 64.0 + row) / 1024.0)).rg;
+    return mix(a, b, z - s0);
+}
+// </FS:Trish>
 
 // Lagarde and de Rousiers 2014, "Moving Frostbite to PBR"
 float computeSpecularAO(float NoV, float ao, float roughness)
@@ -647,6 +670,8 @@ float sunDiscRoughness(float perceptualRoughness)
 // reads 0 too. At 0 each helper returns its "off" value exactly, so the image is unchanged.
 uniform float fs_specular_occlusion; // FSRenderSpecularOcclusion ? FSRenderSpecularOcclusionStrength : 0
 uniform float fs_micro_shadow;       // FSRenderMicroShadows ? FSRenderMicroShadowsStrength : 0
+uniform float fs_ms_diffuse;         // <FS:Trish/> FSRenderMultiscatterDiffuse ? its strength : 0 (fsDiffuseContrib)
+uniform float fs_cone_spec_occ;      // <FS:Trish/> FSRenderConeSpecularOcclusion ? its strength : 0 (pbrIbl)
 
 // Specular occlusion from ambient visibility (Lagarde and de Rousiers 2014, "Moving Frostbite to
 // PBR", listing 26).
@@ -779,6 +804,25 @@ void pbrIbl(vec3 diffuseColor,
     //specularOut = (radiance * FssEss + ms) * fsSpecularOcclusion(ao, nv, perceptualRough);
     specularOut = (radiance * FssEss + ms) * fsSpecularOcclusion(specAo, nv, perceptualRough);
     // </FS:Trish>
+    // <FS:Trish> FSRenderConeSpecularOcclusion (Chan 2018): the reflection's visibility as a cone around the normal
+    // (cos^2 of its half-angle = 1 - visibility, Nusselt), and the split-sum integral taken only over light
+    // directions inside it (fsConeBRDF), in place of the visibility approximation above. The cone opens up for
+    // glossy surfaces seen at grazing angles, where a sharp lobe misses a cone that only roughly fits the real
+    // occluders and the reflection was lost to halos: cos' = cos (1 - gloss^2) (1 - (1 - N.V)^4).
+    if (fs_cone_spec_occ > 0.0)
+    {
+        float gloss = 1.0 - perceptualRough;
+        float nvc = clamp(nv, 0.0, 1.0);
+        float graze = 1.0 - nvc;
+        graze *= graze;
+        float cone_cos = sqrt(clamp(1.0 - specAo, 0.0, 1.0)) * (1.0 - gloss * gloss) * (1.0 - graze * graze);
+        vec2 cone = fsConeBRDF(nvc, gloss, cone_cos);
+        vec3 FssEssCone = specularColor * cone.x + cone.y;
+        // the multiple-scattering lobe loses as much as the single one does
+        float kept = clamp((cone.x + cone.y) / max(brdf.x + brdf.y, 1e-4), 0.0, 1.0);
+        specularOut = mix(specularOut, radiance * FssEssCone + ms * kept, min(fs_cone_spec_occ, 1.0));
+    }
+    // </FS:Trish>
     // </FS:Trish>
 }
 
@@ -817,6 +861,47 @@ vec3 diffuse(PBRInfo pbrInputs)
 {
     return pbrInputs.diffuseColor / M_PI;
 }
+
+// <FS:Trish> FSRenderMultiscatterDiffuse: the multiple-scattering diffuse BRDF of Chan 2018 ("Material Advances in
+// Call of Duty: WWII"), their hand fit of a simulated BRDF of Lambertian microfacets on the GGX distribution, in
+// place of (1 - F) Lambert. Rough surfaces flatten and brighten towards grazing (a retroreflective bump), smooth
+// ones darken at the silhouette from the energy their reflection takes (Burley's diffuse), so materials of
+// different roughness read apart. Energy going to the specular is built into the fit, so no (1 - F) on top.
+// g is their gloss, from GGX alpha by their parameterization alpha^2 = 2 / (1 + 2^(18 g)).
+//   f0 = L.H + (1 - L.H)^5                                       (rough)
+//   f1 = (1 - 0.75 (1 - N.L)^5) (1 - 0.75 (1 - N.V)^5)           (smooth)
+//   fd = mix(f0, f1, clamp(2.2 g - 0.5, 0, 1))
+//   fb = (34.5 g^2 - 59 g + 24.5) L.H 2^(-max(73.2 g - 21.2, 8.9) sqrt(N.H))
+//   f  = albedo / pi (fd + fb)
+// Returns the diffuse BRDF times what reaches the diffuse layer; (1 - F) Lambert when off, as before.
+vec3 fsDiffuseContrib(PBRInfo pbrInputs, vec3 F)
+{
+    vec3 lambert = (1.0 - F) * diffuse(pbrInputs);
+    if (fs_ms_diffuse <= 0.0)
+    {
+        return lambert;
+    }
+    float a2 = max(pbrInputs.alphaRoughness * pbrInputs.alphaRoughness, 1e-6);
+    float g = clamp(log2(max(2.0 / a2 - 1.0, 1.0)) / 18.0, 0.0, 1.0);
+
+    float LdotH = pbrInputs.LdotH;
+    float fl = 1.0 - LdotH;
+    float fl2 = fl * fl;
+    float f0 = LdotH + fl2 * fl2 * fl;
+
+    float nl = 1.0 - pbrInputs.NdotL;
+    float nv = 1.0 - pbrInputs.NdotV;
+    float nl2 = nl * nl;
+    float nv2 = nv * nv;
+    float f1 = (1.0 - 0.75 * nl2 * nl2 * nl) * (1.0 - 0.75 * nv2 * nv2 * nv);
+
+    float fd = mix(f0, f1, clamp(2.2 * g - 0.5, 0.0, 1.0));
+    float fb = ((34.5 * g - 59.0) * g + 24.5) * LdotH * exp2(-max(73.2 * g - 21.2, 8.9) * sqrt(pbrInputs.NdotH));
+
+    vec3 chan = pbrInputs.diffuseColor / M_PI * (fd + fb);
+    return mix(lambert, chan, min(fs_ms_diffuse, 1.0));
+}
+// </FS:Trish>
 
 // The following equation models the Fresnel reflectance term of the spec equation (aka F())
 // Implementation of fresnel from [4], Equation 15
@@ -929,7 +1014,10 @@ void pbrPunctual(vec3 diffuseColor, vec3 specularColor,
     float D = microfacetDistribution(pbrInputs);
 
     // Calculation of analytical lighting contribution
-    vec3 diffuseContrib = (1.0 - F) * diffuse(pbrInputs);
+    // <FS:Trish> FSRenderMultiscatterDiffuse, (1 - F) Lambert when off
+    //vec3 diffuseContrib = (1.0 - F) * diffuse(pbrInputs);
+    vec3 diffuseContrib = fsDiffuseContrib(pbrInputs, F);
+    // </FS:Trish>
     vec3 specContrib = F * Vis * D;
 
     nl = NdotL;

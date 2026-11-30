@@ -2063,7 +2063,11 @@ F32 lerpf(F32 a, F32 b, F32 w)
 
 void LLPipeline::createLUTBuffers()
 {
-    mPbrBrdfLut.allocate(512, 512, GL_RG16F);
+    // <FS:Trish> Twice as tall: the cone-limited slices of FSRenderConeSpecularOcclusion below the stock table
+    // (genbrdflutF.glsl, BRDF and fsConeBRDF in deferredUtil.glsl)
+    //mPbrBrdfLut.allocate(512, 512, GL_RG16F);
+    mPbrBrdfLut.allocate(512, 1024, GL_RG16F);
+    // </FS:Trish>
     mPbrBrdfLut.bindTarget();
 
     if (gDeferredGenBrdfLutProgram.isComplete())
