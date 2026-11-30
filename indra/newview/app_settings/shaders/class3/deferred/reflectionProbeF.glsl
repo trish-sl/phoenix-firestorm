@@ -551,6 +551,25 @@ float sphereWeight(vec3 pos, vec3 dir, vec3 origin, float r, vec4 i, out float d
 // c - center of probe
 // r2 - radius of probe squared
 // i - index of probe
+// <FS:Trish> FSRenderProbeParallaxRoughness: roughness parallax compensation (Patry, "Real-Time Samurai Cinema",
+// SIGGRAPH 2021 Advances). A parallax corrected probe was blurred for the view from its capture point, d_c from
+// the reflected point v; seen from pos, d_e from it, the same cone of reflected rays covers d_e / d_c as much of
+// the cube's view, so the GGX alpha to sample with scales by that (tan of the cone angle goes with alpha). The
+// lod here is linear in perceptual roughness, the square root of alpha. A shiny object near a wall then
+// reflects it as sharply as it should, a surface far from it more blurred. Automatic probes have no parallax
+// (their v lies 4096 m out, the ratio 1). 0 off.
+uniform float fs_probe_parallax_rough;
+float fsParallaxLod(float lod, vec3 pos, vec3 v, vec3 c)
+{
+    if (fs_probe_parallax_rough <= 0.0)
+    {
+        return lod;
+    }
+    float ratio = clamp(length(v - pos) / max(length(v - c), 1e-3), 1.0 / 16.0, 16.0);
+    return lod * mix(1.0, sqrt(ratio), min(fs_probe_parallax_rough, 1.0));
+}
+// </FS:Trish>
+
 vec3 tapRefMap(vec3 pos, vec3 dir, out float w, out float dw, float lod, vec3 c, int i)
 {
     // parallax adjustment
@@ -576,6 +595,8 @@ vec3 tapRefMap(vec3 pos, vec3 dir, out float w, out float dw, float lod, vec3 c,
 
         w = sphereWeight(pos, dir, refSphere[i].xyz, r, refParams[i], dw);
     }
+
+    lod = fsParallaxLod(lod, pos, v, c); // <FS:Trish/> FSRenderProbeParallaxRoughness
 
     v -= c;
     v = env_mat * v;
@@ -940,8 +961,10 @@ void sampleProbesAmbientAndGloss(vec3 pos, vec3 norm, vec3 refDir, float lod, ve
         }
 
         // Radiance, as tapRefMap.
+        float fs_lod = fsParallaxLod(lod, pos, vr, c); // <FS:Trish/> FSRenderProbeParallaxRoughness
         vr = env_mat * (vr - c);
-        vec3 refcol = textureLod(reflectionProbes, vec4(vr, refIndex[i].x), lod).rgb * refParams[i].y;
+        //vec3 refcol = textureLod(reflectionProbes, vec4(vr, refIndex[i].x), lod).rgb * refParams[i].y;
+        vec3 refcol = textureLod(reflectionProbes, vec4(vr, refIndex[i].x), fs_lod).rgb * refParams[i].y; // <FS:Trish/>
 
         // Irradiance, as tapIrradianceMap.
         vi = env_mat * (vi - c);

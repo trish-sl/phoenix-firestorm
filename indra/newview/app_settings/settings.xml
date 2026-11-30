@@ -29792,6 +29792,72 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>0.0</real>
     </map>
+    <key>FSRenderProbeSHBoost</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. Reflection probes: give their ambient light more direction (the directionality boost of Patry 2021, Ghost of Tsushima). Each probe's spherical harmonic light is moved part of the way toward light from its single brightest direction, with the same average, so normal maps read under ambient light instead of looking flat. Applied as probes are captured; changing it captures them again.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSRenderProbeSHBoostStrength</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSRenderProbeSHBoost: how far toward the single direction (0 to 1). Ghost of Tsushima used 0.25.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>0.25</real>
+    </map>
+    <key>FSRenderProbeSHAdaptiveDering</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. Reflection probes: window each probe's ambient light only as much as it needs to never go negative (Sloan 2017, "Deringing Spherical Harmonics"), in place of the fixed window of FSRenderProbeSHDering, so probes that do not ring keep their full detail. Covers the sky probe too. Applied as probes are captured; changing it captures them again.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSRenderProbeParallaxRoughness</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. Reflection probes: correct the blur of rough reflections in box and sphere probes for where you are rather than where the probe was captured (roughness parallax compensation, Patry 2021). Shiny objects near a wall reflect it as sharply as they should. Automatic probes are unaffected. No shader rebuild.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSRenderHorizonCone</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. PBR materials: hide the part of a rough reflection that would come from inside the surface (indirect specular horizon occlusion, Patry 2021), so the back sides of normal-mapped bumps stop glowing with reflected light. No shader rebuild.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSRenderHorizonConeStrength</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSRenderHorizonCone: how much of that light is hidden (0 to 1).</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>1.0</real>
+    </map>
     <key>FSRenderProbeSHDering</key>
     <map>
       <key>Comment</key>

@@ -650,6 +650,52 @@ float horizonOcclusion(vec3 r, vec3 geometricNormal)
     return horizon * horizon;
 }
 
+// <FS:Trish> FSRenderHorizonCone: indirect specular horizon occlusion of Patry, "Real-Time Samurai Cinema"
+// (SIGGRAPH 2021 Advances, Ghost of Tsushima). The term above only acts once the reflection points below the
+// surface and ignores roughness; the back sides of normal map bumps keep reflecting light from inside the
+// surface they sit on. Here the reflected rays are a cone holding 95 % of the GGX lobe's energy,
+//   tan(theta_c) = alpha sqrt(0.95 / 0.05)
+// the normal mapped normal n_m is projected into the plane of r and the geometric normal n_v (n_p, at
+// theta_p from n_v; r at theta_r), and the cone dips theta_o below the surface:
+//   theta_o = min(theta_r + theta_c - pi/2, 2 theta_p)
+// clamped to 2 theta_p since the BRDF already accounts for a flat surface and r turns twice as far as the
+// normal. The occluded fraction is 0.95 smoothstep(0, 2 theta_c, theta_o). Returns the visible fraction, the
+// smaller of this and the term above, so neither counts twice. fs_horizon_cone: its strength, 0 off.
+uniform float fs_horizon_cone;
+float fsHorizonOcclusion(vec3 r, vec3 n_m, vec3 n_v, float perceptual_roughness)
+{
+    float stock = horizonOcclusion(r, n_v);
+    if (fs_horizon_cone <= 0.0)
+    {
+        return stock;
+    }
+    vec3 rn = normalize(r);
+    vec3 vn = normalize(n_v);
+    vec3 plane = cross(rn, vn);
+    float plane_len2 = dot(plane, plane);
+    if (plane_len2 < 1e-8)
+    {
+        return stock;   // r along the geometric normal: nothing dips
+    }
+    plane *= inversesqrt(plane_len2);
+    vec3 np = n_m - plane * dot(n_m, plane);
+    float np_len2 = dot(np, np);
+    if (np_len2 < 1e-8)
+    {
+        return stock;
+    }
+    np *= inversesqrt(np_len2);
+    const float HALF_PI = 1.5707963;
+    float theta_p = acos(clamp(dot(np, vn), -1.0, 1.0));
+    float theta_r = acos(clamp(dot(rn, vn), -1.0, 1.0));
+    float alpha = perceptual_roughness * perceptual_roughness;
+    float theta_c = atan(alpha * 4.3588989);
+    float theta_o = min(theta_r + theta_c - HALF_PI, 2.0 * theta_p);
+    float occluded = 0.95 * smoothstep(0.0, max(2.0 * theta_c, 1e-4), theta_o);
+    return min(stock, 1.0 - occluded * min(fs_horizon_cone, 1.0));
+}
+// </FS:Trish>
+
 // Widen a specular lobe to account for the sun being a disc rather than a point (Karis 2013,
 // "Real Shading in Unreal Engine 4" -- the sphere-light normalization).
 //

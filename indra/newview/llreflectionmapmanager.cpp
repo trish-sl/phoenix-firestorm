@@ -1772,6 +1772,16 @@ void LLReflectionMapManager::updateProbeFace(LLReflectionMap* probe, U32 face)
             gSHProjectionProgram.uniform1i(sSourceIdx, sourceIdx);
             gSHProjectionProgram.uniform1f(sMipLevel, (GLfloat)sh_mip);
             gSHProjectionProgram.uniform1i(sWidth, (S32)sh_res);
+            // <FS:Trish> FSRenderProbeSHBoost and FSRenderProbeSHAdaptiveDering, applied as the probe is projected
+            {
+                static LLCachedControl<bool> sh_boost(gSavedSettings, "FSRenderProbeSHBoost", false);
+                static LLCachedControl<F32> sh_boost_strength(gSavedSettings, "FSRenderProbeSHBoostStrength", 0.25f);
+                static LLCachedControl<bool> sh_adaptive(gSavedSettings, "FSRenderProbeSHAdaptiveDering", false);
+                static LLStaticHashedString sSHRefine("fs_sh_refine");
+                gSHProjectionProgram.uniform2f(sSHRefine, sh_boost ? llclamp((F32)sh_boost_strength, 0.f, 1.f) : 0.f,
+                                               sh_adaptive ? 1.f : 0.f);
+            }
+            // </FS:Trish>
 
             mSHCoeffs.bindTarget();
             // This probe owns one row and must not disturb any other, so the viewport is the
@@ -2886,10 +2896,22 @@ void LLReflectionMapManager::applyProbeShaderUniforms()
     // FSRenderProbeSHDering: the local probes' irradiance window (evalSHIrradiance in reflectionProbeF.glsl).
     // Set on every bind, before the early return below: a program that never gets it reads 0, the full kernel.
     static LLCachedControl<F32> sh_dering(gSavedSettings, "FSRenderProbeSHDering", 1.f);
+    // FSRenderProbeSHAdaptiveDering: the projection windows each probe as much as it needs, so no fixed window here.
+    // FSRenderProbeParallaxRoughness and FSRenderHorizonCone ride along: every program that samples the probes
+    // (deferred lighting, PBR alpha) binds them through here.
+    static LLCachedControl<bool> sh_adaptive(gSavedSettings, "FSRenderProbeSHAdaptiveDering", false);
+    static LLCachedControl<bool> parallax_rough(gSavedSettings, "FSRenderProbeParallaxRoughness", false);
+    static LLCachedControl<bool> horizon_cone(gSavedSettings, "FSRenderHorizonCone", false);
+    static LLCachedControl<F32> horizon_cone_strength(gSavedSettings, "FSRenderHorizonConeStrength", 1.f);
     if (LLGLSLShader* shader = LLGLSLShader::sCurBoundShaderPtr)
     {
         static LLStaticHashedString sSHDering("fs_probe_sh_dering");
-        shader->uniform1f(sSHDering, llclamp((F32)sh_dering, 0.f, 1.f));
+        static LLStaticHashedString sParallaxRough("fs_probe_parallax_rough");
+        static LLStaticHashedString sHorizonCone("fs_horizon_cone");
+        //shader->uniform1f(sSHDering, llclamp((F32)sh_dering, 0.f, 1.f));
+        shader->uniform1f(sSHDering, sh_adaptive ? 0.f : llclamp((F32)sh_dering, 0.f, 1.f));
+        shader->uniform1f(sParallaxRough, parallax_rough ? 1.f : 0.f);
+        shader->uniform1f(sHorizonCone, horizon_cone ? llclamp((F32)horizon_cone_strength, 0.f, 1.f) : 0.f);
     }
     static LLCachedControl<F32> blend_smooth(gSavedSettings, "FSRenderProbeBlendSmooth", 0.f);
     const F32 smooth = llclamp((F32)blend_smooth, 0.f, 1.f);

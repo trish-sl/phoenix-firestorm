@@ -142,6 +142,7 @@ vec3 clampRadiance(vec3 c);
 vec3 clampHDRRange(vec3 color);
 vec3 fsScrubNaN(vec3 c); // <FS:Trish/> deferredUtil.glsl
 float horizonOcclusion(vec3 r, vec3 geometricNormal);
+float fsHorizonOcclusion(vec3 r, vec3 n_m, vec3 n_v, float perceptual_roughness); // <FS:Trish/> FSRenderHorizonCone (deferredUtil.glsl)
 
 vec3 pbrBaseLight(vec3 diffuseColor,
                   vec3 specularColor,
@@ -377,7 +378,10 @@ void main()
     // returns radiance arriving through the geometry. vary_normal is the untouched interpolated
     // vertex normal, so it is the geometric horizon to test against -- the deferred path has no
     // equivalent, because the GBuffer only ever stored the perturbed normal.
-    radiance *= horizonOcclusion(reflect(normalize(pos.xyz), norm.xyz), vary_normal * facing);
+    // <FS:Trish> FSRenderHorizonCone: the reflection's whole lobe, not only its axis
+    //radiance *= horizonOcclusion(reflect(normalize(pos.xyz), norm.xyz), vary_normal * facing);
+    radiance *= fsHorizonOcclusion(reflect(normalize(pos.xyz), norm.xyz), norm.xyz, vary_normal * facing, perceptualRoughness);
+    // </FS:Trish>
 
     vec3 diffuseColor = vec3(0.0);
     vec3 specularColor = vec3(0.0);

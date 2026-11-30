@@ -777,6 +777,14 @@ static bool handleReflectionProbeDetailChanged(const LLSD& newvalue)
     return true;
 }
 
+// <FS:Trish> FSRenderProbeSHBoost, FSRenderProbeSHAdaptiveDering: applied as probes are projected, so project them again
+static bool handleFSProbeSHRefineChanged(const LLSD& newvalue)
+{
+    gPipeline.mReflectionMapManager.reset();
+    return true;
+}
+// </FS:Trish>
+
 static bool handleReflectionProbeCountChanged(const LLSD& newvalue)
 {
     gPipeline.mReflectionMapManager.refreshSettings();
@@ -1707,6 +1715,9 @@ void settings_setup_listeners()
     setting_setup_signal_listener(gSavedSettings, "RenderReflectionProbeLevel", handleReflectionProbeDetailChanged);
     setting_setup_signal_listener(gSavedSettings, "RenderReflectionProbeDetail", handleReflectionProbeDetailChanged);
     setting_setup_signal_listener(gSavedSettings, "RenderReflectionProbeCount", handleReflectionProbeCountChanged);
+    setting_setup_signal_listener(gSavedSettings, "FSRenderProbeSHBoost", handleFSProbeSHRefineChanged); // <FS:Trish/>
+    setting_setup_signal_listener(gSavedSettings, "FSRenderProbeSHBoostStrength", handleFSProbeSHRefineChanged); // <FS:Trish/>
+    setting_setup_signal_listener(gSavedSettings, "FSRenderProbeSHAdaptiveDering", handleFSProbeSHRefineChanged); // <FS:Trish/>
     setting_setup_signal_listener(gSavedSettings, "RenderReflectionsEnabled", handleReflectionProbeDetailChanged);
 #if LL_DARWIN
     setting_setup_signal_listener(gSavedSettings, "RenderAppleUseMultGL", handleAppleUseMultGLChanged);
