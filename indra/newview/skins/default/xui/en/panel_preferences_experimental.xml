@@ -4975,7 +4975,7 @@
              bottom="-1">
                 <panel
                  follows="left|top"
-                 height="2896"
+                 height="3042"
                  layout="topleft"
                  left="0"
                  name="experimental_rendering_settings"
@@ -6416,6 +6416,108 @@
                      top="1986"
                      width="455" />
                     <!-- </FS:Trish> -->
+                    <!-- <FS:Trish> FSMeshLODRebuild -->
+                    <text
+                     follows="left|top"
+                     font="SansSerifBold"
+                     height="18"
+                     layout="topleft"
+                     left="15"
+                     name="fs_heading_mesh_detail"
+                     top="2028"
+                     width="340">
+                        Mesh detail
+                    </text>
+                    <button
+                     follows="left|top"
+                     height="19"
+                     label="Reset to default"
+                     layout="topleft"
+                     left="370"
+                     name="reset_fs_heading_mesh_detail"
+                     tool_tip="Set every option in &quot;Mesh detail&quot; back to its default value."
+                     top="2027"
+                     width="120">
+                        <button.commit_callback
+                         function="FSExperimental.ResetSection"
+                         parameter="FSMeshLODRebuild,FSMeshLODRebuildMinRatio,FSMeshLODRebuildCacheMB,FSMeshLODRebuildDebug" />
+                    </button>
+                    <check_box
+                     control_name="FSMeshLODRebuild"
+                     follows="left|top"
+                     height="20"
+                     label="Rebuild broken low detail of meshes"
+                     layout="topleft"
+                     left="15"
+                     name="fs_fsmeshlodrebuild"
+                     tool_tip="EXPERIMENTAL. Some meshes come with nearly empty or squashed low detail versions to save land impact, so from a distance they turn into spikes or vanish, and raising the object detail setting to hide that costs a lot of frame time. With this on, such a version is replaced on your screen only by one simplified from a better version of the same mesh the viewer already has. Nothing extra is downloaded, rigged meshes are left alone, and land impact, physics and what others see do not change. The work runs in the background; turning it off puts the original versions back."
+                     top="2054"
+                     width="475" />
+                    <text
+                     follows="left|top"
+                     height="18"
+                     layout="topleft"
+                     left="35"
+                     name="fs_fsmeshlodrebuildminratio_label"
+                     tool_tip="EXPERIMENTAL. A low detail version with fewer triangles than this share of the better version is treated as broken. Applies one detail step down; each further step allows 4 times fewer. Higher replaces more meshes."
+                     top="2082"
+                     width="285">
+                        Broken below this triangle share
+                    </text>
+                    <spinner
+                     control_name="FSMeshLODRebuildMinRatio"
+                     decimal_digits="3"
+                     enabled_control="FSMeshLODRebuild"
+                     follows="left|top"
+                     height="20"
+                     increment="0.005"
+                     layout="topleft"
+                     left="330"
+                     max_val="0.5"
+                     min_val="0"
+                     name="fs_fsmeshlodrebuildminratio"
+                     tool_tip="EXPERIMENTAL. A low detail version with fewer triangles than this share of the better version is treated as broken. Applies one detail step down; each further step allows 4 times fewer. Higher replaces more meshes."
+                     top="2080"
+                     width="100" />
+                    <text
+                     follows="left|top"
+                     height="18"
+                     layout="topleft"
+                     left="35"
+                     name="fs_fsmeshlodrebuildcachemb_label"
+                     tool_tip="EXPERIMENTAL. Disk space in MB kept for rebuilt detail versions, so they are not worked out again next time. The oldest are removed when it is full. 0 keeps nothing on disk."
+                     top="2108"
+                     width="285">
+                        Disk cache (MB)
+                    </text>
+                    <spinner
+                     control_name="FSMeshLODRebuildCacheMB"
+                     decimal_digits="0"
+                     enabled_control="FSMeshLODRebuild"
+                     follows="left|top"
+                     height="20"
+                     increment="32"
+                     layout="topleft"
+                     left="330"
+                     max_val="4096"
+                     min_val="0"
+                     name="fs_fsmeshlodrebuildcachemb"
+                     tool_tip="EXPERIMENTAL. Disk space in MB kept for rebuilt detail versions, so they are not worked out again next time. The oldest are removed when it is full. 0 keeps nothing on disk."
+                     top="2106"
+                     width="100" />
+                    <check_box
+                     control_name="FSMeshLODRebuildDebug"
+                     enabled_control="FSMeshLODRebuild"
+                     follows="left|top"
+                     height="20"
+                     label="Show what was rebuilt (log and floating text)"
+                     layout="topleft"
+                     left="35"
+                     name="fs_fsmeshlodrebuilddebug"
+                     tool_tip="EXPERIMENTAL. Writes a line of statistics to the log every 10 seconds, and labels objects whose detail was rebuilt with floating text, which replaces any floating text they had."
+                     top="2132"
+                     width="455" />
+                    <!-- </FS:Trish> -->
                     <text
                      follows="left|top"
                      font="SansSerifBold"
@@ -6423,7 +6525,7 @@
                      layout="topleft"
                      left="15"
                      name="fs_heading_local_lights"
-                     top="2028"
+                     top="2174"
                      width="340">
                         Local lights
                     </text>
@@ -6435,7 +6537,7 @@
                      left="370"
                      name="reset_fs_heading_local_lights"
                      tool_tip="Set every option in &quot;Local lights&quot; back to its default value."
-                     top="2027"
+                     top="2173"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -6450,7 +6552,7 @@
                      left="15"
                      name="fs_fsrenderclusteredlights"
                      tool_tip="EXPERIMENTAL. Lights all local point lights in one pass: the screen is cut into tiles and depth slices, and each pixel is lit only by the lights that can reach its slice. Instead of one pass per light, so places with many lights (clubs, events, cities at night) cost much less GPU and CPU time. Lighting should look the same. Projectors and spotlights are unchanged."
-                     top="2054"
+                     top="2200"
                      width="475" />
                     <check_box
                      control_name="FSRenderClusteredLightsDebug"
@@ -6462,7 +6564,7 @@
                      left="35"
                      name="fs_fsrenderclusteredlightsdebug"
                      tool_tip="EXPERIMENTAL. Tints lit surfaces by how many lights their tile and depth slice lists: blue for one, through green to red for 32 or more. For checking where lights pile up; turn it off for normal viewing."
-                     top="2080"
+                     top="2226"
                      width="475" />
                     <text
                      follows="left|top"
@@ -6471,7 +6573,7 @@
                      left="15"
                      name="fs_fsrenderlocallightshadows_label"
                      tool_tip="EXPERIMENTAL. Real shadows from this many local point lights, 0 for none: the ones that matter most on screen (bright, large and near), not worn ones. Each light gets a shadow map drawn from the light in all six directions, so walls, furniture and avatars block it wherever they are, on screen or not, with smooth edges that need no TAA. A map is only drawn again where something in it changes: a still room costs nothing to keep, avatars and moving objects near the light do. Needs shadows. Turning it on or off rebuilds shaders."
-                     top="2106"
+                     top="2252"
                      width="310">
                         Lights with real shadows (0 = off)
                     </text>
@@ -6487,7 +6589,7 @@
                      min_val="0"
                      name="fs_fsrenderlocallightshadows"
                      tool_tip="EXPERIMENTAL. Real shadows from this many local point lights, 0 for none: the ones that matter most on screen (bright, large and near), not worn ones. Each light gets a shadow map drawn from the light in all six directions, so walls, furniture and avatars block it wherever they are, on screen or not, with smooth edges that need no TAA. A map is only drawn again where something in it changes: a still room costs nothing to keep, avatars and moving objects near the light do. Needs shadows. Turning it on or off rebuilds shaders."
-                     top="2104"
+                     top="2250"
                      width="100" />
                     <text
                      follows="left|top"
@@ -6496,7 +6598,7 @@
                      left="15"
                      name="fs_fsrenderlocallightshadowresolution_label"
                      tool_tip="EXPERIMENTAL. Texels across each of the six faces of a light's shadow map. 512 gives edges about 2 cm wide at 5 m from the light. Memory per light, with the copy kept for static casters: 12 MB at 512, 48 MB at 1024, 192 MB at 2048; each face also takes longer to redraw, so 2048 is for photos or few lights."
-                     top="2134"
+                     top="2280"
                      width="310">
                         Shadow map size per face
                     </text>
@@ -6513,7 +6615,7 @@
                      min_val="128"
                      name="fs_fsrenderlocallightshadowresolution"
                      tool_tip="EXPERIMENTAL. Texels across each of the six faces of a light's shadow map. 512 gives edges about 2 cm wide at 5 m from the light. Memory per light, with the copy kept for static casters: 12 MB at 512, 48 MB at 1024, 192 MB at 2048; each face also takes longer to redraw, so 2048 is for photos or few lights."
-                     top="2132"
+                     top="2278"
                      width="100" />
                     <text
                      follows="left|top"
@@ -6522,7 +6624,7 @@
                      left="15"
                      name="fs_fsrenderlocallightshadowdistance_label"
                      tool_tip="EXPERIMENTAL. Lights farther than this from the camera (meters, measured to the edge of their reach) get no shadow map; their shadows fade out over the last fifth of it."
-                     top="2162"
+                     top="2308"
                      width="310">
                         Real shadows up to (m)
                     </text>
@@ -6539,7 +6641,7 @@
                      min_val="4"
                      name="fs_fsrenderlocallightshadowdistance"
                      tool_tip="EXPERIMENTAL. Lights farther than this from the camera (meters, measured to the edge of their reach) get no shadow map; their shadows fade out over the last fifth of it."
-                     top="2160"
+                     top="2306"
                      width="100" />
                     <text
                      follows="left|top"
@@ -6548,7 +6650,7 @@
                      left="15"
                      name="fs_fsrenderlocallightshadowstrength_label"
                      tool_tip="EXPERIMENTAL. How much of the light a shadow from a shadow map takes away: 1 is fully dark."
-                     top="2190"
+                     top="2336"
                      width="310">
                         Real shadow strength
                     </text>
@@ -6565,7 +6667,7 @@
                      min_val="0"
                      name="fs_fsrenderlocallightshadowstrength"
                      tool_tip="EXPERIMENTAL. How much of the light a shadow from a shadow map takes away: 1 is fully dark."
-                     top="2188"
+                     top="2334"
                      width="100" />
                     <text
                      follows="left|top"
@@ -6574,7 +6676,7 @@
                      left="15"
                      name="fs_fsrenderlocallightshadowfacesperframe_label"
                      tool_tip="EXPERIMENTAL. At most this many shadow map faces (six per light) are drawn per frame: new lights first, then the faces whose avatars or objects changed longest ago. Lower spreads the cost of many moving avatars over more frames; their shadows then lag a little."
-                     top="2218"
+                     top="2364"
                      width="310">
                         Shadow faces drawn per frame
                     </text>
@@ -6591,7 +6693,7 @@
                      min_val="1"
                      name="fs_fsrenderlocallightshadowfacesperframe"
                      tool_tip="EXPERIMENTAL. At most this many shadow map faces (six per light) are drawn per frame: new lights first, then the faces whose avatars or objects changed longest ago. Lower spreads the cost of many moving avatars over more frames; their shadows then lag a little."
-                     top="2216"
+                     top="2362"
                      width="100" />
                     <text
                      follows="left|top"
@@ -6600,7 +6702,7 @@
                      layout="topleft"
                      left="15"
                      name="rendering_heading"
-                     top="2260"
+                     top="2406"
                      width="340">
                         Rendering workarounds
                     </text>
@@ -6612,7 +6714,7 @@
                      left="370"
                      name="reset_rendering_heading"
                      tool_tip="Set every option in &quot;Rendering and diagnostics&quot; back to its default value."
-                     top="2259"
+                     top="2405"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -6627,7 +6729,7 @@
                      left="15"
                      name="render_alpha_blend_shadows"
                      tool_tip="Render alpha-blended objects into shadow maps; animated transparent effects may be expensive shadow casters"
-                     top="2283"
+                     top="2429"
                      width="475" />
                     <check_box
                      control_name="RLVaDebugSphereUseOpaqueDepth"
@@ -6638,7 +6740,7 @@
                      left="15"
                      name="rlva_debug_sphere_opaque_depth"
                      tool_tip="Use a pre-alpha depth snapshot so alpha wearables do not punch through the RLVa sphere effect"
-                     top="2311"
+                     top="2457"
                      width="475" />
                     <check_box
                      control_name="RenderAMDDisableShaderCache"
@@ -6649,7 +6751,7 @@
                      left="15"
                      name="render_amd_disable_shader_cache"
                      tool_tip="Bypass viewer shader binary caching on Windows AMD; restart required"
-                     top="2357"
+                     top="2503"
                      width="475" />
                     <check_box
                      control_name="RenderAMDDisableTextureThreading"
@@ -6660,7 +6762,7 @@
                      left="15"
                      name="render_amd_disable_texture_threading"
                      tool_tip="Force main-thread texture and media uploads on Windows AMD; restart required"
-                     top="2380"
+                     top="2526"
                      width="475" />
                     <check_box
                      control_name="RenderRiggedDirectNormals"
@@ -6671,7 +6773,7 @@
                      left="15"
                      name="render_rigged_direct_normals"
                      tool_tip="Transform rigged mesh normals and tangents as directions; restart required"
-                     top="2403"
+                     top="2549"
                      width="475" />
                     <check_box
                      control_name="RenderRiggedLocalOrigin"
@@ -6682,7 +6784,7 @@
                      left="15"
                      name="render_rigged_local_origin"
                      tool_tip="Test avatar-root-relative rigged mesh skinning; restart required"
-                     top="2426"
+                     top="2572"
                      width="475" />
                     <check_box
                      control_name="RenderRiggedPreciseMath"
@@ -6693,7 +6795,7 @@
                      left="15"
                      name="render_rigged_precise_math"
                      tool_tip="Test precise arithmetic and invariant positions in skinning shaders; restart required and may reduce performance"
-                     top="2449"
+                     top="2595"
                      width="475" />
                     <check_box
                      control_name="RenderGLMultiThreadedTexturesNVIDIA"
@@ -6704,7 +6806,7 @@
                      left="15"
                      name="render_nvidia_threaded_textures"
                      tool_tip="Create textures on a background OpenGL context on NVIDIA GPUs, whatever threaded textures is set to; restart required"
-                     top="2472"
+                     top="2618"
                      width="475" />
                     <!-- <FS:Trish> -->
                     <text
@@ -6714,7 +6816,7 @@
                      layout="topleft"
                      left="15"
                      name="fs_heading_depth"
-                     top="2508"
+                     top="2654"
                      width="340">
                         Depth precision
                     </text>
@@ -6726,7 +6828,7 @@
                      left="370"
                      name="reset_fs_heading_depth"
                      tool_tip="Set every option in &quot;Depth precision&quot; back to its default value."
-                     top="2507"
+                     top="2653"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -6741,7 +6843,7 @@
                      left="15"
                      name="fs_fsrenderreversez"
                      tool_tip="EXPERIMENTAL. Stores depth with the near plane at 1 and the far plane at 0 in a 32 bit floating point depth buffer, which keeps depth precise all the way to the draw distance. Removes the flickering where distant surfaces meet (mainland at 500 m and more) and sharpens what reads depth far away: screen-space reflections, ambient occlusion and fog. Shadow maps are unchanged. Needs OpenGL 4.5; stays off on older drivers. Almost no GPU cost. Changing it rebuilds the shaders."
-                     top="2534"
+                     top="2680"
                      width="475" />
                     <text
                      follows="left|top"
@@ -6750,7 +6852,7 @@
                      layout="topleft"
                      left="15"
                      name="fs_heading_taa"
-                     top="2570"
+                     top="2716"
                      width="340">
                         Temporal anti-aliasing
                     </text>
@@ -6762,7 +6864,7 @@
                      left="370"
                      name="reset_fs_heading_taa"
                      tool_tip="Set every option in &quot;Temporal anti-aliasing&quot; back to its default value."
-                     top="2569"
+                     top="2715"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -6777,7 +6879,7 @@
                      left="15"
                      name="fs_fsrendertaa"
                      tool_tip="EXPERIMENTAL. Moves the camera by a fraction of a pixel every frame and blends each frame with the ones before it, following the camera's movement and checking depth and the colours around each pixel. Smooths edges, thin geometry, foliage, hair and shimmering highlights far better than FXAA or SMAA, which it replaces while on. Snapshots keep the anti-aliasing chosen in Graphics. Needs HDR. Objects that move by themselves, such as walking avatars, can leave faint trails. About half a millisecond at 1440p. Switching it rebuilds the shaders."
-                     top="2596"
+                     top="2742"
                      width="475" />
                     <text
                      follows="left|top"
@@ -6786,7 +6888,7 @@
                      left="35"
                      name="fs_fsrendertaahistory_label"
                      tool_tip="EXPERIMENTAL. How much of the earlier frames is kept each frame. Higher is smoother and steadier but softer, and moving objects trail longer. 0.9 is a good balance."
-                     top="2624"
+                     top="2770"
                      width="285">
                         History weight
                     </text>
@@ -6803,7 +6905,7 @@
                      min_val="0.5"
                      name="fs_fsrendertaahistory"
                      tool_tip="EXPERIMENTAL. How much of the earlier frames is kept each frame. Higher is smoother and steadier but softer, and moving objects trail longer. 0.9 is a good balance."
-                     top="2622"
+                     top="2768"
                      width="100" />
                     <text
                      follows="left|top"
@@ -6812,7 +6914,7 @@
                      left="35"
                      name="fs_fsrendertaareactive_label"
                      tool_tip="EXPERIMENTAL. How strongly blended transparency, particles and water drop the earlier frames. Higher keeps them free of trails; lower keeps their edges smoother."
-                     top="2650"
+                     top="2796"
                      width="285">
                         Transparency and water response
                     </text>
@@ -6829,7 +6931,7 @@
                      min_val="0.0"
                      name="fs_fsrendertaareactive"
                      tool_tip="EXPERIMENTAL. How strongly blended transparency, particles and water drop the earlier frames. Higher keeps them free of trails; lower keeps their edges smoother."
-                     top="2648"
+                     top="2794"
                      width="100" />
                     <text
                      follows="left|top"
@@ -6838,7 +6940,7 @@
                      left="35"
                      name="fs_fsrendertaasharpness_label"
                      tool_tip="EXPERIMENTAL. Sharpens the anti-aliased image with CAS, to win back the softness of blending frames. While TAA runs it takes the place of the CAS sharpness setting, so the image is sharpened once. 0 turns sharpening off."
-                     top="2676"
+                     top="2822"
                      width="285">
                         Sharpness
                     </text>
@@ -6855,7 +6957,7 @@
                      min_val="0.0"
                      name="fs_fsrendertaasharpness"
                      tool_tip="EXPERIMENTAL. Sharpens the anti-aliased image with CAS, to win back the softness of blending frames. While TAA runs it takes the place of the CAS sharpness setting, so the image is sharpened once. 0 turns sharpening off."
-                     top="2674"
+                     top="2820"
                      width="100" />
                     <text
                      follows="left|top"
@@ -6864,7 +6966,7 @@
                      left="35"
                      name="fs_fsrendertaatexturebias_label"
                      tool_tip="EXPERIMENTAL. Objects, avatars and the classic terrain sample their textures this many mip levels sharper while TAA runs, since the blended frames resolve finer detail than a single frame. Lower is sharper but can shimmer on fine patterns. 0 turns it off. Shadows, reflections, HUDs and the UI are not affected."
-                     top="2702"
+                     top="2848"
                      width="285">
                         Texture detail
                     </text>
@@ -6881,7 +6983,7 @@
                      min_val="-1.5"
                      name="fs_fsrendertaatexturebias"
                      tool_tip="EXPERIMENTAL. Objects, avatars and the classic terrain sample their textures this many mip levels sharper while TAA runs, since the blended frames resolve finer detail than a single frame. Lower is sharper but can shimmer on fine patterns. 0 turns it off. Shadows, reflections, HUDs and the UI are not affected."
-                     top="2700"
+                     top="2846"
                      width="100" />
                     <!-- </FS:Trish> -->
                     <!-- <FS:Trish> -->
@@ -6892,7 +6994,7 @@
                      layout="topleft"
                      left="15"
                      name="fs_heading_crease_occlusion"
-                     top="2742"
+                     top="2888"
                      width="340">
                         Corner and crease occlusion
                     </text>
@@ -6904,7 +7006,7 @@
                      left="370"
                      name="reset_fs_heading_crease_occlusion"
                      tool_tip="Set every option in &quot;Corner and crease occlusion&quot; back to its default value."
-                     top="2741"
+                     top="2887"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -6920,7 +7022,7 @@
                      left="15"
                      name="fs_fsrendercreaseao"
                      tool_tip="EXPERIMENTAL. A second, short range ambient occlusion at full resolution, on top of GTAO or the classic one, that darkens inside corners, creases, folds and the seams between objects, which the wider search barely sees. Needs Ambient Occlusion enabled. About 20 depth reads per pixel. Rebuilds the lighting shader."
-                     top="2768"
+                     top="2914"
                      width="475" />
                     <text
                      follows="left|top"
@@ -6929,7 +7031,7 @@
                      left="35"
                      name="fs_fsrendercreaseaoradius_label"
                      tool_tip="EXPERIMENTAL. How far crease occlusion looks around each point, in metres. Also capped at 24 pixels on screen. Smaller keeps it to tight creases; larger reaches into wider corners."
-                     top="2798"
+                     top="2944"
                      width="285">
                         Crease occlusion radius (m)
                     </text>
@@ -6946,7 +7048,7 @@
                      min_val="0.02"
                      name="fs_fsrendercreaseaoradius"
                      tool_tip="EXPERIMENTAL. How far crease occlusion looks around each point, in metres. Also capped at 24 pixels on screen. Smaller keeps it to tight creases; larger reaches into wider corners."
-                     top="2796"
+                     top="2942"
                      width="100" />
                     <text
                      follows="left|top"
@@ -6955,7 +7057,7 @@
                      left="35"
                      name="fs_fsrendercreaseaostrength_label"
                      tool_tip="EXPERIMENTAL. How dark crease occlusion makes corners and creases, 0 to 1."
-                     top="2826"
+                     top="2972"
                      width="285">
                         Crease occlusion strength
                     </text>
@@ -6972,7 +7074,7 @@
                      min_val="0.0"
                      name="fs_fsrendercreaseaostrength"
                      tool_tip="EXPERIMENTAL. How dark crease occlusion makes corners and creases, 0 to 1."
-                     top="2824"
+                     top="2970"
                      width="100" />
                     <text
                      follows="left|top"
@@ -6981,7 +7083,7 @@
                      left="15"
                      name="fs_fsrenderaofullrange_label"
                      tool_tip="EXPERIMENTAL. How far ambient occlusion may darken the ambient light and reflections. At 0 (the standard look) a fully occluded point still keeps about half of that light, so corners and creases never get properly dark, and reflection probes glow in them; at 1 full occlusion takes all of it. Works with every kind of ambient occlusion. No shader rebuild."
-                     top="2854"
+                     top="3000"
                      width="305">
                         Ambient occlusion depth
                     </text>
@@ -6997,7 +7099,7 @@
                      min_val="0.0"
                      name="fs_fsrenderaofullrange"
                      tool_tip="EXPERIMENTAL. How far ambient occlusion may darken the ambient light and reflections. At 0 (the standard look) a fully occluded point still keeps about half of that light, so corners and creases never get properly dark, and reflection probes glow in them; at 1 full occlusion takes all of it. Works with every kind of ambient occlusion. No shader rebuild."
-                     top="2852"
+                     top="2998"
                      width="100" />
                     <!-- </FS:Trish> -->
                 </panel>

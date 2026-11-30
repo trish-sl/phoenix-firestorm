@@ -201,6 +201,7 @@ set(viewer_SOURCE_FILES
     fsmaniprotatejoint.cpp
     fsmaniptranslatejoint.cpp
     fsmassobjectedit.cpp
+    fsmeshlodrebuild.cpp
     fsmirrorplanar.cpp
     fsmoneytracker.cpp
     fsregionluascripts.cpp
@@ -1168,6 +1169,7 @@ set(viewer_HEADER_FILES
     fslslpreprocpath.h # <FS:Beq> Extended non-ASCII path test coverage. </FS:Beq>
     fslslpreprocviewer.h
     fsmassobjectedit.h
+    fsmeshlodrebuild.h
     fsmirrorplanar.h
     fsmoneytracker.h
     fsmaniprotatejoint.h

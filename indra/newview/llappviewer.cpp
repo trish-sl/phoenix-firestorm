@@ -209,6 +209,7 @@
 #include "lltexturefetch.h"
 #include "fsdecodedtexturecache.h" // <FS:Trish/>
 #include "fsvolumeprebuild.h" // <FS:Trish/> FSPerfThreadedGeometry
+#include "fsmeshlodrebuild.h" // <FS:Trish/> FSMeshLODRebuild
 #include "fsstallwatch.h" // <FS:Trish/>
 #include "fsasyncfilewriter.h" // <FS:Trish/>
 #include "fswindfield.h" // <FS:Trish/> FSRenderWindEffects
@@ -2725,6 +2726,7 @@ bool LLAppViewer::cleanup()
     //#endif // LL_WINDOWS
 
     FSVolumePrebuild::cleanup(); // <FS:Trish/> FSPerfThreadedGeometry, before the volume manager goes
+    FSMeshLODRebuild::cleanup(); // <FS:Trish/> FSMeshLODRebuild, before the volume manager goes
     LLVolumeMgr* volume_manager = LLPrimitive::getVolumeManager();
     if (!volume_manager->cleanup())
     {
@@ -7270,6 +7272,7 @@ void LLAppViewer::idle()
         {
             LLPerfStats::tunedAvatars=0; // <FS:Beq> reset the number of avatars that have been tweaked.
             FSVolumePrebuild::onFrame(); // <FS:Trish/> FSPerfThreadedGeometry, drop shapes nobody took
+            FSMeshLODRebuild::onFrame(); // <FS:Trish/> FSMeshLODRebuild, apply finished LODs and start new jobs
             gObjectList.update(gAgent);
             LL::GLTFSceneManager::instance().update();
         }

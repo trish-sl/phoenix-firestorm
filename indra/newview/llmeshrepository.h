@@ -951,6 +951,10 @@ public:
 
     S32 getMeshSize(const LLUUID& mesh_id, S32 lod) const;
 
+    // <FS:Trish> FSMeshLODRebuild: where this LOD lies in the mesh disk cache, false when it isn't there
+    bool fsGetCachedLOD(const LLUUID& mesh_id, S32 lod, S32& disk_offset, S32& size) const;
+    // </FS:Trish>
+
     // Quiescent timer management, main thread only.
     static void metricsStart();
     static void metricsStop();

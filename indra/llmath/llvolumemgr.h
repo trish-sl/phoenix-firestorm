@@ -65,6 +65,8 @@ public:
     // it returns null when it has none. Called on the main thread only, like refLOD.
     typedef LLPointer<LLVolume> (*fs_prebuilt_fn_t)(const LLVolumeParams& params, S32 lod);
     static fs_prebuilt_fn_t sFSPrebuiltLOD;
+    // FSMeshLODRebuild: this LOD's volume if it exists, without creating it or taking a reference. Main thread.
+    LLVolume* fsGetLOD(S32 lod) const { return (lod >= 0 && lod < NUM_LODS) ? mVolumeLODs[lod].get() : nullptr; }
     // </FS:Trish>
     S32 getNumRefs() const { return mRefs; }
 
