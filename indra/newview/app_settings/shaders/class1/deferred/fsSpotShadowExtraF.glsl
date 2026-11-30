@@ -71,10 +71,14 @@ float fsSampleSpotShadowExtra(vec3 pos, vec3 norm)
     }
 
     vec4 lpos = fs_spot_shadow_matrix * vec4(pos, 1.0);
+    // The contact and ordinary PCF filters check the map bounds themselves. Only the plain
+    // Poisson PCF path needs this test here; otherwise every inside pixel checked it twice.
+#if defined(PCSS_SHADOW) && !defined(FS_SPOT_PCSS_FETCH)
     if (fsOutsideSpotMap(lpos))
     {
-        return 1.0; // behind the projector (the divide would mirror the map) or outside its map
+        return 1.0; // behind the projector or outside its map
     }
+#endif
 #if defined(PCSS_SHADOW) && defined(FS_SPOT_PCSS_FETCH)
     float shadow = pcssSpotContactShadow(fs_spot_shadow_map, fs_spot_shadow_depth, fs_spot_shadow_matrix, lpos, pos, norm, 0.8, fs_spot_shadow_eye_extra, fs_spot_shadow_plane_matrix);
 #elif defined(PCSS_SHADOW)

@@ -138,8 +138,11 @@ namespace
         sSeen.clear();
         if (!sSceneGroups.empty())
         {
-            std::sort(sSceneGroups.begin(), sSceneGroups.end(), [](const SceneGroup& a, const SceneGroup& b) { return a.mArea > b.mArea; });
-            sSceneGroups.resize(llmin(sSceneGroups.size(), SCENE_GROUPS_LOGGED));
+            const size_t logged = llmin(sSceneGroups.size(), SCENE_GROUPS_LOGGED);
+            // Only these largest groups are logged; keep the rest out of the sort.
+            std::partial_sort(sSceneGroups.begin(), sSceneGroups.begin() + logged, sSceneGroups.end(),
+                              [](const SceneGroup& a, const SceneGroup& b) { return a.mArea > b.mArea; });
+            sSceneGroups.resize(logged);
             sSceneGroupsLast.swap(sSceneGroups);
             sSceneGroups.clear();
         }
@@ -361,7 +364,8 @@ void FSAvatarAlpha::noteDraw(const LLVOAvatar* avatar, S32 flags)
     }
     ++sDraws;
     sCheapDraws += flags ? 1 : 0;
-    sSeen.emplace(avatar, flags != 0);
+    // Many alpha draws belong to the same avatar. Avoid constructing a map node for each duplicate.
+    sSeen.try_emplace(avatar, flags != 0);
 }
 
 // FSRenderAlphaRiggedNoDiscard

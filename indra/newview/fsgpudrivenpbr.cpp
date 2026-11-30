@@ -1532,7 +1532,7 @@ namespace
                              nullptr });
         };
 
-        std::sort(sPending.begin(), sPending.end(), [](const Pending& a, const Pending& b)
+        const auto less = [](const Pending& a, const Pending& b)
         {
             if (a.mKind != b.mKind)
             {
@@ -1554,7 +1554,13 @@ namespace
                 return a.mDoubleSided < b.mDoubleSided;
             }
             return a.mSeq < b.mSeq;
-        });
+        };
+        // Bindless batches often already share a culling state and are collected in stock order.
+        // Avoid sorting those runs while preserving exactly the same ordering when a sort is needed.
+        if (!std::is_sorted(sPending.begin(), sPending.end(), less))
+        {
+            std::sort(sPending.begin(), sPending.end(), less);
+        }
 
         auto first = sPending.cbegin();
         for (auto it = sPending.cbegin(); it != sPending.cend(); ++it)
