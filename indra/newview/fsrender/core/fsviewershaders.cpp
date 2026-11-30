@@ -1588,6 +1588,17 @@ static void fs_upload_shading_occlusion(LLGLSLShader& shader)
     shader.uniform1f(sNormalMapAO, nm_ao ? llclamp((F32)nm_ao_strength, 0.f, 1.f) : 0.f);
 
     // Jimenez and Petersen 2023 (deferredUtil.glsl): the smooth terminator (strength, length) and the
+    // Proxima diffuse. Strength 0 is off, and each is then exactly the stock path.
+    static LLCachedControl<bool> smooth_terminator(gSavedSettings, "FSRenderSmoothTerminator", false);
+    static LLCachedControl<F32> smooth_terminator_strength(gSavedSettings, "FSRenderSmoothTerminatorStrength", 0.5f);
+    static LLCachedControl<F32> smooth_terminator_length(gSavedSettings, "FSRenderSmoothTerminatorLength", 0.5f);
+    static LLCachedControl<bool> diffuse_aa(gSavedSettings, "FSRenderDiffuseAA", false);
+    static LLCachedControl<F32> diffuse_aa_strength(gSavedSettings, "FSRenderDiffuseAAStrength", 1.f);
+    static LLStaticHashedString sSmoothTerminator("fs_smooth_terminator");
+    static LLStaticHashedString sDiffuseAA("fs_diffuse_aa");
+    shader.uniform2f(sSmoothTerminator, smooth_terminator ? llclamp((F32)smooth_terminator_strength, -1.f, 1.f) : 0.f,
+                     llclamp((F32)smooth_terminator_length, 0.01f, 1.f));
+    shader.uniform1f(sDiffuseAA, diffuse_aa ? llclamp((F32)diffuse_aa_strength, 0.f, 1.f) : 0.f);
 
     // FSRenderEONDiffuse (deferredUtil.glsl fsDiffuseBase, fsEONAmbientScale): the energy-preserving
     // FSRenderAOFullRange (softenLightF.glsl): how far the ambient occlusion may darken, 0 as standard
