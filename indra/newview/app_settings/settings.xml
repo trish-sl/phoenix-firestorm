@@ -30386,6 +30386,61 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>1.0</real>
     </map>
+    <key>FSRenderScreenSpaceShadows</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. Screen-space contact shadows for the sun (and the moon), after Bend Studio's screen-space shadows: each pixel's ray toward the sun is followed a short way through the depth buffer, and something in front of it shadows the pixel. Adds the small shadows the shadow maps are too coarse for, where things touch or nearly touch. A compute pass with OpenGL 4.3, a simpler per-pixel march otherwise. No temporal filtering.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSRenderScreenSpaceShadowsLength</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. How far, in metres, screen-space shadows (FSRenderScreenSpaceShadows) follow each ray toward the sun (0.01 to 10). The ray also stops after 64 pixels on screen (32 without compute shaders), so long rays only reach their full length in the distance.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>0.5</real>
+    </map>
+    <key>FSRenderScreenSpaceShadowsThickness</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. How thick, in metres, screen-space shadows (FSRenderScreenSpaceShadows) assume what they see in front of a ray to be (0.01 to 10). A ray that passes further behind a surface than this is not shadowed by it. Larger values close gaps behind thin things but let them cast shadows they shouldn't.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>0.25</real>
+    </map>
+    <key>FSRenderScreenSpaceShadowsStrength</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. How dark screen-space shadows (FSRenderScreenSpaceShadows) are (0 to 1). 1 is as dark as the shadow maps' shadows.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>1.0</real>
+    </map>
+    <key>FSRenderScreenSpaceShadowsBias</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. How far, in pixel sizes at the surface, screen-space shadows (FSRenderScreenSpaceShadows) lift each ray off its surface along the normal, and how much nearer a surface must be than the ray to shadow it (0 to 8). Raise it if surfaces show speckles or stripes; lower it if contact shadows start away from where things touch.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>1.0</real>
+    </map>
     <key>FSRenderHeightFog</key>
     <map>
       <key>Comment</key>

@@ -67,6 +67,7 @@ extern U32 gFrameCount; // <FS:Trish/> FSRenderCreaseAO: the noise offset while 
 #include "fsgpudrivenmaterials.h" // <FS:Trish/> fsGDDRiggedWanted
 #include "fswaterripples.h" // <FS:Trish/> FSRenderWaterRipples
 #include "fsshadowdepthfit.h" // <FS:Trish/>
+#include "fsscreenspaceshadows.h" // <FS:Trish/> FSRenderScreenSpaceShadows
 #include "fsprobeblend.h" // <FS:Trish/> FSRenderProbeRefreshBlend
 #include "fssettingstuner.h" // <FS:Trish/> a measurement starts over on a shader reload
 #include "llviewercamera.h" // <FS:Trish/> height fog: far clip for the sky
@@ -4876,6 +4877,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
     if (success)
     {
         FSShadowDepthFit::loadShaders(); // built on first use
+        FSScreenSpaceShadows::loadShaders(); // built on first use (FSRenderScreenSpaceShadows)
         FSProbeBlend::loadShaders(); // built on first use (FSRenderProbeRefreshBlend)
     }
     // </FS:Trish>

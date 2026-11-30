@@ -7613,7 +7613,7 @@
              bottom="-1">
                 <panel
                  follows="left|top"
-                 height="1834"
+                 height="2014"
                  layout="topleft"
                  left="0"
                  name="experimental_shadows_settings"
@@ -8906,6 +8906,148 @@
                      name="fs_fsrenderphotoshadowssoftness"
                      tool_tip="EXPERIMENTAL. Size of the sun&apos;s disc for photo shadows, times the size the sky draws it with. 1 is the real sun; larger gives softer shadows."
                      top="1788"
+                     width="100" />
+                    <!-- </FS:Trish> -->
+                    <!-- <FS:Trish> FSRenderScreenSpaceShadows -->
+                    <text
+                     follows="left|top"
+                     font="SansSerifBold"
+                     height="18"
+                     layout="topleft"
+                     left="15"
+                     name="fs_heading_screen_space_shadows"
+                     top="1830"
+                     width="340">
+                        Screen-space contact shadows
+                    </text>
+                    <button
+                     follows="left|top"
+                     height="19"
+                     label="Reset to default"
+                     layout="topleft"
+                     left="370"
+                     name="reset_fs_heading_screen_space_shadows"
+                     tool_tip="Set every option in &quot;Screen-space contact shadows&quot; back to its default value."
+                     top="1829"
+                     width="120">
+                        <button.commit_callback
+                         function="FSExperimental.ResetSection"
+                         parameter="FSRenderScreenSpaceShadows,FSRenderScreenSpaceShadowsLength,FSRenderScreenSpaceShadowsThickness,FSRenderScreenSpaceShadowsStrength,FSRenderScreenSpaceShadowsBias" />
+                    </button>
+                    <check_box
+                     control_name="FSRenderScreenSpaceShadows"
+                     follows="left|top"
+                     height="20"
+                     label="Screen-space sun contact shadows"
+                     layout="topleft"
+                     left="15"
+                     name="fs_fsrenderscreenspaceshadows"
+                     tool_tip="EXPERIMENTAL. Follow each pixel&apos;s ray toward the sun a short way across the screen, and shadow it where something is in front of the ray. Adds the small, sharp shadows the shadow maps are too coarse for: under feet and furniture, in the gaps of fences and railings, along the folds of buildings. After Bend Studio&apos;s screen-space shadows; a compute pass with OpenGL 4.3, a simpler march per pixel otherwise. Darkens the sun (or moon) light only."
+                     top="1856"
+                     width="475" />
+                    <text
+                     follows="left|top"
+                     height="18"
+                     layout="topleft"
+                     left="35"
+                     name="fs_fsrenderscreenspaceshadowslength_label"
+                     tool_tip="EXPERIMENTAL. How far each ray toward the sun is followed, in metres. The ray also stops after 64 pixels on screen, so long rays only reach their full length in the distance. Default 0.5."
+                     top="1886"
+                     width="285">
+                        Ray length (metres)
+                    </text>
+                    <spinner
+                     control_name="FSRenderScreenSpaceShadowsLength"
+                     decimal_digits="2"
+                     enabled_control="FSRenderScreenSpaceShadows"
+                     follows="left|top"
+                     height="20"
+                     increment="0.05"
+                     layout="topleft"
+                     left="330"
+                     max_val="10"
+                     min_val="0.01"
+                     name="fs_fsrenderscreenspaceshadowslength"
+                     tool_tip="EXPERIMENTAL. How far each ray toward the sun is followed, in metres. The ray also stops after 64 pixels on screen, so long rays only reach their full length in the distance. Default 0.5."
+                     top="1884"
+                     width="100" />
+                    <text
+                     follows="left|top"
+                     height="18"
+                     layout="topleft"
+                     left="35"
+                     name="fs_fsrenderscreenspaceshadowsthickness_label"
+                     tool_tip="EXPERIMENTAL. How thick, in metres, whatever is seen in front of a ray is assumed to be. A ray that passes further behind a surface than this is not shadowed by it. Larger values close gaps behind thin things; smaller ones keep thin things from casting shadows they shouldn&apos;t. Default 0.25."
+                     top="1914"
+                     width="285">
+                        Assumed thickness (metres)
+                    </text>
+                    <spinner
+                     control_name="FSRenderScreenSpaceShadowsThickness"
+                     decimal_digits="2"
+                     enabled_control="FSRenderScreenSpaceShadows"
+                     follows="left|top"
+                     height="20"
+                     increment="0.05"
+                     layout="topleft"
+                     left="330"
+                     max_val="10"
+                     min_val="0.01"
+                     name="fs_fsrenderscreenspaceshadowsthickness"
+                     tool_tip="EXPERIMENTAL. How thick, in metres, whatever is seen in front of a ray is assumed to be. A ray that passes further behind a surface than this is not shadowed by it. Larger values close gaps behind thin things; smaller ones keep thin things from casting shadows they shouldn&apos;t. Default 0.25."
+                     top="1912"
+                     width="100" />
+                    <text
+                     follows="left|top"
+                     height="18"
+                     layout="topleft"
+                     left="35"
+                     name="fs_fsrenderscreenspaceshadowsstrength_label"
+                     tool_tip="EXPERIMENTAL. How dark the contact shadows are. 1 is as dark as the shadow maps&apos; shadows. Default 1."
+                     top="1942"
+                     width="285">
+                        Strength
+                    </text>
+                    <spinner
+                     control_name="FSRenderScreenSpaceShadowsStrength"
+                     decimal_digits="2"
+                     enabled_control="FSRenderScreenSpaceShadows"
+                     follows="left|top"
+                     height="20"
+                     increment="0.1"
+                     layout="topleft"
+                     left="330"
+                     max_val="1"
+                     min_val="0"
+                     name="fs_fsrenderscreenspaceshadowsstrength"
+                     tool_tip="EXPERIMENTAL. How dark the contact shadows are. 1 is as dark as the shadow maps&apos; shadows. Default 1."
+                     top="1940"
+                     width="100" />
+                    <text
+                     follows="left|top"
+                     height="18"
+                     layout="topleft"
+                     left="35"
+                     name="fs_fsrenderscreenspaceshadowsbias_label"
+                     tool_tip="EXPERIMENTAL. How far, in pixel sizes at the surface, each ray is lifted off its own surface, and how much nearer a surface must be than the ray to shadow it. Raise it if surfaces show speckles or stripes; lower it if contact shadows start away from where things touch. Default 1."
+                     top="1970"
+                     width="285">
+                        Bias (pixels)
+                    </text>
+                    <spinner
+                     control_name="FSRenderScreenSpaceShadowsBias"
+                     decimal_digits="2"
+                     enabled_control="FSRenderScreenSpaceShadows"
+                     follows="left|top"
+                     height="20"
+                     increment="0.25"
+                     layout="topleft"
+                     left="330"
+                     max_val="8"
+                     min_val="0"
+                     name="fs_fsrenderscreenspaceshadowsbias"
+                     tool_tip="EXPERIMENTAL. How far, in pixel sizes at the surface, each ray is lifted off its own surface, and how much nearer a surface must be than the ray to shadow it. Raise it if surfaces show speckles or stripes; lower it if contact shadows start away from where things touch. Default 1."
+                     top="1968"
                      width="100" />
                     <!-- </FS:Trish> -->
                 </panel>

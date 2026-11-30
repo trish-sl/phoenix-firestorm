@@ -255,15 +255,16 @@ set(viewer_SOURCE_FILES
     fsradarmenu.cpp
     fsrecentappliedassets.cpp
     fsregioncross.cpp
+    fsscreenspaceshadows.cpp
     fsscriptlibrary.cpp
     fsscrolllistctrl.cpp
     fssettingstuner.cpp
     fsslurlcommand.cpp
     fsshadowbias.cpp
     fsshadowcacheoffenders.cpp
+    fsshadowcasterculling.cpp
     fsshadowdepthfit.cpp
     fsshadowscreenfilter.cpp
-    fsshadowcasterculling.cpp
     fsshadowsinglepass.cpp
     fsshoreswells.cpp
     fsskinonce.cpp
@@ -1228,6 +1229,7 @@ set(viewer_HEADER_FILES
     fsradarmenu.h
     fsrecentappliedassets.h
     fsregioncross.h
+    fsscreenspaceshadows.h
     fsscriptlibrary.h
     fsscrolllistctrl.h
     fssettingstuner.h

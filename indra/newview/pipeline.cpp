@@ -30,6 +30,7 @@
 #include "fsvboit.h" // <FS:Trish/> FSRenderAlphaVBOIT
 #include "fswaterppr.h" // <FS:Trish/> FSRenderWaterPPR
 #include "fsvolumetricfog.h" // <FS:Trish/> FSRenderVolumetricFog
+#include "fsscreenspaceshadows.h" // <FS:Trish/> FSRenderScreenSpaceShadows
 #include "fsreversez.h" // <FS:Trish/> FSRenderReverseZ
 
 // library includes
@@ -1798,6 +1799,7 @@ void LLPipeline::releaseGLBuffers()
     mSceneMap.release();
     mFSSSRStage.release(); // <FS:Trish/>
     FSShadowDepthFit::release(); // <FS:Trish/>
+    FSScreenSpaceShadows::release(); // <FS:Trish/> FSRenderScreenSpaceShadows
     FSShadowScreenFilter::release(); // <FS:Trish/>
     FSTAA::release(); // <FS:Trish/> FSRenderTAA
     FSPhotoShadows::release(); // <FS:Trish/> FSRenderPhotoShadows
@@ -14040,6 +14042,19 @@ void LLPipeline::renderDeferredLighting()
                 // </FS:Trish>
                 unbindDeferredShader(sun_shader);
                 FSShadowScreenFilter::endSunPass(); // <FS:Trish/>
+                // <FS:Trish> FSRenderScreenSpaceShadows: short contact shadows from the depth buffer, multiplied
+                // into the light map's sun channel before its blur. The main view only.
+                if (mRT == &mMainRT && !gCubeSnapshot)
+                {
+                    const LLEnvironment& fs_environment = LLEnvironment::instance();
+                    if (fs_environment.getIsSunUp() || fs_environment.getIsMoonUp())
+                    {
+                        const LLVector4& fs_dir = fs_environment.getIsSunUp() ? mTransformedSunDir : mTransformedMoonDir;
+                        FSScreenSpaceShadows::render(*deferred_light_target, mRT->deferredScreen, mScreenTriangleVB,
+                                                     LLVector3(fs_dir.mV[VX], fs_dir.mV[VY], fs_dir.mV[VZ]));
+                    }
+                }
+                // </FS:Trish>
             }
             deferred_light_target->flush();
         }
