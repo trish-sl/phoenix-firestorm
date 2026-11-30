@@ -696,7 +696,10 @@ bool LLDrawPoolAlpha::renderOITAccumulation(bool with_rigged)
         FSVBOIT::endSplat();
     }
 
-    if (!gPipeline.beginWBOIT())
+    // FSRenderAlphaGlassScattering: the scene copy and the glass composite only for a pool with glass-like draws (the
+    // hybrid OIT decided it for its split already)
+    const bool glass_draws = mFSHybridOIT ? sFSGlassSplit : fsPoolHasGlass();
+    if (!gPipeline.beginWBOIT(glass_draws))
     {
         if (vboit)
         {
@@ -772,6 +775,85 @@ void LLDrawPoolAlpha::setGlassUniforms(S32 mode)
         }
     }
     LLGLSLShader::unbind();
+}
+
+// FSRenderAlphaGlassScattering: the draws the accumulation takes (renderAlpha's non-rigged groups on this pool's side
+// of the water, particles left out, plain source-over blending), checked against the shaders' rule for glass-like:
+//  - PBR blend (pbralphaF): perceptual roughness below 0.85 and metallic below 0.5. Both are the factor times the
+//    ORM texture (white without one), so with a texture any factor may come out lower;
+//  - legacy blended material (class3 materialF): environment intensity (times the specular map's alpha, at most
+//    1) above 0.02, or glossiness above 0.35 (specular AA only lowers it). The uniforms the draw gets are these;
+//  - everything else (no material, fullbright, rigged, particles) never.
+// The GPU-driven alpha multi-draws (FSPerfGPUDrivenAlpha) take their records from the same draw infos.
+bool LLDrawPoolAlpha::fsPoolHasGlass()
+{
+    if (!gPipeline.fsGlassScatterWanted())
+    {
+        return false;
+    }
+
+    LL_PROFILE_ZONE_SCOPED_CATEGORY_DRAWPOOL;
+
+    bool above_water = getType() == LLDrawPool::POOL_ALPHA_POST_WATER;
+    if (LLPipeline::sUnderWaterRender)
+    {
+        above_water = !above_water;
+    }
+    const F32 water_height = LLEnvironment::instance().getWaterHeight();
+
+    for (LLCullResult::sg_iterator i = gPipeline.beginAlphaGroups(); i != gPipeline.endAlphaGroups(); ++i)
+    {
+        LLSpatialGroup* group = *i;
+        if (!group || group->isDead() || !group->getSpatialPartition()->mRenderByGroup)
+        {
+            continue;
+        }
+        const U32 partition = group->getSpatialPartition()->mPartitionType;
+        if (partition == LLViewerRegion::PARTITION_PARTICLE || partition == LLViewerRegion::PARTITION_HUD_PARTICLE)
+        {
+            continue;
+        }
+        LLSpatialBridge* bridge = group->getSpatialPartition()->asBridge();
+        const LLVector4a* ext = bridge ? bridge->getSpatialExtents() : group->getExtents();
+        if (above_water ? ext[1].getF32ptr()[2] < water_height : ext[0].getF32ptr()[2] > water_height)
+        {
+            continue;
+        }
+
+        const auto draws = group->mDrawMap.find(LLRenderPass::PASS_ALPHA);
+        if (draws == group->mDrawMap.end())
+        {
+            continue;
+        }
+        for (const LLPointer<LLDrawInfo>& info : draws->second)
+        {
+            const LLDrawInfo& params = *info;
+            if (params.mAvatar.notNull() ||
+                params.mBlendFuncSrc != LLRender::BF_SOURCE_ALPHA || params.mBlendFuncDst != LLRender::BF_ONE_MINUS_SOURCE_ALPHA)
+            {
+                continue;
+            }
+            const LLFetchedGLTFMaterial* gltf = params.mGLTFMaterial.get();
+            if (gltf && gltf->mAlphaMode == LLGLTFMaterial::ALPHA_MODE_BLEND)
+            {
+                const S32 orm = LLGLTFMaterial::GLTF_TEXTURE_INFO_METALLIC_ROUGHNESS;
+                const bool orm_tex = gltf->mMetallicRoughnessTexture.notNull() || gltf->mLocalBakeTextures[orm].notNull() ||
+                    gltf->mTextureId[orm].notNull();
+                if ((orm_tex || gltf->mRoughnessFactor < 0.85f) && (orm_tex || gltf->mMetallicFactor < 0.5f))
+                {
+                    return true;
+                }
+            }
+            else if (params.mMaterial.notNull() && (params.mShaderMask & 0x3) == LLMaterial::DIFFUSE_ALPHA_MODE_BLEND)
+            {
+                if (params.mEnvIntensity > 0.02f || params.mSpecColor.mV[VALPHA] > 0.35f)
+                {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
 }
 // </FS:Trish>
 // </FS:Trish>
@@ -887,8 +969,9 @@ bool LLDrawPoolAlpha::renderHybridOIT()
 
     // FSRenderAlphaGlassScattering: glass panes are mostly cores (alpha at or above the threshold). Drawn there, they
     // would be in the scene the fringe's glass copy is taken from, unrefracted and untinted: glass-like fragments are
-    // left to the fringe instead, whatever their alpha (the fringe draws them sorted if its targets can't be had)
-    sFSGlassSplit = gPipeline.fsGlassScatterWanted();
+    // left to the fringe instead, whatever their alpha (the fringe draws them sorted if its targets can't be had).
+    // Only while the pool has glass-like draws: without any, the split changes nothing.
+    sFSGlassSplit = fsPoolHasGlass();
     if (sFSGlassSplit)
     {
         setGlassUniforms(FS_GLASS_SPLIT);

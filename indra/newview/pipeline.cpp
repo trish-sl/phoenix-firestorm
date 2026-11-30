@@ -6496,7 +6496,7 @@ bool LLPipeline::canUseWBOIT()
         && LLRenderTarget::getCurrentBoundTarget() == &mRT->screen;
 }
 
-bool LLPipeline::beginWBOIT()
+bool LLPipeline::beginWBOIT(bool glass_draws)
 {
     LL_PROFILE_GPU_ZONE("wboit begin");
 
@@ -6549,8 +6549,9 @@ bool LLPipeline::beginWBOIT()
     }
 
     // FSRenderAlphaGlassScattering: the scene behind the glass, as it is now: nothing reaches mRT->screen between
-    // here and the composite, so the copy is the background the composite would blend over.
-    if (glass && mFSGlassLayout)
+    // here and the composite, so the copy is the background the composite would blend over. A pool without glass-like
+    // draws takes none of it: the layout stays (no reallocation between pools), the plain composite reads its weight.
+    if (glass && mFSGlassLayout && glass_draws)
     {
         mFSGlassActive = fsCopyGlassScene();
     }
@@ -6561,10 +6562,16 @@ bool LLPipeline::beginWBOIT()
     static const GLfloat weight_clear[] = { 0.f, 0.f, 0.f, 0.f };
     glClearBufferfv(GL_COLOR, 0, accum_clear);
     glClearBufferfv(GL_COLOR, 1, weight_clear);
-    if (mFSGlassLayout)
+    if (mFSGlassActive)
     {   // FSRenderAlphaGlassScattering: no transmission taken (log 0), nothing blurred (product 1)
         static const GLfloat glass_clear[] = { 0.f, 0.f, 0.f, 1.f };
         glClearBufferfv(GL_COLOR, 2, glass_clear);
+    }
+    else if (mFSGlassLayout)
+    {   // the glass attachment unread this time: the shaders' zeros for it go nowhere (a target bound and flushed
+        // inside the accumulation puts all three back, harmless: the plain composite never reads the third)
+        static const GLenum two_buffers[] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1 };
+        glDrawBuffers(2, two_buffers);
     }
     return true;
 }
@@ -6593,6 +6600,12 @@ bool LLPipeline::fsCopyGlassScene()
             mFSGlassScene.release();
             return false;
         }
+        // the mips the blur can read and no smaller: fsWBOITCompositeF's widest blur (an eighth of the height) reads
+        // lod log2(height / 8) - 1, trilinear, so up to its ceiling; glGenerateMipmap stops there
+        const S32 max_level = llmax(1, (S32)ceilf(log2f(0.125f * (F32)height) - 1.f));
+        mFSGlassScene.bindTexture(0, 0, LLTexUnit::TFO_TRILINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, max_level);
+        gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
     }
 
     {

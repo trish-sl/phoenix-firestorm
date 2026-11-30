@@ -120,6 +120,10 @@ private:
         FS_GLASS_WRITE = 2,
     };
     void setGlassUniforms(S32 mode);
+    // Whether any draw this pool's accumulation takes could be glass-like by the shaders' rule (a conservative
+    // superset: textures and specular AA can only make fewer fragments glass-like). False: no scene copy, mips,
+    // glass attachment or glass composite for this pool this frame. False too while the setting is off.
+    bool fsPoolHasGlass();
     // </FS:Trish>
 
     // <FS:Trish> Two-pass rigged alpha (FSRenderHairTwoPass). The values are the shaders' fs_hair_pass.

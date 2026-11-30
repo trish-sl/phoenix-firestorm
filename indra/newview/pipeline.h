@@ -1074,7 +1074,9 @@ public:
     // and R16F sum(alpha * weight). Shares the main camera's depth buffer, never written.
     LLRenderTarget          mWBOITTarget;
     bool                    canUseWBOIT();              // this alpha pass may accumulate (main camera, setting on)
-    bool                    beginWBOIT();               // clear and bind mWBOITTarget, false if it can't be had
+    // clear and bind mWBOITTarget, false if it can't be had. glass_draws: FSRenderAlphaGlassScattering's scene copy and
+    // glass composite are needed (the pool has glass-like draws, LLDrawPoolAlpha::fsPoolHasGlass)
+    bool                    beginWBOIT(bool glass_draws = true);
     void                    endWBOIT();                 // unbind, composite over mRT->screen
     void                    releaseWBOITTarget();
     // </FS:Trish>
