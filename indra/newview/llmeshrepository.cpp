@@ -5427,6 +5427,22 @@ void LLMeshRepository::notifyMeshLoaded(const LLVolumeParams& mesh_params, LLVol
             }
         }
 
+        // <FS:Trish> FSMeshLODRebuild: judge this LOD (and the lower ones it can now be a source for) later
+        // in the frame, the biggest objects first; nothing here touches the volume
+        if (FSMeshLODRebuild::isEnabled())
+        {
+            F32 pixel_area = 0.f;
+            for (LLVOVolume* vobj : obj_iter->second.mVolumes)
+            {
+                if (vobj)
+                {
+                    pixel_area = llmax(pixel_area, vobj->getPixelArea());
+                }
+            }
+            FSMeshLODRebuild::onLODLoaded(mesh_params, LLVolumeLODGroup::getVolumeDetailFromScale(volume->getDetail()), pixel_area);
+        }
+        // </FS:Trish>
+
         mLoadingMeshes[lod].erase(obj_iter);
 
         LLViewerStatsRecorder::instance().meshLoaded();
@@ -5744,8 +5760,45 @@ S32 LLMeshRepository::getMeshSize(const LLUUID& mesh_id, S32 lod) const
     return -1;
 }
 
+// <FS:Trish> FSMeshLODRebuild: hasHeader, hasSkinInfoInHeader and, for each LOD, the same checks and offset
+// LLMeshRepoThread::fetchMeshLOD uses to read it from the cache, under one lock; the caller reads it on a worker
+bool LLMeshRepository::fsGetHeaderInfo(const LLUUID& mesh_id, bool& has_skin,
+                                       S32 disk_offset[LLModel::NUM_LODS], S32 size[LLModel::NUM_LODS]) const
+{
+    has_skin = false;
     for (S32 lod = 0; lod < LLModel::NUM_LODS; ++lod)
     {
+        disk_offset[lod] = 0;
+        size[lod] = 0;
+    }
+    if (!mThread || !mThread->mHeaderMutex || mesh_id.isNull())
+    {
+        return false;
+    }
+    LLMutexLock lock(mThread->mHeaderMutex);
+    LLMeshRepoThread::mesh_header_map::const_iterator iter = mThread->mMeshHeader.find(mesh_id);
+    if (iter == mThread->mMeshHeader.end())
+    {
+        return false;
+    }
+    const LLMeshHeader& header = iter->second;
+    has_skin = header.mHeaderSize > 0 && header.mSkinOffset >= 0 && header.mSkinSize > 0;
+    if (header.m404 || header.mHeaderSize <= 0 || header.mVersion > MAX_MESH_VERSION)
+    {
+        return true;
+    }
+    for (S32 lod = 0; lod < LLModel::NUM_LODS; ++lod)
+    {
+        if (header.mLodInCache[lod] && header.mLodOffset[lod] >= 0 && header.mLodSize[lod] > 0)
+        {
+            disk_offset[lod] = header.mHeaderSize + header.mLodOffset[lod] + CACHE_PREAMBLE_SIZE;
+            size[lod] = header.mLodSize[lod];
+        }
+    }
+    return true;
+}
+// </FS:Trish>
+
 void LLMeshUploadThread::decomposeMeshMatrix(LLMatrix4& transformation,
                                              LLVector3& result_pos,
                                              LLQuaternion& result_rot,

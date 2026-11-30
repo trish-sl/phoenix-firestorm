@@ -1146,9 +1146,14 @@ protected:
     void createVolumeFaces();
 public:
     bool unpackVolumeFaces(std::istream& is, S32 size);
-    bool unpackVolumeFaces(U8* in_data, S32 size);
+    // <FS:Trish> FSMeshLODRebuild: fs_cache_optimize false leaves out the tangents and the vertex cache
+    // order (the faces are only read and thrown away); the indices are still checked
+    //bool unpackVolumeFaces(U8* in_data, S32 size);
+    bool unpackVolumeFaces(U8* in_data, S32 size, bool fs_cache_optimize = true);
+    // </FS:Trish>
 private:
-    bool unpackVolumeFacesInternal(const LLSD& mdl);
+    //bool unpackVolumeFacesInternal(const LLSD& mdl);
+    bool unpackVolumeFacesInternal(const LLSD& mdl, bool fs_cache_optimize = true); // <FS:Trish/> FSMeshLODRebuild
 
 public:
     virtual void setMeshAssetLoaded(bool loaded);

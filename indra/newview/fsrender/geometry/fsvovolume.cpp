@@ -273,6 +273,8 @@ S32 LLVOVolume::fsUnpackTerseTE(LLMessageSystem* mesgsys, U32 block_num, S32 tex
 }
 
 // FSMeshLODRebuild
+void LLVOVolume::fsNotifyFacesReplaced()
+{
     mSculptChanged = true;
     if (mDrawable.notNull())
     {

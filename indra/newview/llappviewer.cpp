@@ -2455,6 +2455,17 @@ void LLAppViewer::flushLFSIO()
     }
 }
 
+// <FS:Trish> FSPerfThreadedObjectUpdates and FSPerfThreadedGeometry post their work to a pool of their own
+// ("FSWorker", 2 threads; ThreadPoolSizes can change that). On "General", which ThreadPoolSizes keeps at one
+// thread for the stock jobs, their work mostly found it busy and fell back to the main thread. Only made
+// when one of them is on at startup; otherwise they use "General" as before.
+static LL::ThreadPool* sFSWorkerPool = nullptr;
+// FSMeshLODRebuild posts to a one-thread pool of its own ("FSMeshLOD"): its jobs (a few ms to tens of ms each,
+// with long queues after a teleport) held both FSWorker threads and pushed that work back onto the main
+// thread. Always made, since the setting can be turned on at any time; an idle thread costs nothing.
+static LL::ThreadPool* sFSMeshLODPool = nullptr;
+// </FS:Trish>
+
 bool LLAppViewer::cleanup()
 {
     FSRenderThread::shutdown(); // <FS:Trish/> FSRenderThread: GL back to the main thread before any teardown
@@ -2705,6 +2716,7 @@ bool LLAppViewer::cleanup()
     //#endif // LL_WINDOWS
 
     FSVolumePrebuild::cleanup(); // <FS:Trish/> FSPerfThreadedGeometry, before the volume manager goes
+    FSMeshLODRebuild::cleanup(); // <FS:Trish/> FSMeshLODRebuild, before the volume manager goes
     LLVolumeMgr* volume_manager = LLPrimitive::getVolumeManager();
     if (!volume_manager->cleanup())
     {
@@ -2887,6 +2899,17 @@ bool LLAppViewer::cleanup()
     {
         mGeneralThreadPool->close();
     }
+    // <FS:Trish>
+    if (sFSWorkerPool)
+    {
+        sFSWorkerPool->close();
+    }
+    if (sFSMeshLODPool)
+    {
+        // FSMeshLODRebuild::cleanup ran earlier: what is still queued returns at once
+        sFSMeshLODPool->close();
+    }
+    // </FS:Trish>
 
     sTextureFetch->shutDownTextureCacheThread() ;
     LLLFSThread::sLocal->shutdown();
@@ -2950,6 +2973,12 @@ bool LLAppViewer::cleanup()
     sPurgeDiskCacheThread = NULL;
     delete mGeneralThreadPool;
     mGeneralThreadPool = NULL;
+    // <FS:Trish>
+    delete sFSWorkerPool;
+    sFSWorkerPool = nullptr;
+    delete sFSMeshLODPool;
+    sFSMeshLODPool = nullptr;
+    // </FS:Trish>
     // <FS:TJ> For CEF cache purging in a background thread
     delete mCefCachePurgeThread;
     mCefCachePurgeThread = NULL;
@@ -3065,6 +3094,20 @@ void LLAppViewer::initGeneralThread()
 
     mGeneralThreadPool = new LL::ThreadPool("General", 3);
     mGeneralThreadPool->start();
+
+    // <FS:Trish>
+    if (!sFSWorkerPool &&
+        (gSavedSettings.getBOOL("FSPerfThreadedObjectUpdates") || gSavedSettings.getBOOL("FSPerfThreadedGeometry")))
+    {
+        sFSWorkerPool = new LL::ThreadPool("FSWorker", 2);
+        sFSWorkerPool->start();
+    }
+    if (!sFSMeshLODPool)
+    {
+        sFSMeshLODPool = new LL::ThreadPool("FSMeshLOD", 1);
+        sFSMeshLODPool->start();
+    }
+    // </FS:Trish>
 }
 
 bool LLAppViewer::initThreads()
@@ -7204,6 +7247,7 @@ void LLAppViewer::idle()
         {
             LLPerfStats::tunedAvatars=0; // <FS:Beq> reset the number of avatars that have been tweaked.
             FSVolumePrebuild::onFrame(); // <FS:Trish/> FSPerfThreadedGeometry, drop shapes nobody took
+            FSMeshLODRebuild::onFrame(); // <FS:Trish/> FSMeshLODRebuild, apply finished LODs and start new jobs
             gObjectList.update(gAgent);
             LL::GLTFSceneManager::instance().update();
         }

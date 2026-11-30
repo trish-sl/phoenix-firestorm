@@ -951,6 +951,12 @@ public:
 
     S32 getMeshSize(const LLUUID& mesh_id, S32 lod) const;
 
+    // <FS:Trish> FSMeshLODRebuild: one look at the mesh header, false when there is none. has_skin as
+    // LLMeshRepoThread::hasSkinInfoInHeader; where each LOD lies in the mesh disk cache, size 0 when it isn't there.
+    bool fsGetHeaderInfo(const LLUUID& mesh_id, bool& has_skin,
+                         S32 disk_offset[LLModel::NUM_LODS], S32 size[LLModel::NUM_LODS]) const;
+    // </FS:Trish>
+
     // Quiescent timer management, main thread only.
     static void metricsStart();
     static void metricsStop();
