@@ -14152,6 +14152,19 @@ void LLPipeline::renderDeferredLighting()
                     {
                         continue;
                     }
+                    // <FS:Trish> A reflection probe or mirror face draws nothing past its far plane
+                    // (RenderReflectionProbeDrawDistance, 64 m), so a light that can't reach that far lights nothing
+                    // in it; the test above ignores the far plane, and every face still set up projector matrices and
+                    // binned point lights from across the region
+                    if (gCubeSnapshot)
+                    {
+                        const F32 reach = camera->getFar() + s;
+                        if (dist_vec_squared(LLVector3(c), camera->getOrigin()) > reach * reach)
+                        {
+                            continue;
+                        }
+                    }
+                    // </FS:Trish>
 
                     sVisibleLightCount++;
 
