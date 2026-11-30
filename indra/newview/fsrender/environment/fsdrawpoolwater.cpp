@@ -300,6 +300,10 @@ void fs_unbind_water_units(S32 fs_foam_unit, S32 fs_ripple_unit, S32 fs_swell_un
         gGL.getTexUnit(fs_ripple_unit)->unbind(LLTexUnit::TT_TEXTURE);
     }
     // Shore swells' field, likewise
+    if (fs_swell_unit >= 0)
+    {
+        gGL.getTexUnit(fs_swell_unit)->unbind(LLTexUnit::TT_TEXTURE);
+    }
 }
 
 // GCP: the water's screen-space reflection, traced into the SSR buffer before the

@@ -143,6 +143,13 @@ vec2 fsWaterRipples(vec2 view_offset, out float foam);
 #endif
 // </FS:Trish>
 
+// <FS:Trish> Automatic shore swells (fsShoreSwellsF.glsl)
+#ifdef FS_SHORE_SWELLS
+vec2 fsShoreSwells(vec2 view_offset, float footprint, out float crest);
+uniform vec3 waterFogColorLinear; // the light through the swells' crests is tinted by it
+#endif
+// </FS:Trish>
+
 #ifdef FS_WATER_GLINTS
 float fsWaterGlint(vec3 pos, vec3 n, vec3 up, vec3 v, vec3 l, vec2 view_offset);
 #endif
@@ -237,6 +244,16 @@ void main()
     float fs_ripple_waterline = 0.0; // the touch of white around still objects (FSRenderWaterRippleWaterline)
     vec2 fs_ripple_slope = fsWaterRipples(view.xy, fs_ripple_waterline);
     wavef.xy -= fs_ripple_slope * wavef.z;
+#endif
+    // </FS:Trish>
+
+    // <FS:Trish> Shore swells tilt it the same way. The footprint is a derivative, so it is taken
+    // here, before any early return.
+#ifdef FS_SHORE_SWELLS
+    vec2 fs_swell_fw = fwidth(view.xy);
+    float fs_swell_crest = 0.0; // the thin water at the crests, for the light through them below
+    vec2 fs_swell_slope = fsShoreSwells(view.xy, max(fs_swell_fw.x, fs_swell_fw.y), fs_swell_crest);
+    wavef.xy -= fs_swell_slope * wavef.z;
 #endif
     // </FS:Trish>
 
@@ -468,7 +485,31 @@ void main()
     // </FS:Trish>
     //radiance = toneMapNoExposure(radiance);
     vec3 color = vec3(0);
-    color = mix(fb.rgb, radiance, min(1, df2.x)) + punctual.rgb;
+    // <FS:Trish> FSRenderShoreSwellsTranslucency: light through the thin water at the swells'
+    // crests (after Rare, "The Technical Art of Sea of Thieves", SIGGRAPH 2018). Strongest
+    // looking toward the sun through the wave at a low angle, plus a weaker part from the sky.
+    // The colour is the water's own fog colour, brightened and a little more saturated, as light
+    // through a thin layer of that water looks. The mask is soft everywhere, so no lines.
+#ifdef FS_SHORE_SWELLS
+    if (fs_swell_crest > 0.0)
+    {
+        vec3 fs_l = normalize(light_dir);
+        float fs_sun_up = dot(fs_l, up);
+        // Toward the sun across the water: the horizontal parts, the view's not normalised so
+        // looking straight down sees nothing through the crest
+        vec3 fs_lh = fs_l - up * fs_sun_up;
+        vec3 fs_vh = v - up * dot(v, up);
+        float fs_toward = clamp(-dot(fs_lh, fs_vh) * inversesqrt(max(dot(fs_lh, fs_lh), 1e-6)), 0.0, 1.0);
+        float fs_through = fs_toward * fs_toward * fs_toward * (1.0 - 0.6 * clamp(fs_sun_up, 0.0, 1.0))
+                         * smoothstep(-0.05, 0.1, fs_sun_up);
+        vec3 fs_tint = max(waterFogColorLinear, vec3(0.0));
+        fs_tint /= max(max(fs_tint.r, fs_tint.g), max(fs_tint.b, 1e-4));
+        fs_tint *= fs_tint; // more saturated, its brightest channel still 1
+        vec3 fs_glow = fs_tint * (sunlit_linear * shadow * atten * (0.6 * fs_through) + amblit * 0.12);
+        color += fs_glow * fs_swell_crest;
+    }
+#endif
+    // </FS:Trish>
 
     float water_haze_scale = 4;
 
@@ -501,6 +542,7 @@ void main()
 #endif
 #ifdef FS_WATER_RIPPLES
     foam = max(foam, fs_ripple_waterline);
+#endif
     foam *= water_mask;
     // </FS:Trish>
     if (foam > 0.0)
