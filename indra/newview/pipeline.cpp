@@ -17571,6 +17571,30 @@ void LLPipeline::fsSpotShadowRecord(U32 slot, LLCullResult& result, const glm::m
     fsShadowStateRecord(mSpotShadowState[slot], result, clip, mFSSpotCacheInUse && !gCubeSnapshot);
 }
 
+// <FS:Trish> Why fsShadowStateRecord found a map not static only, counted for fs_log_spot_shadow_stats
+namespace
+{
+    enum EFSStaticReject
+    {
+        FS_SR_BRIDGE,           // a spatial bridge (attachment, moving linkset, animesh) in the results
+        FS_SR_PARTITION,        // a group of a partition other than region objects and terrain
+        FS_SR_NO_MATRIX,        // a batch without a model matrix
+        FS_SR_AVATAR,           // a rigged or avatar batch
+        FS_SR_OTHER_MATRIX,     // a batch with another model matrix (an active object's)
+        FS_SR_TEX_ANIM,         // an alpha masked batch with an animated texture
+        FS_SR_TEX_ANIM_BLEND,   // an alpha blended batch with an animated texture (drawn into the map)
+        FS_SR_DEGENERATE,       // a projection that can't be inverted
+        FS_SR_COUNT
+    };
+    U32 sFSStaticRejects[FS_SR_COUNT] = {};
+    U32 sFSStaticRejectPartition = 0; // the last partition type FS_SR_PARTITION saw
+    U32 sFSStaticAccepted = 0;
+    // Set by fsRenderSpotShadowSplit around its static part's record: only those checks are counted (whole renders
+    // with an avatar in view reject on its bridge and would bury them)
+    bool sFSStaticPartRecord = false;
+}
+// </FS:Trish>
+
 // Right after a shadow map's renderShadow (a projector slot, a local light's cube face): notes what
 // it drew, and whether that was static only, so the map may be kept while nothing changes.
 // cacheable false: the map is never kept (its cache is off, or it holds coloured casters).
@@ -17589,6 +17613,7 @@ void LLPipeline::fsShadowStateRecord(SpotShadowState& state, LLCullResult& resul
 
     if (result.beginVisibleBridge() != result.endVisibleBridge())
     {
+        sFSStaticRejects[FS_SR_BRIDGE] += sFSStaticPartRecord ? 1 : 0; // <FS:Trish/>
         return;
     }
     for (LLCullResult::sg_iterator i = result.beginVisibleGroups(), end = result.endVisibleGroups(); i != end; ++i)
@@ -17597,6 +17622,17 @@ void LLPipeline::fsShadowStateRecord(SpotShadowState& state, LLCullResult& resul
         if (!part || part->isBridge() ||
             (part->mPartitionType != LLViewerRegion::PARTITION_VOLUME && part->mPartitionType != LLViewerRegion::PARTITION_TERRAIN))
         {
+            // <FS:Trish>
+            if (sFSStaticPartRecord && part && part->isBridge())
+            {
+                ++sFSStaticRejects[FS_SR_BRIDGE];
+            }
+            else if (sFSStaticPartRecord)
+            {
+                ++sFSStaticRejects[FS_SR_PARTITION];
+                sFSStaticRejectPartition = part ? part->mPartitionType : U32_MAX;
+            }
+            // </FS:Trish>
             return;
         }
     }
@@ -17604,8 +17640,20 @@ void LLPipeline::fsShadowStateRecord(SpotShadowState& state, LLCullResult& resul
     fsUpdateShadowStaticMatrices();
     std::vector<LLViewerTexture*>& textures = mFSSpotRecordTextures; // reused, no allocation per call
     textures.clear();
+    // <FS:Trish> Alpha blended batches are only drawn into a light's map with RenderAlphaBlendShadows or as coloured
+    // projector casters; otherwise they can't change it, and an animated one rejected the map for nothing
+    static LLCachedControl<bool> fs_alpha_blend_shadows(gSavedSettings, "RenderAlphaBlendShadows", false);
+    static LLCachedControl<bool> fs_colored_projectors(gSavedSettings, "FSRenderColoredShadowsProjectors", false);
+    const bool fs_alpha_blend_drawn = fs_alpha_blend_shadows || fs_colored_projectors;
+    // </FS:Trish>
     for (U32 type = 0; type < LLRenderPass::NUM_RENDER_TYPES; ++type)
     {
+        // <FS:Trish>
+        if (type == LLRenderPass::PASS_ALPHA && !fs_alpha_blend_drawn)
+        {
+            continue;
+        }
+        // </FS:Trish>
         const bool alpha_tested = fs_alpha_tested_type(type);
         for (LLCullResult::drawinfo_iterator i = result.beginRenderMap(type), end = result.endRenderMap(type); i != end; ++i)
         {
@@ -17616,6 +17664,11 @@ void LLPipeline::fsShadowStateRecord(SpotShadowState& state, LLCullResult& resul
             }
             if (!fsIsStaticShadowBatch(params))
             {
+                // <FS:Trish>
+                sFSStaticRejects[!params->mModelMatrix ? FS_SR_NO_MATRIX :
+                                 (params->mAvatar.notNull() || params->mSkinInfo.notNull()) ? FS_SR_AVATAR : FS_SR_OTHER_MATRIX] +=
+                    sFSStaticPartRecord ? 1 : 0;
+                // </FS:Trish>
                 return;
             }
             if (alpha_tested)
@@ -17624,6 +17677,8 @@ void LLPipeline::fsShadowStateRecord(SpotShadowState& state, LLCullResult& resul
                 // frame without a rebuild, and the shadow mask draw applies it
                 if (params->mTextureMatrix)
                 {
+                    sFSStaticRejects[type == LLRenderPass::PASS_ALPHA ? FS_SR_TEX_ANIM_BLEND : FS_SR_TEX_ANIM] +=
+                        sFSStaticPartRecord ? 1 : 0; // <FS:Trish/>
                     return;
                 }
                 if (params->mTexture.notNull())
@@ -17648,6 +17703,7 @@ void LLPipeline::fsShadowStateRecord(SpotShadowState& state, LLCullResult& resul
         const glm::vec4 p = inv_clip * glm::vec4((c & 1) ? 1.f : -1.f, (c & 2) ? 1.f : -1.f, (c & 4) ? 1.f : -1.f, 1.f);
         if (std::fabs(p.w) < 1e-8f)
         {
+            sFSStaticRejects[FS_SR_DEGENERATE] += sFSStaticPartRecord ? 1 : 0; // <FS:Trish/>
             return; // degenerate projection: keep nothing
         }
         const glm::vec3 v = glm::vec3(p) / p.w;
@@ -17668,6 +17724,7 @@ void LLPipeline::fsShadowStateRecord(SpotShadowState& state, LLCullResult& resul
     }
     textures.clear();
     state.mStaticOnly = true;
+    sFSStaticAccepted += sFSStaticPartRecord ? 1 : 0; // <FS:Trish/>
 }
 
 // FSPerfSpotShadowSplit. A projector with an avatar, attachment, animesh or moving object in its frustum
@@ -17728,7 +17785,25 @@ static void fs_log_spot_shadow_stats()
                                           s.mWhole / frames, s.mColored / frames, s.mSkipped / frames, s.mDynamic / frames,
                                           s.mDynamicMs / frames, s.mStaticMs / frames)
                               << LL_ENDL;
+        // <FS:Trish> FSPerfSpotShadowSplit: what kept a projector's static part from being kept
+        LL_INFOS("FSShadows") << llformat("Projector static parts checked over the same frames: keepable %u; not keepable because of: "
+                                          "a bridge %u, a partition %u (last type %u), a batch without a model matrix %u, an avatar batch %u, "
+                                          "another model matrix %u, an animated alpha mask %u, an animated alpha blend %u, a degenerate "
+                                          "projection %u",
+                                          sFSStaticAccepted, sFSStaticRejects[FS_SR_BRIDGE], sFSStaticRejects[FS_SR_PARTITION],
+                                          sFSStaticRejectPartition, sFSStaticRejects[FS_SR_NO_MATRIX], sFSStaticRejects[FS_SR_AVATAR],
+                                          sFSStaticRejects[FS_SR_OTHER_MATRIX], sFSStaticRejects[FS_SR_TEX_ANIM],
+                                          sFSStaticRejects[FS_SR_TEX_ANIM_BLEND], sFSStaticRejects[FS_SR_DEGENERATE])
+                              << LL_ENDL;
+        // </FS:Trish>
     }
+    // <FS:Trish>
+    for (U32& count : sFSStaticRejects)
+    {
+        count = 0;
+    }
+    sFSStaticAccepted = 0;
+    // </FS:Trish>
     s.mFrames = s.mSkipped = s.mStill = s.mKept = s.mStaticDrawn = s.mWhole = s.mColored = s.mDynamic = 0;
     s.mDynamicMs = s.mStaticMs = 0.0;
     s.mLogTimer.reset();
@@ -17792,7 +17867,9 @@ bool LLPipeline::fsRenderSpotShadowSplit(U32 slot, LLDrawable* light, const glm:
         renderShadow(view, proj, shadow_cam, result, false);
         mFSShadowParts = FS_SHADOW_PARTS_ALL;
         fsEndSpotColoredShadow();
+        sFSStaticPartRecord = true; // <FS:Trish/> counted by the diagnostics
         fsSpotShadowRecord(slot, result, proj * view);
+        sFSStaticPartRecord = false; // <FS:Trish/>
 
         state.mStaticCached = false;
         if (state.mStaticOnly)
@@ -20451,6 +20528,21 @@ void LLPipeline::generateSunShadow(LLCamera& camera)
                     LLPipeline::RENDER_TYPE_PASS_GLTF_PBR_ALPHA_MASK,
                     LLPipeline::RENDER_TYPE_PASS_GLTF_PBR_ALPHA_MASK_RIGGED,
                     END_RENDER_TYPES);
+
+    // <FS:Trish> Alpha blended casters reach a shadow map only through RenderAlphaBlendShadows and the coloured
+    // shadow maps. With all three off, every shadow pass still gathered them into its render map and alpha groups
+    // for nothing, and an animated one in a projector's cone kept its static part from ever being kept
+    // (fsShadowStateRecord): both projector maps were drawn whole every frame.
+    {
+        static LLCachedControl<bool> alpha_blend_shadows(gSavedSettings, "RenderAlphaBlendShadows", false);
+        static LLCachedControl<bool> colored_shadows(gSavedSettings, "FSRenderColoredShadows", false);
+        static LLCachedControl<bool> colored_projectors(gSavedSettings, "FSRenderColoredShadowsProjectors", false);
+        if (!alpha_blend_shadows && !colored_shadows && !colored_projectors)
+        {
+            clearRenderTypeMask(LLPipeline::RENDER_TYPE_PASS_ALPHA, LLPipeline::END_RENDER_TYPES);
+        }
+    }
+    // </FS:Trish>
 
     gGL.setColorMask(false, false);
 
