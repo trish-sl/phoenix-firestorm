@@ -137,6 +137,7 @@
 #include "rlvlocks.h"
 // [/RLVa:KB]
 #include "fswaterripples.h" // <FS:Trish/> FSRenderWaterRipples
+#include "fsshoreswells.h" // <FS:Trish/> FSRenderShoreSwells
 #include "fsshadowdepthfit.h" // <FS:Trish/>
 #include "fsshadowscreenfilter.h" // <FS:Trish/>
 #include "fsshadowbias.h" // <FS:Trish/> FSRenderShadowBiasMetric, FSRenderShadowCascadeBand
@@ -1752,6 +1753,7 @@ void LLPipeline::releaseGLBuffers()
 
     LLDrawPoolWater::fsReleaseFoamDepth(); // <FS:Trish/> shoreline foam depth
     FSWaterRipples::release(); // <FS:Trish/> interactive ripples
+    FSShoreSwells::release(); // <FS:Trish/> shore swells' field
     fs_release_dust_points(); // <FS:Trish/> dust motes
     fs_release_ui_buffer(); // <FS:Trish/> FSRenderUICap
     FSGPUTimers::releaseGL(); // <FS:Trish/> FSRenderGPUTimings: query names die with the context

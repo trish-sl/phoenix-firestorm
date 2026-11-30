@@ -1111,7 +1111,7 @@
              bottom="-1">
                 <panel
                  follows="left|top"
-                 height="4942"
+                 height="5084"
                  layout="topleft"
                  left="0"
                  name="experimental_effects_settings"
@@ -2715,7 +2715,7 @@
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
-                         parameter="FSRenderWaterCaustics,FSRenderWaterCausticsStrength,FSRenderWaterCausticsScale,FSRenderWaterCausticsSpeed,FSRenderWaterFoam,FSRenderWaterFoamWidth,FSRenderWaterFoamStrength,FSRenderWaterFoamDetail,FSRenderWaterRipples,FSRenderWaterRipplesStrength,FSRenderWaterRipplesSpeed,FSRenderWaterRipplesDamping,FSRenderWaterRipplesSplash,FSRenderWaterRipplesMaxSources,FSRenderWaterRipplesGridSize,FSRenderWaterRipplesResolution,FSRenderWaterRippleFoam,FSRenderWaterRippleFoamStrength,FSRenderWaterWindStrength,FSRenderWaterRippleObstacles,FSRenderWaterRippleObstacleWake,FSRenderWaterRippleWaterline,FSRenderWaterRippleWaterlineStrength,FSRenderSunGlints,FSRenderSunGlintsIntensity,FSRenderSunGlintsDensity,FSRenderWetShore,FSRenderWetShoreStrength,FSRenderWetShoreHeight,FSRenderWetShoreSwell,FSRenderWaterFogVariation,FSRenderWaterFogPatchSize" />
+                         parameter="FSRenderWaterCaustics,FSRenderWaterCausticsStrength,FSRenderWaterCausticsScale,FSRenderWaterCausticsSpeed,FSRenderWaterFoam,FSRenderWaterFoamWidth,FSRenderWaterFoamStrength,FSRenderWaterFoamDetail,FSRenderWaterRipples,FSRenderWaterRipplesStrength,FSRenderWaterRipplesSpeed,FSRenderWaterRipplesDamping,FSRenderWaterRipplesSplash,FSRenderWaterRipplesMaxSources,FSRenderWaterRipplesGridSize,FSRenderWaterRipplesResolution,FSRenderWaterRippleFoam,FSRenderWaterRippleFoamStrength,FSRenderWaterWindStrength,FSRenderWaterRippleObstacles,FSRenderWaterRippleObstacleWake,FSRenderWaterRippleWaterline,FSRenderWaterRippleWaterlineStrength,FSRenderSunGlints,FSRenderSunGlintsIntensity,FSRenderSunGlintsDensity,FSRenderWetShore,FSRenderWetShoreStrength,FSRenderWetShoreHeight,FSRenderWetShoreSwell,FSRenderShoreSwells,FSRenderShoreSwellsStrength,FSRenderShoreSwellsWavelength,FSRenderShoreSwellsSpeed,FSRenderShoreSwellsReach,FSRenderWaterFogVariation,FSRenderWaterFogPatchSize" />
                     </button>
                     <check_box
                      control_name="FSRenderWaterCaustics"
@@ -3355,6 +3355,121 @@
                      tool_tip="EXPERIMENTAL. How far the slow swells lift the top of the wet band."
                      top="2828"
                      width="100" />
+                    <check_box
+                     control_name="FSRenderShoreSwells"
+                     follows="left|top"
+                     height="20"
+                     label="Shore swells"
+                     layout="topleft"
+                     left="15"
+                     name="fs_fsrendershoreswells"
+                     tool_tip="EXPERIMENTAL. Swells roll in toward the coast in bands, steepen as the water gets shallow and break into foam, with gaps along each band so no two waves break alike. Worked out from the terrain and the region's water height, so it needs no setup. Shore made of objects instead of terrain gets none. Changing it rebuilds the shaders."
+                     top="2860"
+                     width="475" />
+                    <text
+                     follows="left|top"
+                     height="18"
+                     layout="topleft"
+                     left="35"
+                     name="fs_fsrendershoreswellsstrength_label"
+                     tool_tip="EXPERIMENTAL. How big the shore swells are, and how much foam they make when they break."
+                     top="2888"
+                     width="285">
+                        Swell strength
+                    </text>
+                    <spinner
+                     control_name="FSRenderShoreSwellsStrength"
+                     decimal_digits="2"
+                     enabled_control="FSRenderShoreSwells"
+                     follows="left|top"
+                     height="20"
+                     increment="0.05"
+                     layout="topleft"
+                     left="330"
+                     max_val="1.0"
+                     min_val="0.0"
+                     name="fs_fsrendershoreswellsstrength"
+                     tool_tip="EXPERIMENTAL. How big the shore swells are, and how much foam they make when they break."
+                     top="2886"
+                     width="100" />
+                    <text
+                     follows="left|top"
+                     height="18"
+                     layout="topleft"
+                     left="35"
+                     name="fs_fsrendershoreswellswavelength_label"
+                     tool_tip="EXPERIMENTAL. Distance from one shore swell to the next."
+                     top="2916"
+                     width="285">
+                        Swell spacing (m)
+                    </text>
+                    <spinner
+                     control_name="FSRenderShoreSwellsWavelength"
+                     decimal_digits="1"
+                     enabled_control="FSRenderShoreSwells"
+                     follows="left|top"
+                     height="20"
+                     increment="1.0"
+                     layout="topleft"
+                     left="330"
+                     max_val="60.0"
+                     min_val="4.0"
+                     name="fs_fsrendershoreswellswavelength"
+                     tool_tip="EXPERIMENTAL. Distance from one shore swell to the next."
+                     top="2914"
+                     width="100" />
+                    <text
+                     follows="left|top"
+                     height="18"
+                     layout="topleft"
+                     left="35"
+                     name="fs_fsrendershoreswellsspeed_label"
+                     tool_tip="EXPERIMENTAL. How fast the shore swells roll in."
+                     top="2944"
+                     width="285">
+                        Swell speed (m/s)
+                    </text>
+                    <spinner
+                     control_name="FSRenderShoreSwellsSpeed"
+                     decimal_digits="1"
+                     enabled_control="FSRenderShoreSwells"
+                     follows="left|top"
+                     height="20"
+                     increment="0.5"
+                     layout="topleft"
+                     left="330"
+                     max_val="10.0"
+                     min_val="0.0"
+                     name="fs_fsrendershoreswellsspeed"
+                     tool_tip="EXPERIMENTAL. How fast the shore swells roll in."
+                     top="2942"
+                     width="100" />
+                    <text
+                     follows="left|top"
+                     height="18"
+                     layout="topleft"
+                     left="35"
+                     name="fs_fsrendershoreswellsreach_label"
+                     tool_tip="EXPERIMENTAL. How far out from the shore the swells can be seen."
+                     top="2972"
+                     width="285">
+                        Swell reach (m)
+                    </text>
+                    <spinner
+                     control_name="FSRenderShoreSwellsReach"
+                     decimal_digits="0"
+                     enabled_control="FSRenderShoreSwells"
+                     follows="left|top"
+                     height="20"
+                     increment="5"
+                     layout="topleft"
+                     left="330"
+                     max_val="200"
+                     min_val="10"
+                     name="fs_fsrendershoreswellsreach"
+                     tool_tip="EXPERIMENTAL. How far out from the shore the swells can be seen."
+                     top="2970"
+                     width="100" />
                     <text
                      follows="left|top"
                      height="18"
@@ -3362,7 +3477,7 @@
                      left="35"
                      name="fs_fsrenderwaterfogvariation_label"
                      tool_tip="EXPERIMENTAL. How much the murkiness of the water varies, in slowly drifting patches. 0 is the uniform fog of the stock viewer, which hides underwater surfaces along one clean contour."
-                     top="2862"
+                     top="3004"
                      width="285">
                         Water fog variation
                     </text>
@@ -3378,7 +3493,7 @@
                      min_val="0.0"
                      name="fs_fsrenderwaterfogvariation"
                      tool_tip="EXPERIMENTAL. How much the murkiness of the water varies, in slowly drifting patches. 0 is the uniform fog of the stock viewer, which hides underwater surfaces along one clean contour."
-                     top="2860"
+                     top="3002"
                      width="100" />
                     <text
                      follows="left|top"
@@ -3387,7 +3502,7 @@
                      left="35"
                      name="fs_fsrenderwaterfogpatchsize_label"
                      tool_tip="EXPERIMENTAL. Size of the murkier and clearer patches in the water."
-                     top="2890"
+                     top="3032"
                      width="285">
                         Fog patch size (m)
                     </text>
@@ -3403,7 +3518,7 @@
                      min_val="0.5"
                      name="fs_fsrenderwaterfogpatchsize"
                      tool_tip="EXPERIMENTAL. Size of the murkier and clearer patches in the water."
-                     top="2888"
+                     top="3030"
                      width="100" />
                     <text
                      follows="left|top"
@@ -3412,7 +3527,7 @@
                      layout="topleft"
                      left="15"
                      name="fs_heading_lens_dirt"
-                     top="2930"
+                     top="3072"
                      width="340">
                         Lens dirt
                     </text>
@@ -3424,7 +3539,7 @@
                      left="370"
                      name="reset_fs_heading_lens_dirt"
                      tool_tip="Set every option in &quot;Lens dirt&quot; back to its default value."
-                     top="2929"
+                     top="3071"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -3440,7 +3555,7 @@
                      left="15"
                      name="fs_fsrenderbloomlensdirt"
                      tool_tip="EXPERIMENTAL. Smudges and specks on the lens that light up where bloom falls on them, as with bright lights or the sun in a camera. Needs bloom."
-                     top="2956"
+                     top="3098"
                      width="475" />
                     <text
                      follows="left|top"
@@ -3449,7 +3564,7 @@
                      left="35"
                      name="fs_fsrenderbloomlensdirtstrength_label"
                      tool_tip="EXPERIMENTAL. How much the dirt adds to the bloom where it lies."
-                     top="2984"
+                     top="3126"
                      width="285">
                         Lens dirt strength
                     </text>
@@ -3466,7 +3581,7 @@
                      min_val="0.0"
                      name="fs_fsrenderbloomlensdirtstrength"
                      tool_tip="EXPERIMENTAL. How much the dirt adds to the bloom where it lies."
-                     top="2982"
+                     top="3124"
                      width="100" />
                     <text
                      follows="left|top"
@@ -3475,7 +3590,7 @@
                      layout="topleft"
                      left="15"
                      name="fs_heading_exposure_and_tone_mapping"
-                     top="3024"
+                     top="3166"
                      width="340">
                         Exposure
                     </text>
@@ -3487,7 +3602,7 @@
                      left="370"
                      name="reset_fs_heading_exposure_and_tone_mapping"
                      tool_tip="Set every option in &quot;Exposure&quot; back to its default value."
-                     top="3023"
+                     top="3165"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -3500,7 +3615,7 @@
                      left="35"
                      name="fs_fsrenderexposurespeedtobright_label"
                      tool_tip="EXPERIMENTAL. How fast auto exposure adjusts when the scene gets brighter, as a multiple of the normal speed. 1 is the default."
-                     top="3050"
+                     top="3192"
                      width="285">
                         Adapt to bright speed
                     </text>
@@ -3516,7 +3631,7 @@
                      min_val="0.1"
                      name="fs_fsrenderexposurespeedtobright"
                      tool_tip="EXPERIMENTAL. How fast auto exposure adjusts when the scene gets brighter, as a multiple of the normal speed. 1 is the default."
-                     top="3048"
+                     top="3190"
                      width="100" />
                     <text
                      follows="left|top"
@@ -3525,7 +3640,7 @@
                      left="35"
                      name="fs_fsrenderexposurespeedtodark_label"
                      tool_tip="EXPERIMENTAL. How fast auto exposure adjusts when the scene gets darker, as a multiple of the normal speed. Real eyes adapt to darkness more slowly than to light. 1 is the default."
-                     top="3078"
+                     top="3220"
                      width="285">
                         Adapt to dark speed
                     </text>
@@ -3541,7 +3656,7 @@
                      min_val="0.1"
                      name="fs_fsrenderexposurespeedtodark"
                      tool_tip="EXPERIMENTAL. How fast auto exposure adjusts when the scene gets darker, as a multiple of the normal speed. Real eyes adapt to darkness more slowly than to light. 1 is the default."
-                     top="3076"
+                     top="3218"
                      width="100" />
                     <text
                      follows="left|top"
@@ -3550,7 +3665,7 @@
                      left="35"
                      name="fs_fsrenderexposurecenterweight_label"
                      tool_tip="EXPERIMENTAL. How much auto exposure favours the middle of the screen. 0 meters the whole view; 1 only the centre, so a bright sky at the edges doesn't darken a portrait."
-                     top="3106"
+                     top="3248"
                      width="285">
                         Centre weighted metering
                     </text>
@@ -3566,7 +3681,7 @@
                      min_val="0"
                      name="fs_fsrenderexposurecenterweight"
                      tool_tip="EXPERIMENTAL. How much auto exposure favours the middle of the screen. 0 meters the whole view; 1 only the centre, so a bright sky at the edges doesn't darken a portrait."
-                     top="3104"
+                     top="3246"
                      width="100" />
                     <text
                      follows="left|top"
@@ -3575,7 +3690,7 @@
                      left="35"
                      name="fs_fsrenderexposurerangelimit_label"
                      tool_tip="EXPERIMENTAL. Limits how far auto exposure can brighten or darken, in stops either side of the middle of its range. 0 means no limit."
-                     top="3134"
+                     top="3276"
                      width="285">
                         Adaptation range limit (stops)
                     </text>
@@ -3591,7 +3706,7 @@
                      min_val="0"
                      name="fs_fsrenderexposurerangelimit"
                      tool_tip="EXPERIMENTAL. Limits how far auto exposure can brighten or darken, in stops either side of the middle of its range. 0 means no limit."
-                     top="3132"
+                     top="3274"
                      width="100" />
                     <!-- <FS:Trish> -->
                     <check_box
@@ -3603,7 +3718,7 @@
                      left="35"
                      name="fs_fsrenderexposurelogmetering"
                      tool_tip="EXPERIMENTAL. Auto exposure meters the geometric (log) average brightness of the scene instead of the plain average, as cameras do. A small very bright area, such as the sun, a lamp or a glowing sign, no longer darkens the whole picture. Scenes with strong highlights come out brighter than before."
-                     top="3160"
+                     top="3302"
                      width="455" />
                     <!-- </FS:Trish> -->
                     <text
@@ -3613,7 +3728,7 @@
                      layout="topleft"
                      left="15"
                      name="fs_heading_output"
-                     top="3202"
+                     top="3344"
                      width="340">
                         Output
                     </text>
@@ -3625,7 +3740,7 @@
                      left="370"
                      name="reset_fs_heading_output"
                      tool_tip="Set every option in &quot;Output&quot; back to its default value."
-                     top="3201"
+                     top="3343"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -3640,7 +3755,7 @@
                      left="15"
                      name="fs_fsrenderdeband"
                      tool_tip="EXPERIMENTAL. Removes the visible steps (banding) in skies, fog and soft gradients by adding an invisible fine grain of one colour step before the image is reduced to 8 bits. Replaces the viewer's own present noise. Practically free."
-                     top="3228"
+                     top="3370"
                      width="475" />
                     <text
                      follows="left|top"
@@ -3649,7 +3764,7 @@
                      left="35"
                      name="fs_fsrenderdebandstrength_label"
                      tool_tip="EXPERIMENTAL. Amplitude of the debanding dither in colour steps. 1 is correct for 8 bit output; raise it only if some banding remains, it makes the grain visible."
-                     top="3256"
+                     top="3398"
                      width="285">
                         Dither strength
                     </text>
@@ -3666,7 +3781,7 @@
                      min_val="0.25"
                      name="fs_fsrenderdebandstrength"
                      tool_tip="EXPERIMENTAL. Amplitude of the debanding dither in colour steps. 1 is correct for 8 bit output; raise it only if some banding remains, it makes the grain visible."
-                     top="3254"
+                     top="3396"
                      width="100" />
                     <!-- <FS:Trish> -->
                     <check_box
@@ -3678,7 +3793,7 @@
                      left="15"
                      name="fs_fsrendercasafteraa"
                      tool_tip="EXPERIMENTAL. Applies the contrast adaptive sharpening (Phototools, CAS sharpness) after FXAA or SMAA instead of before. Sharpening first hardens the stair steps on edges that the anti-aliasing then has to smooth again; afterwards it sharpens textures without fighting the anti-aliasing. The sharpening still works on linear light. Edges look smoother and detail about as sharp."
-                     top="3282"
+                     top="3424"
                      width="475" />
                     <check_box
                      control_name="FSRenderVignetteInTonemap"
@@ -3689,7 +3804,7 @@
                      left="15"
                      name="fs_fsrendervignetteintonemap"
                      tool_tip="EXPERIMENTAL. Applies the vignette (the Vignette options on this panel) while tone mapping, before the debanding dither, instead of in a pass of its own at the end. The darkened corners are dithered with the rest of the image instead of showing bands. Glow, lens effects and film grain are then not darkened toward the corners. CAS sharpening then runs after anti-aliasing, as with the option above."
-                     top="3308"
+                     top="3450"
                      width="475" />
                     <!-- </FS:Trish> -->
                     <text
@@ -3699,7 +3814,7 @@
                      layout="topleft"
                      left="15"
                      name="fs_heading_height_fog"
-                     top="3350"
+                     top="3492"
                      width="340">
                         Height fog
                     </text>
@@ -3711,7 +3826,7 @@
                      left="370"
                      name="reset_fs_heading_height_fog"
                      tool_tip="Set every option in &quot;Height fog&quot; back to its default value."
-                     top="3349"
+                     top="3491"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -3726,7 +3841,7 @@
                      left="15"
                      name="fs_fsrenderheightfog"
                      tool_tip="EXPERIMENTAL. Fog that is thickest low down and thins with altitude, so valleys, the sea and the distance get haze. Coloured by the current sky, brighter toward the sun. Covers solid objects, the sky and transparent objects above the water. Changing it rebuilds the shaders; the values below change live at no extra cost."
-                     top="3376"
+                     top="3518"
                      width="475" />
                     <check_box
                      control_name="FSRenderHeightFogSkyColor"
@@ -3738,7 +3853,7 @@
                      left="35"
                      name="fs_fsrenderheightfogskycolor"
                      tool_tip="EXPERIMENTAL. Take the fog's colour from the current sky (times the tint). Off uses the tint colour at the sky's brightness."
-                     top="3402"
+                     top="3544"
                      width="455" />
                     <check_box
                      control_name="FSRenderHeightFogBaseAbsolute"
@@ -3750,7 +3865,7 @@
                      left="35"
                      name="fs_fsrenderheightfogbaseabsolute"
                      tool_tip="EXPERIMENTAL. The base height is a region height in meters instead of a height above the water."
-                     top="3428"
+                     top="3570"
                      width="455" />
                     <check_box
                      control_name="FSRenderHeightFogSkyHaze"
@@ -3762,7 +3877,7 @@
                      left="35"
                      name="fs_fsrenderheightfogskyhaze"
                      tool_tip="EXPERIMENTAL. Hazier skies make the fog a little thicker, clearer skies a little thinner (half to twice the set density)."
-                     top="3454"
+                     top="3596"
                      width="455" />
                     <text
                      follows="left|top"
@@ -3771,7 +3886,7 @@
                      left="35"
                      name="fs_fsrenderheightfogdensity_label"
                      tool_tip="EXPERIMENTAL. Fog per meter at and below the base height. 0.003 hides most of what is 1 km away at that height."
-                     top="3482"
+                     top="3624"
                      width="285">
                         Density
                     </text>
@@ -3788,7 +3903,7 @@
                      min_val="0.0"
                      name="fs_fsrenderheightfogdensity"
                      tool_tip="EXPERIMENTAL. Fog per meter at and below the base height. 0.003 hides most of what is 1 km away at that height."
-                     top="3480"
+                     top="3622"
                      width="100" />
                     <text
                      follows="left|top"
@@ -3797,7 +3912,7 @@
                      left="35"
                      name="fs_fsrenderheightfogfalloff_label"
                      tool_tip="EXPERIMENTAL. How fast the fog thins with height, per meter. 0.02 is a third as dense 50 m up; 0 is even fog at every height."
-                     top="3510"
+                     top="3652"
                      width="285">
                         Height falloff
                     </text>
@@ -3814,7 +3929,7 @@
                      min_val="0.0"
                      name="fs_fsrenderheightfogfalloff"
                      tool_tip="EXPERIMENTAL. How fast the fog thins with height, per meter. 0.02 is a third as dense 50 m up; 0 is even fog at every height."
-                     top="3508"
+                     top="3650"
                      width="100" />
                     <text
                      follows="left|top"
@@ -3823,7 +3938,7 @@
                      left="35"
                      name="fs_fsrenderheightfogbaseheight_label"
                      tool_tip="EXPERIMENTAL. Meters above the water (or the region height, with Absolute base height) where the fog reaches full density."
-                     top="3538"
+                     top="3680"
                      width="285">
                         Base height
                     </text>
@@ -3840,7 +3955,7 @@
                      min_val="-4096.0"
                      name="fs_fsrenderheightfogbaseheight"
                      tool_tip="EXPERIMENTAL. Meters above the water (or the region height, with Absolute base height) where the fog reaches full density."
-                     top="3536"
+                     top="3678"
                      width="100" />
                     <text
                      follows="left|top"
@@ -3849,7 +3964,7 @@
                      left="35"
                      name="fs_fsrenderheightfogmaxopacity_label"
                      tool_tip="EXPERIMENTAL. The most the fog may hide, so the horizon never disappears completely."
-                     top="3566"
+                     top="3708"
                      width="285">
                         Maximum opacity
                     </text>
@@ -3866,7 +3981,7 @@
                      min_val="0.0"
                      name="fs_fsrenderheightfogmaxopacity"
                      tool_tip="EXPERIMENTAL. The most the fog may hide, so the horizon never disappears completely."
-                     top="3564"
+                     top="3706"
                      width="100" />
                     <text
                      follows="left|top"
@@ -3875,7 +3990,7 @@
                      left="35"
                      name="fs_fsrenderheightfoganisotropy_label"
                      tool_tip="EXPERIMENTAL. 0 lights the fog evenly; higher values make it glow toward the sun or moon. Same scale as the sun rays' scattering."
-                     top="3594"
+                     top="3736"
                      width="285">
                         Sun scattering
                     </text>
@@ -3892,7 +4007,7 @@
                      min_val="0.0"
                      name="fs_fsrenderheightfoganisotropy"
                      tool_tip="EXPERIMENTAL. 0 lights the fog evenly; higher values make it glow toward the sun or moon. Same scale as the sun rays' scattering."
-                     top="3592"
+                     top="3734"
                      width="100" />
                     <text
                      follows="left|top"
@@ -3901,7 +4016,7 @@
                      left="35"
                      name="fs_fsrenderheightfogtint_label"
                      tool_tip="EXPERIMENTAL. Colour multiplied into the fog. White leaves it the sky's colour; with sky colour off, this is the fog's colour."
-                     top="3622"
+                     top="3764"
                      width="285">
                         Tint
                     </text>
@@ -3917,7 +4032,7 @@
                      left="330"
                      name="fs_fsrenderheightfogtint"
                      tool_tip="EXPERIMENTAL. Colour multiplied into the fog. White leaves it the sky's colour; with sky colour off, this is the fog's colour."
-                     top="3620"
+                     top="3762"
                      width="44" />
                     <check_box
                      control_name="FSRenderHeightFogInteriors"
@@ -3929,7 +4044,7 @@
                      left="35"
                      name="fs_fsrenderheightfoginteriors"
                      tool_tip="EXPERIMENTAL. Detects rooms and roofs around the camera with a few short rays per second, and keeps the height fog out of the room and out of the sun and sky light under a roof. Windows still show the fog outside."
-                     top="3652"
+                     top="3794"
                      width="455" />
                     <text
                      follows="left|top"
@@ -3938,7 +4053,7 @@
                      left="35"
                      name="fs_fsrenderheightfoginteriorrange_label"
                      tool_tip="EXPERIMENTAL. Length of the rays cast around the camera to find walls and ceilings. Rooms wider than this count as open air. Longer rays cost more CPU."
-                     top="3680"
+                     top="3822"
                      width="285">
                         Interior detection range (m)
                     </text>
@@ -3955,7 +4070,7 @@
                      min_val="5"
                      name="fs_fsrenderheightfoginteriorrange"
                      tool_tip="EXPERIMENTAL. Length of the rays cast around the camera to find walls and ceilings. Rooms wider than this count as open air. Longer rays cost more CPU."
-                     top="3678"
+                     top="3820"
                      width="100" />
                     <text
                      follows="left|top"
@@ -3964,7 +4079,7 @@
                      left="35"
                      name="fs_fsrenderheightfoginteriorstrength_label"
                      tool_tip="EXPERIMENTAL. How strongly rooms and roofs hold back the fog and its sky and sun light. 0 is the plain fog."
-                     top="3708"
+                     top="3850"
                      width="285">
                         Interior strength
                     </text>
@@ -3981,7 +4096,7 @@
                      min_val="0"
                      name="fs_fsrenderheightfoginteriorstrength"
                      tool_tip="EXPERIMENTAL. How strongly rooms and roofs hold back the fog and its sky and sun light. 0 is the plain fog."
-                     top="3706"
+                     top="3848"
                      width="100" />
                     <!-- <FS:Trish> Fog, haze and dust follow the region wind -->
                     <text
@@ -3991,7 +4106,7 @@
                      layout="topleft"
                      left="15"
                      name="fs_heading_wind"
-                     top="3748"
+                     top="3890"
                      width="340">
                         Wind
                     </text>
@@ -4003,7 +4118,7 @@
                      left="370"
                      name="reset_fs_heading_wind"
                      tool_tip="Set every option in &quot;Wind&quot; back to its default value."
-                     top="3747"
+                     top="3889"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -4018,7 +4133,7 @@
                      left="15"
                      name="fs_fsrenderwindeffects"
                      tool_tip="EXPERIMENTAL. The region's wind (Develop &gt; Render Metadata &gt; Wind Vectors shows it) moves the air effects: the height fog gets faint patches that drift downwind and slow gusts of density, and the dust motes are carried along. The coarse region wind is averaged around the camera and eased over a few seconds, so it never jerks. Needs the height fog or the dust motes on. Costs almost nothing; off, nothing changes."
-                     top="3774"
+                     top="3916"
                      width="475" />
                     <text
                      follows="left|top"
@@ -4027,7 +4142,7 @@
                      left="35"
                      name="fs_fsrenderwindeffectsstrength_label"
                      tool_tip="EXPERIMENTAL. How strongly the fog and dust follow the wind: how fast they drift, and the depth of the fog's gusts and patches. 1 is the default, 0 none, 2 double."
-                     top="3802"
+                     top="3944"
                      width="285">
                         Strength
                     </text>
@@ -4046,7 +4161,7 @@
                      name="fs_fsrenderwindeffectsstrength"
                      show_text="true"
                      tool_tip="EXPERIMENTAL. How strongly the fog and dust follow the wind: how fast they drift, and the depth of the fog's gusts and patches. 1 is the default, 0 none, 2 double."
-                     top="3802"
+                     top="3944"
                      width="160" />
                     <!-- </FS:Trish> -->
                     <text
@@ -4056,7 +4171,7 @@
                      layout="topleft"
                      left="15"
                      name="fs_heading_underwater_light_rays"
-                     top="3842"
+                     top="3984"
                      width="340">
                         Underwater light rays
                     </text>
@@ -4068,7 +4183,7 @@
                      left="370"
                      name="reset_fs_heading_underwater_light_rays"
                      tool_tip="Set every option in &quot;Underwater light rays&quot; back to its default value."
-                     top="3841"
+                     top="3983"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -4083,7 +4198,7 @@
                      left="15"
                      name="fs_fsrenderunderwaterrays"
                      tool_tip="EXPERIMENTAL. While the camera is under water, sunlight scattered in the water toward the camera, in shafts that carry the moving caustic pattern of the surface down into the depth. Shadowed by the sun shadow maps, so it needs shadows. Replaces the sun rays under water; the caustic size and speed are those of the water caustics."
-                     top="3868"
+                     top="4010"
                      width="475" />
                     <text
                      follows="left|top"
@@ -4092,7 +4207,7 @@
                      left="35"
                      name="fs_fsrenderunderwaterraysstrength_label"
                      tool_tip="Brightness of the underwater light rays."
-                     top="3896"
+                     top="4038"
                      width="285">
                         Strength
                     </text>
@@ -4109,7 +4224,7 @@
                      min_val="0.0"
                      name="fs_fsrenderunderwaterraysstrength"
                      tool_tip="Brightness of the underwater light rays."
-                     top="3894"
+                     top="4036"
                      width="100" />
                     <text
                      follows="left|top"
@@ -4118,7 +4233,7 @@
                      left="35"
                      name="fs_fsrenderunderwaterraysdensity_label"
                      tool_tip="How much light the water scatters toward the camera per metre: more makes the shafts and the haze between them brighter."
-                     top="3924"
+                     top="4066"
                      width="285">
                         Density
                     </text>
@@ -4135,7 +4250,7 @@
                      min_val="0.005"
                      name="fs_fsrenderunderwaterraysdensity"
                      tool_tip="How much light the water scatters toward the camera per metre: more makes the shafts and the haze between them brighter."
-                     top="3922"
+                     top="4064"
                      width="100" />
                     <text
                      follows="left|top"
@@ -4144,7 +4259,7 @@
                      left="35"
                      name="fs_fsrenderunderwaterraysclarity_label"
                      tool_tip="Water clarity in metres: the distance over which light in the water fades to about a third. Lower is murkier, with shafts fading out sooner with depth and distance."
-                     top="3952"
+                     top="4094"
                      width="285">
                         Clarity (m)
                     </text>
@@ -4161,7 +4276,7 @@
                      min_val="2.0"
                      name="fs_fsrenderunderwaterraysclarity"
                      tool_tip="Water clarity in metres: the distance over which light in the water fades to about a third. Lower is murkier, with shafts fading out sooner with depth and distance."
-                     top="3950"
+                     top="4092"
                      width="100" />
                     <text
                      follows="left|top"
@@ -4170,7 +4285,7 @@
                      left="35"
                      name="fs_fsrenderunderwaterraysshafts_label"
                      tool_tip="How strongly the light gathers into shafts: 0 is even light, 1 full shafts from the caustic pattern."
-                     top="3980"
+                     top="4122"
                      width="285">
                         Shafts
                     </text>
@@ -4187,7 +4302,7 @@
                      min_val="0.0"
                      name="fs_fsrenderunderwaterraysshafts"
                      tool_tip="How strongly the light gathers into shafts: 0 is even light, 1 full shafts from the caustic pattern."
-                     top="3978"
+                     top="4120"
                      width="100" />
                     <text
                      follows="left|top"
@@ -4196,7 +4311,7 @@
                      left="35"
                      name="fs_fsrenderunderwaterrayssteps_label"
                      tool_tip="Samples along each view ray. More is smoother and costs more."
-                     top="4008"
+                     top="4150"
                      width="285">
                         Steps
                     </text>
@@ -4213,7 +4328,7 @@
                      min_val="8"
                      name="fs_fsrenderunderwaterrayssteps"
                      tool_tip="Samples along each view ray. More is smoother and costs more."
-                     top="4006"
+                     top="4148"
                      width="100" />
                     <text
                      follows="left|top"
@@ -4222,7 +4337,7 @@
                      left="35"
                      name="fs_fsrenderunderwaterraysdistance_label"
                      tool_tip="Metres the underwater light rays reach from the camera."
-                     top="4036"
+                     top="4178"
                      width="285">
                         Distance (m)
                     </text>
@@ -4239,7 +4354,7 @@
                      min_val="8.0"
                      name="fs_fsrenderunderwaterraysdistance"
                      tool_tip="Metres the underwater light rays reach from the camera."
-                     top="4034"
+                     top="4176"
                      width="100" />
                     <text
                      follows="left|top"
@@ -4248,7 +4363,7 @@
                      layout="topleft"
                      left="15"
                      name="sky_night_heading"
-                     top="4076"
+                     top="4218"
                      width="340">
                         Sky and night
                     </text>
@@ -4260,7 +4375,7 @@
                      left="370"
                      name="reset_sky_night_heading"
                      tool_tip="Set every option in &quot;Sky and night&quot; back to its default value."
-                     top="4075"
+                     top="4217"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -4273,7 +4388,7 @@
                      left="35"
                      name="moon_flare_label"
                      tool_tip="EXPERIMENTAL. Strength of the moon's lens flare relative to the sun's, also scaled by the sky's moon brightness. Mostly a soft glow; needs lens flare on. 0 turns the moon's flare off."
-                     top="4104"
+                     top="4246"
                      width="285">
                         Moon lens flare
                     </text>
@@ -4289,7 +4404,7 @@
                      min_val="0"
                      name="moon_flare"
                      tool_tip="EXPERIMENTAL. Strength of the moon's lens flare relative to the sun's, also scaled by the sky's moon brightness. Mostly a soft glow; needs lens flare on. 0 turns the moon's flare off."
-                     top="4102"
+                     top="4244"
                      width="100" />
                     <text
                      follows="left|top"
@@ -4298,7 +4413,7 @@
                      left="35"
                      name="moon_corona_label"
                      tool_tip="EXPERIMENTAL. Soft glow around the moon, with a faint coloured ring through haze and thin cloud. 0 is off."
-                     top="4132"
+                     top="4274"
                      width="285">
                         Moon glow and corona
                     </text>
@@ -4314,7 +4429,7 @@
                      min_val="0"
                      name="moon_corona"
                      tool_tip="EXPERIMENTAL. Soft glow around the moon, with a faint coloured ring through haze and thin cloud. 0 is off."
-                     top="4130"
+                     top="4272"
                      width="100" />
                     <text
                      follows="left|top"
@@ -4323,7 +4438,7 @@
                      left="35"
                      name="moon_glade_label"
                      tool_tip="EXPERIMENTAL. The moon's silver path on the water at night. Needs sun glints on. 0 is off."
-                     top="4160"
+                     top="4302"
                      width="285">
                         Moonlight on water
                     </text>
@@ -4340,7 +4455,7 @@
                      min_val="0"
                      name="moon_glade"
                      tool_tip="EXPERIMENTAL. The moon's silver path on the water at night. Needs sun glints on. 0 is off."
-                     top="4158"
+                     top="4300"
                      width="100" />
                     <text
                      follows="left|top"
@@ -4349,7 +4464,7 @@
                      left="35"
                      name="night_vision_label"
                      tool_tip="EXPERIMENTAL. At night, dark parts of the image lose their colour and shift toward blue, as the eye does in the dark. Lit parts keep their colour. 0 is off."
-                     top="4188"
+                     top="4330"
                      width="285">
                         Night vision
                     </text>
@@ -4365,7 +4480,7 @@
                      min_val="0"
                      name="night_vision"
                      tool_tip="EXPERIMENTAL. At night, or under a sky preset that gives little light, dark parts of the image lose their colour, shift toward blue and soften slightly, as the eye does in the dark; reds darken more than blues. Lit parts keep their colour. 0 is off."
-                     top="4186"
+                     top="4328"
                      width="100" />
                     <text
                      follows="left|top"
@@ -4374,7 +4489,7 @@
                      left="35"
                      name="silver_lining_label"
                      tool_tip="EXPERIMENTAL. Thin cloud edges near the sun or moon light up from behind. 0 is off."
-                     top="4216"
+                     top="4358"
                      width="285">
                         Cloud silver lining
                     </text>
@@ -4390,7 +4505,7 @@
                      min_val="0"
                      name="silver_lining"
                      tool_tip="EXPERIMENTAL. Thin cloud edges near the sun or moon light up from behind. 0 is off."
-                     top="4214"
+                     top="4356"
                      width="100" />
                     <check_box
                      control_name="FSRenderSunDiscDetail"
@@ -4401,7 +4516,7 @@
                      left="15"
                      name="sun_disc_detail"
                      tool_tip="EXPERIMENTAL. The sun's disc is darker toward its edge, and the sun and moon flatten slightly right at the horizon."
-                     top="4244"
+                     top="4386"
                      width="475" />
                     <check_box
                      control_name="FSRenderStarExtinction"
@@ -4412,7 +4527,7 @@
                      left="15"
                      name="star_extinction"
                      tool_tip="EXPERIMENTAL. Stars dim toward the horizon, where their light crosses more air, and fade a little in bright moonlight."
-                     top="4270"
+                     top="4412"
                      width="475" />
                     <text
                      follows="left|top"
@@ -4421,7 +4536,7 @@
                      left="35"
                      name="twilight_bands_label"
                      tool_tip="EXPERIMENTAL. Around sunset, the Earth's shadow rises opposite the sun as a blue-grey band, with the pink Belt of Venus above it. 0 is off."
-                     top="4298"
+                     top="4440"
                      width="285">
                         Twilight bands
                     </text>
@@ -4437,7 +4552,7 @@
                      min_val="0"
                      name="twilight_bands"
                      tool_tip="EXPERIMENTAL. Around sunset, the Earth's shadow rises opposite the sun as a blue-grey band, with the pink Belt of Venus above it. 0 is off."
-                     top="4296"
+                     top="4438"
                      width="100" />
                     <text
                      follows="left|top"
@@ -4446,7 +4561,7 @@
                      layout="topleft"
                      left="15"
                      name="light_water_heading"
-                     top="4338"
+                     top="4480"
                      width="340">
                         Light and water
                     </text>
@@ -4458,7 +4573,7 @@
                      left="370"
                      name="reset_light_water_heading"
                      tool_tip="Set every option in &quot;Light and water&quot; back to its default value."
-                     top="4337"
+                     top="4479"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -4471,7 +4586,7 @@
                      left="35"
                      name="snells_window_label"
                      tool_tip="EXPERIMENTAL. Seen from below, the surface is only clear within a cone about 97 degrees wide overhead; outside it, it mirrors the depths. 0 is off."
-                     top="4368"
+                     top="4510"
                      width="285">
                         Snell's window underwater
                     </text>
@@ -4487,7 +4602,7 @@
                      min_val="0"
                      name="snells_window"
                      tool_tip="EXPERIMENTAL. Seen from below, the surface is only clear within a cone about 97 degrees wide overhead; outside it, it mirrors the depths. 0 is off."
-                     top="4366"
+                     top="4508"
                      width="100" />
                     <text
                      follows="left|top"
@@ -4496,7 +4611,7 @@
                      left="35"
                      name="halation_label"
                      tool_tip="EXPERIMENTAL. Warm glow close around bright highlights, as on film, as a share of the bloom. Needs bloom on. 0 is off."
-                     top="4396"
+                     top="4538"
                      width="285">
                         Halation
                     </text>
@@ -4513,7 +4628,7 @@
                      min_val="0"
                      name="halation"
                      tool_tip="EXPERIMENTAL. Warm glow close around bright highlights, as on film, as a share of the bloom. Needs bloom on. 0 is off."
-                     top="4394"
+                     top="4536"
                      width="100" />
                     <text
                      follows="left|top"
@@ -4522,7 +4637,7 @@
                      left="35"
                      name="anamorphic_streaks_label"
                      tool_tip="EXPERIMENTAL. Bright lights leave long horizontal blue streaks, as through an anamorphic cinema lens. Needs bloom on. 0 is off."
-                     top="4424"
+                     top="4566"
                      width="285">
                         Anamorphic streaks
                     </text>
@@ -4539,7 +4654,7 @@
                      min_val="0"
                      name="anamorphic_streaks"
                      tool_tip="EXPERIMENTAL. Bright lights leave long horizontal blue streaks, as through an anamorphic cinema lens. Needs bloom on. 0 is off."
-                     top="4422"
+                     top="4564"
                      width="100" />
                     <check_box
                      control_name="FSRenderFoliage"
@@ -4550,7 +4665,7 @@
                      left="15"
                      name="fs_fsrenderfoliage"
                      tool_tip="EXPERIMENTAL. Leaves and grass (alpha masked surfaces) glow with the sunlight coming through them when the sun is behind them. Changing it reloads the shaders."
-                     top="4450"
+                     top="4592"
                      width="475" />
                     <text
                      follows="left|top"
@@ -4559,7 +4674,7 @@
                      left="35"
                      name="foliage_strength_label"
                      tool_tip="EXPERIMENTAL. Strength of the sunlight seen through backlit leaves and grass."
-                     top="4480"
+                     top="4622"
                      width="285">
                         Backlit foliage strength
                     </text>
@@ -4576,7 +4691,7 @@
                      min_val="0"
                      name="foliage_strength"
                      tool_tip="EXPERIMENTAL. Strength of the sunlight seen through backlit leaves and grass."
-                     top="4478"
+                     top="4620"
                      width="100" />
                     <check_box
                      control_name="FSRenderSeaHorizon"
@@ -4587,7 +4702,7 @@
                      left="15"
                      name="fs_fsrenderseahorizon"
                      tool_tip="With the camera above water and away from mainland, the sea reaches the horizon, mirroring the sky, instead of ending at the draw distance with sky showing below the horizon."
-                     top="4506"
+                     top="4648"
                      width="475" />
                     <text
                      follows="left|top"
@@ -4596,7 +4711,7 @@
                      layout="topleft"
                      left="15"
                      name="fs_heading_particles"
-                     top="4546"
+                     top="4688"
                      width="340">
                         Particles
                     </text>
@@ -4608,7 +4723,7 @@
                      left="370"
                      name="reset_fs_heading_particles"
                      tool_tip="Set every option in &quot;Particles&quot; back to its default value."
-                     top="4545"
+                     top="4687"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -4623,7 +4738,7 @@
                      left="15"
                      name="fs_fsrendersoftparticles"
                      tool_tip="EXPERIMENTAL. Smoke, fire, fog, rain and other particles fade out where they meet walls, the ground and the water instead of cutting a hard line into them. HUD particles are not changed. Rebuilds shaders."
-                     top="4572"
+                     top="4714"
                      width="475" />
                     <text
                      follows="left|top"
@@ -4632,7 +4747,7 @@
                      left="35"
                      name="fs_fsrendersoftparticlesdistance_label"
                      tool_tip="EXPERIMENTAL. How far in front of a surface, in meters, a particle starts to fade. Larger is softer; too large makes small particles near the ground look washed out."
-                     top="4600"
+                     top="4742"
                      width="285">
                         Fade distance (m)
                     </text>
@@ -4649,7 +4764,7 @@
                      min_val="0.05"
                      name="fs_fsrendersoftparticlesdistance"
                      tool_tip="EXPERIMENTAL. How far in front of a surface, in meters, a particle starts to fade. Larger is softer; too large makes small particles near the ground look washed out."
-                     top="4598"
+                     top="4740"
                      width="100" />
                     <text
                      follows="left|top"
@@ -4658,7 +4773,7 @@
                      layout="topleft"
                      left="15"
                      name="fs_heading_upsampling"
-                     top="4640"
+                     top="4782"
                      width="340">
                         Upsampling
                     </text>
@@ -4670,7 +4785,7 @@
                      left="370"
                      name="reset_fs_heading_upsampling"
                      tool_tip="Set every option in &quot;Upsampling&quot; back to its default value."
-                     top="4639"
+                     top="4781"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -4685,7 +4800,7 @@
                      left="15"
                      name="fs_fsrenderbicubicupsample"
                      tool_tip="EXPERIMENTAL. Smoother filtering of the effects drawn at reduced resolution: sun rays, underwater rays, projector light cones and point lights in fog lose the faint blocky grid at their edges, bloom is filtered up smoothly, and the temporal passes (projector light, indirect light, sun shadow filter) keep their history sharp instead of blurring it a little every frame. Costs a few extra texture reads per pixel in those passes. Rebuilds shaders."
-                     top="4666"
+                     top="4808"
                      width="475" />
                     <text
                      follows="left|top"
@@ -4694,7 +4809,7 @@
                      layout="topleft"
                      left="15"
                      name="fs_heading_lens_flare_hq"
-                     top="4706"
+                     top="4848"
                      width="340">
                         High quality lens flare
                     </text>
@@ -4706,7 +4821,7 @@
                      left="370"
                      name="reset_fs_heading_lens_flare_hq"
                      tool_tip="Set every option in &quot;High quality lens flare&quot; back to its default value."
-                     top="4705"
+                     top="4847"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -4721,7 +4836,7 @@
                      left="15"
                      name="fs_fsrenderlensflarehq"
                      tool_tip="EXPERIMENTAL. A lens flare whose strength follows how bright the sun is after exposure and how much of its disc is uncovered, so it dims smoothly behind branches and fences. Ghosts take the shape of the aperture with coloured coatings, a ring of colour surrounds the sun and the diffraction spikes of the aperture form a starburst. With bloom on, the brightest small lights on screen get small flares of their own. Needs Lens flare (in Lens effects) above 0."
-                     top="4732"
+                     top="4874"
                      width="475" />
                     <text
                      follows="left|top"
@@ -4730,7 +4845,7 @@
                      left="35"
                      name="fs_fsrenderlensflarelights_label"
                      tool_tip="EXPERIMENTAL. Strength of the small flares of the brightest lights on screen: up to 8 lamps, club lights, projector bulbs or bright glints. Needs bloom on. 0 is off."
-                     top="4760"
+                     top="4902"
                      width="285">
                         Flares from bright lights
                     </text>
@@ -4747,7 +4862,7 @@
                      min_val="0"
                      name="fs_fsrenderlensflarelights"
                      tool_tip="EXPERIMENTAL. Strength of the small flares of the brightest lights on screen: up to 8 lamps, club lights, projector bulbs or bright glints. Needs bloom on. 0 is off."
-                     top="4758"
+                     top="4900"
                      width="100" />
                     <text
                      follows="left|top"
@@ -4756,7 +4871,7 @@
                      left="35"
                      name="fs_fsrenderlensflarestarburst_label"
                      tool_tip="EXPERIMENTAL. Strength of the starburst, the diffraction spikes and fine streaks around the sun and bright lights. 0 is off."
-                     top="4788"
+                     top="4930"
                      width="285">
                         Starburst
                     </text>
@@ -4773,7 +4888,7 @@
                      min_val="0"
                      name="fs_fsrenderlensflarestarburst"
                      tool_tip="EXPERIMENTAL. Strength of the starburst, the diffraction spikes and fine streaks around the sun and bright lights. 0 is off."
-                     top="4786"
+                     top="4928"
                      width="100" />
                     <text
                      follows="left|top"
@@ -4782,7 +4897,7 @@
                      left="35"
                      name="fs_fsrenderlensflareblades_label"
                      tool_tip="EXPERIMENTAL. Number of aperture blades: the shape of the ghosts and the number of starburst spikes (an even number makes as many spikes, an odd number twice as many). Below 3 is a round aperture, with round ghosts and no spikes."
-                     top="4816"
+                     top="4958"
                      width="285">
                         Aperture blades
                     </text>
@@ -4799,7 +4914,7 @@
                      min_val="0"
                      name="fs_fsrenderlensflareblades"
                      tool_tip="EXPERIMENTAL. Number of aperture blades: the shape of the ghosts and the number of starburst spikes (an even number makes as many spikes, an odd number twice as many). Below 3 is a round aperture, with round ghosts and no spikes."
-                     top="4814"
+                     top="4956"
                      width="100" />
                     <text
                      follows="left|top"
@@ -4808,7 +4923,7 @@
                      layout="topleft"
                      left="15"
                      name="fs_heading_sun_reflections"
-                     top="4874"
+                     top="5016"
                      width="340">
                         Sun reflections
                     </text>
@@ -4820,7 +4935,7 @@
                      left="370"
                      name="reset_fs_heading_sun_reflections"
                      tool_tip="Set every option in &quot;Sun reflections&quot; back to its default value."
-                     top="4873"
+                     top="5015"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -4835,7 +4950,7 @@
                      left="15"
                      name="fs_fsrendersundiscspecular"
                      tool_tip="EXPERIMENTAL. The reflection of the sun on smooth surfaces and water is the disc of the sun, with a crisp edge and the right brightness, instead of a widened point. On water the highlight also widens with distance so it does not sparkle into noise, and keeps its colour where it is limited."
-                     top="4900"
+                     top="5042"
                      width="475" />
                 </panel>
             </scroll_container>

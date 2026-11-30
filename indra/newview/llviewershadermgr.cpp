@@ -1765,6 +1765,7 @@ bool LLViewerShaderMgr::loadShadersWater()
     static LLCachedControl<bool> water_ripple_foam_setting(gSavedSettings, "FSRenderWaterRippleFoam", false);
     const bool water_ripple_foam = water_ripples && water_ripple_foam_setting;
     // </FS:Trish>
+    static LLCachedControl<bool> shore_swells(gSavedSettings, "FSRenderShoreSwells", false); // <FS:Trish/> Shore swells
 
     if (mShaderLevel[SHADER_WATER] == 0)
     {
@@ -1819,6 +1820,18 @@ bool LLViewerShaderMgr::loadShadersWater()
                     gWaterProgram.mShaderFiles.push_back(make_pair("environment/fsWaterFoamF.glsl", GL_FRAGMENT_SHADER));
                 }
                 gWaterProgram.addPermutation("FS_WATER_RIPPLE_FOAM", "1");
+            }
+        }
+        // </FS:Trish>
+
+        // <FS:Trish> Shore swells, whose breaking foam takes the shoreline foam's look
+        if (shore_swells)
+        {
+            gWaterProgram.mShaderFiles.push_back(make_pair("environment/fsShoreSwellsF.glsl", GL_FRAGMENT_SHADER));
+            gWaterProgram.addPermutation("FS_SHORE_SWELLS", "1");
+            if (!water_foam && !water_ripple_foam)
+            {
+                gWaterProgram.mShaderFiles.push_back(make_pair("environment/fsWaterFoamF.glsl", GL_FRAGMENT_SHADER));
             }
         }
         // </FS:Trish>

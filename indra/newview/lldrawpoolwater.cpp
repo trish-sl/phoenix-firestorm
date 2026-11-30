@@ -49,6 +49,7 @@
 #include "llsettingssky.h"
 #include "llsettingswater.h"
 #include "fswaterripples.h" // <FS:Trish/> FSRenderWaterRipples
+#include "fsshoreswells.h" // <FS:Trish/> FSRenderShoreSwells
 
 bool LLDrawPoolWater::sSkipScreenCopy = false;
 bool LLDrawPoolWater::sNeedsReflectionUpdate = true;
@@ -399,6 +400,7 @@ void LLDrawPoolWater::renderPostDeferred(S32 pass)
     if (fs_water_will_draw())
     {
         FSWaterRipples::update(gPipeline.mScreenTriangleVB.get());
+        FSShoreSwells::update(); // <FS:Trish/> shore swells' field, likewise only while water is in view
     }
     // </FS:Trish>
     gPipeline.bindDeferredShader(*shader, nullptr, &water_dis);
@@ -505,6 +507,10 @@ void LLDrawPoolWater::renderPostDeferred(S32 pass)
     // <FS:Trish> Interactive ripples, on the unit after the foam's
     const S32 fs_ripple_unit = FSWaterRipples::bind(*shader, fs_foam_unit >= 0 ? fs_foam_unit + 1 : shader->mActiveTextureChannels);
     // </FS:Trish>
+    // <FS:Trish> Shore swells' field, on the unit after those
+    const S32 fs_swell_unit = FSShoreSwells::bind(*shader, fs_ripple_unit >= 0 ? fs_ripple_unit + 1
+                                                         : (fs_foam_unit >= 0 ? fs_foam_unit + 1 : shader->mActiveTextureChannels));
+    // </FS:Trish>
     sFSFoamDepthValid = false; // <FS:Trish/> one view per capture
     fs_bind_water_glints(shader); // <FS:Trish/>
     // <FS:Trish> Snell's window, seen from below the surface
@@ -534,6 +540,12 @@ void LLDrawPoolWater::renderPostDeferred(S32 pass)
     if (fs_ripple_unit >= 0)
     {
         gGL.getTexUnit(fs_ripple_unit)->unbind(LLTexUnit::TT_TEXTURE);
+    }
+    // </FS:Trish>
+    // <FS:Trish> Shore swells' field, likewise
+    if (fs_swell_unit >= 0)
+    {
+        gGL.getTexUnit(fs_swell_unit)->unbind(LLTexUnit::TT_TEXTURE);
     }
     // </FS:Trish>
     gPipeline.unbindDeferredShader(*shader);

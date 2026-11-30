@@ -129,8 +129,9 @@ float ndcZFromScreenDepth(float d); // <FS:Trish/> FSRenderReverseZ
 float fsWaterFoam(vec2 screen_tc, vec3 pos, vec3 up, vec2 view_offset);
 #endif
 
-// <FS:Trish> Detailed foam (fsWaterFoamF.glsl, linked for the shoreline or the churned-water foam)
-#if defined(FS_WATER_FOAM) || defined(FS_WATER_RIPPLE_FOAM)
+// <FS:Trish> Detailed foam (fsWaterFoamF.glsl, linked for the shoreline, the churned-water or the
+// breaking swells' foam)
+#if defined(FS_WATER_FOAM) || defined(FS_WATER_RIPPLE_FOAM) || defined(FS_SHORE_SWELLS)
 #define FS_FOAM_DETAIL
 vec4 fsWaterFoamDetail(vec2 view_offset, float cover, vec2 flow, float footprint);
 #endif
@@ -139,6 +140,12 @@ vec4 fsWaterFoamDetail(vec2 view_offset, float cover, vec2 flow, float footprint
 // <FS:Trish> Interactive ripples (fsWaterRipplesF.glsl)
 #ifdef FS_WATER_RIPPLES
 vec2 fsWaterRipples(vec2 view_offset, out float foam);
+#endif
+// </FS:Trish>
+
+// <FS:Trish> Automatic shore swells (fsShoreSwellsF.glsl)
+#ifdef FS_SHORE_SWELLS
+vec2 fsShoreSwells(vec2 view_offset, float footprint, out float foam);
 #endif
 // </FS:Trish>
 
@@ -236,6 +243,16 @@ void main()
     float fs_ripple_foam = 0.0;
     vec2 fs_ripple_slope = fsWaterRipples(view.xy, fs_ripple_foam);
     wavef.xy -= fs_ripple_slope * wavef.z;
+#endif
+    // </FS:Trish>
+
+    // <FS:Trish> Shore swells tilt it the same way. The footprint is a derivative, so it is taken
+    // here, before any early return.
+#ifdef FS_SHORE_SWELLS
+    vec2 fs_swell_fw = fwidth(view.xy);
+    float fs_swell_foam = 0.0;
+    vec2 fs_swell_slope = fsShoreSwells(view.xy, max(fs_swell_fw.x, fs_swell_fw.y), fs_swell_foam);
+    wavef.xy -= fs_swell_slope * wavef.z;
 #endif
     // </FS:Trish>
 
@@ -467,7 +484,7 @@ void main()
     // <FS:Trish> Churned-water foam and the water line touch from the ripples share the
     // shoreline foam's look
 //#ifdef FS_WATER_FOAM
-#if defined(FS_WATER_FOAM) || defined(FS_WATER_RIPPLES)
+#if defined(FS_WATER_FOAM) || defined(FS_WATER_RIPPLES) || defined(FS_SHORE_SWELLS)
     // Shoreline foam on top of everything else (fsWaterFoamF.glsl): rough and white, so it
     // takes diffuse sun and sky light and hides the refraction and reflection beneath it
     //float foam = fsWaterFoam(distort, pos.xyz, up, view.xy) * water_mask;
@@ -477,6 +494,9 @@ void main()
 #endif
 #ifdef FS_WATER_RIPPLES
     foam = max(foam, fs_ripple_foam);
+#endif
+#ifdef FS_SHORE_SWELLS
+    foam = max(foam, fs_swell_foam);
 #endif
     foam *= water_mask;
     // </FS:Trish>

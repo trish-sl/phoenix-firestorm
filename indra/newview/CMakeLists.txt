@@ -263,6 +263,7 @@ set(viewer_SOURCE_FILES
     fsshadowdepthfit.cpp
     fsshadowscreenfilter.cpp
     fsshadowsinglepass.cpp
+    fsshoreswells.cpp
     fsskinonce.cpp
     fsskinpalettebuffer.cpp
     fssoftparticles.cpp
@@ -1231,6 +1232,7 @@ set(viewer_HEADER_FILES
     fsshadowdepthfit.h
     fsshadowscreenfilter.h
     fsshadowsinglepass.h
+    fsshoreswells.h
     fsskinonce.h
     fsskinpalettebuffer.h
     fssoftparticles.h

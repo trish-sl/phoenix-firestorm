@@ -27845,6 +27845,61 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>0.15</real>
     </map>
+    <key>FSRenderShoreSwells</key>
+    <map>
+      <key>Comment</key>
+      <string>Swells that roll in toward the coast in bands, steepen in the shallows and break into foam, with gaps so no two waves break alike. Worked out from the terrain and water height, so it needs no setup in the region. Shore made of objects instead of terrain gets none. Rebuilds the water shaders when changed.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSRenderShoreSwellsStrength</key>
+    <map>
+      <key>Comment</key>
+      <string>How big the shore swells are, and how much foam they make when they break (0 to 1).</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>0.5</real>
+    </map>
+    <key>FSRenderShoreSwellsWavelength</key>
+    <map>
+      <key>Comment</key>
+      <string>Distance in metres from one shore swell to the next (4 to 60).</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>14.0</real>
+    </map>
+    <key>FSRenderShoreSwellsSpeed</key>
+    <map>
+      <key>Comment</key>
+      <string>How fast the shore swells roll in, in metres per second (0 to 10).</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>3.0</real>
+    </map>
+    <key>FSRenderShoreSwellsReach</key>
+    <map>
+      <key>Comment</key>
+      <string>How far out from the shore, in metres, the swells can be seen (10 to 200).</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>60.0</real>
+    </map>
     <key>FSRenderWaterCausticsStrength</key>
     <map>
       <key>Comment</key>

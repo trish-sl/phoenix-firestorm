@@ -228,6 +228,11 @@ namespace
         { "FSRenderWetShoreStrength", CL, VM },
         { "FSRenderWetShoreHeight", CL, VM },
         { "FSRenderWetShoreSwell", CL, VM },
+        { "FSRenderShoreSwells", CL, VL },
+        { "FSRenderShoreSwellsStrength", CL, VM },
+        { "FSRenderShoreSwellsWavelength", CL, VM },
+        { "FSRenderShoreSwellsSpeed", CL, VM },
+        { "FSRenderShoreSwellsReach", CL, VM },
         { "FSRenderWaterFogVariation", CL, VM },
         { "FSRenderWaterFogPatchSize", CL, VM },
 
