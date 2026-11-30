@@ -541,10 +541,13 @@ static void add_soft_particles(LLGLSLShader* shader)
 }
 // </FS:Trish>
 
-// <FS:Trish> FSRenderAlphaVBOIT (fsvboit.cpp): every program that gets FS_WBOIT gets FS_VBOIT and the splat and
-// transmittance helpers too, while loadShadersDeferred finds the setting on and the driver able. The file goes on
-// once: a static program can pass its files to its rigged variant and take FS_WBOIT again after.
+// <FS:Trish> FSRenderAlphaVBOIT (fsvboit.cpp): every program that gets FS_WBOIT gets FS_VBOIT and the transmittance
+// lookup (fsVBOITF.glsl) too, while loadShadersDeferred finds the setting on and the driver able. The file goes on
+// once: a static program can pass its files to its rigged variant and take FS_WBOIT again after. The splat itself
+// is only in the splat copies of these programs (FSVBOIT::noteSplatSource before each createShader).
 static bool sFSUseVBOIT = false;
+// The splat copies of those programs (FSVBOIT::splatProgram) were built: only they hold the splat's image atomics
+static bool sFSVBOITSplatReady = false;
 static void add_fs_vboit(LLGLSLShader& shader)
 {
     if (!sFSUseVBOIT)
@@ -590,6 +593,7 @@ static bool make_rigged_variant_fs_hair(LLGLSLShader& shader, LLGLSLShader& rigg
         add_fs_vboit(shader); // <FS:Trish/> FSRenderAlphaVBOIT
     }
     bool success = make_rigged_variant(shader, riggedShader);
+    FSVBOIT::noteSplatSource(riggedShader); // <FS:Trish/> FSRenderAlphaVBOIT: its splat copy, with the hybrid OIT
     if (hair && !hybrid)
     {
         shader.removePermutation("FS_HAIR");
@@ -2060,6 +2064,9 @@ bool LLViewerShaderMgr::loadShadersDeferred()
     // for from OpenGL 4.2)
     sFSUseVBOIT = use_wboit && FSVBOIT::wanted();
     gFSAlphaVBOITShaders = false;
+    // its splat programs, noted below as their programs are built (FSVBOIT::noteSplatSource)
+    sFSVBOITSplatReady = false;
+    FSVBOIT::clearSplatPrograms();
     // </FS:Trish>
 
     // <FS:Trish> Coloured shadows, sun shadows only
@@ -2197,6 +2204,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         gFSAlphaWBOITShaders = false;
         gFSAlphaHybridOITShaders = false;
         gFSAlphaVBOITShaders = false;
+        FSVBOIT::clearSplatPrograms();
         // </FS:Trish>
         unload_fs_colored_shadow_casters(); // <FS:Trish/>
         fsUnloadShadowSinglePassShaders(); // <FS:Trish/>
@@ -2441,6 +2449,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
                 // </FS:Trish>
             }
 
+            FSVBOIT::noteSplatSource(gDeferredMaterialProgram[i]); // <FS:Trish/> FSRenderAlphaVBOIT: its splat copy, if it has FS_VBOIT
             success = gDeferredMaterialProgram[i].createShader();
             llassert(success);
         }
@@ -2593,6 +2602,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
             add_fs_vboit(*shader); // <FS:Trish/> FSRenderAlphaVBOIT
         }
         // </FS:Trish>
+        FSVBOIT::noteSplatSource(*shader); // <FS:Trish/> FSRenderAlphaVBOIT: its splat copy
         if (success)
         {
             success = shader->createShader();
@@ -3209,6 +3219,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
             }
             else
             {
+            FSVBOIT::noteSplatSource(*shader); // FSRenderAlphaVBOIT: its splat copy, if it has FS_VBOIT
             success = shader->createShader();
             llassert(success);
             }
@@ -3423,6 +3434,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         }
         // </FS:Trish>
         add_soft_particles(&gDeferredFullbrightAlphaMaskAlphaProgram); // <FS:Trish/>
+        FSVBOIT::noteSplatSource(gDeferredFullbrightAlphaMaskAlphaProgram); // <FS:Trish/> FSRenderAlphaVBOIT: its splat copy
         success = success && gDeferredFullbrightAlphaMaskAlphaProgram.createShader();
         llassert(success);
     }
@@ -3867,6 +3879,13 @@ bool LLViewerShaderMgr::loadShadersDeferred()
     // <FS:Trish> FSPerfGPUDrivenDraws: multi-draw opaque shadow casters, after the single pass programs it pairs with.
     // Optional, a failure leaves the casters on the stock path.
     // fsGDDLoadShaders unloads first, so unload here only when it won't run
+    // FSRenderAlphaVBOIT: the splat programs first, as FSPerfGPUDrivenAlpha makes copies of them too. Optional: a
+    // failure leaves the accumulation plain WBOIT (gFSAlphaVBOITShaders, set with the composite below).
+    sFSVBOITSplatReady = success && sFSUseVBOIT && FSVBOIT::buildSplatPrograms();
+    if (!sFSVBOITSplatReady)
+    {
+        FSVBOIT::clearSplatPrograms();
+    }
     if (success)
     {
         fsGDDLoadShaders(mShaderLevel[SHADER_DEFERRED], use_sun_shadow);
@@ -4332,7 +4351,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         if (gFSWBOITCompositeProgram.createShader())
         {
             gFSAlphaWBOITShaders = true;
-            gFSAlphaVBOITShaders = sFSUseVBOIT; // <FS:Trish/> FSRenderAlphaVBOIT
+            gFSAlphaVBOITShaders = sFSUseVBOIT && sFSVBOITSplatReady; // <FS:Trish/> FSRenderAlphaVBOIT, with its splat programs
         }
         else
         {

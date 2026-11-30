@@ -340,6 +340,9 @@ void LLDrawPoolAlpha::renderPostDeferred(S32 pass)
         static std::vector<LLGLSLShader*> fs_gdd_programs;
         fs_gdd_programs.clear();
         fsGDDAlphaPrograms(fs_gdd_programs);
+        // FSRenderAlphaVBOIT: the splat programs and FSPerfGPUDrivenAlpha's copies of them, the same way
+        fsGDDAlphaSplatPrograms(fs_gdd_programs);
+        FSVBOIT::splatPrograms(fs_gdd_programs);
         for (LLGLSLShader* shader : fs_gdd_programs)
         {
             fs_mark_for_prepare(shader);
@@ -550,9 +553,10 @@ void LLDrawPoolAlpha::forwardRender(bool rigged, EWBOITPhase wboit_phase)
 // <FS:Trish> Weighted blended order-independent transparency: the non-rigged alpha shaders are
 // built with FS_WBOIT while FSRenderAlphaWBOIT is on. fs_wboit picks their output: 0 the stock
 // colour, 1 the weighted accumulation terms. Rigged variants are never switched.
-// <FS:Trish> FSRenderAlphaVBOIT: 2 the extinction splat, 3 the accumulation weighed by the transmittance
-// (FSVBOIT::EOutput), with the pass's uniforms; FSPerfGPUDrivenAlpha's copies of the programs too, as they may
-// draw those passes
+// <FS:Trish> FSRenderAlphaVBOIT: 3 the accumulation weighed by the transmittance (FSVBOIT::EOutput), with the
+// pass's uniforms; FSPerfGPUDrivenAlpha's copies of the programs too, as they may draw those passes. 2, the
+// extinction splat, sets up the splat programs (FSVBOIT::splatProgram) and their copies instead: only they hold
+// the splat's image atomics, and renderAlpha draws the splat with them.
 //void LLDrawPoolAlpha::setWBOITOutput(bool enable)
 void LLDrawPoolAlpha::setWBOITOutput(S32 output)
 // </FS:Trish>
@@ -568,24 +572,39 @@ void LLDrawPoolAlpha::setWBOITOutput(S32 output)
             shaders.push_back(&gDeferredMaterialProgram[i]);
         }
     }
-    // <FS:Trish> FSRenderAlphaVBOIT: FSPerfGPUDrivenAlpha's copies (non-rigged; the hybrid's passes stay stock)
+    // <FS:Trish> FSRenderAlphaVBOIT: the splat draws with the splat programs (FSVBOIT::splatProgram), which take
+    // its uniforms instead; the programs above keep the output they have (stock, set after the last accumulation)
+    const bool splat = output == FSVBOIT::OUTPUT_SPLAT;
+    auto fs_target = [splat](LLGLSLShader* shader) { return splat ? FSVBOIT::splatProgram(shader) : shader; };
+    // </FS:Trish>
+
+    // <FS:Trish> FSRenderAlphaVBOIT: FSPerfGPUDrivenAlpha's copies (non-rigged; the hybrid's passes stay stock), of the
+    // splat programs for the splat
+    std::vector<LLGLSLShader*> gdd;
+    if (splat)
     {
-        std::vector<LLGLSLShader*> gdd;
+        fsGDDAlphaSplatPrograms(gdd);
+    }
+    else
+    {
         fsGDDAlphaPrograms(gdd);
-        for (LLGLSLShader* shader : gdd)
-        {
-            if (shader && !shader->mFeatures.mFSGDDSkinning)
-            {
-                shaders.push_back(shader);
-            }
-        }
     }
     // </FS:Trish>
 
-    for (LLGLSLShader* shader : shaders)
+    for (LLGLSLShader* stock : shaders)
     {
+        // <FS:Trish> FSRenderAlphaVBOIT: or its splat program
+        LLGLSLShader* shader = fs_target(stock);
+        // </FS:Trish>
         if (shader && shader->isComplete())
         {
+            // <FS:Trish> FSRenderAlphaVBOIT: a splat program isn't in the shader list LLEnvironment marks dirty every
+            // frame; the bind takes the environment uniforms (the mirror clip among them) as its program's would
+            if (splat)
+            {
+                shader->mUniformsDirty = true;
+            }
+            // </FS:Trish>
             shader->bind();
             // <FS:Trish> FSRenderAlphaVBOIT
             //shader->uniform1i(fs_wboit, enable ? 1 : 0);
@@ -597,9 +616,13 @@ void LLDrawPoolAlpha::setWBOITOutput(S32 output)
             // </FS:Trish>
         }
         // the hybrid OIT accumulates the rigged fringe too
-        LLGLSLShader* rigged = shader && mFSHybridOIT ? shader->mRiggedVariant : nullptr;
+        // <FS:Trish> FSRenderAlphaVBOIT: or its splat program
+        //LLGLSLShader* rigged = shader && mFSHybridOIT ? shader->mRiggedVariant : nullptr;
+        LLGLSLShader* rigged = stock && mFSHybridOIT && stock->mRiggedVariant != stock ? fs_target(stock->mRiggedVariant) : nullptr;
+        // </FS:Trish>
         if (rigged && rigged != shader && rigged->isComplete())
         {
+            rigged->mUniformsDirty = rigged->mUniformsDirty || splat; // <FS:Trish/> FSRenderAlphaVBOIT, as above
             rigged->bind();
             // <FS:Trish> FSRenderAlphaVBOIT
             //rigged->uniform1i(fs_wboit, enable ? 1 : 0);
@@ -611,6 +634,21 @@ void LLDrawPoolAlpha::setWBOITOutput(S32 output)
             // </FS:Trish>
         }
     }
+
+    // <FS:Trish> FSRenderAlphaVBOIT: the multi-draw copies, non-rigged
+    for (LLGLSLShader* shader : gdd)
+    {
+        if (shader && !shader->mFeatures.mFSGDDSkinning && shader->isComplete())
+        {
+            shader->bind();
+            shader->uniform1i(fs_wboit, output);
+            if (vboit)
+            {
+                FSVBOIT::applyUniforms(*shader);
+            }
+        }
+    }
+    // </FS:Trish>
 
     LLGLSLShader::unbind();
 }
@@ -715,7 +753,10 @@ void LLDrawPoolAlpha::setHairUniforms(F32 threshold, bool reset)
     {
         // the static shaders have FS_HAIR in the hybrid OIT
         LLGLSLShader* rigged = shader ? shader->mRiggedVariant : nullptr;
-        for (LLGLSLShader* variant : { rigged != shader ? rigged : nullptr, shader })
+        // FSRenderAlphaVBOIT: and their splat programs, which the hybrid OIT's fringe splat draws with
+        //for (LLGLSLShader* variant : { rigged != shader ? rigged : nullptr, shader })
+        rigged = rigged != shader ? rigged : nullptr;
+        for (LLGLSLShader* variant : { rigged, shader, FSVBOIT::splatProgram(rigged), FSVBOIT::splatProgram(shader) })
         {
             if (variant && variant->isComplete() && variant->getUniformLocation(fs_hair_pass) >= 0)
             {
@@ -1240,13 +1281,13 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
         !mFSHybridOIT && !LLPipeline::sImpostorRender && !LLPipeline::sRenderingHUDs && simple_shader == &gDeferredAlphaProgram &&
         gFSDeferredSkinnedAlphaNoDiscardProgram.isComplete();
     // FSRenderAlphaVBOITGPUDriven: the VBOIT splat and accumulation of non-rigged draws too, the multi-draws blending as
-    // the accumulation does (the splat's colour is masked off)
+    // the accumulation does (the splat's colour is masked off). The splat draws with the copies of the splat programs.
     const bool fs_gdd_vboit = !rigged && FSVBOIT::gpuDriven() && (wboit_phase == WBOIT_ACCUMULATE || wboit_phase == WBOIT_SPLAT);
     //const bool fs_gdd = !depth_only && wboit_phase == WBOIT_OFF && mHairPass == HAIR_OFF && !gCubeSnapshot &&
     //    fsGDDAlphaBeginPass(rigged, simple_shader, fullbright_shader, mAlphaSFactor, mAlphaDFactor, MINIMUM_ALPHA, fs_no_discard);
     const bool fs_gdd = !depth_only && (wboit_phase == WBOIT_OFF || fs_gdd_vboit) && mHairPass == HAIR_OFF && !gCubeSnapshot &&
         fsGDDAlphaBeginPass(rigged, simple_shader, fullbright_shader, mAlphaSFactor, mAlphaDFactor, MINIMUM_ALPHA, fs_no_discard,
-                            mColorSFactor, mColorDFactor);
+                            mColorSFactor, mColorDFactor, wboit_phase == WBOIT_SPLAT);
     // </FS:Trish>
 
     // <FS:Trish> FSRenderCheapAvatarAlpha (fsavataralpha.cpp): whether this pass may light the alpha of distant
@@ -1538,6 +1579,18 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                         target_shader = target_shader->mRiggedVariant;
                     }
 
+                    // <FS:Trish> FSRenderAlphaVBOIT: the splat draws with the program's splat copy, the only one
+                    // holding the splat's image atomics; a program without one adds nothing to the splat
+                    if (wboit_phase == WBOIT_SPLAT)
+                    {
+                        target_shader = FSVBOIT::splatProgram(target_shader);
+                        if (!target_shader)
+                        {
+                            continue;
+                        }
+                    }
+                    // </FS:Trish>
+
                     // shader must be bound before LLGLTFMaterial::bind
                     if (current_shader != target_shader)
                     {
@@ -1606,6 +1659,17 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                         }
                         // </FS:Trish>
                     }
+
+                    // <FS:Trish> FSRenderAlphaVBOIT: the splat draws with the program's splat copy (as above)
+                    if (wboit_phase == WBOIT_SPLAT)
+                    {
+                        target_shader = FSVBOIT::splatProgram(target_shader);
+                        if (!target_shader)
+                        {
+                            continue;
+                        }
+                    }
+                    // </FS:Trish>
 
                     if (current_shader != target_shader)
                     {// If we need shaders, and we're not ALREADY using the proper shader, then bind it
@@ -1796,8 +1860,9 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
 
             // render emissive faces into alpha channel for bloom effects
             // <FS:Trish> WBOIT: not into the accumulation targets
+            // FSRenderAlphaVBOIT: nor the splat's (the multi-draw runs queue their draws' glow in any pass)
             //if (!depth_only)
-            if (!depth_only && wboit_phase != WBOIT_ACCUMULATE)
+            if (!depth_only && wboit_phase != WBOIT_ACCUMULATE && wboit_phase != WBOIT_SPLAT)
             // </FS:Trish>
             {
                 gPipeline.enableLightsDynamic();

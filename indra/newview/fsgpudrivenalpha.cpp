@@ -84,6 +84,7 @@
 #include "fsgpudrivenmaterials.h"
 #include "fsgpudrivenpbr.h"
 #include "fsskinpalettebuffer.h"
+#include "fsvboit.h"
 
 #include "lldrawpool.h"
 #include "llframetimer.h"
@@ -172,6 +173,11 @@ namespace
     LLGLSLShader sPrograms[SLOT_COUNT];
     GLint sRecordAttrib[SLOT_COUNT] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
     S32 sInputsReady[SLOT_COUNT] = {};      // bind_inputs done: 0 not yet, 1 yes, -1 failed
+    // FSRenderAlphaVBOIT: the same of the stock programs' splat copies (FSVBOIT::splatProgram), for its splat pass;
+    // only they hold the splat's image atomics
+    LLGLSLShader sSplatPrograms[SLOT_COUNT];
+    GLint sSplatRecordAttrib[SLOT_COUNT] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
+    S32 sSplatInputsReady[SLOT_COUNT] = {};
 
     bool slot_rigged(U32 slot)
     {
@@ -239,6 +245,7 @@ namespace
     bool sPassOn = false;
     bool sPassRigged = false;
     bool sPassNoDiscard = false;    // FSRenderAlphaRiggedNoDiscard: the pass may use the no discard program
+    bool sPassSplat = false;        // FSRenderAlphaVBOIT: the splat pass, drawn with the splat programs
     LLRender::eBlendFactor sAlphaS = LLRender::BF_ZERO;
     LLRender::eBlendFactor sAlphaD = LLRender::BF_ONE_MINUS_SOURCE_ALPHA;
     LLRender::eBlendFactor sColorS = LLRender::BF_SOURCE_ALPHA;            // FSRenderAlphaVBOIT: the pass's colour factors
@@ -282,11 +289,12 @@ namespace
 
 namespace
 {
-    bool create_program(U32 slot)
+    // splat: the copy of the stock program's splat copy (FSRenderAlphaVBOIT), which must exist
+    bool create_program(U32 slot, bool splat = false)
     {
-        const LLGLSLShader& stock = *stock_of(slot);
-        LLGLSLShader& shader = sPrograms[slot];
-        shader.mName = slot_name(slot);
+        const LLGLSLShader& stock = splat ? *FSVBOIT::splatProgram(stock_of(slot)) : *stock_of(slot);
+        LLGLSLShader& shader = splat ? sSplatPrograms[slot] : sPrograms[slot];
+        shader.mName = splat ? std::string(slot_name(slot)) + " (VBOIT Splat)" : std::string(slot_name(slot));
         shader.mFeatures = stock.mFeatures;
         // no indexed texture units: the vertex shader reads texture_index itself and diffuseLookup samples a handle
         shader.mFeatures.mIndexedTextureChannels = 0;
@@ -321,9 +329,9 @@ namespace
 
     // the storage block bindings, where the driver put the per command record, and whether the arenas can
     // feed every attribute the program reads
-    bool bind_inputs(U32 slot)
+    bool bind_inputs(U32 slot, bool splat)
     {
-        LLGLSLShader& shader = sPrograms[slot];
+        LLGLSLShader& shader = splat ? sSplatPrograms[slot] : sPrograms[slot];
         const bool material = slot_material(slot);
         const bool rigged = slot_rigged(slot);
         const GLuint matrices = glGetProgramResourceIndex(shader.mProgramObject, GL_SHADER_STORAGE_BLOCK,
@@ -332,10 +340,11 @@ namespace
                                                       material ? "FSGDDMaterialRecords" : "FSGDDLegacyTextures");
         const GLuint palettes = rigged ? glGetProgramResourceIndex(shader.mProgramObject, GL_SHADER_STORAGE_BLOCK, "FSGDDSkinPalettes")
                                        : GL_INVALID_INDEX;
-        sRecordAttrib[slot] = glGetAttribLocation(shader.mProgramObject, "fs_gdd_draw");
+        GLint& record_attrib = splat ? sSplatRecordAttrib[slot] : sRecordAttrib[slot];
+        record_attrib = glGetAttribLocation(shader.mProgramObject, "fs_gdd_draw");
         const U32 mask = shader.mAttributeMask;
         if (matrices == GL_INVALID_INDEX || data == GL_INVALID_INDEX || (rigged && palettes == GL_INVALID_INDEX) ||
-            sRecordAttrib[slot] < 0 || (mask & ~FS_GDD_ALPHA_ATTRIBS) || !(mask & LLVertexBuffer::MAP_VERTEX) ||
+            record_attrib < 0 || (mask & ~FS_GDD_ALPHA_ATTRIBS) || !(mask & LLVertexBuffer::MAP_VERTEX) ||
             (!material && !(mask & LLVertexBuffer::MAP_TEXTURE_INDEX)) ||
             (rigged != ((mask & LLVertexBuffer::MAP_WEIGHT4) != 0)))
         {
@@ -350,24 +359,32 @@ namespace
         return true;
     }
 
-    // Complete, and (the first time, without binding it) its inputs found
-    bool program_usable(U32 slot)
+    // Complete, and (the first time, without binding it) its inputs found. splat: the splat copy (FSRenderAlphaVBOIT).
+    bool program_usable(U32 slot, bool splat = false)
     {
-        if (!sPrograms[slot].isComplete())
+        LLGLSLShader& shader = splat ? sSplatPrograms[slot] : sPrograms[slot];
+        S32& ready = splat ? sSplatInputsReady[slot] : sInputsReady[slot];
+        if (!shader.isComplete())
         {
             return false;
         }
-        if (!sInputsReady[slot])
+        if (!ready)
         {
-            sInputsReady[slot] = bind_inputs(slot) ? 1 : -1;
-            if (sInputsReady[slot] < 0)
+            ready = bind_inputs(slot, splat) ? 1 : -1;
+            if (ready < 0)
             {
-                LL_WARNS("Rendering") << "FSPerfGPUDrivenAlpha: " << sPrograms[slot].mName << " lacks its storage blocks or "
+                LL_WARNS("Rendering") << "FSPerfGPUDrivenAlpha: " << shader.mName << " lacks its storage blocks or "
                                       << "draw record attribute, or reads an attribute the arena doesn't hold; its draws "
                                       << "are drawn as before" << LL_ENDL;
             }
         }
-        return sInputsReady[slot] > 0;
+        return ready > 0;
+    }
+
+    // the program the pass draws a slot with
+    LLGLSLShader& pass_program(U32 slot)
+    {
+        return sPassSplat ? sSplatPrograms[slot] : sPrograms[slot];
     }
 }
 
@@ -378,6 +395,9 @@ void fsGDDAlphaUnloadShaders()
         sPrograms[slot].unload();
         sInputsReady[slot] = 0;
         sRecordAttrib[slot] = -1;
+        sSplatPrograms[slot].unload();
+        sSplatInputsReady[slot] = 0;
+        sSplatRecordAttrib[slot] = -1;
     }
     fsGDDAlphaReleaseGL();
 }
@@ -431,6 +451,14 @@ void fsGDDAlphaLoadShaders()
             LL_WARNS("ShaderLoading") << "FSPerfGPUDrivenAlpha: " << sPrograms[slot].mName << " failed to build, "
                                       << "its draws are drawn as before" << LL_ENDL;
             sPrograms[slot].unload();
+            continue;
+        }
+        // FSRenderAlphaVBOIT: the copy of its splat copy, where it has one (the splat programs are built first)
+        if (FSVBOIT::splatProgram(stock) && !create_program(slot, true))
+        {
+            LL_WARNS("ShaderLoading") << "FSPerfGPUDrivenAlpha: " << sSplatPrograms[slot].mName << " failed to build, "
+                                      << "its splat draws are drawn as before" << LL_ENDL;
+            sSplatPrograms[slot].unload();
         }
     }
 }
@@ -460,11 +488,26 @@ void fsGDDAlphaPrograms(std::vector<LLGLSLShader*>& programs)
     }
 }
 
+void fsGDDAlphaSplatPrograms(std::vector<LLGLSLShader*>& programs)
+{
+    for (LLGLSLShader& shader : sSplatPrograms)
+    {
+        if (shader.isComplete())
+        {
+            programs.push_back(&shader);
+        }
+    }
+}
+
 void fsGDDAlphaMarkUniformsDirty()
 {
     // the environment uniforms: LLEnvironment marks the programs of the shader list dirty when it updates
     // them, and ours (not in that list) with them, so they take the current values at their next bind
     for (LLGLSLShader& shader : sPrograms)
+    {
+        shader.mUniformsDirty = true;
+    }
+    for (LLGLSLShader& shader : sSplatPrograms)
     {
         shader.mUniformsDirty = true;
     }
@@ -475,9 +518,10 @@ void fsGDDAlphaMarkUniformsDirty()
 
 bool fsGDDAlphaBeginPass(bool rigged, LLGLSLShader* simple, LLGLSLShader* fullbright, LLRender::eBlendFactor alpha_s,
                          LLRender::eBlendFactor alpha_d, F32 minimum_alpha, bool no_discard,
-                         LLRender::eBlendFactor color_s, LLRender::eBlendFactor color_d)
+                         LLRender::eBlendFactor color_s, LLRender::eBlendFactor color_d, bool splat)
 {
     sPassOn = false;
+    sPassSplat = false;
     sPendingSlot = -1;
     sPendingCount = 0;
 
@@ -499,7 +543,7 @@ bool fsGDDAlphaBeginPass(bool rigged, LLGLSLShader* simple, LLGLSLShader* fullbr
     bool any = false;
     for (U32 slot = rigged ? F_COUNT : 0; slot < (rigged ? SLOT_COUNT : (U32)F_COUNT); ++slot)
     {
-        any = any || sPrograms[slot].isComplete();
+        any = any || (splat ? sSplatPrograms[slot] : sPrograms[slot]).isComplete();
     }
     if (!any)
     {
@@ -507,6 +551,7 @@ bool fsGDDAlphaBeginPass(bool rigged, LLGLSLShader* simple, LLGLSLShader* fullbr
     }
 
     sPassOn = true;
+    sPassSplat = splat;
     sPassRigged = rigged;
     sPassNoDiscard = rigged && no_discard && sPrograms[F_ALPHA_NO_DISCARD + F_COUNT].isComplete();
     sAlphaS = alpha_s;
@@ -575,7 +620,7 @@ namespace
         }
         const U32 slot = family + (sPassRigged ? F_COUNT : 0);
         const LLGLSLShader* stock = stock_of(slot);
-        if (!stock || !program_usable(slot))
+        if (!stock || !program_usable(slot) || (sPassSplat && !program_usable(slot, true)))
         {
             return;
         }
@@ -640,7 +685,7 @@ namespace
         }
 
         // the vertex data: the attributes the program reads (the texture index comes with the positions)
-        const U32 needed = sPrograms[slot].mAttributeMask & FS_GDD_ALPHA_ATTRIBS & ~(U32)LLVertexBuffer::MAP_TEXTURE_INDEX;
+        const U32 needed = pass_program(slot).mAttributeMask & FS_GDD_ALPHA_ATTRIBS & ~(U32)LLVertexBuffer::MAP_TEXTURE_INDEX;
         U32 fail = 0;
         const FSGDDArenaEntry* entry = nullptr;
         if ((params.mVertexBuffer->getTypeMask() & needed) != needed ||
@@ -906,7 +951,7 @@ void fsGDDAlphaFlush(const fs_gdd_alpha_bind_t& bind)
         unbind_uploads();
     }
 
-    LLGLSLShader& shader = sPrograms[slot];
+    LLGLSLShader& shader = pass_program(slot);
     // as the stock loop sets it for every one of these draws (plain source-over, or the VBOIT pass's accumulation;
     // the pass's alpha factors)
     gGL.blendFunc(sColorS, sColorD, sAlphaS, sAlphaD);
@@ -941,7 +986,7 @@ void fsGDDAlphaFlush(const fs_gdd_alpha_bind_t& bind)
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, FS_GDD_ALPHA_SKIN_BINDING, FSSkinPaletteBuffer::glName());
     }
     sIndirectBuffer.bind(GL_DRAW_INDIRECT_BUFFER);
-    const GLuint record = (GLuint)sRecordAttrib[slot];
+    const GLuint record = (GLuint)(sPassSplat ? sSplatRecordAttrib[slot] : sRecordAttrib[slot]);
     sRecordBuffer.bind(GL_ARRAY_BUFFER);
     glEnableVertexAttribArray(record);
     glVertexAttribIPointer(record, 4, GL_UNSIGNED_INT, sizeof(Record), sRecordBuffer.at(0));

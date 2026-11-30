@@ -27,10 +27,13 @@
 
 // After Drobot, "Adaptive Voxel-Based Order Independent Transparency" (SIGGRAPH 2025 Advances in Real-Time
 // Rendering). Linked into the world alpha programs built with FS_WBOIT and FS_VBOIT (class2 alphaF, class1
-// fullbrightF, class3 materialF, class2 pbralphaF), which call these from their fs_wboit 2 and 3 modes.
+// fullbrightF, class3 materialF, class2 pbralphaF), which read the transmittance in their fs_wboit 3 mode.
+// The splat (fsVBOITSplat, its images and atomics) is only compiled with FS_VBOIT_SPLAT, into the splat copies
+// of those programs (FSVBOIT::splatProgram, drawn only in the splat pass): a fragment shader that holds image
+// stores or atomics loses early depth testing, which every other alpha pass needs.
 //
-// The view is cut into slices of depth over a low resolution grid of the screen. The splat pass (mode 2,
-// rasterised at that low resolution) adds each fragment's extinction, -ln(1 - alpha), to the slices at its
+// The view is cut into slices of depth over a low resolution grid of the screen. The splat pass (the splat
+// programs, rasterised at that low resolution) adds each fragment's extinction, -ln(1 - alpha), to the slices at its
 // depth; fsVBOITIntegrateC.glsl sums them front to back into the transmittance in front of every slice; the
 // accumulation (mode 3, full resolution) weighs each fragment by the transmittance in front of it instead of
 // WBOIT's guess from its distance, so layers further apart than a slice hide each other as sorted blending
@@ -54,12 +57,16 @@ uniform vec4 fs_vboit_sample;   // 1 / screen width, 1 / screen height, look-bac
 
 #if __VERSION__ >= 420
 // The units are fixed (fsvboit.cpp binds them the same way); the shader manager never assigns these names
+#ifdef FS_VBOIT_SPLAT
 layout(binding = 4, r32ui) uniform coherent uimage3D fs_vboit_extinction;
 layout(binding = 5, r32ui) uniform coherent uimage2D fs_vboit_overflow;
+#endif
 layout(binding = 40) uniform sampler3D fs_vboit_transmittance;
 layout(binding = 41) uniform sampler1D fs_vboit_warp;
 
+#ifdef FS_VBOIT_SPLAT
 const float FS_VBOIT_UNITS = 4095.9375; // fixed point units per unit of extinction: 65535 / 16
+#endif
 
 // The fragment's place in the physical slices (x, continuous) and where its occupied run begins (y)
 vec2 fsVBOITSlice(float view_depth)
@@ -72,13 +79,14 @@ vec2 fsVBOITSlice(float view_depth)
     return vec2(mix(e0.x, e1, u - float(i)), e0.y);
 }
 
+#ifdef FS_VBOIT_SPLAT
 void fsVBOITOverflow(ivec2 xy, int slice)
 {
     imageAtomicMin(fs_vboit_overflow, xy, uint(slice));
 }
 
-// Mode 2: add this fragment's extinction, split between the two slices around it so a surface moving through
-// depth fades from one to the next instead of stepping
+// The splat programs: add this fragment's extinction, split between the two slices around it so a surface
+// moving through depth fades from one to the next instead of stepping
 void fsVBOITSplat(float alpha)
 {
     float a = clamp(alpha, 0.0, 0.9999);
@@ -131,6 +139,7 @@ void fsVBOITSplat(float alpha)
         }
     }
 }
+#endif // FS_VBOIT_SPLAT
 
 // Mode 3: the transmittance in front of this fragment. The table's texel k holds the transmittance in front
 // of slice k. The fragment's own extinction went into the slices at and just behind it, so it looks a few
@@ -165,9 +174,11 @@ float fsVBOITTransmittance()
     return clamp(g0 * t0 + g1 * t1, 0.0, 1.0);
 }
 #else
+#ifdef FS_VBOIT_SPLAT
 void fsVBOITSplat(float alpha)
 {
 }
+#endif
 
 float fsVBOITTransmittance()
 {

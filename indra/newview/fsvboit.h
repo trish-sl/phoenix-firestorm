@@ -28,6 +28,8 @@
 #ifndef FS_VBOIT_H
 #define FS_VBOIT_H
 
+#include <vector>
+
 class LLGLSLShader;
 
 // After Drobot, "Adaptive Voxel-Based Order Independent Transparency" (SIGGRAPH 2025 Advances in Real-Time
@@ -37,8 +39,8 @@ class LLGLSLShader;
 // with the weight of each fragment the transmittance in front of it instead of WBOIT's guess from its distance.
 // Per alpha pool, before the accumulation (LLDrawPoolAlpha::renderOITAccumulation):
 //  1. splat: the accumulated draws once more, rasterised over a low resolution grid (FSRenderAlphaVBOITResolution)
-//     with the colour masked off; the shaders (fs_wboit 2, fsVBOITF.glsl) add each fragment's extinction to the
-//     depth slices around it with atomics;
+//     with the colour masked off; the splat programs (splatProgram, fsVBOITF.glsl) add each fragment's extinction
+//     to the depth slices around it with atomics;
 //  2. integrate: a compute pass (fsVBOITIntegrateC.glsl) sums them front to back into a 3D table of the
 //     transmittance in front of every slice, clearing the extinction for the next splat;
 //  3. accumulate: the stock WBOIT pass with the shaders in mode 3, weighing by that table.
@@ -55,7 +57,7 @@ namespace FSVBOIT
     {
         OUTPUT_STOCK = 0,       // sorted alpha blending
         OUTPUT_WBOIT = 1,       // WBOIT accumulation, weighed by distance
-        OUTPUT_SPLAT = 2,       // the extinction splat
+        OUTPUT_SPLAT = 2,       // the extinction splat: setWBOITOutput sets up the splat programs (splatProgram) only
         OUTPUT_VBOIT = 3,       // WBOIT accumulation, weighed by the transmittance table
     };
 
@@ -78,6 +80,24 @@ namespace FSVBOIT
 
     // The per pass uniforms, on a program built with FS_VBOIT (it is bound)
     void applyUniforms(LLGLSLShader& shader);
+
+    // The splat programs. A fragment shader holding image stores or atomics loses early depth testing, so the
+    // splat (fsVBOITF.glsl's fsVBOITSplat) is compiled only into copies of the programs built with FS_VBOIT, with
+    // FS_VBOIT_SPLAT added, which LLDrawPoolAlpha binds in the splat pass only; the programs every other alpha
+    // pass draws with hold no image writes. A copy is the same sources, defines and features as its program, so
+    // its alpha (textures, vertex colour, alpha modes, the hybrid OIT's core and fringe split) is the same; it
+    // returns right after the alpha, so the lighting is compiled out.
+    // The shader loader (LLViewerShaderMgr::loadShadersDeferred): clearSplatPrograms first, noteSplatSource with
+    // each program as it is built (its defines and features as createShader sees them; programs without FS_VBOIT
+    // are ignored), then buildSplatPrograms, outside the parallel compile batch. False: a copy failed to build (or
+    // none was noted); they are all unloaded and the pass stays plain WBOIT (gFSAlphaVBOITShaders).
+    void clearSplatPrograms();
+    void noteSplatSource(const LLGLSLShader& shader);
+    bool buildSplatPrograms();
+    // The splat copy of a program, nullptr if it has none built
+    LLGLSLShader* splatProgram(const LLGLSLShader* shader);
+    // Every splat copy built
+    void splatPrograms(std::vector<LLGLSLShader*>& programs);
 
     void releaseTargets();      // the textures and the splat target (screen resized, WBOIT off)
     void releaseGL();           // those and the compute program (the GL context goes)

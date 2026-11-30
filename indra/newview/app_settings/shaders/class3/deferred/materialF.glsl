@@ -101,11 +101,14 @@ float fsSpecularAARoughness(float perceptualRoughness, vec3 n, vec3 mapNormal);
 layout(location = 0) out vec4 frag_color;
 layout(location = 1) out vec4 fs_wboit_weight;
 uniform int fs_wboit; // 1 while accumulating, 0 for the stock sorted output
-// <FS:Trish> FSRenderAlphaVBOIT (fsvboit.cpp): fs_wboit 2 splats the extinction, 3 accumulates weighed by the
-// transmittance in front of the fragment instead of its distance
+// <FS:Trish> FSRenderAlphaVBOIT (fsvboit.cpp): fs_wboit 3 accumulates weighed by the transmittance in front of
+// the fragment instead of its distance. The splat copies of these programs (FS_VBOIT_SPLAT, drawn only in the
+// splat pass) add the extinction instead; only they hold the image atomics, which turn early depth testing off.
 #ifdef FS_VBOIT
+float fsVBOITTransmittance();       // fsVBOITF.glsl
+#endif
+#ifdef FS_VBOIT_SPLAT
 void fsVBOITSplat(float alpha);     // fsVBOITF.glsl
-float fsVBOITTransmittance();
 #endif
 // </FS:Trish>
 #else
@@ -433,16 +436,13 @@ void main()
     }
 #endif
 
-#ifdef FS_VBOIT
-    // <FS:Trish> FSRenderAlphaVBOIT splat (fsVBOITF.glsl), at the grid's resolution with the colour masked off:
-    // the alpha is known, nothing past here counts
-    if (fs_wboit == 2)
-    {
-        fsVBOITSplat(diffcol.a * vertex_color.a);
-        frag_color = vec4(0.0);
-        fs_wboit_weight = vec4(0.0);
-        return;
-    }
+#ifdef FS_VBOIT_SPLAT
+    // <FS:Trish> FSRenderAlphaVBOIT splat (fsVBOITF.glsl): a splat program, at the grid's resolution with the
+    // colour masked off. The alpha is known, nothing past here counts, so none of it is compiled in.
+    fsVBOITSplat(diffcol.a * vertex_color.a);
+    frag_color = vec4(0.0);
+    fs_wboit_weight = vec4(0.0);
+    return;
     // </FS:Trish>
 #endif
 

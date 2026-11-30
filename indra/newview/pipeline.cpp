@@ -6460,6 +6460,7 @@ bool LLPipeline::canUseWBOIT()
         if (mWBOITTarget.isComplete() && !mWBOITTarget.isBoundInStack())
         {
             releaseWBOITTarget();
+            FSVBOIT::releaseTargets(); // <FS:Trish/> FSRenderAlphaVBOIT goes with WBOIT
         }
         return false;
     }
@@ -6540,8 +6541,8 @@ void LLPipeline::endWBOIT()
 void LLPipeline::releaseWBOITTarget()
 {
     mWBOITTarget.release();
-    FSVBOIT::releaseTargets(); // FSRenderAlphaVBOIT: its grid follows the screen
-    FSWaterPPR::releaseTargets(); // FSRenderWaterPPR: its table follows the screen too
+    // FSRenderAlphaVBOIT's grid and FSRenderWaterPPR's table no longer follow the screen: kept here, released when
+    // off (canUseWBOIT, FSVBOIT::beginSplat, FSWaterPPR::build) and in releaseGL
 }
 // </FS:Trish>
 

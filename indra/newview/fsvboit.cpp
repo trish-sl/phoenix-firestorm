@@ -27,8 +27,8 @@
 
 // See fsvboit.h for the passes and fsVBOITF.glsl for the layout of the data.
 //
-// GPU data, all at the low resolution grid (screen / FSRenderAlphaVBOITResolution, rounded up), N physical slices
-// (FSRenderAlphaVBOITSlices):
+// GPU data, all at the low resolution grid (the world view's logical size / FSRenderAlphaVBOITResolution, rounded
+// up), N physical slices (FSRenderAlphaVBOITSlices):
 //  - extinction: R32UI 3D, N / 2 layers, two 16 bit slices per texel; image unit 4 while splatting
 //  - overflow:   R32UI 2D, the first slice that overflowed per column (all ones: none); image unit 5
 //  - transmittance: R16F 3D, N layers, linear; texture unit 40 while accumulating
@@ -43,6 +43,11 @@
 // ones, pairs of virtual slices are merged (the scale halves) until they fit, so the slices are as thin as the
 // frame's spread of alpha allows. Each marked virtual slice then gets one physical slice, in order, and the
 // empty depths between get none. Fixed (not adaptive): N virtual slices, all marked.
+//
+// The grid's size: the splat rasterises the alpha with the camera's own projection into the grid, and the
+// accumulation looks it up at the screen's uv (gl_FragCoord over the screen's size), so the grid spans the same
+// view whatever its size and aspect. It is sized from the world view's logical size (before dynamic resolution,
+// the resolution multiplier or divisor), so neither dynamic resolution steps nor snapshots reallocate it.
 
 #include "llviewerprecompiledheaders.h"
 
@@ -62,6 +67,7 @@
 #include "llviewercamera.h"
 #include "llviewercontrol.h"
 #include "llviewershadermgr.h"
+#include "llviewerwindow.h"
 #include "pipeline.h"
 
 #include <cmath>
@@ -107,6 +113,15 @@ namespace
 
     bool sActive = false;       // between beginSplat and endAccumulation
     bool sGPUDriven = false;
+
+    // The splat programs (FSVBOIT::splatProgram): at most the legacy alpha and fullbright alpha programs, the four
+    // blended material programs and the PBR alpha program, each with its rigged variant (hybrid OIT); a fixed
+    // array, as the draw pool holds pointers to them
+    constexpr U32 FS_VBOIT_MAX_SPLAT = 16;
+    LLGLSLShader sSplatPrograms[FS_VBOIT_MAX_SPLAT];
+    const LLGLSLShader* sSplatSources[FS_VBOIT_MAX_SPLAT] = {};
+    U32 sSplatCount = 0;
+    bool sSplatOverflow = false;    // more programs with FS_VBOIT than room: none is used
 
     std::string read_shader(const std::string& file)
     {
@@ -432,7 +447,15 @@ namespace FSVBOIT
     {
         sActive = false;
         sGPUDriven = false;
-        if (!gFSAlphaVBOITShaders || !wanted() || !ensure_program())
+        if (!gFSAlphaVBOITShaders || !wanted())
+        {
+            if (sExtinction)
+            {
+                release_textures();     // the setting went off
+            }
+            return false;
+        }
+        if (!ensure_program())
         {
             return false;
         }
@@ -450,8 +473,16 @@ namespace FSVBOIT
 
         const U32 divisor = llclamp((U32)resolution, 2u, 16u);
         const U32 slices = llclamp(((U32)slices_setting + 1u) & ~1u, 32u, 256u);
-        const U32 width = (screen->getWidth() + divisor - 1) / divisor;
-        const U32 height = (screen->getHeight() + divisor - 1) / divisor;
+        // the world view's logical size (see the top of this file); the bound screen's if there is none
+        U32 view_width = gViewerWindow ? (U32)llmax(gViewerWindow->getWorldViewWidthRaw(), 0) : 0;
+        U32 view_height = gViewerWindow ? (U32)llmax(gViewerWindow->getWorldViewHeightRaw(), 0) : 0;
+        if (view_width == 0 || view_height == 0)
+        {
+            view_width = screen->getWidth();
+            view_height = screen->getHeight();
+        }
+        const U32 width = (view_width + divisor - 1) / divisor;
+        const U32 height = (view_height + divisor - 1) / divisor;
         if (!ensure_textures(width, height, slices, slices * FS_VBOIT_VIRTUAL_PER_SLICE + 1))
         {
             LL_WARNS_ONCE("Rendering") << "FSRenderAlphaVBOIT: could not allocate its textures, transparency stays WBOIT"
@@ -529,9 +560,115 @@ namespace FSVBOIT
         shader.uniform4f(fs_vboit_sample, sInvScreenX, sInvScreenY, sBias, 0.f);
     }
 
+    void clearSplatPrograms()
+    {
+        for (U32 i = 0; i < FS_VBOIT_MAX_SPLAT; ++i)
+        {
+            sSplatPrograms[i].unload();
+            sSplatSources[i] = nullptr;
+        }
+        sSplatCount = 0;
+        sSplatOverflow = false;
+    }
+
+    void noteSplatSource(const LLGLSLShader& shader)
+    {
+        if (!shader.mDefines.count("FS_VBOIT"))
+        {
+            return;
+        }
+        U32 slot = 0;
+        while (slot < sSplatCount && sSplatSources[slot] != &shader)
+        {
+            ++slot;
+        }
+        if (slot == sSplatCount)
+        {
+            if (sSplatCount == FS_VBOIT_MAX_SPLAT)
+            {
+                sSplatOverflow = true;
+                return;
+            }
+            ++sSplatCount;
+        }
+        LLGLSLShader& splat = sSplatPrograms[slot];
+        splat.unload();
+        sSplatSources[slot] = &shader;
+        splat.mName = shader.mName + " (VBOIT Splat)";
+        splat.mFeatures = shader.mFeatures;
+        splat.mShaderFiles = shader.mShaderFiles;
+        splat.mShaderLevel = shader.mShaderLevel;
+        splat.mShaderGroup = shader.mShaderGroup;
+        splat.clearPermutations();
+        splat.mDefines = shader.mDefines;   // FS_WBOIT, FS_VBOIT, FS_HAIR, HAS_SKIN, ... as the program has them
+        splat.addPermutation("FS_VBOIT_SPLAT", "1");
+    }
+
+    bool buildSplatPrograms()
+    {
+        if (sSplatOverflow || sSplatCount == 0)
+        {
+            LL_WARNS("ShaderLoading") << "FSRenderAlphaVBOIT: " << (sSplatOverflow ? "more alpha programs than splat programs"
+                                      : "no alpha program to copy") << ", transparency stays WBOIT" << LL_ENDL;
+            clearSplatPrograms();
+            return false;
+        }
+        // Built and checked here, outside a parallel compile batch, so a failure leaves plain WBOIT instead of
+        // failing the whole deferred load
+        LLShaderMgr* mgr = LLShaderMgr::instance();
+        const bool batching = mgr->mFSBatching;
+        mgr->mFSBatching = false;
+        bool success = true;
+        for (U32 i = 0; i < sSplatCount && success; ++i)
+        {
+            if (!sSplatPrograms[i].createShader())
+            {
+                LL_WARNS("ShaderLoading") << "FSRenderAlphaVBOIT: " << sSplatPrograms[i].mName
+                                          << " failed to build, transparency stays WBOIT" << LL_ENDL;
+                success = false;
+            }
+        }
+        mgr->mFSBatching = batching;
+        if (!success)
+        {
+            clearSplatPrograms();
+        }
+        return success;
+    }
+
+    LLGLSLShader* splatProgram(const LLGLSLShader* shader)
+    {
+        if (!shader)
+        {
+            return nullptr;
+        }
+        for (U32 i = 0; i < sSplatCount; ++i)
+        {
+            if (sSplatSources[i] == shader)
+            {
+                return sSplatPrograms[i].isComplete() ? &sSplatPrograms[i] : nullptr;
+            }
+        }
+        return nullptr;
+    }
+
+    void splatPrograms(std::vector<LLGLSLShader*>& programs)
+    {
+        for (U32 i = 0; i < sSplatCount; ++i)
+        {
+            if (sSplatPrograms[i].isComplete())
+            {
+                programs.push_back(&sSplatPrograms[i]);
+            }
+        }
+    }
+
     void releaseTargets()
     {
-        release_textures();
+        if (sExtinction || sSplatTarget.isComplete())
+        {
+            release_textures();
+        }
     }
 
     void releaseGL()
