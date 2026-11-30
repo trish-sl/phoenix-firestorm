@@ -1470,8 +1470,18 @@ bool LLPipeline::allocateShadowBuffer(U32 resX, U32 resY)
     // </FS:Trish>
 
     F32 scale = gCubeSnapshot ? 1.0f : llmax(0.f, RenderShadowResolutionScale); // Don't scale probe shadow maps
-    U32 sun_shadow_map_width = BlurHappySize(resX, scale);
-    U32 sun_shadow_map_height = BlurHappySize(resY, scale);
+    // <FS:Trish> FSRenderShadowSquareMaps: a snapped cascade covers a square of ground, and its detail is set by
+    // the map's shorter side; the longer one only added texels. Probe shadows keep the usual fit and maps.
+    //U32 sun_shadow_map_width = BlurHappySize(resX, scale);
+    //U32 sun_shadow_map_height = BlurHappySize(resY, scale);
+    static LLCachedControl<bool> texel_snap(gSavedSettings, "FSRenderShadowTexelSnap", false);
+    static LLCachedControl<bool> square_maps(gSavedSettings, "FSRenderShadowSquareMaps", true);
+    const bool fs_square = !gCubeSnapshot && texel_snap && square_maps;
+    const U32 sun_res_x = fs_square ? llmin(resX, resY) : resX;
+    const U32 sun_res_y = fs_square ? llmin(resX, resY) : resY;
+    U32 sun_shadow_map_width = BlurHappySize(sun_res_x, scale);
+    U32 sun_shadow_map_height = BlurHappySize(sun_res_y, scale);
+    // </FS:Trish>
 
     if (shadow_detail > 0)
     { //allocate 4 sun shadow maps
@@ -1483,8 +1493,8 @@ bool LLPipeline::allocateShadowBuffer(U32 resX, U32 resY)
         {
             // <FS:Trish>
             //if (!mRT->shadow[i].allocate(sun_shadow_map_width, sun_shadow_map_height, 0, true))
-            const U32 width = i >= 2 ? BlurHappySize(resX, scale * far_scale) : sun_shadow_map_width;
-            const U32 height = i >= 2 ? BlurHappySize(resY, scale * far_scale) : sun_shadow_map_height;
+            const U32 width = i >= 2 ? BlurHappySize(sun_res_x, scale * far_scale) : sun_shadow_map_width;
+            const U32 height = i >= 2 ? BlurHappySize(sun_res_y, scale * far_scale) : sun_shadow_map_height;
             if (!mRT->shadow[i].allocate(llmax(width, 16U), llmax(height, 16U), 0, true))
             // </FS:Trish>
             {
@@ -3289,6 +3299,17 @@ void LLPipeline::updateCull(LLCamera& camera, LLCullResult& result, bool hud_att
             {
                 const bool is_static = i == LLViewerRegion::PARTITION_VOLUME || i == LLViewerRegion::PARTITION_TERRAIN;
                 if (is_static != (mFSShadowParts == FS_SHADOW_PARTS_STATIC))
+                {
+                    continue;
+                }
+                // Nor partitions that cast nothing into a shadow map. The dynamic pass's results say whether the
+                // light has moving casters (mHasDynamic), and the region's water drawable alone kept that set for
+                // every projector or point light face reaching down to the water, so their maps redrew every
+                // frame instead of reusing the still capture
+                if (mFSShadowParts == FS_SHADOW_PARTS_DYNAMIC &&
+                    (i == LLViewerRegion::PARTITION_WATER || i == LLViewerRegion::PARTITION_VOIDWATER ||
+                     i == LLViewerRegion::PARTITION_PARTICLE || i == LLViewerRegion::PARTITION_HUD ||
+                     i == LLViewerRegion::PARTITION_HUD_PARTICLE))
                 {
                     continue;
                 }
@@ -16666,7 +16687,11 @@ bool LLPipeline::getVisiblePointCloud(LLCamera& camera, LLVector3& min, LLVector
         LLPlane(max, LLVector3(0,0,1))};
 
     //potential points
-    std::vector<LLVector3> pp;
+    // <FS:Trish> reused, this runs for every cascade every frame
+    //std::vector<LLVector3> pp;
+    static thread_local std::vector<LLVector3> pp;
+    pp.clear();
+    // </FS:Trish>
 
     //add corners of AABB
     pp.push_back(LLVector3(min.mV[0], min.mV[1], min.mV[2]));
@@ -19944,11 +19969,76 @@ bool LLPipeline::renderLensEffects(LLRenderTarget* src, LLRenderTarget* dst)
 }
 // </FS:Trish>
 
-// <FS:Trish> The union cull's groups all come from region partitions (bridges arrive as drawables),
-// so the RenderShadowCullBridgesPerCascade bridge-extents branch could never run and was removed.
+// <FS:Trish> The union cull also takes the groups of every spatial bridge it reaches (moving linksets,
+// vehicles, attachments, animesh): LLSpatialBridge::setVisible marks their whole octree not culled. Those
+// groups keep their bounds in the bridge's own space, so testing them against the agent space cascade
+// frustum kept or dropped them by chance. Test the bridge's agent space extents for them instead.
 static bool shadowGroupInCascade(LLSpatialGroup* group, LLCamera& cam)
 {
+    LLSpatialPartition* part = group->getSpatialPartition();
+    LLSpatialBridge* bridge = part ? part->asBridge() : nullptr;
+    if (bridge)
+    {
+        const LLVector4a* exts = bridge->getSpatialExtents();
+        LLVector4a center;
+        center.setAdd(exts[0], exts[1]);
+        center.mul(0.5f);
+        LLVector4a size;
+        size.setSub(exts[1], exts[0]);
+        size.mul(0.5f);
+        return cam.AABBInFrustum(center, size) > 0;
+    }
     return cam.AABBInFrustum(group->getObjectBounds()[0], group->getObjectBounds()[1]) > 0;
+}
+
+// FSRenderAvatarShadowCascades: the avatar a shadow caster belongs to (an attachment's wearer, an animated
+// object's control avatar, or the avatar itself), as LLSpatialBridge::setVisible works it out
+static const LLVOAvatar* fs_shadow_caster_avatar(LLDrawable* drawable)
+{
+    LLViewerObject* vobj = drawable ? drawable->getVObj().get() : nullptr;
+    LLViewerObject* root = vobj ? vobj->getRootEdit() : nullptr;
+    if (!root)
+    {
+        return nullptr;
+    }
+    if (root->isAttachment())
+    {
+        return root->getAvatar();
+    }
+    if (root->isAnimatedObject())
+    {
+        return root->getControlAvatar();
+    }
+    return root->isAvatar() ? root->asAvatar() : nullptr;
+}
+
+// Whether a cascade leaves out this caster: another avatar's drawable, attachment or animesh in a cascade past
+// FSRenderAvatarShadowCascades. Dropped here, before the cascade sorts and records them, rather than per draw.
+static bool fs_cascade_drops_caster(bool drop_avatars, LLDrawable* drawable)
+{
+    if (!drop_avatars)
+    {
+        return false;
+    }
+    const LLVOAvatar* avatar = fs_shadow_caster_avatar(drawable);
+    return avatar && !avatar->isSelf();
+}
+
+static bool fs_cascade_drops_group(bool drop_avatars, LLSpatialGroup* group)
+{
+    if (!drop_avatars)
+    {
+        return false;
+    }
+    LLSpatialPartition* part = group->getSpatialPartition();
+    LLSpatialBridge* bridge = part ? part->asBridge() : nullptr;
+    return bridge && fs_cascade_drops_caster(true, bridge);
+}
+
+static bool fs_cascade_drops_avatars(S32 cascade)
+{
+    static LLCachedControl<U32> cascades(gSavedSettings, "FSRenderAvatarShadowCascades", 4);
+    return !gCubeSnapshot && cascade >= (S32)cascades;
 }
 // </FS:Trish>
 
@@ -19959,9 +20049,10 @@ static bool shadowGroupInCascade(LLSpatialGroup* group, LLCamera& cam)
 // drawable and bridge lists through unfiltered. stateSort then builds the cascade's render
 // map from `dst`. Lets RenderShadowCullMode 1 share one octree walk across all cascades.
 //static void bucketShadowCull(LLCullResult& src, LLCamera& cam, LLCullResult& dst)
-static void bucketShadowCull(LLCullResult& src, LLCamera& cam, LLCullResult& dst, F32 min_caster_size) // <FS:Trish/>
+static void bucketShadowCull(LLCullResult& src, LLCamera& cam, LLCullResult& dst, F32 min_caster_size, S32 cascade) // <FS:Trish/>
 {
     dst.clear();
+    const bool drop_avatars = fs_cascade_drops_avatars(cascade); // <FS:Trish/> FSRenderAvatarShadowCascades
 
     // <FS:Trish> Every cascade walks all of the union's groups, which are all over the heap: start loading
     // each group's flags and bounds a few groups ahead, so the tests don't wait on memory
@@ -19985,6 +20076,7 @@ static void bucketShadowCull(LLCullResult& src, LLCamera& cam, LLCullResult& dst
         //    cam.AABBInFrustum(group->getObjectBounds()[0], group->getObjectBounds()[1]) > 0)
         if (!group->isDead() &&
             !LLPipeline::isShadowCasterTooSmall(group, min_caster_size) &&
+            !fs_cascade_drops_group(drop_avatars, group) &&
             shadowGroupInCascade(group, cam))
         // </FS:Trish>
         {
@@ -20006,6 +20098,7 @@ static void bucketShadowCull(LLCullResult& src, LLCamera& cam, LLCullResult& dst
         //    cam.AABBInFrustum(group->getObjectBounds()[0], group->getObjectBounds()[1]) > 0)
         if (!group->isDead() &&
             !LLPipeline::isShadowCasterTooSmall(group, min_caster_size) &&
+            !fs_cascade_drops_group(drop_avatars, group) &&
             shadowGroupInCascade(group, cam))
         // </FS:Trish>
         {
@@ -20017,23 +20110,36 @@ static void bucketShadowCull(LLCullResult& src, LLCamera& cam, LLCullResult& dst
     // through unfiltered -- conservative (they render into every cascade) but correct.
     for (LLCullResult::drawable_iterator i = src.beginVisibleList(), end = src.endVisibleList(); i != end; ++i)
     {
-        dst.pushDrawable(*i);
+        // <FS:Trish>
+        //dst.pushDrawable(*i);
+        if (!fs_cascade_drops_caster(drop_avatars, *i))
+        {
+            dst.pushDrawable(*i);
+        }
+        // </FS:Trish>
     }
 
     for (LLCullResult::bridge_iterator i = src.beginVisibleBridge(), end = src.endVisibleBridge(); i != end; ++i)
     {
-        dst.pushBridge(*i);
+        // <FS:Trish>
+        //dst.pushBridge(*i);
+        if (!fs_cascade_drops_caster(drop_avatars, *i))
+        {
+            dst.pushBridge(*i);
+        }
+        // </FS:Trish>
     }
 }
 
 // <FS:Trish> FSPerfShadowSharedStateSort: bucketShadowCull over the shared sort's copy of the union's visible
 // groups (the same groups in the same order), which also appends each taken group's draw infos to the
 // cascade's render map, as the cascade's postSort would have.
-static void fs_bucket_shared_shadow_cull(LLCullResult& src, LLCamera& cam, LLCullResult& dst, F32 min_caster_size)
+static void fs_bucket_shared_shadow_cull(LLCullResult& src, LLCamera& cam, LLCullResult& dst, F32 min_caster_size, S32 cascade)
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_PIPELINE;
     FS_RECORD_BLOCK_TIME(FTM_FS_SHADOW_CASCADE_FILTER);
     dst.clear();
+    const bool drop_avatars = fs_cascade_drops_avatars(cascade); // FSRenderAvatarShadowCascades
 
     const FSSharedShadowGroup* groups = sFSSharedShadowGroups.data();
     const size_t group_count = sFSSharedShadowGroups.size();
@@ -20050,6 +20156,7 @@ static void fs_bucket_shared_shadow_cull(LLCullResult& src, LLCamera& cam, LLCul
         LLSpatialGroup* group = entry.mGroup;
         if (!group->isDead() &&
             !LLPipeline::isShadowCasterTooSmall(group, min_caster_size) &&
+            !fs_cascade_drops_group(drop_avatars, group) &&
             shadowGroupInCascade(group, cam))
         {
             dst.pushVisibleGroup(group);
@@ -20069,6 +20176,7 @@ static void fs_bucket_shared_shadow_cull(LLCullResult& src, LLCamera& cam, LLCul
         LLSpatialGroup* group = *i;
         if (!group->isDead() &&
             !LLPipeline::isShadowCasterTooSmall(group, min_caster_size) &&
+            !fs_cascade_drops_group(drop_avatars, group) &&
             shadowGroupInCascade(group, cam))
         {
             dst.pushDrawableGroup(group);
@@ -20076,11 +20184,17 @@ static void fs_bucket_shared_shadow_cull(LLCullResult& src, LLCamera& cam, LLCul
     }
     for (LLCullResult::drawable_iterator i = src.beginVisibleList(), end = src.endVisibleList(); i != end; ++i)
     {
-        dst.pushDrawable(*i);
+        if (!fs_cascade_drops_caster(drop_avatars, *i))
+        {
+            dst.pushDrawable(*i);
+        }
     }
     for (LLCullResult::bridge_iterator i = src.beginVisibleBridge(), end = src.endVisibleBridge(); i != end; ++i)
     {
-        dst.pushBridge(*i);
+        if (!fs_cascade_drops_caster(drop_avatars, *i))
+        {
+            dst.pushBridge(*i);
+        }
     }
 }
 // </FS:Trish>
@@ -20775,7 +20889,12 @@ void LLPipeline::generateSunShadow(LLCamera& camera)
                 //updateCull(ucam, sUnionShadowResult);
                 {
                     FS_RECORD_BLOCK_TIME(FTM_FS_SHADOW_UNION_CULL);
+                    // Groups smaller than any cascade can show were still culled, and with the shared sort then
+                    // state sorted and rebuilt for nothing. Cascade 0 has the finest texels and its caster scale
+                    // is always 1, so half of its last minimum is below every cascade's this frame too.
+                    sShadowMinCasterSize = llmax(sFSCascadeMinCaster[0], 0.f) * 0.5f;
                     updateCull(ucam, sUnionShadowResult);
+                    sShadowMinCasterSize = 0.f;
                 }
                 // </FS:Trish>
                 sUseOcclusion = saved_occlusion;
@@ -20873,7 +20992,11 @@ void LLPipeline::generateSunShadow(LLCamera& camera)
                 mShadowCamera[j] = shadow_cam;
             }
 
-            std::vector<LLVector3> fp;
+            // <FS:Trish> reused every cascade and frame
+            //std::vector<LLVector3> fp;
+            static std::vector<LLVector3> fp;
+            fp.clear();
+            // </FS:Trish>
 
             if (!gPipeline.getVisiblePointCloud(shadow_cam, min, max, fp, lightDir)
                 || j > RenderShadowSplits)
@@ -20919,6 +21042,9 @@ void LLPipeline::generateSunShadow(LLCamera& camera)
 
             // <FS:Trish> World size of the smallest texel in this cascade, set with the projection below
             F32 min_texel_size = 0.f;
+            // FSRenderShadowTexelSnap: the near cascades cull with this tighter projection when set
+            bool fs_has_cull_proj = false;
+            glm::mat4 fs_cull_proj;
             const F32 shadow_map_width = (F32)llmax(mRT->shadow[j].getWidth(), 1U);
             const F32 shadow_map_height = (F32)llmax(mRT->shadow[j].getHeight(), 1U);
             // </FS:Trish>
@@ -20930,7 +21056,11 @@ void LLPipeline::generateSunShadow(LLCamera& camera)
             view[j] = look(camera.getOrigin(), FSPhotoShadows::jitterLightDir(gCubeSnapshot ? 4U : (U32)j, fsShadowCacheLightDir(j, lightDir)), -up);
             // </FS:Trish>
 
-            std::vector<LLVector3> wpf;
+            // <FS:Trish> reused every cascade and frame
+            //std::vector<LLVector3> wpf;
+            static std::vector<LLVector3> wpf;
+            wpf.clear();
+            // </FS:Trish>
 
             for (U32 i = 0; i < fp.size(); i++)
             {
@@ -21067,6 +21197,28 @@ void LLPipeline::generateSunShadow(LLCamera& camera)
                                      bottom, bottom + texel_y * shadow_map_height,
                                      znear, zfar);
                 min_texel_size = llmin(texel_x, texel_y);
+
+                // The snapped window is a square around the whole slice, much wider than the light space footprint
+                // of the receivers in it, most of all in cascade 0's thin wedge. Casters outside that footprint
+                // (padded for the shadow filters, the PCSS blocker search and the photo jitter) can't shadow anything in view, so the near
+                // cascades cull to it. The far ones keep the whole window: the static cache and the hold test
+                // count on the map being complete.
+                if (j < 2)
+                {
+                    const F32 pad_x = llmax(texel_x * 32.f, (max.mV[0] - min.mV[0]) * 0.02f);
+                    const F32 pad_y = llmax(texel_y * 32.f, (max.mV[1] - min.mV[1]) * 0.02f);
+                    const F32 right = left + texel_x * shadow_map_width;
+                    const F32 top = bottom + texel_y * shadow_map_height;
+                    const F32 cull_left = llclamp(min.mV[0] - pad_x, left, right);
+                    const F32 cull_right = llclamp(max.mV[0] + pad_x, left, right);
+                    const F32 cull_bottom = llclamp(min.mV[1] - pad_y, bottom, top);
+                    const F32 cull_top = llclamp(max.mV[1] + pad_y, bottom, top);
+                    if (cull_right - cull_left > texel_x && cull_top - cull_bottom > texel_y)
+                    {
+                        fs_cull_proj = glm::ortho(cull_left, cull_right, cull_bottom, cull_top, znear, zfar);
+                        fs_has_cull_proj = true;
+                    }
+                }
                 mShadowError.mV[j] = 0.f;
                 mShadowFOV.mV[j] = -1.f;
             }
@@ -21262,7 +21414,10 @@ void LLPipeline::generateSunShadow(LLCamera& camera)
             shadow_cam.setOrigin(0,0,0);
 
             set_current_modelview(view[j]);
-            set_current_projection(proj[j]);
+            // <FS:Trish> FSRenderShadowTexelSnap: the near cascades cull to the receivers' footprint, and draw with proj
+            //set_current_projection(proj[j]);
+            set_current_projection(fs_has_cull_proj ? fs_cull_proj : proj[j]);
+            // </FS:Trish>
 
             LLViewerCamera::updateFrustumPlanes(shadow_cam, false, false, true);
 
@@ -21325,11 +21480,11 @@ void LLPipeline::generateSunShadow(LLCamera& camera)
                     //bucketShadowCull(sUnionShadowResult, shadow_cam, result[j]);
                     if (mFSShadowSharedSort) // FSPerfShadowSharedStateSort: with the cascade's render map
                     {
-                        fs_bucket_shared_shadow_cull(sUnionShadowResult, shadow_cam, result[j], min_caster_size);
+                        fs_bucket_shared_shadow_cull(sUnionShadowResult, shadow_cam, result[j], min_caster_size, j);
                     }
                     else
                     {
-                        bucketShadowCull(sUnionShadowResult, shadow_cam, result[j], min_caster_size);
+                        bucketShadowCull(sUnionShadowResult, shadow_cam, result[j], min_caster_size, j);
                     }
                     // </FS:Trish>
                 }
@@ -22099,8 +22254,25 @@ void LLPipeline::generateImpostor(LLVOAvatar* avatar, bool preview_avatar, bool 
         F32 pa = gViewerWindow->getWindowHeightRaw() / (RAD_TO_DEG * viewer_camera->getView());
 
         //get resolution based on angle width and height of impostor (double desired resolution to prevent aliasing)
-        resY = llmin(nhpo2((U32) (fov*pa)), (U32) 512);
-        resX = llmin(nhpo2((U32) (atanf(tdim.mV[0]/distance)*2.f*RAD_TO_DEG*pa)), (U32) 512);
+        // <FS:Trish> Rounding up to a power of two made the target (a whole G-buffer) up to twice the needed size
+        // on each axis, and every distance change across a power of two reallocated it. Take the lower power when
+        // it has at least 85% of the pixels needed, and keep the current size while it is within 85% to 160% of them.
+        //resY = llmin(nhpo2((U32) (fov*pa)), (U32) 512);
+        //resX = llmin(nhpo2((U32) (atanf(tdim.mV[0]/distance)*2.f*RAD_TO_DEG*pa)), (U32) 512);
+        auto fs_impostor_res = [](F32 pixels, U32 current) -> U32
+        {
+            pixels = llclamp(pixels, 1.f, 512.f);
+            if (current && (F32)current >= pixels * 0.85f && (F32)current <= pixels * 1.6f)
+            {
+                return current;
+            }
+            const U32 up = nhpo2((U32)ceilf(pixels));
+            return llmin((up > 1 && (F32)(up / 2) >= pixels * 0.85f) ? up / 2 : up, (U32)512);
+        };
+        const bool fs_have_target = !for_profile && avatar->mImpostor.isComplete();
+        resY = fs_impostor_res(fov*pa, fs_have_target ? avatar->mImpostor.getHeight() : 0);
+        resX = fs_impostor_res(atanf(tdim.mV[0]/distance)*2.f*RAD_TO_DEG*pa, fs_have_target ? avatar->mImpostor.getWidth() : 0);
+        // </FS:Trish>
 
         if (!for_profile)
         {

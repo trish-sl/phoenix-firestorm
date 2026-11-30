@@ -477,7 +477,7 @@
     <key>FSRenderSkinOnceBudgetMB</key>
     <integer>192</integer>
     <key>FSRenderSkinOnceMinPasses</key>
-    <real>3.0</real>
+    <real>2.0</real>
     <key>FSRenderSkinSheen</key>
     <boolean>1</boolean>
     <key>FSRenderSkinSheenStrength</key>

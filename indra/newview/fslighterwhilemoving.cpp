@@ -214,7 +214,11 @@ namespace FSMoving
     bool shadowHoldEnabled()
     {
         static LLCachedControl<bool> option(gSavedSettings, "FSRenderMovingShadowHold", false);
-        return option && master();
+        // Not tied to FSRenderLighterWhileMoving any more: the presets turn this on with that off, so the far
+        // cascade hold never ran and every cascade redrew whenever the camera moved 2% of the range or turned
+        // 3 degrees. The hold is safe on its own: fsFarCascadeStillFits only keeps a map that still covers the view.
+        //return option && master();
+        return option;
     }
 
     bool shadowCacheEnabled()

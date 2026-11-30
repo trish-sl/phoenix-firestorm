@@ -617,7 +617,24 @@ void LLPipeline::fsShadowSinglePassFinish()
     mFSShadowAtlas.bindTarget();
     {
         LLGLDepthTest depth(GL_TRUE, GL_TRUE, GL_LESS);
-        mFSShadowAtlas.clear(GL_DEPTH_BUFFER_BIT);
+        // only the cells of the cascades recorded this frame: on frames the far cascades are held, half the
+        // atlas would be cleared for nothing
+        if ((recorded & 0xFu) == 0xFu)
+        {
+            mFSShadowAtlas.clear(GL_DEPTH_BUFFER_BIT);
+        }
+        else
+        {
+            LLGLEnable scissor(GL_SCISSOR_TEST);
+            for (U32 c = 0; c < 4; ++c)
+            {
+                if (recorded & (1u << c))
+                {
+                    glScissor(mFSShadowSPCell[c][0], mFSShadowSPCell[c][1], (GLsizei)mRT->shadow[c].getWidth(), (GLsizei)mRT->shadow[c].getHeight());
+                    mFSShadowAtlas.clear(GL_DEPTH_BUFFER_BIT);
+                }
+            }
+        }
     }
     for (U32 c = 0; c < 4; ++c)
     {

@@ -3691,7 +3691,10 @@ void LLVOAvatar::idleUpdateMisc(bool detailed_update)
     // <FS:Trish> FSPerfParallelAvatarUpdate: a queued pose is not evaluated yet, the moves below
     // would place the attachments on last frame's joints
     //if (detailed_update)
-    if (detailed_update && !fsDeferAttachmentMoves(visible))
+    // FSPerfAnimationLOD: nor on a skipped frame where no joint moved, every attachment would be moved in place
+    const bool fs_attachments_still = mFSAnimLODStill && !mFSAttachMovesOnly;
+    mFSAnimLODStill = false;
+    if (detailed_update && !fs_attachments_still && !fsDeferAttachmentMoves(visible))
     // </FS:Trish>
     {
         U32 draw_order = 0;
@@ -5661,7 +5664,10 @@ void LLVOAvatar::computeUpdatePeriod()
     {
         static LLCachedControl<U32> hidden_update_period(gSavedSettings, "RenderHiddenAvatarUpdatePeriod", 1);
         S32 period = llmax(1, (S32)hidden_update_period());
-        if (LLPipeline::RenderShadowDetail > 0)
+        // ... but only for an avatar that can still cast a sun shadow (FSRenderAvatarShadowDistance,
+        // FSRenderAvatarShadowCascades): one too far to cast any kept every 2nd frame for a shadow never drawn.
+        // Safe here: outside a shadow pass this is only the distance test.
+        if (LLPipeline::RenderShadowDetail > 0 && !LLPipeline::isBeyondAvatarShadowDistance(this))
         {
             period = llmin(period, 2);
         }
@@ -6089,6 +6095,24 @@ bool LLVOAvatar::computeNeedsUpdate()
     // </FS:Trish>
 
     bool needs_update_by_max_time = ((gFrameTimeSeconds-mLastImpostorUpdateFrameTime)> MAX_IMPOSTOR_INTERVAL);
+    // <FS:Trish> Each refresh is a full render of the avatar. An impostor whose pose hasn't moved since it was drawn
+    // looks the same, so it is only checked every 4 seconds and redrawn when the pose moved, or after 16 seconds
+    // (lighting, the sky). Moving, turning, distance and appearance changes redraw it through their own reasons.
+    constexpr F32 FS_IMPOSTOR_STILL_MAX_AGE = 16.f;
+    if (needs_update_by_max_time && !isSelf() && mImpostor.isComplete() &&
+        gFrameTimeSeconds - mLastImpostorUpdateFrameTime < FS_IMPOSTOR_STILL_MAX_AGE)
+    {
+        if (gFrameTimeSeconds < mFSImpostorAgeCheckTime)
+        {
+            needs_update_by_max_time = false;
+        }
+        else if (fsPoseSignature() == mFSImpostorPoseSig)
+        {
+            needs_update_by_max_time = false;
+            mFSImpostorAgeCheckTime = gFrameTimeSeconds + MAX_IMPOSTOR_INTERVAL;
+        }
+    }
+    // </FS:Trish>
     bool needs_update = needs_update_by_frame_count || needs_update_by_max_time;
 
     if (needs_update && !isSelf())
@@ -6209,6 +6233,7 @@ bool LLVOAvatar::updateCharacter(LLAgent &agent)
     // <FS:Trish> FSPerfAnimationLOD: decided before the root update, which then leaves a root that
     // would not move untouched
     mFSAnimLODSkip = visible && mSpecialRenderMode == 0 && FSAnimationLOD::skipPose(this);
+    mFSAnimLODStill = false;
     // </FS:Trish>
 
     //--------------------------------------------------------------------
@@ -6307,6 +6332,12 @@ void LLVOAvatar::fsAnimLODSkippedFrame()
     {
         // System avatar mesh vertices need to be reskinned.
         mNeedsSkin = true;
+    }
+    else
+    {
+        // Nothing moved: idleUpdateMisc() leaves the attachments where they are. The next evaluated pose moves
+        // them again, so one that only moves by object updates waits at most the period (up to 4 frames).
+        mFSAnimLODStill = true;
     }
 }
 // </FS:Trish>
@@ -12030,6 +12061,31 @@ void LLVOAvatar::fsPrebuildMatrixPalettes()
         {
             continue;
         }
+        // No joint of this palette moved since it was built (an animation LOD skipped frame, a still pose): keep it
+        // and its build serial, so it isn't uploaded again and skin-once still has it. Its first use this frame
+        // checks the serials once more, as for a fresh build.
+        if (entry.mUsesLocalOrigin == use_local_origin && entry.mSkinOrigin == skin_origin &&
+            entry.mJointSerials.size() == count && entry.mMatrixPalette.size() == count && entry.mGLMp.size() == count * 12)
+        {
+            bool unchanged = true;
+            for (U32 j = 0; unchanged && j < count; ++j)
+            {
+                LLJoint* joint = getJoint(skin->mJointNums[j]);
+                if (!joint)
+                {
+                    unchanged = false;
+                    break;
+                }
+                joint->getWorldMatrix4a(); // apply any pending update, as the build would
+                unchanged = joint->mWorldMatrixSerial == entry.mJointSerials[j];
+            }
+            if (unchanged)
+            {
+                entry.mFrame = gFrameCount + 1;
+                entry.mFSPrebuilt = true;
+                continue;
+            }
+        }
         entry.mMatrixPalette.resize(count);
         LLSkinningUtil::initSkinningMatrixPalette(&(entry.mMatrixPalette[0]), count, skin, this);
         entry.mJointSerials.resize(count);
@@ -13173,6 +13229,11 @@ void LLVOAvatar::updateImpostors()
     const size_t fs_count = LLCharacter::sInstances.size();
     const size_t fs_first = fs_count ? fs_start % fs_count : 0;
     U32 fs_done = 0;
+    // Urgent redraws (a missing impostor, an appearance change) had no limit: after a pipeline reset or on arriving
+    // in a crowd every impostor was drawn in the same frame, each a full render of its avatar. At most this many a
+    // frame now; the rest follow on the next frames (an avatar without its impostor yet shows nothing until then).
+    constexpr U32 FS_URGENT_PER_FRAME = 4;
+    U32 fs_urgent_done = 0;
     // Just come into view: an avatar entering the view cone counts as visible before its occlusion query has
     // answered (a frame or two later), behind a wall too, and its impostor, out of date for the new angle and
     // distance, asked for a redraw at once. Motion redraws now wait for the first few frames of visibility; an
@@ -13213,6 +13274,14 @@ void LLVOAvatar::updateImpostors()
             if (!urgent && fs_just_visible)
             {
                 return; // stays dirty: redrawn once its occlusion is known and it is still visible
+            }
+            if (urgent && fs_budget > 0)
+            {
+                if (fs_urgent_done >= FS_URGENT_PER_FRAME)
+                {
+                    return; // stays dirty, redrawn on a later frame
+                }
+                ++fs_urgent_done;
             }
             if (!urgent && fs_budget > 0)
             {
@@ -13453,7 +13522,24 @@ void LLVOAvatar::setImpostorDim(const LLVector2& dim)
 void LLVOAvatar::cacheImpostorValues()
 {
     getImpostorValues(mImpostorExtents, mImpostorAngle, mImpostorDistance);
+    mFSImpostorPoseSig = fsPoseSignature(); // <FS:Trish/>
 }
+
+// <FS:Trish> A joint's world matrix serial only changes when the matrix is recomputed, so a pose that holds still
+// (a static sit or stand, an animation LOD skipped frame) keeps the same signature
+U64 LLVOAvatar::fsPoseSignature()
+{
+    U64 sig = 0xcbf29ce484222325ULL;
+    for (LLAvatarJoint* joint : getSkeleton())
+    {
+        if (joint)
+        {
+            sig = (sig ^ joint->mWorldMatrixSerial) * 0x100000001b3ULL;
+        }
+    }
+    return sig;
+}
+// </FS:Trish>
 
 void LLVOAvatar::getImpostorValues(LLVector4a* extents, LLVector3& angle, F32& distance) const
 {

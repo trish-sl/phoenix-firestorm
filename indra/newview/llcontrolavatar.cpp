@@ -407,7 +407,13 @@ bool LLControlAvatar::computeNeedsUpdate()
         mNeedsImpostorUpdate = attached_av->mNeedsImpostorUpdate;
         if (mNeedsImpostorUpdate)
         {
-            mLastImpostorUpdateReason = 12;
+            // <FS:Trish> The wearer's reason, not 12. The impostor redraw budget treats any reason other than
+            // motion as urgent, so while a wearer's redraw waited (FSImpostorMinInterval, the budget, or
+            // coming into view behind a wall) its animesh got 12 copied in every frame and redrew its impostor,
+            // a full avatar render, on every one of them
+            //mLastImpostorUpdateReason = 12;
+            mLastImpostorUpdateReason = attached_av->mLastImpostorUpdateReason;
+            // </FS:Trish>
         }
         return mNeedsImpostorUpdate;
     }

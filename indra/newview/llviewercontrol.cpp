@@ -1652,6 +1652,8 @@ void settings_setup_listeners()
     setting_setup_signal_listener(gSavedSettings, "RenderShadowResolutionScale", handleShadowsResized);
     setting_setup_signal_listener(gSavedSettings, "RenderSpotShadowMaxResolution", handleShadowsResized); // <FS:Trish/>
     setting_setup_signal_listener(gSavedSettings, "FSRenderShadowFarCascadeResolution", handleShadowsResized); // <FS:Trish/>
+    setting_setup_signal_listener(gSavedSettings, "FSRenderShadowSquareMaps", handleShadowsResized); // <FS:Trish/>
+    setting_setup_signal_listener(gSavedSettings, "FSRenderShadowTexelSnap", handleShadowsResized); // <FS:Trish/> FSRenderShadowSquareMaps
     setting_setup_signal_listener(gSavedSettings, "FSRenderShadowFastFilter", handleSetShaderChanged); // <FS:Trish/>
     setting_setup_signal_listener(gSavedSettings, "FSRenderShadowSmoothPCF", handleSetShaderChanged); // <FS:Trish/>
     setting_setup_signal_listener(gSavedSettings, "FSRenderAlphaWBOIT", handleSetShaderChanged); // <FS:Trish/>

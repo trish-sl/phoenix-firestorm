@@ -236,6 +236,8 @@
     <boolean>1</boolean>
     <key>FSRenderSkinOnce</key>
     <boolean>1</boolean>
+    <key>FSRenderSkinOnceMinPasses</key>
+    <real>2.0</real>
     <key>FSRenderSkinTapLOD</key>
     <boolean>1</boolean>
     <key>FSRenderSpotShadowUpdateInterval</key>

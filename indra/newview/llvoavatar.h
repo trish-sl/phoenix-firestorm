@@ -531,6 +531,7 @@ public:
     U8                  mFSAnimLODWarmup = 0;       // poses evaluated since the avatar appeared or its sitting changed
     bool                mFSAnimLODSitting = false;  // isSitting() when last asked
     bool                mFSAnimLODSkip = false;     // set during the root update of a frame whose pose is skipped
+    bool                mFSAnimLODStill = false;    // this frame's pose was skipped and no joint moved: attachments stay put
     F64                 mFSAnimLODLastPose = 0.0;   // LLFrameTimer::getElapsedSeconds() of the last evaluated pose
     void                fsAnimLODSkippedFrame();
     friend class FSAnimationLOD;
@@ -808,6 +809,11 @@ public:
     const LLVector2& getImpostorDim() const;
     void        getImpostorValues(LLVector4a* extents, LLVector3& angle, F32& distance) const;
     void        cacheImpostorValues();
+    // <FS:Trish> The 4 second impostor refresh only redraws an impostor whose pose changed since it was drawn
+    U64         fsPoseSignature();
+    U64         mFSImpostorPoseSig = 0;         // fsPoseSignature() when the impostor was last drawn
+    F32         mFSImpostorAgeCheckTime = 0.f;  // gFrameTimeSeconds of the next unchanged pose check
+    // </FS:Trish>
     void        setImpostorDim(const LLVector2& dim);
     static void resetImpostors();
     static void updateImpostors();

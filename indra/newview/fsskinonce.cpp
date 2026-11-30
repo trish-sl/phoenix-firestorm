@@ -159,6 +159,7 @@ namespace
     {
         U64 mFrames = 0;
         U64 mJobs = 0;              // buffers skinned in the pre-pass
+        U64 mKept = 0;              // buffers whose copy from the frame before still served (nothing changed)
         U64 mSkinned = 0;           // vertices skinned in the pre-pass
         U64 mServedDraws = 0;       // draws that read the skinned copy
         U64 mServedVerts = 0;       // vertices those draws covered (instances counted)
@@ -402,7 +403,7 @@ namespace
             const F64 reuse = sStats.mSkinned ? (F64)sStats.mServedVerts / (F64)sStats.mSkinned : 0.0;
             LL_INFOS("FSSkinOnce") << "FSRenderSkinOnce, per frame over " << sStats.mFrames << " frames: skinned once "
                                    << (U64)(sStats.mJobs / f) << " buffers, " << (U64)(sStats.mSkinned / f)
-                                   << " vertices; reused by " << (U64)(sStats.mServedDraws / f) << " draws, "
+                                   << " vertices; kept unchanged " << (U64)(sStats.mKept / f) << " buffers; reused by " << (U64)(sStats.mServedDraws / f) << " draws, "
                                    << (U64)(sStats.mServedVerts / f) << " vertices (" << llformat("%.2f", reuse)
                                    << " passes per vertex skinned once); skinned in the shader " << (U64)(sStats.mFallbackDraws / f)
                                    << " draws, " << (U64)(sStats.mFallbackVerts / f) << " vertices (new buffer "
@@ -696,6 +697,7 @@ void FSSkinOnce::beginFrame()
         const U64 drawn = e.mDrawn;
         const U32 drawn_lo = e.mLo;
         const U32 drawn_hi = e.mHi;
+        const U32 copy_frame = e.mFrame;    // frame its copy last served, kept below if nothing changed
         e.mDrawn = 0;
         e.mLo = U32_MAX;
         e.mHi = 0;
@@ -743,6 +745,19 @@ void FSSkinOnce::beginFrame()
         if (!count || !mpc.mFSBuildSerial || mpc.mGLMp.size() < (size_t)count * 12)
         {
             ++sStats.mUnusable;
+            continue;
+        }
+        // Skinned last frame (or kept since) into the output this frame doesn't write, with the same palette build
+        // (no joint moved: an animation LOD skipped frame, a still pose, the palette cache) over the same contents and
+        // a range that still covers the draws: the copy is still right, serve it again instead of skinning it again.
+        // It stays valid until a frame with jobs writes that output, which then skins it again with the rest.
+        const Output& other = sOut[sPing ^ 1];
+        if (copy_frame == frame - 1 && e.mBuffer && e.mBuffer == other.mName && e.mCapacity == other.mCapacity &&
+            e.mPaletteSerial == mpc.mFSBuildSerial && e.mContentSerial == vb->getFSContentSerial() &&
+            lo >= e.mSkinLo && hi <= e.mSkinHi)
+        {
+            e.mFrame = frame;
+            ++sStats.mKept;
             continue;
         }
         sJobs.push_back({ &e, (U32)first, place_palette(mpc, count), mpc.mFSBuildSerial, lo, verts });

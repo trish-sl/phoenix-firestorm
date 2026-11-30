@@ -392,6 +392,7 @@ namespace
         { "FSRenderSpotShadowUpdateInterval", CS, VN },
         { "FSRenderShadowFastFilter", CS, VN },
         { "FSRenderShadowTexelSnap", CL, VM },
+        { "FSRenderShadowSquareMaps", CS, VN },
         { "FSRenderAlphaWBOIT", CM, VM },
         { "RenderShadowPCSS", CH, VL },
         { "RenderShadowPCSSLightSize", CL, VM },

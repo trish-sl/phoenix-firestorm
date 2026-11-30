@@ -31039,6 +31039,17 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>1.0</real>
     </map>
+    <key>FSRenderShadowSquareMaps</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSRenderShadowTexelSnap, make the sun shadow maps square, as tall as the screen-shaped ones. A snapped cascade covers a square of ground, so the extra width of a screen-shaped map only made shadows sharper across than up and down. Same shadow detail with about 44% fewer texels on a 16:9 screen.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
     <key>FSRenderShadowFarCascadeMinCasterScale</key>
     <map>
       <key>Comment</key>
