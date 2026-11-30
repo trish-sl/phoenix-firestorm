@@ -394,6 +394,8 @@ namespace
         { "FSRenderProbeParallaxRoughness", CL, VN },
         { "FSRenderHorizonCone", CL, VM },
         { "FSRenderHorizonConeStrength", CL, VM },
+        { "FSRenderProbeInteriorMask", CM, VM },
+        { "FSRenderProbeInteriorMaskStrength", CL, VM },
         { "FSRenderMultiscatter", CL, VM },
         { "RenderAlphaBlendShadows", CM, VM },
         { "RLVaDebugSphereUseOpaqueDepth", CL, VN },

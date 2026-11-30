@@ -46,6 +46,22 @@ namespace FSFogInterior
     // No-op unless FSRenderHeightFog is on (the uniform does not exist otherwise).
     // Also uploads the volumetric fog's per pass uniforms (FSVolumetricFog::uploadUniforms).
     void uploadUniforms(LLGLSLShader& shader);
+
+    // FSRenderProbeInteriorMask: keeps the sky probe's light (reflection probe 0) out of interiors.
+    // Second Life has no authored interior volumes, so they are guessed from a roof map: a 128 x 128 m
+    // grid of 1 m cells around the camera holding the height of the topmost opaque static prim or
+    // mesh surface (or the land, if higher) in each cell, found with the same ray casts as the
+    // rooms above. Tiles of it are cast within a small time budget per frame, nearest the camera
+    // first, and recast every few seconds. reflectionProbeF.glsl marches a few rays up and around
+    // through it per pixel: a point under a roof with roofs around it is an interior, and there
+    // the sky probe gives way to the local probes or a dim fallback.
+    // Uploads the mask's uniforms and binds the map to the program bound now (every program that
+    // samples the reflection probes, from LLReflectionMapManager::applyProbeShaderUniforms). While
+    // rendering the main view this also updates the map, once per frame. Zero strength when off.
+    void uploadProbeInteriorMask(LLGLSLShader& shader);
+
+    // Frees the roof map's texture (LLPipeline::releaseGL)
+    void releaseGL();
 }
 
 #endif // FS_FOGINTERIOR_H

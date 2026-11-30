@@ -575,6 +575,110 @@ float fsParallaxLod(float lod, vec3 pos, vec3 v, vec3 c)
 }
 // </FS:Trish>
 
+// <FS:Trish> FSRenderProbeInteriorMask (fsfoginterior.cpp): interior masks for the sky probe, after Patry, "Ghost of
+// Tsushima" (SIGGRAPH 2021 Advances), where authored interior volumes keep the sky's light out of buildings. Where no
+// local probe covers a point indoors, the sky probe (index 0, sky, terrain, water and clouds only) lights it, and
+// rooms glow with sky light and reflect the sky. Second Life has no authored interiors, so they are guessed from a
+// roof map: the height of the topmost opaque static surface (or the land) over each 1 m cell of a 128 m square
+// around the camera, global heights, wrapping (texture repeat) in global coordinates. A few rays are marched
+// through it from the point, moved fs_probe_interior.w off the surface so a wall's own cell does not count: one
+// straight up and eight around, rising at about 30 degrees, each blocked where the map lies above it. A point
+// under a roof with roofs all around it is an interior (1), under a porch or eaves partly, in the open 0. The
+// filtered map and the soft tests make it fade over a metre or two at the edges of a roof, doorways included.
+// There the sky probe's weight drops (local automatic probes take over) and its colour goes toward a dim fallback:
+// its ambient scaled by fs_probe_interior.y and tinted toward the local automatic probes sampled there. Manual
+// probes are untouched: creators place them inside buildings. Uniforms set with the probe uniforms; 0 strength off.
+uniform vec4 fs_probe_interior;     // strength (0 off), fallback brightness, the map's side (m), offset off the surface (m)
+uniform mat4 fs_probe_interior_mat; // view space to (map u, map v, global height), u and v in map repeats
+uniform vec4 fs_probe_interior_win; // the main camera in map repeats, where the mask starts to fade and where it is gone
+                                    // (largest of the x and y distances, map repeats)
+#if __VERSION__ >= 420
+layout(binding = 48) uniform sampler2D fs_probe_interior_map;
+#else
+uniform sampler2D fs_probe_interior_map;
+#endif
+
+// The mask times the strength at the point being shaded, set by the entry points (fsDoProbeSample,
+// fsSampleReflectionProbesLegacy) before the probe walks; 0 leaves the sky probe as it was
+float fs_interior_k = 0.0;
+
+// How much the roof map lies above height z at uv, softly
+float fsRoofBlocked(vec2 uv, float z)
+{
+    return smoothstep(0.0, 0.5, textureLod(fs_probe_interior_map, uv, 0.0).r - z);
+}
+
+// 0 in the open to 1 deep inside a building, at view space pos with normal norm
+float fsProbeInteriorMask(vec3 pos, vec3 norm)
+{
+    if (fs_probe_interior.x <= 0.0)
+    {
+        return 0.0;
+    }
+    vec3 q = (fs_probe_interior_mat * vec4(pos + norm * fs_probe_interior.w, 1.0)).xyz;
+    vec2 dc = abs(q.xy - fs_probe_interior_win.xy);
+    float fade = 1.0 - smoothstep(fs_probe_interior_win.z, fs_probe_interior_win.w, max(dc.x, dc.y));
+    if (fade <= 0.0)
+    {
+        return 0.0;
+    }
+    // A roof straight above
+    float up = fsRoofBlocked(q.xy, q.z);
+    if (up <= 0.0)
+    {
+        return 0.0;
+    }
+    // And all around: eight rays rising 0.6 m per metre, tested 1.5 and 4 m out
+    const vec2 dirs[8] = vec2[8](vec2(1.0, 0.0), vec2(0.7071068, 0.7071068), vec2(0.0, 1.0), vec2(-0.7071068, 0.7071068),
+                                 vec2(-1.0, 0.0), vec2(-0.7071068, -0.7071068), vec2(0.0, -1.0), vec2(0.7071068, -0.7071068));
+    float step_scale = 1.0 / fs_probe_interior.z;
+    float open_dirs = 0.0;
+    for (int k = 0; k < 8; ++k)
+    {
+        vec2 d = dirs[k] * step_scale;
+        float blocked = max(fsRoofBlocked(q.xy + d * 1.5, q.z + 0.9), fsRoofBlocked(q.xy + d * 4.0, q.z + 2.4));
+        open_dirs += 1.0 - blocked;
+    }
+    return fade * up * (1.0 - open_dirs * 0.125);
+}
+
+// Sets fs_interior_k for a walk that includes the sky probe (preProbeSample adds it last, when at all)
+void fsSetProbeInterior(vec3 pos, vec3 norm)
+{
+    fs_interior_k = 0.0;
+    if (fs_probe_interior.x > 0.0 && probeInfluences > 0 && probeIndex[probeInfluences - 1] == 0)
+    {
+        fs_interior_k = clamp(fsProbeInteriorMask(pos, norm) * fs_probe_interior.x, 0.0, 1.0);
+    }
+}
+
+// The sky probe's colour sky at a masked point: toward the fallback, the brightness of level (the sky probe's
+// ambient there) scaled down and tinted halfway toward local_sum / local_w, the local automatic probes sampled
+// at the point, if any (else toward level's own hue)
+vec3 fsInteriorSkyColor(vec3 sky, vec3 level, vec3 local_sum, float local_w)
+{
+    const vec3 lum_weights = vec3(0.2126, 0.7152, 0.0722);
+    vec3 tint = local_w > 0.0 ? local_sum / local_w : level;
+    float tint_lum = dot(tint, lum_weights);
+    tint = tint_lum > 1e-5 ? mix(vec3(1.0), tint / tint_lum, 0.5) : vec3(1.0);
+    vec3 fallback = tint * (dot(level, lum_weights) * fs_probe_interior.y);
+    return mix(sky, fallback, fs_interior_k);
+}
+
+// The sky probe's weight at a masked point: the local automatic probes there take over. Never quite 0, so a point
+// no other probe reaches keeps the fallback rather than the plain ambient (the walks' no-weight case)
+float fsInteriorSkyWeight(float w)
+{
+    return w * mix(1.0, 0.1, fs_interior_k);
+}
+
+// The sky probe's average ambient, for the walk that samples only reflections (sampleProbes)
+vec3 fsSkyProbeLevel()
+{
+    return max(texelFetch(shCoeffs, ivec2(0, refIndex[0].x), 0).rgb * 0.282095, vec3(0.0)) * refParams[0].x;
+}
+// </FS:Trish>
+
 vec3 tapRefMap(vec3 pos, vec3 dir, out float w, out float dw, float lod, vec3 c, int i)
 {
     // parallax adjustment
@@ -789,6 +893,11 @@ vec3 sampleProbes(vec3 pos, vec3 dir, float lod)
     col[0] = vec3(0);
     col[1] = vec3(0);
 
+    // <FS:Trish> FSRenderProbeInteriorMask: the sky probe, added after the walk
+    float fs_sky_w = 0.0;
+    vec3 fs_sky_col = vec3(0.0);
+    // </FS:Trish>
+
     for (int idx = 0; idx < probeInfluences; ++idx)
     {
         int i = probeIndex[idx];
@@ -806,11 +915,29 @@ vec3 sampleProbes(vec3 pos, vec3 dir, float lod)
         {
             refcol = tapRefMap(pos, dir, w, dw, lod, refSphere[i].xyz, i);
 
+            // <FS:Trish> FSRenderProbeInteriorMask
+            if (i == 0 && fs_interior_k > 0.0)
+            {
+                fs_sky_w = w;
+                fs_sky_col = refcol.rgb;
+                continue;
+            }
+            // </FS:Trish>
+
             col[p] += refcol.rgb*w;
             wsum[p] += w;
             dwsum[p] += dw;
         }
     }
+
+    // <FS:Trish> FSRenderProbeInteriorMask: the sky probe masked (fs_interior_k is above 0 here)
+    if (fs_sky_w > 0.0)
+    {
+        float w0 = fsInteriorSkyWeight(fs_sky_w);
+        col[0] += fsInteriorSkyColor(fs_sky_col, fsSkyProbeLevel(), col[0], wsum[0]) * w0;
+        wsum[0] += w0;
+    }
+    // </FS:Trish>
 
     // mix automatic and manual probes
     if (sample_automatic && wsum[0] > 0.0)
@@ -850,6 +977,11 @@ vec3 sampleProbeAmbient(vec3 pos, vec3 dir, vec3 amblit)
     col[0] = vec3(0);
     col[1] = vec3(0);
 
+    // <FS:Trish> FSRenderProbeInteriorMask: the sky probe, added after the walk
+    float fs_sky_w = 0.0;
+    vec3 fs_sky_col = vec3(0.0);
+    // </FS:Trish>
+
     for (int idx = 0; idx < probeInfluences; ++idx)
     {
         int i = probeIndex[idx];
@@ -866,11 +998,29 @@ vec3 sampleProbeAmbient(vec3 pos, vec3 dir, vec3 amblit)
 
             vec3 refcol = tapIrradianceMap(pos, dir, w, dw, refSphere[i].xyz, i, amblit);
 
+            // <FS:Trish> FSRenderProbeInteriorMask
+            if (i == 0 && fs_interior_k > 0.0)
+            {
+                fs_sky_w = w;
+                fs_sky_col = refcol;
+                continue;
+            }
+            // </FS:Trish>
+
             col[p] += refcol*w;
             wsum[p] += w;
             dwsum[p] += dw;
         }
     }
+
+    // <FS:Trish> FSRenderProbeInteriorMask: the sky probe masked (fs_interior_k is above 0 here)
+    if (fs_sky_w > 0.0)
+    {
+        float w0 = fsInteriorSkyWeight(fs_sky_w);
+        col[0] += fsInteriorSkyColor(fs_sky_col, fs_sky_col, col[0], wsum[0]) * w0;
+        wsum[0] += w0;
+    }
+    // </FS:Trish>
 
     // mix automatic and manual probes
     if (sample_automatic && wsum[0] > 0.0)
@@ -934,6 +1084,12 @@ void sampleProbesAmbientAndGloss(vec3 pos, vec3 norm, vec3 refDir, float lod, ve
     gloss[0] = vec3(0);
     gloss[1] = vec3(0);
 
+    // <FS:Trish> FSRenderProbeInteriorMask: the sky probe, added after the walk
+    float fs_sky_w = 0.0;
+    vec3 fs_sky_amb = vec3(0.0);
+    vec3 fs_sky_gloss = vec3(0.0);
+    // </FS:Trish>
+
     for (int idx = 0; idx < probeInfluences; ++idx)
     {
         int i = probeIndex[idx];
@@ -983,11 +1139,34 @@ void sampleProbesAmbientAndGloss(vec3 pos, vec3 norm, vec3 refDir, float lod, ve
         vec3 irrcol = evalSHIrradiance(sampleDir, refIndex[i].x) * refParams[i].x;
         irrcol = mix(amblit, irrcol, min(refParams[i].x, 1.0));
 
+        // <FS:Trish> FSRenderProbeInteriorMask: the sky probe is added after the walk
+        if (i == 0 && fs_interior_k > 0.0)
+        {
+            fs_sky_w = w;
+            fs_sky_amb = irrcol;
+            fs_sky_gloss = refcol;
+            continue;
+        }
+        // </FS:Trish>
+
         gloss[p] += refcol * w;
         amb[p] += irrcol * w;
         wsum[p] += w;
         dwsum[p] += dw;
     }
+
+    // <FS:Trish> FSRenderProbeInteriorMask: the sky probe masked (fs_interior_k is above 0 here). Its reflection
+    // goes toward the same dim, directionless fallback, tinted by the local probes' reflections.
+    if (fs_sky_w > 0.0)
+    {
+        float w0 = fsInteriorSkyWeight(fs_sky_w);
+        vec3 fs_amb_masked = fsInteriorSkyColor(fs_sky_amb, fs_sky_amb, amb[0], wsum[0]);
+        vec3 fs_gloss_masked = fsInteriorSkyColor(fs_sky_gloss, fs_sky_amb, gloss[0], wsum[0]);
+        amb[0] += fs_amb_masked * w0;
+        gloss[0] += fs_gloss_masked * w0;
+        wsum[0] += w0;
+    }
+    // </FS:Trish>
 
     // mix automatic and manual probes -- the same weights apply to both lobes
     if (sample_automatic && wsum[0] > 0.0)
@@ -1137,6 +1316,8 @@ void fsDoProbeSample(inout vec3 ambenv, inout vec3 glossenv,
     refnormpersp = getSpecularDominantDir(norm.xyz, refnormpersp, perceptualRoughness);
 
     ambenv = amblit;
+
+    fsSetProbeInterior(pos, norm); // <FS:Trish/> FSRenderProbeInteriorMask
 
     float lod = perceptualRoughness*reflection_lods;
 
@@ -1297,6 +1478,7 @@ void fsSampleReflectionProbesLegacy(inout vec3 ambenv, inout vec3 glossenv, inou
 {
     float reflection_lods = max_probe_lod;
     preProbeSample(pos);
+    fsSetProbeInterior(pos, norm); // <FS:Trish/> FSRenderProbeInteriorMask
 
     vec3 refnormpersp = reflect(pos.xyz, norm.xyz);
 

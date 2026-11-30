@@ -1797,6 +1797,7 @@ void LLPipeline::releaseGLBuffers()
     FSVolumetricFog::releaseGL(); // <FS:Trish/> FSRenderVolumetricFog
     FSAerialPerspective::releaseGL(); // <FS:Trish/> FSRenderAerialPerspectiveLUT
     FSSPD::releaseGL(); // <FS:Trish/> FSPerfSinglePassDownsample
+    FSFogInterior::releaseGL(); // <FS:Trish/> FSRenderProbeInteriorMask
 
     mWaterDis.release();
 

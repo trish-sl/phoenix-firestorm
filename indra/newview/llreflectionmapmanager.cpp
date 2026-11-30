@@ -64,6 +64,7 @@
 #endif
 #include "fslighterwhilemoving.h" // <FS:Trish/> FSRenderMovingProbeHold
 #include "fsprobeblend.h" // <FS:Trish/> FSRenderProbeRefreshBlend
+#include "fsfoginterior.h" // <FS:Trish/> FSRenderProbeInteriorMask
 #include "llvovolume.h" // <FS:Trish/> probe light signatures
 static U64 fs_probe_light_signature(const LLReflectionMap* probe); // <FS:Trish/> defined with the unchanged-probe checks
 
@@ -2912,6 +2913,8 @@ void LLReflectionMapManager::applyProbeShaderUniforms()
         shader->uniform1f(sSHDering, sh_adaptive ? 0.f : llclamp((F32)sh_dering, 0.f, 1.f));
         shader->uniform1f(sParallaxRough, parallax_rough ? 1.f : 0.f);
         shader->uniform1f(sHorizonCone, horizon_cone ? llclamp((F32)horizon_cone_strength, 0.f, 1.f) : 0.f);
+        // FSRenderProbeInteriorMask: the roof map and its uniforms (fsfoginterior.cpp)
+        FSFogInterior::uploadProbeInteriorMask(*shader);
     }
     static LLCachedControl<F32> blend_smooth(gSavedSettings, "FSRenderProbeBlendSmooth", 0.f);
     const F32 smooth = llclamp((F32)blend_smooth, 0.f, 1.f);
