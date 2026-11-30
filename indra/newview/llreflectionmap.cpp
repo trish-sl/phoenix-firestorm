@@ -541,6 +541,11 @@ void LLReflectionMap::doOcclusion(const LLVector4a& eye, bool in_frustum) // <FS
             if (mOcclusionPendingFrames > MAX_TRUSTED_PENDING_FRAMES)
             {
                 mOccluded = false;
+                // A late result belongs to an old view. Start a new occluded streak only after
+                // discarding it, otherwise a previously confirmed streak can hide the probe again
+                // as soon as that stale result arrives.
+                mOccludedResults = 0;
+                mDiscardOcclusionResult = true;
             }
             // </FS:Trish>
         }

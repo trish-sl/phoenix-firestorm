@@ -287,8 +287,17 @@ void FSProbeBlend::step(LLReflectionMapManager& mgr)
     // a blend only writes a slot its probe still owns
     auto owns = [&mgr](const Blend& b)
     {
-        return b.mProbe.notNull() && b.mIndex >= 0 && b.mProbe->mCubeIndex == b.mIndex &&
-               (size_t)b.mIndex < mgr.mSlotOwner.size() && mgr.mSlotOwner[b.mIndex] == b.mProbe.get();
+        if (b.mProbe.isNull() || b.mIndex < 0 || b.mProbe->mCubeIndex != b.mIndex)
+        {
+            return false;
+        }
+        // Slot zero is reserved for the default sky probe; it is not assigned through
+        // assignCubeIndex and therefore has no entry in mSlotOwner.
+        if (b.mIndex == 0)
+        {
+            return b.mProbe == mgr.mDefaultProbe;
+        }
+        return (size_t)b.mIndex < mgr.mSlotOwner.size() && mgr.mSlotOwner[b.mIndex] == b.mProbe.get();
     };
     const F32 duration = blend_time();
     const F32 now = (F32)gFrameTimeSeconds;

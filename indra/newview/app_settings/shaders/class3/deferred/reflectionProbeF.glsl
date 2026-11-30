@@ -600,6 +600,9 @@ vec3 tapRefMap(vec3 pos, vec3 dir, out float w, out float dw, float lod, vec3 c,
 // cosine-weighted AVERAGE radiance rather than irradiance proper -- that is the quantity the
 // cubemap held and the quantity pbrIbl multiplies by diffuseColor, so the units downstream are
 // unchanged.
+// <FS:Trish> FSRenderProbeSHDering: windowed bands for the local probes, see evalSHIrradiance
+uniform float fs_probe_sh_dering; // 0 to 1, set with the probe uniforms
+// </FS:Trish>
 vec3 evalSHIrradiance(vec3 n, int layer)
 {
     vec3 L0 = texelFetch(shCoeffs, ivec2(0, layer), 0).rgb;
@@ -613,8 +616,19 @@ vec3 evalSHIrradiance(vec3 n, int layer)
     vec3 L8 = texelFetch(shCoeffs, ivec2(8, layer), 0).rgb;
 
     const float A0 = 1.0;        // pi   / pi
-    const float A1 = 0.6666667;  // 2pi/3 / pi
-    const float A2 = 0.25;       // pi/4  / pi
+    // <FS:Trish> FSRenderProbeSHDering. Truncated at band 2, the clamped-cosine kernel rings: its
+    // response 0.375 + 2c + 1.875c^2 (c the cosine to the source) dips to -0.16 of the source near
+    // c = -0.53. A small bright source in a local probe's capture (an opening, a lit patch) then
+    // drove the far side of that probe below zero, and the clamp below turned whole surfaces black.
+    // Bands 1 and 2 scaled by 0.85 and 0.7 give 0.5625 + 1.7c + 1.3125c^2, whose minimum is +0.012:
+    // never negative, band 0 (the average) untouched, about the gentlest window that does it.
+    // Slot 0, the default sky probe, keeps the full kernel. Values between 0 and 1 blend the two.
+    //const float A1 = 0.6666667;  // 2pi/3 / pi
+    //const float A2 = 0.25;       // pi/4  / pi
+    float window = layer == 0 ? 0.0 : clamp(fs_probe_sh_dering, 0.0, 1.0);
+    float A1 = 0.6666667 * mix(1.0, 0.85, window);  // 2pi/3 / pi, windowed
+    float A2 = 0.25 * mix(1.0, 0.7, window);        // pi/4  / pi, windowed
+    // </FS:Trish>
 
     vec3 e = A0 * 0.282095 * L0
            + A1 * 0.488603 * (n.y * L1 + n.z * L2 + n.x * L3)
@@ -622,11 +636,7 @@ vec3 evalSHIrradiance(vec3 n, int layer)
                  + 0.315392 * (3.0 * n.z * n.z - 1.0) * L6
                  + 0.546274 * (n.x * n.x - n.y * n.y) * L8);
 
-    // Truncating at band 2 rings: a small bright source (the sun, in a probe capture) produces
-    // Gibbs oscillation whose negative lobe lands on the far side of the sphere. Clamping is the
-    // cheap half of the fix and the only part that matters visibly -- it cannot make a surface
-    // subtract light. The expensive half, windowing the coefficients at projection time, is worth
-    // adding only if the residual dark lobe turns out to be visible.
+    // Still needed: the sky probe and partial windows can ring, and the coefficients are 16 bit.
     return max(e, vec3(0.0));
 }
 
@@ -849,7 +859,11 @@ vec3 sampleProbeAmbient(vec3 pos, vec3 dir, vec3 amblit)
         col[0] = vec3(0);
     }
 
-    return col[1]+col[0];
+    // <FS:Trish> No contributing weight can occur while probes fade in or the influence list
+    // is saturated. Preserve the scene's ambient light rather than making those pixels black.
+    //return col[1]+col[0];
+    return (wsum[0] > 0.0 || wsum[1] > 0.0) ? col[1]+col[0] : amblit;
+    // </FS:Trish>
 }
 
 // sampleProbeAmbient and sampleProbes in one walk of the probe list.
@@ -969,7 +983,10 @@ void sampleProbesAmbientAndGloss(vec3 pos, vec3 norm, vec3 refDir, float lod, ve
     }
 
     glossenv = gloss[1] + gloss[0];
-    ambenv = amb[1] + amb[0];
+    // <FS:Trish> Match sampleProbeAmbient's fallback when no sampled probe contributes.
+    //ambenv = amb[1] + amb[0];
+    ambenv = (wsum[0] > 0.0 || wsum[1] > 0.0) ? amb[1] + amb[0] : amblit;
+    // </FS:Trish>
 }
 
 #if defined(HERO_PROBES)

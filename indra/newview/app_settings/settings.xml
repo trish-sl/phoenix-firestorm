@@ -29660,6 +29660,17 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>0.0</real>
     </map>
+    <key>FSRenderProbeSHDering</key>
+    <map>
+      <key>Comment</key>
+      <string>Local reflection probes: how much to window the spherical harmonic irradiance (0 to 1). A small bright source in a probe's capture made the stock reconstruction ring below zero on the far side of the probe, which showed as surfaces lit only by the probe going black. 1 scales bands 1 and 2 by 0.85 and 0.7, which never goes negative and keeps the average brightness; 0 is the stock reconstruction. The default sky probe is not affected. Takes effect at once.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>1.0</real>
+    </map>
     <key>FSRenderSpecularOcclusion</key>
     <map>
       <key>Comment</key>
