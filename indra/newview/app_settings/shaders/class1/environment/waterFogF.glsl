@@ -202,3 +202,33 @@ vec4 applySkyAndWaterFog(vec3 pos, vec3 additive, vec3 atten, vec4 color)
 
     return color;
 }
+
+// <FS:Trish> FSRenderAerialPerspectiveLUT: applySkyAndWaterFog with the haze from the main view's table
+// (fsAerialPerspectiveF.glsl) where it applies, for callers whose additive and atten come from calcAtmosphericVars
+// with the sun or moon direction (the table holds the haze with that light's glow). Above the water the haze is
+// what applySkyAndWaterFog applies whether the eye is above the water or below it, the height fog only with the eye
+// above it. Without the define, applySkyAndWaterFog itself.
+#ifdef FS_AERIAL_LUT
+bool fsAerialPerspective(vec3 pos, out vec3 haze, out float atten); // fsAerialPerspectiveF.glsl
+#endif
+
+vec4 fsApplySkyAndWaterFog(vec3 pos, vec3 additive, vec3 atten, vec4 color)
+{
+#ifdef FS_AERIAL_LUT
+    vec3 haze;
+    float transmit;
+    if (dot(pos, waterPlane.xyz) + waterPlane.w > 0.0 && fsAerialPerspective(pos, haze, transmit))
+    {
+        color.rgb = color.rgb * transmit + haze;
+#ifdef FS_HEIGHT_FOG
+        if (waterPlane.w > 0.0)
+        {
+            color.rgb = fsApplyHeightFog(pos, color.rgb); // the haze pass's height fog, for alpha
+        }
+#endif
+        return color;
+    }
+#endif
+    return applySkyAndWaterFog(pos, additive, atten, color);
+}
+// </FS:Trish>

@@ -40,6 +40,11 @@
 #include "llrender.h"
 #include "llrendertarget.h"
 #include "llsettingssky.h"
+#include "llsettingswater.h"
+#include "llviewercamera.h"
+#include "llviewercontrol.h"
+#include "llviewershadermgr.h"
+#include "pipeline.h"
 #include "fsrender/environment/fswaterripples.h" // FSRenderWaterRipples
 #include "fsrender/environment/fsshoreswells.h" // FSRenderShoreSwells
 

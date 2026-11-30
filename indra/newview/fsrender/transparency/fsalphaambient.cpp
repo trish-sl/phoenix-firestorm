@@ -44,4 +44,9 @@
         desc.mFormat = GL_RGBA16F;
         desc.mUsage = FSGPU::TEXTURE_STORAGE | FSGPU::TEXTURE_SAMPLED;
         if (!sVolume.allocate(desc))
+        {
+        sProj[0] = proj[0][0];
+        sProj[1] = proj[1][1];
+        sProj[2] = proj[2][0];
+        sProj[3] = proj[2][1];
         static LLCachedControl<bool> sh_adaptive(gSavedSettings, "FSRenderProbeSHAdaptiveDering", false);

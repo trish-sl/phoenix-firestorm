@@ -133,6 +133,7 @@ void prepare_alpha_shader(LLGLSLShader* shader, bool deferredEnvironment, F32 wa
         shader->uniform4fv(LLShaderMgr::WATER_WATERPLANE, 1, LLDrawPoolAlpha::sWaterPlane.mV);
     }
     FSFogInterior::uploadUniforms(*shader); // <FS:Trish/> height fog kept out of the rooms around the main camera
+    FSAerialPerspective::uploadUniforms(*shader); // <FS:Trish/> FSRenderAerialPerspectiveLUT: the haze table, main view only
 
     if (LLPipeline::sImpostorRender)
     {

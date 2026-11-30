@@ -441,6 +441,7 @@ void LLViewerShaderMgr::finalizeShaderList()
     mShaderList.push_back(&gDeferredSunProbeProgram);
     mShaderList.push_back(&gHazeProgram);
     mShaderList.push_back(&gFSVolumetricFogInjectProgram); // <FS:Trish/> FSRenderVolumetricFog: lit like the haze
+    mShaderList.push_back(&gFSAerialPerspectiveBakeProgram); // <FS:Trish/> FSRenderAerialPerspectiveLUT: the haze's own values
     mShaderList.push_back(&gHazeWaterProgram);
     mShaderList.push_back(&gDeferredSoftenProgram);
     mShaderList.push_back(&gDeferredAlphaProgram);
@@ -1054,6 +1055,12 @@ std::string LLViewerShaderMgr::loadBasicShaders()
     if (attribs.count("FS_HEIGHT_FOG"))
     {
         index_channels.push_back(-1);    shaders.push_back( make_pair( "deferred/fsHeightFogF.glsl",                1) );
+    }
+    // </FS:Trish>
+    // <FS:Trish> FSRenderAerialPerspectiveLUT, attached next to waterFogF.glsl (LLShaderMgr::attachShaderFeatures)
+    if (attribs.count("FS_AERIAL_LUT"))
+    {
+        index_channels.push_back(-1);    shaders.push_back( make_pair( "deferred/fsAerialPerspectiveF.glsl",        1) );
     }
     // </FS:Trish>
     index_channels.push_back(-1);    shaders.push_back( make_pair( "deferred/deferredUtil.glsl",                    1) );
@@ -2490,6 +2497,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
     }
 
     fsLoadFogPrograms(*this, success); // <FS:Trish/> volumetric fog inject, aerial perspective bake
+
 
     if (success)
     {
