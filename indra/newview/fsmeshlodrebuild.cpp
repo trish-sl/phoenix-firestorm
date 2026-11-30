@@ -52,10 +52,14 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <set>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace
@@ -63,17 +67,25 @@ namespace
     typedef LLVolume::face_list_t faces_t;
 
     // Bump when the simplification or the file layout changes: older cache entries are then ignored and replaced
-    constexpr U32 ALGO_VERSION = 1;
+    // 2: the source's shape in the header, and entries without faces for LODs judged fine
+    constexpr U32 ALGO_VERSION = 2;
     constexpr U32 FILE_MAGIC = 0x4C4D5346; // "FSML"
 
-    constexpr size_t MAX_IN_FLIGHT = 2;         // jobs on worker threads at once
+    // Jobs posted at once, on the "FSMeshLOD" thread. The cache files are read and written without a lock of
+    // their own (two keys can share a file name), which holds only while there is never more than one job.
+    constexpr size_t MAX_IN_FLIGHT = 1;
     constexpr size_t MAX_CANDIDATES = 1024;     // LODs waiting to be judged; the smallest on screen drop first
     constexpr S32 MAX_EVALS_PER_FRAME = 8;      // candidates judged per frame (each may copy a source LOD)
     constexpr size_t MAX_STATES = 20000;        // remembered verdicts before the plain ones are forgotten
+    constexpr S32 SWEEP_PER_FRAME = 128;        // states checked per frame for a mesh nobody uses any more
+    constexpr F64 REBUILD_INTERVAL = 0.15;      // objects showing swapped faces are rebuilt in batches this far apart
     constexpr U32 MIN_TRIANGLES = 64;           // whole mesh floor, so silhouettes survive on small meshes
     constexpr U32 MIN_FACE_TRIANGLES = 4;       // per face floor
     constexpr F64 STATS_INTERVAL = 10.0;
     constexpr U32 MAX_FILE_PAYLOAD = 64 * 1024 * 1024;
+    constexpr U64 MIN_ENTRY_COST = 4096;        // what a cache file counts against the cap at least, so small
+                                                // "fine" entries can't pile up by the hundred thousand
+    static_assert(MAX_IN_FLIGHT == 1, "cache files are not locked per file");
 
     // How far from the source shape the simplifier may stray, relative to the mesh size, by LOD steps down
     constexpr F32 ERROR_LIMITS[3] = { 0.02f, 0.06f, 0.15f };
@@ -320,6 +332,62 @@ namespace
         return true;
     }
 
+    // What simplifyFaces and measure read of a resident LOD (positions, normals, texture coordinates, indices,
+    // bounds), without its tangents and weights. Main thread. False when out of memory.
+    bool copyForSimplify(const faces_t& src, faces_t& dst)
+    {
+        dst.clear();
+        dst.resize(src.size());
+        for (size_t i = 0; i < src.size(); ++i)
+        {
+            const LLVolumeFace& s = src[i];
+            LLVolumeFace& d = dst[i];
+            d.mID = s.mID;
+            d.mTypeMask = s.mTypeMask;
+            d.mNormalizedScale = s.mNormalizedScale;
+            d.mExtents[0] = s.mExtents[0];
+            d.mExtents[1] = s.mExtents[1];
+            *d.mCenter = *s.mCenter;
+            d.mTexCoordExtents[0] = s.mTexCoordExtents[0];
+            d.mTexCoordExtents[1] = s.mTexCoordExtents[1];
+
+            const S32 num_verts = (s.mNumVertices > 0 && s.mPositions) ? s.mNumVertices : 0;
+            const S32 num_indices = (s.mNumIndices > 0 && s.mIndices) ? s.mNumIndices : 0;
+            d.resizeVertices(num_verts);
+            d.resizeIndices(num_indices);
+            if (d.mNumVertices != num_verts || d.mNumIndices != num_indices)
+            {
+                dst.clear();
+                return false;
+            }
+            if (num_verts)
+            {
+                memcpy(d.mPositions, s.mPositions, sizeof(LLVector4a) * num_verts);
+                if (s.mNormals)
+                {
+                    memcpy(d.mNormals, s.mNormals, sizeof(LLVector4a) * num_verts);
+                }
+                else
+                {
+                    memset(d.mNormals, 0, sizeof(LLVector4a) * num_verts);
+                }
+                if (s.mTexCoords)
+                {
+                    memcpy(d.mTexCoords, s.mTexCoords, sizeof(LLVector2) * num_verts);
+                }
+                else
+                {
+                    memset(d.mTexCoords, 0, sizeof(LLVector2) * num_verts);
+                }
+            }
+            if (num_indices)
+            {
+                memcpy(d.mIndices, s.mIndices, sizeof(U16) * num_indices);
+            }
+        }
+        return true;
+    }
+
     // Vertex cache order and MikkTSpace tangents, as LLVolume::unpackVolumeFaces does for every mesh LOD
     bool finishFaces(faces_t& faces)
     {
@@ -337,23 +405,56 @@ namespace
     }
 
     //------------------------------------------------------------------------
-    // Disk cache: one file per mesh, LOD and source LOD, holding the simplified faces before cache
-    // optimization (which is redone on load, it also makes the tangents)
+    // Disk cache: one file per mesh, sculpt flags, LOD and source LOD, holding the simplified faces before
+    // cache optimization (which is redone on load, it also makes the tangents), or no faces when the LOD
+    // was judged fine. Both keep the source's shape, so the LOD is judged again on every load with the
+    // FSMeshLODRebuildMinRatio of the day, without decoding the source.
 
     struct FileHeader
     {
         U32 mMagic;
         U32 mVersion;
         U8 mMeshID[16];
-        U32 mLODs;          // lod | source << 8 | faces << 16
+        U32 mLODs;          // lod | source << 8 | faces << 16; no faces: judged fine against the source
         U32 mPayloadBytes;
         U32 mChecksum;      // FNV-1a of the payload
+        U32 mSourceTris;
+        F32 mSourceExtent[3];
     };
-    static_assert(sizeof(FileHeader) == 36, "FileHeader must have no padding");
+    static_assert(sizeof(FileHeader) == 52, "FileHeader must have no padding");
 
-    std::mutex sCacheMutex;     // every cache file operation, from any worker
-    bool sCacheScanned = false; // sCacheMutex
-    U64 sCacheBytes = 0;        // sCacheMutex
+    // The cache's shared bookkeeping, never held across a file operation. The files themselves are only
+    // touched by the one job at a time (MAX_IN_FLIGHT), each path by the job for that key.
+    std::mutex sCacheMutex;
+    std::atomic<bool> sCacheScanned{ false };   // set once sCacheBytes and sCachedNames are filled
+    U64 sCacheBytes = 0;                        // sCacheMutex
+    std::unordered_set<std::string> sCachedNames; // sCacheMutex: the entries holding faces
+
+    U64 entryCost(U64 bytes)
+    {
+        return llmax(bytes, MIN_ENTRY_COST);
+    }
+
+    // The main thread: whether the job will find faces in the cache, so it needs no copy of the source.
+    // False until the folder is indexed.
+    bool hasCachedFaces(const std::string& name)
+    {
+        if (!sCacheScanned.load(std::memory_order_acquire))
+        {
+            return false;
+        }
+        std::lock_guard<std::mutex> lock(sCacheMutex);
+        return sCachedNames.count(name) != 0;
+    }
+
+    // An entry that turned out missing or damaged
+    void forgetEntry(const std::string& name, U64 bytes)
+    {
+        std::lock_guard<std::mutex> lock(sCacheMutex);
+        sCachedNames.erase(name);
+        const U64 cost = bytes ? entryCost(bytes) : 0;
+        sCacheBytes = cost <= sCacheBytes ? sCacheBytes - cost : 0;
+    }
 
     U32 checksum(const U8* data, size_t size)
     {
@@ -493,17 +594,17 @@ namespace
         return name.size() > 4 && name.compare(name.size() - 4, 4, ".fml") == 0;
     }
 
-    // sCacheMutex held. Indexes the folder once per session, removing leftovers of interrupted writes.
+    // The job's thread. Indexes the folder once per session, removing leftovers of interrupted writes.
     void scanCache(const std::string& dir)
     {
-        if (sCacheScanned)
+        if (sCacheScanned.load(std::memory_order_acquire))
         {
             return;
         }
-        sCacheScanned = true;
         LLFile::mkdir(dir);
 
         U64 total = 0;
+        std::unordered_set<std::string> names;
         std::vector<std::filesystem::path> stale;
         std::error_code ec;
         for (std::filesystem::directory_iterator iter(fsyspath(dir), ec), end; !ec && iter != end; iter.increment(ec))
@@ -514,9 +615,22 @@ namespace
                 continue;
             }
             const std::string name = fsyspath(iter->path().filename()).string();
-            if (isEntryName(name))
+            if (isEntryName(name) && std::count(name.begin(), name.end(), '_') != 3)
             {
-                total += iter->file_size(entry_ec);
+                // Named as version 1 did (without the sculpt flags): never looked up again
+                stale.push_back(iter->path());
+            }
+            else if (isEntryName(name))
+            {
+                const U64 bytes = iter->file_size(entry_ec);
+                if (!entry_ec)
+                {
+                    total += entryCost(bytes);
+                    if (bytes > sizeof(FileHeader))
+                    {
+                        names.insert(name);
+                    }
+                }
             }
             else if (name.size() > 4 && name.compare(name.size() - 4, 4, ".tmp") == 0)
             {
@@ -527,16 +641,22 @@ namespace
         {
             std::filesystem::remove(path, ec);
         }
-        sCacheBytes = total;
+
+        {
+            std::lock_guard<std::mutex> lock(sCacheMutex);
+            sCacheBytes = total;
+            sCachedNames.swap(names);
+        }
+        sCacheScanned.store(true, std::memory_order_release);
     }
 
-    // sCacheMutex held. Removes the least recently used entries down to 80% of the cap.
+    // The job's thread, without the lock. Removes the least recently used entries down to 80% of the cap.
     void pruneCache(const std::string& dir, U64 cap)
     {
         struct Entry
         {
             std::filesystem::path mPath;
-            U64 mBytes;
+            U64 mCost;
             std::filesystem::file_time_type mTime;
         };
         std::vector<Entry> entries;
@@ -549,16 +669,17 @@ namespace
             {
                 continue;
             }
-            Entry entry{ iter->path(), iter->file_size(entry_ec), iter->last_write_time(entry_ec) };
+            Entry entry{ iter->path(), entryCost(iter->file_size(entry_ec)), iter->last_write_time(entry_ec) };
             if (!entry_ec)
             {
-                total += entry.mBytes;
+                total += entry.mCost;
                 entries.push_back(std::move(entry));
             }
         }
         std::sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b) { return a.mTime < b.mTime; });
 
         const U64 goal = cap / 10 * 8;
+        std::vector<std::string> removed;
         for (const Entry& entry : entries)
         {
             if (total <= goal)
@@ -567,10 +688,17 @@ namespace
             }
             if (std::filesystem::remove(entry.mPath, ec))
             {
-                total -= entry.mBytes;
+                total -= entry.mCost;
+                removed.push_back(fsyspath(entry.mPath.filename()).string());
             }
         }
+
+        std::lock_guard<std::mutex> lock(sCacheMutex);
         sCacheBytes = total;
+        for (const std::string& name : removed)
+        {
+            sCachedNames.erase(name);
+        }
     }
 
     //------------------------------------------------------------------------
@@ -581,7 +709,16 @@ namespace
         RESULT_FAILED,
         RESULT_FINE,        // judged deliberate against the source
         RESULT_REBUILT,
-        RESULT_CACHED
+        RESULT_CACHED,
+        RESULT_NEED_SOURCE  // the cache entry it was sent for without a source is gone: to be sent again with one
+    };
+
+    enum ECacheLoad
+    {
+        LOAD_MISS,          // no usable entry
+        LOAD_FINE,          // judged fine from the entry's source shape
+        LOAD_FACES,         // the faces are in job.mFaces
+        LOAD_STALE          // judged fine earlier but not any more: to be rebuilt
     };
 
     struct Job
@@ -596,9 +733,12 @@ namespace
         F32 mMinRatio = 0.03f;
         Shape mTarget;
         faces_t mSourceFaces;   // a copy of the resident source LOD, or empty to read it from the mesh cache
+        bool mCopySkipped = false; // the source is resident but its faces are expected in the cache entry
+        F32 mArea = 0.f;        // its candidate's screen area, to queue it again
         S32 mDiskOffset = 0;
         S32 mDiskSize = 0;
         std::string mCacheDir;  // empty: no disk cache
+        std::string mCacheName;
         std::string mCachePath;
         U64 mCacheCap = 0;
 
@@ -613,18 +753,22 @@ namespace
 
     std::atomic<bool> sShuttingDown{ false };
 
-    bool loadCached(Job& job)
+    // The job's thread, without the lock (see sCacheMutex). The LOD is judged again from the entry's source
+    // shape, so a changed FSMeshLODRebuildMinRatio applies to what was cached before; the faces are only
+    // read when they are going to be shown.
+    ECacheLoad loadCached(Job& job)
     {
-        std::lock_guard<std::mutex> lock(sCacheMutex);
         LLFILE* fp = LLFile::fopen(job.mCachePath, LLFILE_MODE("rb"));
         if (!fp)
         {
-            return false;
+            return LOAD_MISS;
         }
 
         FileHeader header{};
         std::vector<U8> payload;
         U32 num_faces = 0;
+        Shape source;
+        bool fine = false;
         bool ok = fread(&header, sizeof(header), 1, fp) == 1 &&
                   header.mMagic == FILE_MAGIC && header.mVersion == ALGO_VERSION &&
                   memcmp(header.mMeshID, job.mMeshID.mData, sizeof(header.mMeshID)) == 0 &&
@@ -633,32 +777,57 @@ namespace
         if (ok)
         {
             num_faces = header.mLODs >> 16;
-            ok = num_faces > 0 && num_faces <= LL_SCULPT_MESH_MAX_FACES;
+            source.mTris = header.mSourceTris;
+            for (S32 i = 0; i < 3; ++i)
+            {
+                source.mExtent[i] = header.mSourceExtent[i];
+                ok = ok && llfinite(source.mExtent[i]) && source.mExtent[i] >= 0.f;
+            }
+            ok = ok && num_faces <= LL_SCULPT_MESH_MAX_FACES && (num_faces > 0 || header.mPayloadBytes == 0);
         }
         if (ok)
         {
-            payload.resize(header.mPayloadBytes);
-            ok = (payload.empty() || fread(payload.data(), 1, payload.size(), fp) == payload.size()) && fgetc(fp) == EOF;
+            fine = !job.mForce && !isBroken(job.mTarget, source, job.mSource - job.mKey.mLOD, job.mMinRatio);
+            if (num_faces > 0 && !fine)
+            {
+                payload.resize(header.mPayloadBytes);
+                ok = (payload.empty() || fread(payload.data(), 1, payload.size(), fp) == payload.size()) && fgetc(fp) == EOF;
+            }
         }
         LLFile::close(fp);
 
-        ok = ok && checksum(payload.data(), payload.size()) == header.mChecksum &&
-             deserialize(payload.data(), payload.size(), num_faces, job.mFaces);
+        if (ok && num_faces > 0 && !fine)
+        {
+            ok = checksum(payload.data(), payload.size()) == header.mChecksum &&
+                 deserialize(payload.data(), payload.size(), num_faces, job.mFaces);
+        }
+        else if (ok && num_faces == 0)
+        {
+            ok = header.mChecksum == checksum(nullptr, 0);
+        }
         if (!ok)
         {
             // Damaged or from an older version: rebuilt and replaced below
             job.mFaces.clear();
+            std::error_code ec;
+            const U64 bytes = std::filesystem::file_size(fsyspath(job.mCachePath), ec);
             LLFile::remove(job.mCachePath, ENOENT);
-            return false;
+            forgetEntry(job.mCacheName, ec ? 0 : bytes);
+            return LOAD_MISS;
         }
 
         // Most recently used survives pruning
         std::error_code ec;
         std::filesystem::last_write_time(fsyspath(job.mCachePath), std::filesystem::file_time_type::clock::now(), ec);
-        return true;
+        if (fine)
+        {
+            return LOAD_FINE;
+        }
+        return num_faces > 0 ? LOAD_FACES : LOAD_STALE;
     }
 
-    void storeCached(const Job& job, const faces_t& faces)
+    // The job's thread, without the lock but for the bookkeeping. No faces: the LOD was judged fine.
+    void storeCached(const Job& job, const faces_t& faces, const Shape& source)
     {
         std::vector<U8> payload;
         serialize(faces, payload);
@@ -674,12 +843,15 @@ namespace
         header.mLODs = (U32)job.mKey.mLOD | ((U32)job.mSource << 8) | ((U32)faces.size() << 16);
         header.mPayloadBytes = (U32)payload.size();
         header.mChecksum = checksum(payload.data(), payload.size());
-
-        std::lock_guard<std::mutex> lock(sCacheMutex);
-        scanCache(job.mCacheDir);
+        header.mSourceTris = source.mTris;
+        for (S32 i = 0; i < 3; ++i)
+        {
+            header.mSourceExtent[i] = source.mExtent[i];
+        }
 
         std::error_code ec;
         const U64 old_bytes = std::filesystem::file_size(fsyspath(job.mCachePath), ec);
+        const bool had_old = !ec;
         const std::string temp_path = job.mCachePath + ".tmp";
         bool ok = false;
         if (LLFILE* fp = LLFile::fopen(temp_path, LLFILE_MODE("wb")))
@@ -696,15 +868,33 @@ namespace
         if (!ok)
         {
             LLFile::remove(temp_path, ENOENT);
+            if (had_old)
+            {
+                forgetEntry(job.mCacheName, 0); // the old file may be gone
+            }
             return;
         }
 
-        if (!ec && old_bytes <= sCacheBytes)
+        bool prune = false;
         {
-            sCacheBytes -= old_bytes;
+            std::lock_guard<std::mutex> lock(sCacheMutex);
+            if (had_old)
+            {
+                const U64 old_cost = entryCost(old_bytes);
+                sCacheBytes = old_cost <= sCacheBytes ? sCacheBytes - old_cost : 0;
+            }
+            sCacheBytes += entryCost(sizeof(header) + payload.size());
+            if (faces.empty())
+            {
+                sCachedNames.erase(job.mCacheName);
+            }
+            else
+            {
+                sCachedNames.insert(job.mCacheName);
+            }
+            prune = sCacheBytes > job.mCacheCap;
         }
-        sCacheBytes += sizeof(header) + payload.size();
-        if (sCacheBytes > job.mCacheCap)
+        if (prune)
         {
             pruneCache(job.mCacheDir, job.mCacheCap);
         }
@@ -741,7 +931,9 @@ namespace
         }
 
         LLPointer<LLVolume> volume = new LLVolume(job.mKey.mParams, LLVolumeLODGroup::getVolumeScaleFromDetail(job.mSource));
-        if (!volume->unpackVolumeFaces(buffer.data(), job.mDiskSize))
+        // Without the tangents and the vertex cache order: only the shape is read, then thrown away
+        //if (!volume->unpackVolumeFaces(buffer.data(), job.mDiskSize))
+        if (!volume->unpackVolumeFaces(buffer.data(), job.mDiskSize, false))
         {
             return false;
         }
@@ -753,10 +945,21 @@ namespace
     {
         if (!job.mCachePath.empty())
         {
-            if (loadCached(job) && finishFaces(job.mFaces))
+            scanCache(job.mCacheDir);
+            switch (loadCached(job))
             {
-                job.mResult = RESULT_CACHED;
+            case LOAD_FINE:
+                job.mResult = RESULT_FINE;
                 return;
+            case LOAD_FACES:
+                if (finishFaces(job.mFaces))
+                {
+                    job.mResult = RESULT_CACHED;
+                    return;
+                }
+                break;
+            default:
+                break;
             }
             job.mFaces.clear();
             job.mCacheMiss = true;
@@ -764,6 +967,7 @@ namespace
 
         if (job.mSourceFaces.empty() && !loadSourceFromDisk(job))
         {
+            job.mResult = job.mCopySkipped ? RESULT_NEED_SOURCE : RESULT_FAILED;
             return;
         }
 
@@ -771,6 +975,10 @@ namespace
         const S32 steps = job.mSource - job.mKey.mLOD;
         if (!job.mForce && !isBroken(job.mTarget, source, steps, job.mMinRatio))
         {
+            if (!job.mCachePath.empty())
+            {
+                storeCached(job, faces_t(), source); // the next session judges it from the header alone
+            }
             job.mResult = RESULT_FINE;
             return;
         }
@@ -781,7 +989,7 @@ namespace
         }
         if (!job.mCachePath.empty())
         {
-            storeCached(job, job.mFaces);
+            storeCached(job, job.mFaces, source);
         }
         if (!finishFaces(job.mFaces))
         {
@@ -829,8 +1037,23 @@ namespace
         F32 mRecheckArea = 0.f;
     };
 
+    // Candidates by screen area, smallest first, ties by key
+    struct CandidateOrder
+    {
+        bool operator()(const std::pair<F32, Key>& a, const std::pair<F32, Key>& b) const
+        {
+            if (a.first != b.first)
+            {
+                return a.first < b.first;
+            }
+            return a.second < b.second;
+        }
+    };
+
     std::map<Key, LODState> sStates;
+    std::optional<Key> sSweepNext;          // where pruneStates goes on next frame
     std::map<Key, F32> sCandidates;         // by largest screen area of the objects that asked
+    std::set<std::pair<F32, Key>, CandidateOrder> sCandidateOrder; // the same, ordered by area
     std::vector<job_ptr_t> sJobs;           // in flight
     bool sActive = false;                   // was on last frame
     std::string sCacheDir;
@@ -846,8 +1069,10 @@ namespace
     F64 sJobMs = 0.0;
     F64 sLastStats = 0.0;
 
-    // Volumes whose faces changed this frame, with the LOD and source for the debug text (source -1: restored)
+    // Volumes whose faces changed, with the LOD and source for the debug text (source -1: restored)
     typedef std::unordered_map<const LLVolume*, std::pair<S32, S32>> changed_map_t;
+    changed_map_t sPendingRebuilds;         // the objects showing these are rebuilt at the next batch
+    F64 sLastRebuild = 0.0;
 
     LLVolume* residentLOD(LLVolumeLODGroup* group, S32 lod)
     {
@@ -863,26 +1088,57 @@ namespace
 
     void addCandidate(const Key& key, F32 area)
     {
+        if (!llfinite(area))
+        {
+            area = 0.f;
+        }
         auto it = sCandidates.find(key);
         if (it != sCandidates.end())
         {
-            it->second = llmax(it->second, area);
+            if (area > it->second)
+            {
+                sCandidateOrder.erase(std::make_pair(it->second, key));
+                it->second = area;
+                sCandidateOrder.emplace(area, key);
+            }
             return;
         }
-        if (sCandidates.size() >= MAX_CANDIDATES)
+        if (sCandidates.size() >= MAX_CANDIDATES && !sCandidateOrder.empty())
         {
-            auto smallest = std::min_element(sCandidates.begin(), sCandidates.end(),
-                [](const auto& a, const auto& b) { return a.second < b.second; });
-            if (smallest->second >= area)
+            auto smallest = sCandidateOrder.begin();
+            if (smallest->first >= area)
             {
                 return;
             }
-            sCandidates.erase(smallest);
+            sCandidates.erase(smallest->second);
+            sCandidateOrder.erase(smallest);
         }
         sCandidates.emplace(key, area);
+        sCandidateOrder.emplace(area, key);
     }
 
-    void evaluate(const Key& key)
+    // The largest on screen, false when there is none
+    bool popCandidate(Key& key, F32& area)
+    {
+        if (sCandidateOrder.empty())
+        {
+            return false;
+        }
+        auto best = std::prev(sCandidateOrder.end());
+        key = best->second;
+        area = best->first;
+        sCandidates.erase(key);
+        sCandidateOrder.erase(best);
+        return true;
+    }
+
+    void clearCandidates()
+    {
+        sCandidates.clear();
+        sCandidateOrder.clear();
+    }
+
+    void evaluate(const Key& key, F32 area)
     {
         LLVolumeLODGroup* group = LLPrimitive::getVolumeManager()->getGroup(key.mParams);
         if (!group)
@@ -907,7 +1163,11 @@ namespace
         const LLUUID& mesh_id = key.mParams.getSculptID();
         S32 source = -1;
         LLVolume* source_volume = nullptr;
-        S32 disk_offset = 0, disk_size = 0;
+        // The mesh header, read once and only when a LOD isn't resident
+        bool header_read = false;
+        bool has_skin = false;
+        S32 disk_offsets[LLModel::NUM_LODS] = {};
+        S32 disk_sizes[LLModel::NUM_LODS] = {};
         for (S32 lod = LLVolumeLODGroup::NUM_LODS - 1; lod > key.mLOD && source < 0; --lod)
         {
             LLVolume* volume = residentLOD(group, lod);
@@ -915,8 +1175,14 @@ namespace
             {
                 source = lod;
                 source_volume = volume;
+                continue;
             }
-            else if (gMeshRepo.fsGetCachedLOD(mesh_id, lod, disk_offset, disk_size))
+            if (!header_read)
+            {
+                header_read = true;
+                gMeshRepo.fsGetHeaderInfo(mesh_id, has_skin, disk_offsets, disk_sizes);
+            }
+            if (lod < LLModel::NUM_LODS && disk_sizes[lod] > 0)
             {
                 source = lod;
             }
@@ -941,7 +1207,9 @@ namespace
             return;
         }
 
-        LL::WorkQueue::ptr_t queue = LL::WorkQueue::getInstance("FSWorker");
+        // A thread of its own (LLAppViewer::initGeneralThread): on FSWorker its jobs kept that pool's own work on
+        // the main thread
+        LL::WorkQueue::ptr_t queue = LL::WorkQueue::getInstance("FSMeshLOD");
         if (!queue)
         {
             queue = LL::WorkQueue::getInstance("General");
@@ -957,16 +1225,7 @@ namespace
         job->mForce = ours;
         job->mMinRatio = min_ratio;
         job->mTarget = target_shape;
-        if (source_volume)
-        {
-            // A copy: the live faces may be swapped by a LOD arriving while the worker runs
-            job->mSourceFaces = source_volume->getVolumeFaces();
-        }
-        else
-        {
-            job->mDiskOffset = disk_offset;
-            job->mDiskSize = disk_size;
-        }
+        job->mArea = area;
 
         static LLCachedControl<S32> cache_mb(gSavedSettings, "FSMeshLODRebuildCacheMB", 256);
         if (cache_mb > 0)
@@ -976,9 +1235,31 @@ namespace
                 sCacheDir = gDirUtilp->getExpandedFilename(LL_PATH_CACHE, "fsmeshlod");
             }
             job->mCacheDir = sCacheDir;
-            job->mCachePath = sCacheDir + gDirUtilp->getDirDelimiter() + mesh_id.asString() +
-                              llformat("_%d_%d.fml", key.mLOD, source);
+            // The sculpt flags (mirror, invert) change the faces of the same mesh
+            job->mCacheName = mesh_id.asString() +
+                              llformat("_%d_%d_%u.fml", key.mLOD, source, (U32)key.mParams.getSculptType());
+            job->mCachePath = sCacheDir + gDirUtilp->getDirDelimiter() + job->mCacheName;
             job->mCacheCap = (U64)(S32)cache_mb * 1024 * 1024;
+        }
+
+        if (source_volume)
+        {
+            if (!job->mCacheName.empty() && hasCachedFaces(job->mCacheName))
+            {
+                // The job finds the faces in the cache; should the entry be gone by then, it comes back for a copy
+                job->mCopySkipped = true;
+            }
+            // A copy of what the simplification reads: the live faces may be swapped by a LOD arriving while
+            // the worker runs
+            else if (!copyForSimplify(source_volume->getVolumeFaces(), job->mSourceFaces))
+            {
+                return; // out of memory, judged again when a LOD of it arrives
+            }
+        }
+        else
+        {
+            job->mDiskOffset = disk_offsets[source];
+            job->mDiskSize = disk_sizes[source];
         }
 
         if (!queue->post([job]() { runJob(*job); }))
@@ -1000,6 +1281,11 @@ namespace
 
         switch (job.mResult)
         {
+        case RESULT_NEED_SOURCE:
+            // The cache entry went (pruned or damaged): again, this time with a copy of the source
+            forgetEntry(job.mCacheName, 0);
+            addCandidate(job.mKey, job.mArea);
+            break;
         case RESULT_FINE:
             state.mFineSource = llmax(state.mFineSource, job.mSource);
             break;
@@ -1063,16 +1349,31 @@ namespace
             }
         }
         sStates.clear();
-        sCandidates.clear();
+        sSweepNext.reset();
+        clearCandidates();
     }
 
-    // The objects showing a changed volume rebuild the way they do when their mesh LOD arrives
-    void rebuildObjects(const changed_map_t& changed)
+    // The objects showing a changed volume rebuild their geometry, as when their mesh LOD arrives. Batched:
+    // one pass over the object list every REBUILD_INTERVAL, or at once with now set. The volumes are only
+    // compared, never dereferenced; one freed meanwhile at worst rebuilds an object that didn't need it.
+    void rebuildObjects(const changed_map_t& changed, bool now)
     {
-        if (changed.empty())
+        for (const auto& [volume, lods] : changed)
+        {
+            sPendingRebuilds[volume] = lods;
+        }
+        if (sPendingRebuilds.empty())
         {
             return;
         }
+        const F64 time = LLFrameTimer::getElapsedSeconds();
+        if (!now && time - sLastRebuild < REBUILD_INTERVAL)
+        {
+            return;
+        }
+        sLastRebuild = time;
+
+        LL_PROFILE_ZONE_NAMED_CATEGORY_VOLUME("fs mesh lod rebuild objects");
         static LLCachedControl<bool> debug(gSavedSettings, "FSMeshLODRebuildDebug", false);
         for (S32 i = 0, count = gObjectList.getNumObjects(); i < count; ++i)
         {
@@ -1081,13 +1382,14 @@ namespace
             {
                 continue;
             }
-            auto it = changed.find(object->getVolume());
-            if (it == changed.end())
+            auto it = sPendingRebuilds.find(object->getVolume());
+            if (it == sPendingRebuilds.end())
             {
                 continue;
             }
             LLVOVolume* volobj = static_cast<LLVOVolume*>(object);
-            volobj->notifyMeshLoaded();
+            // Static meshes only: none of notifyMeshLoaded's skin and attachment bookkeeping applies
+            volobj->fsNotifyFacesReplaced();
             if (debug)
             {
                 if (it->second.second >= 0)
@@ -1100,6 +1402,7 @@ namespace
                 }
             }
         }
+        sPendingRebuilds.clear();
     }
 
     void logStats()
@@ -1136,23 +1439,53 @@ namespace
         sJobMs = 0.0;
     }
 
+    // A few states a frame, going round: those of a mesh nobody uses any more go (with the original faces
+    // an applied one kept), an applied one whose volume was replaced forgets it, and past MAX_STATES the
+    // plain verdicts go too. Never one with a job in flight.
     void pruneStates()
     {
-        if (sStates.size() <= MAX_STATES)
+        if (sStates.empty())
         {
+            sSweepNext.reset();
             return;
         }
-        // Forget verdicts, keep what is needed to restore or to finish a job
-        for (auto it = sStates.begin(); it != sStates.end();)
+        const bool over = sStates.size() > MAX_STATES;
+        auto it = sSweepNext ? sStates.lower_bound(*sSweepNext) : sStates.begin();
+        LLVolumeMgr* volume_mgr = LLPrimitive::getVolumeManager();
+        for (S32 checked = 0; checked < SWEEP_PER_FRAME && it != sStates.end(); ++checked)
         {
-            if (!it->second.mInFlight && it->second.mAppliedSource < 0)
-            {
-                it = sStates.erase(it);
-            }
-            else
+            LODState& state = it->second;
+            if (state.mInFlight)
             {
                 ++it;
+                continue;
             }
+            LLVolumeLODGroup* group = volume_mgr ? volume_mgr->getGroup(it->first.mParams) : nullptr;
+            if (!group)
+            {
+                it = sStates.erase(it);
+                continue;
+            }
+            if (state.mAppliedSource >= 0 && group->fsGetLOD(it->first.mLOD) != state.mAppliedTo)
+            {
+                state.mAppliedSource = -1;
+                state.mAppliedTo = nullptr;
+                faces_t().swap(state.mOriginal);
+            }
+            if (over && state.mAppliedSource < 0)
+            {
+                it = sStates.erase(it);
+                continue;
+            }
+            ++it;
+        }
+        if (it == sStates.end())
+        {
+            sSweepNext.reset();
+        }
+        else
+        {
+            sSweepNext = it->first;
         }
     }
 }
@@ -1174,7 +1507,10 @@ void FSMeshLODRebuild::onLODLoaded(const LLVolumeParams& mesh_params, S32 lod, F
 
     // Static meshes only: a rigged mesh's shape comes from its skin and joints, not the LOD alone
     const LLUUID& mesh_id = mesh_params.getSculptID();
-    if (mesh_id.isNull() || !gMeshRepo.mThread->hasHeader(mesh_id) || gMeshRepo.mThread->hasSkinInfoInHeader(mesh_id))
+    bool has_skin = false;
+    S32 disk_offsets[LLModel::NUM_LODS];
+    S32 disk_sizes[LLModel::NUM_LODS];
+    if (mesh_id.isNull() || !gMeshRepo.fsGetHeaderInfo(mesh_id, has_skin, disk_offsets, disk_sizes) || has_skin)
     {
         return;
     }
@@ -1239,20 +1575,17 @@ void FSMeshLODRebuild::onFrame()
             sActive = false;
             restoreAll(changed);
         }
-        rebuildObjects(changed);
+        rebuildObjects(changed, true);
         return;
     }
     sActive = true;
 
-    // Biggest on screen first, a few per frame, as long as workers are free
-    for (S32 evals = 0; evals < MAX_EVALS_PER_FRAME && !sCandidates.empty() && sJobs.size() < MAX_IN_FLIGHT; ++evals)
+    // Biggest on screen first, a few per frame, as long as the worker is free
+    Key key{ LLVolumeParams(), 0 };
+    F32 area = 0.f;
+    for (S32 evals = 0; evals < MAX_EVALS_PER_FRAME && sJobs.size() < MAX_IN_FLIGHT && popCandidate(key, area); ++evals)
     {
-        auto best = std::max_element(sCandidates.begin(), sCandidates.end(),
-            [](const auto& a, const auto& b) { return a.second < b.second; });
-        const Key key = best->first;
-        const F32 area = best->second;
-        sCandidates.erase(best);
-        evaluate(key);
+        evaluate(key, area);
         auto state = sStates.find(key);
         if (state != sStates.end() && state->second.mRecheck)
         {
@@ -1260,7 +1593,7 @@ void FSMeshLODRebuild::onFrame()
         }
     }
 
-    rebuildObjects(changed);
+    rebuildObjects(changed, false);
     pruneStates();
     logStats();
 }
@@ -1272,6 +1605,8 @@ void FSMeshLODRebuild::cleanup()
     // Running jobs keep themselves alive through their lambda and free their own faces
     sJobs.clear();
     sStates.clear();
-    sCandidates.clear();
+    sSweepNext.reset();
+    clearCandidates();
+    sPendingRebuilds.clear();
     sActive = false;
 }

@@ -2416,7 +2416,8 @@ bool LLVolume::unpackVolumeFaces(std::istream& is, S32 size)
     }
 }
 
-bool LLVolume::unpackVolumeFaces(U8* in_data, S32 size)
+//bool LLVolume::unpackVolumeFaces(U8* in_data, S32 size)
+bool LLVolume::unpackVolumeFaces(U8* in_data, S32 size, bool fs_cache_optimize) // <FS:Trish/> FSMeshLODRebuild
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_VOLUME;
     constexpr S32 MAX_MESH_COMPRESSED_SIZE = 128 * 1024 * 1024; // 128 MB
@@ -2441,7 +2442,8 @@ bool LLVolume::unpackVolumeFaces(U8* in_data, S32 size)
                 << ", code " << uzip_result << " , will probably fetch from sim again." << LL_ENDL;
             return false;
         }
-        return unpackVolumeFacesInternal(mdl);
+        //return unpackVolumeFacesInternal(mdl);
+        return unpackVolumeFacesInternal(mdl, fs_cache_optimize); // <FS:Trish/> FSMeshLODRebuild
     }
     catch (const std::bad_alloc&)
     {
@@ -2490,7 +2492,8 @@ bool LLVolume::unpackVolumeFaces(U8* in_data, S32 size)
     }
 }
 
-bool LLVolume::unpackVolumeFacesInternal(const LLSD& mdl)
+//bool LLVolume::unpackVolumeFacesInternal(const LLSD& mdl)
+bool LLVolume::unpackVolumeFacesInternal(const LLSD& mdl, bool fs_cache_optimize) // <FS:Trish/> FSMeshLODRebuild
 {
     {
         auto face_count = mdl.size();
@@ -2890,6 +2893,30 @@ bool LLVolume::unpackVolumeFacesInternal(const LLSD& mdl)
             }
         }
     }
+
+    // <FS:Trish> FSMeshLODRebuild: without the optimization, the checks of LLVolumeFace::cacheOptimize that keep
+    // bad data from whoever reads the faces
+    if (!fs_cache_optimize)
+    {
+        for (const LLVolumeFace& face : mVolumeFaces)
+        {
+            bool ok = face.mPositions && face.mIndices && face.mNumVertices > 0 && face.mNumIndices > 0 &&
+                      face.mNumIndices % 3 == 0 && face.mNormalizedScale.mV[VX] != 0.f &&
+                      face.mNormalizedScale.mV[VY] != 0.f && face.mNormalizedScale.mV[VZ] != 0.f;
+            for (S32 i = 0; ok && i < face.mNumIndices; ++i)
+            {
+                ok = face.mIndices[i] < face.mNumVertices;
+            }
+            if (!ok)
+            {
+                mVolumeFaces.clear();
+                return false;
+            }
+        }
+        mSculptLevel = 0;
+        return true;
+    }
+    // </FS:Trish>
 
     if (!cacheOptimize(true))
     {

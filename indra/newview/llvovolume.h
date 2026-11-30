@@ -396,6 +396,10 @@ public:
     void updateVisualComplexity();
 
     void notifyMeshLoaded();
+    // <FS:Trish> FSMeshLODRebuild: the faces of this object's static mesh volume were swapped; only the geometry
+    // rebuild of notifyMeshLoaded, without its skin and attachment bookkeeping
+    void fsNotifyFacesReplaced();
+    // </FS:Trish>
     void notifySkinInfoLoaded(const LLMeshSkinInfo* skin);
     void notifySkinInfoUnavailable();
 

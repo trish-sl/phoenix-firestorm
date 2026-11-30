@@ -1784,6 +1784,17 @@ void LLVOVolume::notifyMeshLoaded()
     updateVisualComplexity();
 }
 
+// <FS:Trish> FSMeshLODRebuild
+void LLVOVolume::fsNotifyFacesReplaced()
+{
+    mSculptChanged = true;
+    if (mDrawable.notNull())
+    {
+        gPipeline.markRebuild(mDrawable, LLDrawable::REBUILD_GEOMETRY);
+    }
+}
+// </FS:Trish>
+
 void LLVOVolume::notifySkinInfoLoaded(const LLMeshSkinInfo* skin)
 {
     mSkinInfoUnavaliable = false;

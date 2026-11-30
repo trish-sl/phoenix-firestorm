@@ -2477,6 +2477,10 @@ void LLAppViewer::flushLFSIO()
 // thread for the stock jobs, their work mostly found it busy and fell back to the main thread. Only made
 // when one of them is on at startup; otherwise they use "General" as before.
 static LL::ThreadPool* sFSWorkerPool = nullptr;
+// FSMeshLODRebuild posts to a one-thread pool of its own ("FSMeshLOD"): its jobs (a few ms to tens of ms each,
+// with long queues after a teleport) held both FSWorker threads and pushed that work back onto the main
+// thread. Always made, since the setting can be turned on at any time; an idle thread costs nothing.
+static LL::ThreadPool* sFSMeshLODPool = nullptr;
 // </FS:Trish>
 
 bool LLAppViewer::cleanup()
@@ -2914,6 +2918,11 @@ bool LLAppViewer::cleanup()
     {
         sFSWorkerPool->close();
     }
+    if (sFSMeshLODPool)
+    {
+        // FSMeshLODRebuild::cleanup ran earlier: what is still queued returns at once
+        sFSMeshLODPool->close();
+    }
     // </FS:Trish>
 
     sTextureFetch->shutDownTextureCacheThread() ;
@@ -2981,6 +2990,8 @@ bool LLAppViewer::cleanup()
     // <FS:Trish>
     delete sFSWorkerPool;
     sFSWorkerPool = nullptr;
+    delete sFSMeshLODPool;
+    sFSMeshLODPool = nullptr;
     // </FS:Trish>
     // <FS:TJ> For CEF cache purging in a background thread
     delete mCefCachePurgeThread;
@@ -3104,6 +3115,11 @@ void LLAppViewer::initGeneralThread()
     {
         sFSWorkerPool = new LL::ThreadPool("FSWorker", 2);
         sFSWorkerPool->start();
+    }
+    if (!sFSMeshLODPool)
+    {
+        sFSMeshLODPool = new LL::ThreadPool("FSMeshLOD", 1);
+        sFSMeshLODPool->start();
     }
     // </FS:Trish>
 }

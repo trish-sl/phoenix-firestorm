@@ -5537,11 +5537,18 @@ S32 LLMeshRepository::getMeshSize(const LLUUID& mesh_id, S32 lod) const
     return -1;
 }
 
-// <FS:Trish> FSMeshLODRebuild: the same checks and offset LLMeshRepoThread::fetchMeshLOD uses to read a LOD
-// from the cache; the caller reads it on a worker
-bool LLMeshRepository::fsGetCachedLOD(const LLUUID& mesh_id, S32 lod, S32& disk_offset, S32& size) const
+// <FS:Trish> FSMeshLODRebuild: hasHeader, hasSkinInfoInHeader and, for each LOD, the same checks and offset
+// LLMeshRepoThread::fetchMeshLOD uses to read it from the cache, under one lock; the caller reads it on a worker
+bool LLMeshRepository::fsGetHeaderInfo(const LLUUID& mesh_id, bool& has_skin,
+                                       S32 disk_offset[LLModel::NUM_LODS], S32 size[LLModel::NUM_LODS]) const
 {
-    if (!mThread || !mThread->mHeaderMutex || mesh_id.isNull() || lod < 0 || lod >= LLModel::NUM_LODS)
+    has_skin = false;
+    for (S32 lod = 0; lod < LLModel::NUM_LODS; ++lod)
+    {
+        disk_offset[lod] = 0;
+        size[lod] = 0;
+    }
+    if (!mThread || !mThread->mHeaderMutex || mesh_id.isNull())
     {
         return false;
     }
@@ -5552,13 +5559,19 @@ bool LLMeshRepository::fsGetCachedLOD(const LLUUID& mesh_id, S32 lod, S32& disk_
         return false;
     }
     const LLMeshHeader& header = iter->second;
-    if (header.m404 || header.mHeaderSize <= 0 || header.mVersion > MAX_MESH_VERSION || !header.mLodInCache[lod] ||
-        header.mLodOffset[lod] < 0 || header.mLodSize[lod] <= 0)
+    has_skin = header.mHeaderSize > 0 && header.mSkinOffset >= 0 && header.mSkinSize > 0;
+    if (header.m404 || header.mHeaderSize <= 0 || header.mVersion > MAX_MESH_VERSION)
     {
-        return false;
+        return true;
     }
-    disk_offset = header.mHeaderSize + header.mLodOffset[lod] + CACHE_PREAMBLE_SIZE;
-    size = header.mLodSize[lod];
+    for (S32 lod = 0; lod < LLModel::NUM_LODS; ++lod)
+    {
+        if (header.mLodInCache[lod] && header.mLodOffset[lod] >= 0 && header.mLodSize[lod] > 0)
+        {
+            disk_offset[lod] = header.mHeaderSize + header.mLodOffset[lod] + CACHE_PREAMBLE_SIZE;
+            size[lod] = header.mLodSize[lod];
+        }
+    }
     return true;
 }
 // </FS:Trish>
