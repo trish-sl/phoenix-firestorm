@@ -190,6 +190,9 @@ namespace
 namespace FSShaderUtil
 {
     std::string readShaderFile(const std::string& dir, const std::string& file, const char* feature)
+    {
+        const std::string& delim = gDirUtilp->getDirDelimiter();
+        const std::string path = gDirUtilp->getExpandedFilename(LL_PATH_APP_SETTINGS, "shaders",
                                                                 "class1" + delim + dir + delim + file);
         {
             std::lock_guard<std::mutex> lock(sTextMutex);
@@ -235,6 +238,11 @@ namespace FSShaderUtil
             return program; // no object, or linked already
         }
         GLint ok = GL_FALSE; // the status queries wait for the driver
+        glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+        if (ok != GL_TRUE)
+        {
+            GLchar log[2048] = {};
+            glGetShaderInfoLog(shader, sizeof(log) - 1, nullptr, log);
             LL_WARNS("ShaderLoading") << feature << ": " << what << " failed to compile"
                                       << (fallback ? std::string(", ") + fallback : std::string()) << ": " << log << LL_ENDL;
             glDeleteShader(shader);

@@ -45,13 +45,58 @@ float tapScreenSpaceReflection(int totalSamples, vec2 tc, vec3 viewPos, vec3 n, 
 
 uniform sampler2D sceneMap;
 
+// "Optimized pixel-projected reflections for planar reflectors" (SIGGRAPH 2017 Advances). A table built this
+// frame names, for every pixel of the staged scene, the staged pixel it sees mirrored in the water plane, so the
+// reflection is one lookup instead of a march. Everything here is in the staged scene's space (last frame's view,
+// colour and depth), as the march's is.
+uniform float fs_water_ppr;         // 1 when this frame's table is bound
+uniform vec4 fs_ppr_plane;          // the water plane in the staged view's space, n . x + d = 0
+uniform vec2 fs_ppr_size;           // the table's (and the staged scene's) size in pixels
+uniform sampler2D sceneDepth;
+uniform mat4 inv_modelview_delta;
+uniform float maxZDepth;
+float calculateEdgeFade(vec2 screenPos);
+// screenSpaceReflUtil.glsl: last frame's projection, which the staged scene and the table were made with
+vec4 fsSSRProject(vec3 pos);
 vec4 fsSSRScenePosition(vec2 tc, float depth);
 uniform vec2 ssrJitterOffset;       // screenSpaceReflUtil.glsl's: to where the staged scene's jitter put the point
+#if __VERSION__ >= 420
+layout(binding = 46) uniform usampler2D fs_ppr_source;     // the unit fswaterppr.cpp binds it on
+
+const uint FS_PPR_NONE = 0xFFFFFFFFu;
+
+// The offset from pixel p to the staged pixel it sees reflected, false for none
+bool fsPPRFetch(ivec2 p, ivec2 size, out ivec2 offset)
+{
+    if (any(lessThan(p, ivec2(0))) || any(greaterThanEqual(p, size)))
+    {
+        return false;
+    }
+    uint v = texelFetch(fs_ppr_source, p, 0).r;
+    if (v == FS_PPR_NONE)
+    {
+        return false;
+    }
+    offset = ivec2(int(v & 0xFFFFu), int(v >> 16)) - p;
+    return true;
+}
+
+// pos in the staged view's space; false behind or at the staged camera, where the division turns the point around
+bool fsPPRProject(vec3 pos, out vec2 uv)
+{
+    vec4 clip = fsSSRProject(pos);
+    uv = vec2(-1.0);
+    if (clip.w <= 1e-4)
     {
         return false;
     }
     uv = clip.xy / clip.w * 0.5 + 0.5 + ssrJitterOffset;
     return true;
+}
+
+// The water's reflection from the table, as tapScreenSpaceReflection writes it (colour compressed and weighted by
+// its fade, the fade in alpha). False sends the pixel to the march: no table, another region's water at another
+// height, or nothing reflected here or next to it.
 // 2026-12-21: Hole filling and wave displacement can leave the original
 // caster. Apply the same water exclusion as fsWaterPPRC to the new hit.
 bool fsPPRSky(float depth)
@@ -71,7 +116,35 @@ bool fsPPRAboveWater(vec3 hit)
 
 // The table's offset for pixel p, false where nothing is reflected there or next to it
 bool fsPPRLookup(ivec2 p, ivec2 size, out ivec2 best)
+{
+    // Holes (Cichocki's hole patching): where no pixel landed, or where a neighbour sees something much nearer
+    // the plane (a smaller offset; the far object that landed here shows through a gap of the near one), use
+    // the neighbour's offset from this pixel.
+    // Lengths compared squared: 0.5625 is 0.75 squared
     best = ivec2(0);
+    float best_len2 = 1e18;
+    bool have = fsPPRFetch(p, size, best);
+    if (have)
+    {
+        vec2 b = vec2(best);
+        best_len2 = dot(b, b);
+    }
+    for (int y = -1; y <= 1; ++y)
+    {
+        for (int x = -1; x <= 1; ++x)
+        {
+            ivec2 off;
+            if ((x != 0 || y != 0) && fsPPRFetch(p + ivec2(x, y), size, off))
+            {
+                vec2 o = vec2(off);
+                float len2 = dot(o, o);
+                {
+                    best = off;
+                    best_len2 = len2;
+                }
+            }
+        }
+    }
     return have;
 }
 
@@ -83,8 +156,12 @@ bool fsPPRSource(vec2 uv, vec3 pos, vec3 incident, ivec2 size, out vec2 src_uv, 
     src_pos = vec3(0.0);
     dist = 0.0;
     ray_uv = uv;
+    ivec2 p = ivec2(floor(uv * fs_ppr_size));
     ivec2 best;
     if (any(lessThan(p, ivec2(0))) || any(greaterThanEqual(p, size)) || !fsPPRLookup(p, size, best))
+    {
+        return false;
+    }
     src_uv = (vec2(clamp(p + best, ivec2(0), size - 1)) + 0.5) / fs_ppr_size;
     float src_depth = textureLod(sceneDepth, src_uv, 0.0).r;
     if (fsPPRSky(src_depth))
@@ -100,6 +177,27 @@ bool fsPPRSource(vec2 uv, vec3 pos, vec3 incident, ivec2 size, out vec2 src_uv, 
     return fsPPRProject(pos + incident * dist, ray_uv);
 }
 
+bool fsPPRReflection(vec3 viewPos, vec3 waveNormal, out vec4 result)
+{
+    result = vec4(0.0);
+    if (fs_water_ppr <= 0.0)
+    {
+        return false;
+    }
+    vec3 pos = (inv_modelview_delta * vec4(viewPos, 1.0)).xyz;
+    if (abs(dot(fs_ppr_plane.xyz, pos) + fs_ppr_plane.w) > 0.25)
+    {
+        return false;
+    }
+    if (-pos.z > maxZDepth)
+    {
+        return false;
+    }
+    ivec2 size = ivec2(fs_ppr_size);
+    // off the staged view (behind its camera, or past its edge as the camera turned): the march decides, the hole
+    // filling below would otherwise take a neighbour's offset from outside the table
+    vec2 uv;
+    if (!fsPPRProject(pos, uv) || any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0))))
     {
         return false;
     }
@@ -163,18 +261,71 @@ bool fsPPRSource(vec2 uv, vec3 pos, vec3 incident, ivec2 size, out vec2 src_uv, 
             }
         }
     }
+
+    // The waves (the deck's normal map approximation): the reflection bent by the wave normal, as far again as
+    // the flat one reached. Kept where the scene there lies about that far, or farther: a bent ray that misses a
+    // thin object (a trunk, a pole) sees what is behind it, as the waves break up a real reflection. Where it
+    // finds the sky, the march and the probes decide, as for any ray that leaves the scene. The flat reflection
+    // only where something nearer stands in front of the bent point.
+    // (The flat reflection was taken for the gaps too: on anything thin most bent rays miss, so its reflection came
+    // out straight and unbroken by the waves, in blocks with hard vertical edges.)
+    vec2 out_uv = src_uv;
+    vec3 n = normalize(mat3(inv_modelview_delta) * waveNormal);
     vec3 bent_dir = reflect(incident, n);
     // A steep wave sends the bent ray down into the water: its point lies under the surface, the water in front
     // of it hid it, and the flat reflection showed through unbroken. Such a ray meets the next wave and goes up
     // again: reflect it off the mean plane instead.
     float down = dot(bent_dir, fs_ppr_plane.xyz) * sign(fs_ppr_plane.w);
     if (down < 0.0)
+    {
+        bent_dir -= 2.0 * down * sign(fs_ppr_plane.w) * fs_ppr_plane.xyz;
+    }
+    vec3 bent = pos + bent_dir * flat_dist;
+    if (bent.z < -1e-3)
+    {
+        vec2 bent_uv;
+        if (fsPPRProject(bent, bent_uv) && all(greaterThan(bent_uv, vec2(0.0))) && all(lessThan(bent_uv, vec2(1.0))))
+        {
+            float bent_depth = textureLod(sceneDepth, bent_uv, 0.0).r;
             if (fsPPRSky(bent_depth))
+            {
                 return false;
+            }
+            vec3 found = fsSSRScenePosition(bent_uv, bent_depth).xyz;
+            float tolerance = 0.1 * max(flat_dist, 1.0);
             if (found.z < bent.z + tolerance)
+            {
                 // A wave can miss the caster and see the staged water itself.
                 // Let the march or probes fill the gap instead of feeding it back.
                 if (!fsPPRAboveWater(found))
+                {
+                    return false;
+                }
+                out_uv = bent_uv;
+            }
+        }
+    }
+
+    float fade = calculateEdgeFade(out_uv);
+    fade *= 1.0 - smoothstep(maxZDepth * 0.8, maxZDepth, -src_pos.z);
+    if (fade <= 0.001)
+    {
+        return false;
+    }
+    vec3 c = textureLod(sceneMap, out_uv, 0.0).rgb;
+    c /= 1.0 + dot(c, vec3(0.2126, 0.7152, 0.0722));   // as the march compresses its hits for the mips
+    result = vec4(c * fade, fade);
+    return true;
+}
+#else
+bool fsPPRReflection(vec3 viewPos, vec3 waveNormal, out vec4 result)
+{
+    result = vec4(0.0);
+    return false;
+}
+#endif
+// </FS:Trish>
+
 vec3 BlendNormal(vec3 bump1, vec3 bump2)
 {
     return mix(bump1, bump2, blend_factor);
@@ -221,5 +372,11 @@ void main()
     vec2 tc = (projPos.xy / projPos.w) * 0.5 + 0.5;
 
     vec4 ssrColor = vec4(0.0);
+    //tapScreenSpaceReflection(1, tc, vary_position, wave_ibl, ssrColor, sceneMap, glossiness);
+    if (!fsPPRReflection(vary_position, wave_ibl, ssrColor))
+    {
+        tapScreenSpaceReflection(1, tc, vary_position, wave_ibl, ssrColor, sceneMap, glossiness);
+    }
+    // </FS:Trish>
     frag_color = ssrColor;
 }
