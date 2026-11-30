@@ -17326,6 +17326,7 @@ void LLPipeline::fsSpotCacheBeginFrame()
         mFSSpotCacheInUse = false;
         // noted for the local light shadow maps, now in their faces' dirty flags
         mFSMovedBounds.clear();
+        mFSMovedStaticBounds.clear(); // <FS:Trish/>
         mFSMovedAll = false;
         return;
     }
@@ -17356,6 +17357,7 @@ void LLPipeline::fsSpotCacheBeginFrame()
     // the moves noted since the last call (this frame's updateMove and updateGeom included) are
     // now in every slot's dirty flag
     mFSMovedBounds.clear();
+    mFSMovedStaticBounds.clear(); // <FS:Trish/>
     mFSMovedAll = false;
 }
 
@@ -17363,16 +17365,36 @@ void LLPipeline::fsSpotCacheBeginFrame()
 // when static geometry changed in its frustum, or something moved through it, since that render
 bool LLPipeline::fsShadowStateNoteChanges(SpotShadowState& state)
 {
-    if (!state.mStaticOnly || state.mDirty)
+    // <FS:Trish> FSPerfSpotShadowSplit: a moving object (a spatial bridge) is drawn by the dynamic pass, so it only
+    // dirties the whole map; the static part goes by static geometry changes and moves outside bridges. A spinning
+    // sign or a vehicle in the cone had the static part redrawn every frame.
+    //if (!state.mStaticOnly || state.mDirty)
+    //{
+    //    return false;
+    //}
+    //if (mFSShadowDirtyAll || mFSMovedAll ||
+    //    fs_boxes_in_clip(state.mClip, state.mClipMin, state.mClipMax, mFSShadowDirty) ||
+    //    fs_boxes_in_clip(state.mClip, state.mClipMin, state.mClipMax, mFSMovedBounds))
+    //{
+    //    state.mDirty = true;
+    //}
+    if (!state.mStaticOnly || (state.mDirty && state.mStaticDirty))
     {
         return false;
     }
-    if (mFSShadowDirtyAll || mFSMovedAll ||
-        fs_boxes_in_clip(state.mClip, state.mClipMin, state.mClipMax, mFSShadowDirty) ||
-        fs_boxes_in_clip(state.mClip, state.mClipMin, state.mClipMax, mFSMovedBounds))
+    if (!state.mStaticDirty &&
+        (mFSShadowDirtyAll || mFSMovedAll ||
+         fs_boxes_in_clip(state.mClip, state.mClipMin, state.mClipMax, mFSShadowDirty) ||
+         fs_boxes_in_clip(state.mClip, state.mClipMin, state.mClipMax, mFSMovedStaticBounds)))
+    {
+        state.mStaticDirty = true;
+        state.mDirty = true;
+    }
+    if (!state.mDirty && fs_boxes_in_clip(state.mClip, state.mClipMin, state.mClipMax, mFSMovedBounds))
     {
         state.mDirty = true;
     }
+    // </FS:Trish>
     return state.mDirty;
 }
 
@@ -17421,10 +17443,18 @@ void LLPipeline::fsSpotCacheNoteMoved(LLDrawable* drawable)
     {
         mFSMovedAll = true;
         mFSMovedBounds.clear();
+        mFSMovedStaticBounds.clear(); // <FS:Trish/>
         return;
     }
     mFSMovedBounds.push_back(ext[0]);
     mFSMovedBounds.push_back(ext[1]);
+    // <FS:Trish> FSPerfSpotShadowSplit: a drawable outside a bridge is static geometry that moved (an edit)
+    if (!drawable->isSpatialBridge())
+    {
+        mFSMovedStaticBounds.push_back(ext[0]);
+        mFSMovedStaticBounds.push_back(ext[1]);
+    }
+    // </FS:Trish>
 }
 
 void LLPipeline::fsSpotCacheForget(U32 slot)
@@ -17445,6 +17475,7 @@ void LLPipeline::fsSpotCacheForgetAll()
         fsSpotCacheForget(i);
     }
     mFSMovedBounds.clear();
+    mFSMovedStaticBounds.clear(); // <FS:Trish/>
     mFSMovedAll = false;
     mFSSpotRecordTextures.clear();
 }
@@ -17602,6 +17633,7 @@ void LLPipeline::fsShadowStateRecord(SpotShadowState& state, LLCullResult& resul
 {
     state.mStaticOnly = false;
     state.mDirty = false;
+    state.mStaticDirty = false; // <FS:Trish/>
     state.mRenderTime = gFrameTimeSeconds;
     state.mClip = clip;
     state.mMaskTextures.clear();
@@ -17850,7 +17882,10 @@ bool LLPipeline::fsRenderSpotShadowSplit(U32 slot, LLDrawable* light, const glm:
     }
     LL_PROFILE_ZONE_SCOPED_CATEGORY_PIPELINE;
 
-    const bool kept = light_unchanged && state.mStaticCached && state.mStaticOnly && !state.mDirty &&
+    // <FS:Trish> mStaticDirty: a moving object in the cone is the dynamic pass's, it doesn't spoil the static part
+    //const bool kept = light_unchanged && state.mStaticCached && state.mStaticOnly && !state.mDirty &&
+    const bool kept = light_unchanged && state.mStaticCached && state.mStaticOnly && !state.mStaticDirty &&
+    // </FS:Trish>
                       state.mStaticTex == target.getDepth() && cache.getDepth() &&
                       cache.getWidth() == width && cache.getHeight() == height &&
                       gFrameTimeSeconds >= state.mRenderTime &&

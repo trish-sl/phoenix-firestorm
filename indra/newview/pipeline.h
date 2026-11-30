@@ -1116,6 +1116,7 @@ public:
         // FSPerfSpotShadowCache: what the last render of this slot saw
         bool                mStaticOnly = false;            // only static casters (fsSpotShadowRecord)
         bool                mDirty = false;                 // static geometry in its frustum changed since
+        bool                mStaticDirty = false;           // <FS:Trish/> ...not counting moving objects (FSPerfSpotShadowSplit)
         F32                 mRenderTime = 0.f;
         glm::mat4           mClip;                          // proj * view it was rendered with
         glm::vec3           mClipMin = glm::vec3(0.f);      // agent space box around that frustum
@@ -1143,6 +1144,7 @@ public:
     U32                     mFSDynamicBoundsFrame = 0;
     std::vector<LLVector4a> mFSMovedBounds;                 // agent space extents (min, max) moved since the last fsSpotCacheBeginFrame
     bool                    mFSMovedAll = false;            // ...too many to keep
+    std::vector<LLVector4a> mFSMovedStaticBounds;           // <FS:Trish/> of those, drawables outside spatial bridges
     std::vector<LLViewerTexture*> mFSSpotRecordTextures;    // scratch of fsSpotShadowRecord
     void                    fsSpotCacheBeginFrame();
     void                    fsSpotCacheNoteMoved(LLDrawable* drawable); // updateMovedList, before and after its move
