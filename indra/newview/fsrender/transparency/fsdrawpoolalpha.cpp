@@ -891,6 +891,14 @@ bool sFSSoftGroup = false;   // the group is in-world particles and the pass can
 void LLDrawPoolAlpha::fsBeginLowResParticles()
 {
     // FSRenderLowResParticles (fslowresparticles.h): the post-water pool of the main view leaves the
+    // colour draws of its in-world particles to a low resolution layer, drawn and composited after its other
+    // alpha whatever the alpha mode (renderLowResParticles below)
+    mFSLowRes = FSLowResParticles::OFF;
+    if (getType() == LLDrawPool::POOL_ALPHA_POST_WATER && !LLDrawPoolWater::sSkipScreenCopy &&
+        FSLowResParticles::beginPool(!LLPipeline::sUnderWaterRender))
+    {
+        mFSLowRes = FSLowResParticles::SKIP;
+    }
 }
 
 // forwardRender: whether the pass writes depth, by its WBOIT phase and hair pass
@@ -1013,6 +1021,15 @@ void LLDrawPoolAlpha::fsDrawBlendFunc(LLDrawInfo& params, EWBOITPhase wboit_phas
 {
     // WBOIT accumulation keeps its additive blend for every draw
     //gGL.blendFunc((LLRender::eBlendFactor) params.mBlendFuncSrc, (LLRender::eBlendFactor) params.mBlendFuncDst, mAlphaSFactor, mAlphaDFactor);
+    if (wboit_phase == WBOIT_ACCUMULATE || wboit_phase == WBOIT_SPLAT) // FSRenderAlphaVBOIT
+    {
+        gGL.blendFunc(mColorSFactor, mColorDFactor, mAlphaSFactor, mAlphaDFactor);
+    }
+    // FSRenderLowResParticles: the layer's alpha is the background's transmittance (cleared to 1), scaled
+    // by the draw's own destination factor
+    else if (mFSLowRes == FSLowResParticles::LAYER)
+    {
+        gGL.blendFunc((LLRender::eBlendFactor) params.mBlendFuncSrc, (LLRender::eBlendFactor) params.mBlendFuncDst,
                       LLRender::BF_ZERO, (LLRender::eBlendFactor) params.mBlendFuncDst);
     }
     else

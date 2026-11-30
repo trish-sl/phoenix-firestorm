@@ -249,6 +249,7 @@ void LLDrawPoolAlpha::renderPostDeferred(S32 pass)
     LLGLSLShader::unbind();
 
     fsBeginLowResParticles(); // <FS:Trish/> FSRenderLowResParticles
+
     // <FS:Trish> Hybrid order-independent transparency, when FSRenderAlphaHybridOIT is on; otherwise
     // the passes below, as without it
     // The pre-water pool always takes the sorted passes, without the hybrid OIT or the WBOIT accumulation. What it
@@ -305,6 +306,12 @@ void LLDrawPoolAlpha::renderPostDeferred(S32 pass)
     // </FS:Trish>
     } // <FS:Trish/> hybrid OIT
 
+    // <FS:Trish> FSRenderLowResParticles: the particle draws the passes above left out
+    if (mFSLowRes != FSLowResParticles::OFF)
+    {
+        renderLowResParticles();
+    }
+    // </FS:Trish>
 
     // final pass, render to depth for depth of field effects
     if (!LLPipeline::sImpostorRender && LLPipeline::RenderDepthOfField && !gCubeSnapshot && !LLPipeline::sRenderingHUDs && getType() == LLDrawPool::POOL_ALPHA_POST_WATER)
@@ -773,6 +780,12 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
     auto fs_bind_program = [&](LLGLSLShader& shader) { fsBindProgram(shader, fs_pass_programs, fs_glow_return, fs_glow_rebind); };
     // </FS:Trish>
 
+    // <FS:Trish> FSRenderLowResParticles (fslowresparticles.h): the pool's own colour passes skip the particle draws the
+    // layer takes (their glow too); its layer and edge passes draw only those
+    const bool fs_lrp_only = mFSLowRes == FSLowResParticles::LAYER || mFSLowRes == FSLowResParticles::EDGE;
+    const bool fs_lrp_skip = mFSLowRes == FSLowResParticles::SKIP && !depth_only && !rigged;
+    // </FS:Trish>
+
     const auto [fs_no_discard, fs_accumulated_only, fs_gdd, fs_gdd_glow] = fsGDDAlphaPassFlags(depth_only, rigged, wboit_phase, fs_lrp_only, MINIMUM_ALPHA); // <FS:Trish/> the GPU-driven alpha pass, FSRenderAlphaRiggedNoDiscard (fsdrawpoolalpha.cpp)
 
     // <FS:Trish> FSRenderCheapAvatarAlpha (fsavataralpha.cpp): whether this pass may light the alpha of distant
@@ -894,6 +907,13 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
             }
             // </FS:LO>
 
+            // <FS:Trish> FSRenderLowResParticles: its layer and edge passes draw in-world particles only
+            if (fs_lrp_only && group->getSpatialPartition()->mPartitionType != LLViewerRegion::PARTITION_PARTICLE)
+            {
+                continue;
+            }
+            // </FS:Trish>
+
             sFSSoftGroup = fs_soft_pass && group->getSpatialPartition()->mPartitionType == LLViewerRegion::PARTITION_PARTICLE; // <FS:Trish/>
 
             {
@@ -954,6 +974,7 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                 }
 
                 if (fs_lrp_skip_draw(fs_lrp_skip, fs_lrp_only, fs_particle_group, params)) { continue; } // <FS:Trish/> FSRenderLowResParticles (fsdrawpoolalpha.cpp)
+
                 LL_PROFILE_ZONE_NAMED_CATEGORY_DRAWPOOL("ra - push batch");
 
                 LLRenderPass::applyModelMatrix(params);
@@ -1313,6 +1334,15 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                 // don't touch color, add to alpha (glow)
                 gGL.blendFunc(LLRender::BF_ZERO, LLRender::BF_ONE, LLRender::BF_ONE, LLRender::BF_ONE);
 
+                // <FS:Trish> FSRenderLowResParticles: the layer's glow goes into its own attachment (its colour
+                // attachment's alpha is the transmittance)
+                const bool fs_lrp_glow = mFSLowRes == FSLowResParticles::LAYER;
+                if (fs_lrp_glow)
+                {
+                    FSLowResParticles::glowTarget(true);
+                }
+                // </FS:Trish>
+
                 bool rebind = false;
                 LLGLSLShader* lastShader = current_shader;
                 if (!emissives.empty())
@@ -1345,6 +1375,13 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
 
                 // restore our alpha blend mode
                 gGL.blendFunc(mColorSFactor, mColorDFactor, mAlphaSFactor, mAlphaDFactor);
+
+                // <FS:Trish> FSRenderLowResParticles: back to the colour attachment
+                if (fs_lrp_glow)
+                {
+                    FSLowResParticles::glowTarget(false);
+                }
+                // </FS:Trish>
 
                 // <FS:Trish> At the next draw, if it wants this program (fs_bind_program, fsdrawpoolalpha.cpp)
                 //if (lastShader && rebind)

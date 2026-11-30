@@ -82,6 +82,9 @@ private:
     bool mFSWriteDepth = false;
 
     // FSRenderLowResParticles (fslowresparticles.h): the FSLowResParticles::EMode of the passes, OFF
+    // (0) but in the main view's post-water pool. renderLowResParticles draws the particles its passes skipped.
+    S32 mFSLowRes = 0;
+    void renderLowResParticles();
     // Parts of renderPostDeferred, forwardRender and renderAlpha (fsdrawpoolalpha.cpp)
     void fsBeginLowResParticles();
     void fsPassDepthWrites(bool& write_depth, EWBOITPhase wboit_phase);
