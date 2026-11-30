@@ -645,6 +645,122 @@ void LLPipeline::fsParallelShadowCullFlush()
     set_last_projection(saved_last_proj);
 }
 
+// <FS:Trish> A projector's shadow camera (CAMERA_SPOT_SHADOW0 and 1), with FSPerfParallelShadowCull: updateCull's
+// region loop as the deferred cascades do it, for one camera and at once. A slot drawn whole, or the static and the
+// dynamic pass of FSPerfSpotShadowSplit, each walked every partition of every region on the main thread, a few ms a
+// frame with two projectors. updateCull has set up the camera (water clip), the result and sCull before this, and
+// runs the sky after it; the partition filter is the split's (fsShadowPassSkipsPartition).
+namespace
+{
+    std::vector<FSCullJob> sSpotJobs;
+    std::vector<U32>       sSpotJobOrder;
+}
+
+bool LLPipeline::fsParallelSpotShadowCull(LLCamera& camera, LLCullResult& result, bool avatars_only)
+{
+    static LLCachedControl<bool> parallel_cull(gSavedSettings, "FSPerfParallelShadowCull", false);
+    const S32 camera_id = LLViewerCamera::sCurCameraID;
+    if (!parallel_cull || !sShadowRender || gCubeSnapshot || sUseOcclusion > 0 ||
+        (camera_id != LLViewerCamera::CAMERA_SPOT_SHADOW0 && camera_id != LLViewerCamera::CAMERA_SPOT_SHADOW1))
+    {
+        return false;
+    }
+    LL_PROFILE_ZONE_SCOPED_CATEGORY_PIPELINE;
+
+    // 1. main thread: rebounds and the job list, in the serial order
+    U32 job_count = 0;
+    {
+        const LLWorld::region_list_t& regions = LLWorld::getInstance()->getRegionList();
+        for (LLViewerRegion* region : regions)
+        {
+            for (U32 i = 0; i < LLViewerRegion::NUM_PARTITIONS; i++)
+            {
+                if (avatars_only && !isAvatarOnlyPartition(i))
+                {
+                    continue;
+                }
+                if (fsShadowPassSkipsPartition(i))
+                {
+                    continue;
+                }
+                LLSpatialPartition* part = region->getSpatialPartition(i);
+                if (!part || !(LLViewerRegion::PARTITION_BRIDGE == i || hasRenderType(part->mDrawableType)))
+                {
+                    continue;
+                }
+                // LLSpatialPartition::cull rebounds the root before walking
+                ((LLSpatialGroup*)part->mOctree->getListener(0))->rebound();
+                if (job_count >= sSpotJobs.size())
+                {
+                    sSpotJobs.emplace_back();
+                }
+                FSCullJob& job = sSpotJobs[job_count++];
+                job.mDeferred = 0;
+                job.mPartition = part;
+                job.mByDrawable = !part->mRenderByGroup;
+                job.mGroups.clear();
+            }
+
+            // as updateCull: for a shadow camera this only rebounds the cache octree's root
+            LLVOCachePartition* vo_part = region->getVOCachePartition();
+            if (vo_part)
+            {
+                vo_part->cull(camera, false);
+            }
+        }
+
+        // the object partitions are the big walks: start them first
+        sSpotJobOrder.clear();
+        sSpotJobOrder.reserve(job_count);
+        for (bool heavy : { true, false })
+        {
+            for (U32 i = 0; i < job_count; ++i)
+            {
+                const U32 type = sSpotJobs[i].mPartition->mPartitionType;
+                if ((type == LLViewerRegion::PARTITION_VOLUME || type == LLViewerRegion::PARTITION_BRIDGE) == heavy)
+                {
+                    sSpotJobOrder.push_back(i);
+                }
+            }
+        }
+    }
+
+    // 2. worker threads (and this one): the octree walks, read only
+    {
+        LL_PROFILE_ZONE_NAMED_CATEGORY_PIPELINE("fs spot shadow cull parallel");
+        LLCamera* cam = &camera;
+        const F32 min_caster_size = sShadowMinCasterSize;
+        FSParallelCull::run(job_count, [cam, min_caster_size](U32 index)
+        {
+            FSCullJob& job = sSpotJobs[sSpotJobOrder[index]];
+            FSOctreeCullShadowJob culler(cam, min_caster_size, job.mGroups);
+            culler.traverse(job.mPartition->mOctree);
+        });
+    }
+
+    // 3. main thread: markNotCulled's changes (occlusion is off in shadow passes), in the serial order
+    for (U32 j = 0; j < job_count; ++j)
+    {
+        FSCullJob& job = sSpotJobs[j];
+        for (LLSpatialGroup* group : job.mGroups)
+        {
+            group->setVisible();
+            if (job.mByDrawable)
+            {
+                result.pushDrawableGroup(group);
+            }
+            else
+            {
+                result.pushVisibleGroup(group);
+            }
+            mNumVisibleNodes++;
+        }
+        job.mGroups.clear();
+    }
+    return true;
+}
+// </FS:Trish>
+
 //-----------------------------------------------------------------------------
 // Main camera and reflection probe face culls (FSPerfParallelMainCull)
 //-----------------------------------------------------------------------------

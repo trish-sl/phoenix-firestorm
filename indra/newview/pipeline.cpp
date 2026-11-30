@@ -3275,7 +3275,10 @@ void LLPipeline::updateCull(LLCamera& camera, LLCullResult& result, bool hud_att
     const bool avatars_only = !hud_attachments && isAvatarOnlyRender(); // <FS:Trish/> Avatars only snapshot
 
     // <FS:Trish> FSPerfParallelMainCull: the walks below on worker threads, see fsparallelcull.cpp
-    if (!fsParallelMainCull(camera, result, hud_attachments, avatars_only))
+    // ...and FSPerfParallelShadowCull for a projector's shadow camera
+    //if (!fsParallelMainCull(camera, result, hud_attachments, avatars_only))
+    if (!fsParallelMainCull(camera, result, hud_attachments, avatars_only) &&
+        (hud_attachments || !fsParallelSpotShadowCull(camera, result, avatars_only)))
     {
     // </FS:Trish>
     // <FS:Trish> Resolve the singleton once rather than on every region iteration.
@@ -3295,25 +3298,10 @@ void LLPipeline::updateCull(LLCamera& camera, LLCullResult& result, bool hud_att
             }
             // </FS:Trish>
             // <FS:Trish> FSPerfSpotShadowSplit: the static pass walks only the region object and terrain
-            // partitions, the dynamic pass everything else
-            if (mFSShadowParts != FS_SHADOW_PARTS_ALL && sShadowRender)
+            // partitions, the dynamic pass everything else (fsShadowPassSkipsPartition)
+            if (fsShadowPassSkipsPartition(i))
             {
-                const bool is_static = i == LLViewerRegion::PARTITION_VOLUME || i == LLViewerRegion::PARTITION_TERRAIN;
-                if (is_static != (mFSShadowParts == FS_SHADOW_PARTS_STATIC))
-                {
-                    continue;
-                }
-                // Nor partitions that cast nothing into a shadow map. The dynamic pass's results say whether the
-                // light has moving casters (mHasDynamic), and the region's water drawable alone kept that set for
-                // every projector or point light face reaching down to the water, so their maps redrew every
-                // frame instead of reusing the still capture
-                if (mFSShadowParts == FS_SHADOW_PARTS_DYNAMIC &&
-                    (i == LLViewerRegion::PARTITION_WATER || i == LLViewerRegion::PARTITION_VOIDWATER ||
-                     i == LLViewerRegion::PARTITION_PARTICLE || i == LLViewerRegion::PARTITION_HUD ||
-                     i == LLViewerRegion::PARTITION_HUD_PARTICLE))
-                {
-                    continue;
-                }
+                continue;
             }
             // </FS:Trish>
             LLSpatialPartition* part = region->getSpatialPartition(i);
@@ -3364,6 +3352,30 @@ void LLPipeline::updateCull(LLCamera& camera, LLCullResult& result, bool hud_att
         sCull->pushDrawable(gSky.mVOWLSkyp->mDrawable);
     }
 }
+
+// <FS:Trish> FSPerfSpotShadowSplit: the static pass walks only the region object and terrain partitions, the
+// dynamic pass everything else. Shared by updateCull and fsParallelSpotShadowCull.
+bool LLPipeline::fsShadowPassSkipsPartition(U32 i) const
+{
+    if (mFSShadowParts == FS_SHADOW_PARTS_ALL || !sShadowRender)
+    {
+        return false;
+    }
+    const bool is_static = i == LLViewerRegion::PARTITION_VOLUME || i == LLViewerRegion::PARTITION_TERRAIN;
+    if (is_static != (mFSShadowParts == FS_SHADOW_PARTS_STATIC))
+    {
+        return true;
+    }
+    // Nor partitions that cast nothing into a shadow map. The dynamic pass's results say whether the
+    // light has moving casters (mHasDynamic), and the region's water drawable alone kept that set for
+    // every projector or point light face reaching down to the water, so their maps redrew every
+    // frame instead of reusing the still capture
+    return mFSShadowParts == FS_SHADOW_PARTS_DYNAMIC &&
+           (i == LLViewerRegion::PARTITION_WATER || i == LLViewerRegion::PARTITION_VOIDWATER ||
+            i == LLViewerRegion::PARTITION_PARTICLE || i == LLViewerRegion::PARTITION_HUD ||
+            i == LLViewerRegion::PARTITION_HUD_PARTICLE);
+}
+// </FS:Trish>
 
 void LLPipeline::markNotCulled(LLSpatialGroup* group, LLCamera& camera)
 {

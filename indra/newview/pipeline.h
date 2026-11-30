@@ -397,6 +397,10 @@ public:
     void fsParallelShadowCullBegin(bool have_union_cull);
     bool fsParallelShadowCullDefer(S32 cascade, LLCamera& shadow_cam, F32 min_texel_size);
     void fsParallelShadowCullFlush();
+    // ...and a projector's shadow camera, in place of updateCull's region loop. False when the serial loop should run.
+    bool fsParallelSpotShadowCull(LLCamera& camera, LLCullResult& result, bool avatars_only);
+    // FSPerfSpotShadowSplit: whether a shadow pass leaves partition i out of its cull (mFSShadowParts)
+    bool fsShadowPassSkipsPartition(U32 i) const;
     // </FS:Trish>
     // <FS:Trish> FSPerfParallelMainCull (fsparallelcull.cpp): updateCull's region and partition walks on worker
     // threads, their side effects committed afterwards in the serial order. False when the serial loop should run.
