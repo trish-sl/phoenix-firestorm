@@ -405,6 +405,9 @@ public:
     // and R16F sum(alpha * weight). Shares the main camera's depth buffer, never written.
     LLRenderTarget          mWBOITTarget;
     bool                    canUseWBOIT();              // this alpha pass may accumulate (main camera, an OIT setting on)
+    // clear and bind mWBOITTarget, false if it can't be had. glass_draws: FSRenderAlphaGlassScattering's scene copy and
+    // glass composite are needed (the pool has glass-like draws, LLDrawPoolAlpha::fsPoolHasGlass)
+    bool                    beginWBOIT(bool glass_draws = true);
     void                    endWBOIT();                 // unbind, composite over mRT->screen
     void                    releaseWBOITTarget();
     // The frame endWBOIT last composited the main view's alpha in: mWBOITTarget's revealage (attachment 0 alpha) then
@@ -412,6 +415,15 @@ public:
     U32                     mFSWBOITFrame = U32_MAX;
 
     // FSRenderAlphaGlassScattering (McGuire and Mara 2016): with it, mWBOITTarget's second attachment is
+    // RGBA16F (g, b: the sum of the glass layers' screen offsets) and a third RGBA16F one holds rgb = the sum of
+    // -log of their per channel transmission, a = product(1 - blur). beginWBOIT copies the opaque screen, colour
+    bool                    mFSGlassLayout = false;     // mWBOITTarget was allocated with the glass attachments
+    bool                    mFSGlassActive = false;     // this accumulation writes the glass terms (beginWBOIT to endWBOIT)
+    bool                    fsGlassScatterWanted();     // setting on and its composite built (canUseWBOIT decides the rest)
+    bool                    fsCopyGlassScene();         // the copy, its depth bound on unit 49, the uniforms below
+    F32                     mFSGlassParams[4] = { 0.f, 0.f, 0.f, 0.f }; // fs_glass_params: refraction, diffusion, proj [0][0] / 2, [1][1] / 2
+    F32                     mFSGlassZProj[2] = { 0.f, 0.f };            // fs_glass_zproj: proj [2][2], [3][2] (window depth to distance)
+    static constexpr U32    FS_GLASS_DEPTH_UNIT = 49;   // untracked texture unit, the alpha shaders' layout binding
 
     // Coloured shadows (FSRenderColoredShadows). Sun cascades 0-1 each get an RGBA8
     // colour map that shares the cascade's shadow depth: alpha-blended casters multiply their

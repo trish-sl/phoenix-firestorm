@@ -419,6 +419,8 @@ bool LLPipeline::beginWBOIT(bool glass_draws)
         return false;
     }
 
+    static U32 s_glass_failed_w = 0;
+    static U32 s_glass_failed_h = 0;
     mFSGlassActive = false;
 
     //if (!mWBOITTarget.isComplete() || mWBOITTarget.getWidth() != width || mWBOITTarget.getHeight() != height)

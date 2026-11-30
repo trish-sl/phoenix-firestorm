@@ -2930,6 +2930,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
     }
 
     fsLoadPostPrograms(*this, success, use_wboit); // <FS:Trish/> sun rays, bloom, lens, upscalers, skin SSS, WBOIT composites
+
     if (success && gGLManager.mGLVersion > 3.9f)
     {
         std::vector<std::pair<std::string, std::string>> quality_levels = { {"12", "Low"},

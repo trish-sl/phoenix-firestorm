@@ -142,6 +142,7 @@ void LLDrawPoolAlpha::setWBOITOutput(S32 output)
 {
     static LLStaticHashedString fs_wboit("fs_wboit");
     const bool vboit = output == FSVBOIT::OUTPUT_SPLAT || output == FSVBOIT::OUTPUT_VBOIT;
+
     // kept between calls (cleared, not freed): these run several times per alpha pass
     static std::vector<LLGLSLShader*> shaders;
     shaders.assign({ simple_shader, fullbright_shader, pbr_shader });
@@ -236,6 +237,10 @@ bool LLDrawPoolAlpha::renderOITAccumulation(bool with_rigged)
         FSVBOIT::endSplat();
     }
 
+    // FSRenderAlphaGlassScattering: the scene copy and the glass composite only for a pool with glass-like draws (the
+    // hybrid OIT decided it for its split already)
+    const bool glass_draws = mFSHybridOIT ? sFSGlassSplit : fsPoolHasGlass();
+    if (!gPipeline.beginWBOIT(glass_draws))
     {
         if (vboit)
         {
@@ -245,6 +250,12 @@ bool LLDrawPoolAlpha::renderOITAccumulation(bool with_rigged)
         return false;
     }
     setWBOITOutput(vboit ? FSVBOIT::OUTPUT_VBOIT : FSVBOIT::OUTPUT_WBOIT);
+    // FSRenderAlphaGlassScattering: the glass terms while beginWBOIT has the scene copy for them
+    const bool glass = gPipeline.mFSGlassActive;
+    if (glass)
+    {
+        setGlassUniforms((sFSGlassSplit ? FS_GLASS_SPLIT : FS_GLASS_OFF) | FS_GLASS_WRITE);
+    }
     if (with_rigged)
     {
         // The rigged programs are never glass (HAS_SKIN): their zeros for the glass attachment blend to exactly what
@@ -264,12 +275,26 @@ bool LLDrawPoolAlpha::renderOITAccumulation(bool with_rigged)
         }
     }
     forwardRender(false, WBOIT_ACCUMULATE);
+    if (glass)
+    {
+        setGlassUniforms(sFSGlassSplit ? FS_GLASS_SPLIT : FS_GLASS_OFF);
+    }
     setWBOITOutput(FSVBOIT::OUTPUT_STOCK);
     FSVBOIT::endAccumulation();
     gPipeline.endWBOIT();
     return true;
 }
+
+// FSRenderAlphaGlassScattering: fs_glass (EGlassMode bits) and the uniforms of the glass terms on every program the
+// accumulation, the hybrid's core and fringe passes and their splat may draw with: the non-rigged alpha programs,
 // their splat programs and the GPU-driven alpha pass's copies of both. The rigged variants are never glass (HAS_SKIN).
+void LLDrawPoolAlpha::setGlassUniforms(S32 mode)
+{
+    static LLStaticHashedString fs_glass("fs_glass");
+    static LLStaticHashedString fs_glass_params("fs_glass_params");
+    static LLStaticHashedString fs_glass_zproj("fs_glass_zproj");
+    static LLStaticHashedString fs_glass_scene_depth("fs_glass_scene_depth");
+
     // kept between calls (cleared, not freed): these run several times per alpha pass
     static std::vector<LLGLSLShader*> shaders;
     shaders.assign({ simple_shader, fullbright_shader, pbr_shader });
@@ -284,17 +309,39 @@ bool LLDrawPoolAlpha::renderOITAccumulation(bool with_rigged)
     programs.clear();
     for (LLGLSLShader* shader : shaders)
     {
+        programs.push_back(shader);
+        programs.push_back(FSVBOIT::splatProgram(shader));
+    }
+    fsGDDAlphaPrograms(programs);
+    fsGDDAlphaSplatPrograms(programs);
+
+    const F32* params = gPipeline.mFSGlassParams;
+    const F32* zproj = gPipeline.mFSGlassZProj;
+    for (LLGLSLShader* shader : programs)
+    {
+        if (shader && shader->isComplete() && shader->getUniformLocation(fs_glass) >= 0)
+        {
             // at the program's next bind (LLGLSLShader::fsDeferUniform1i)
             shader->fsDeferUniform1i(fs_glass, mode);
             if (mode & FS_GLASS_WRITE)
             {
                 shader->fsDeferUniform4f(fs_glass_params, params[0], params[1], params[2], params[3]);
                 shader->fsDeferUniform2f(fs_glass_zproj, zproj[0], zproj[1]);
+                // the layout binding's unit, for programs below GLSL 4.20
                 shader->fsDeferUniform1i(fs_glass_scene_depth, (GLint)LLPipeline::FS_GLASS_DEPTH_UNIT);
             }
         }
     }
     LLGLSLShader::unbind(); // so a program bound before this takes the new values at its next bind
+}
+
+// FSRenderAlphaGlassScattering: the draws the accumulation takes (renderAlpha's non-rigged groups on this pool's side
+// of the water, particles left out, plain source-over blending), checked against the shaders' rule for glass-like:
+//  - PBR blend (pbralphaF): perceptual roughness below 0.85 and metallic below 0.5. Both are the factor times the
+//    ORM texture (white without one), so with a texture any factor may come out lower;
+//  - legacy blended material (class3 materialF): environment intensity (times the specular map's alpha, at most
+//    1) above 0.02, or glossiness above 0.35 (specular AA only lowers it). The uniforms the draw gets are these;
+//  - everything else (no material, fullbright, rigged, particles) never.
 // The GPU-driven alpha multi-draws (the GPU-driven alpha pass) take their records from the same draw infos.
 // Only draws this pool will draw on screen count, since the answer costs a full screen copy with mips: inside the
 // hybrid OIT the near groups only (the far ones were drawn sorted already, without the copy), and for a region cell
@@ -349,6 +396,9 @@ static bool fs_glass_face_in_view(LLSpatialGroup* group, LLCamera& camera)
     return false;
 }
 
+bool LLDrawPoolAlpha::fsPoolHasGlass()
+{
+    if (!gPipeline.fsGlassScatterWanted())
     {
         return false;
     }
@@ -361,6 +411,7 @@ static bool fs_glass_face_in_view(LLSpatialGroup* group, LLCamera& camera)
         above_water = !above_water;
     }
     const F32 water_height = LLEnvironment::instance().getWaterHeight();
+
     // FSRenderAlphaHybridOITDistance: the same distance test renderAlpha applies to the near groups
     LLViewerCamera* camera = LLViewerCamera::getInstance();
     const bool near_only = mFSHybridOIT && mFSDistanceSplit == FS_SPLIT_NEAR;
@@ -389,6 +440,24 @@ static bool fs_glass_face_in_view(LLSpatialGroup* group, LLCamera& camera)
         return false;
     };
 
+    for (LLCullResult::sg_iterator i = gPipeline.beginAlphaGroups(); i != gPipeline.endAlphaGroups(); ++i)
+    {
+        LLSpatialGroup* group = *i;
+        if (!group || group->isDead() || !group->getSpatialPartition()->mRenderByGroup)
+        {
+            continue;
+        }
+        const U32 partition = group->getSpatialPartition()->mPartitionType;
+        if (partition == LLViewerRegion::PARTITION_PARTICLE || partition == LLViewerRegion::PARTITION_HUD_PARTICLE)
+        {
+            continue;
+        }
+        LLSpatialBridge* bridge = group->getSpatialPartition()->asBridge();
+        const LLVector4a* ext = bridge ? bridge->getSpatialExtents() : group->getExtents();
+        if (above_water ? ext[1].getF32ptr()[2] < water_height : ext[0].getF32ptr()[2] > water_height)
+        {
+            continue;
+        }
         if (near_only)
         {
             LLVector4a closest;
@@ -401,15 +470,29 @@ static bool fs_glass_face_in_view(LLSpatialGroup* group, LLCamera& camera)
                 continue;
             }
         }
+
+        const auto draws = group->mDrawMap.find(LLRenderPass::PASS_ALPHA);
+        if (draws == group->mDrawMap.end())
+        {
+            continue;
+        }
         bool group_glass = false;
+        for (const LLPointer<LLDrawInfo>& info : draws->second)
+        {
             if (info.notNull() && glass_like(*info))
+            {
                 group_glass = true;
                 break;
+            }
+        }
         // a bridge (an attachment, a moving linkset) is one object, culled by its own box already
         if (group_glass && (bridge || fs_glass_face_in_view(group, *camera)))
         {
             return true;
         }
+    }
+    return false;
+}
 
 // FSRenderAlphaVBOIT on its own: the GLTF scene's alpha, as forwardRender draws it before the first rigged pass
 void LLDrawPoolAlpha::renderGLTFAlpha()
@@ -517,6 +600,7 @@ void LLDrawPoolAlpha::renderPlainCorePrepass()
 void LLDrawPoolAlpha::fsHairPrograms(std::vector<LLGLSLShader*>& out)
 {
     static LLStaticHashedString fs_hair_pass("fs_hair_pass");
+
     // kept between calls (cleared, not freed): these run several times per alpha pass
     static std::vector<LLGLSLShader*> shaders;
     shaders.assign({ simple_shader, fullbright_shader, pbr_shader });
@@ -636,6 +720,16 @@ bool LLDrawPoolAlpha::renderHybridOIT()
     mFSHybridOIT = true;
     setHairUniforms(threshold, false);
 
+    // FSRenderAlphaGlassScattering: glass panes are mostly cores (alpha at or above the threshold). Drawn there, they
+    // would be in the scene the fringe's glass copy is taken from, unrefracted and untinted: glass-like fragments are
+    // left to the fringe instead, whatever their alpha (the fringe draws them sorted if its targets can't be had).
+    // Only while the pool has glass-like draws: without any, the split changes nothing.
+    sFSGlassSplit = fsPoolHasGlass();
+    if (sFSGlassSplit)
+    {
+        setGlassUniforms(FS_GLASS_SPLIT);
+    }
+
     if (vboit_only)
     {
         // the fully opaque fragments as depth (the core prepass's own cut, 0.998: the shaders take the larger of it and
@@ -656,6 +750,8 @@ bool LLDrawPoolAlpha::renderHybridOIT()
         forwardRender(false);
         mFSDistanceSplit = FS_SPLIT_NEAR;
         setHairUniforms(threshold, false);
+    }
+
     // FSRenderGPUTimings: the two pools apart, the passes below are inside
     LL_PROFILE_GPU_ZONE(getType() == LLDrawPool::POOL_ALPHA_PRE_WATER ? "alpha oit pre water" : "alpha oit post water");
 

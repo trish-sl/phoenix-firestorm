@@ -70,6 +70,11 @@ float fsVBOITCheapBelow();          // fsVBOITF.glsl
 void fsVBOITSplat(float alpha);     // fsVBOITF.glsl
 #endif
 // </FS:Trish>
+// <FS:Trish> FSRenderAlphaGlassScattering (LLPipeline::fsCopyGlassScene, fsWBOITCompositeF.glsl): rgb the sum of
+// -log of the layers' transmission, a the product of (1 - blur). Written by every program the accumulation draws
+// with, zero where not glass-like (only class3 materialF and class2 pbralphaF have glass-like materials).
+layout(location = 2) out vec4 fs_glass_out;
+// </FS:Trish>
 layout(location = 0) out vec4 frag_color;
 #else
 out vec4 frag_color;
@@ -77,6 +82,85 @@ out vec4 frag_color;
 
 // <FS:Trish> NaN and Inf tests that AMD keeps (it may compile isnan and isinf out)
 bool fsIsNaN(float v); bvec2 fsIsNaN(vec2 v); bvec3 fsIsNaN(vec3 v); bvec4 fsIsNaN(vec4 v); // globalF.glsl: isnan that AMD keeps
+bool fsIsInf(float v); bvec2 fsIsInf(vec2 v); bvec3 fsIsInf(vec3 v); bvec4 fsIsInf(vec4 v); // globalF.glsl: isinf that AMD keeps
+// </FS:Trish>
+
+// <FS:Trish> FSRenderAlphaGlassScattering: coloured transmission, refraction and diffusion of glass-like surfaces in the
+// order-independent transparency (McGuire and Mara 2016, "A Phenomenological Scattering Model for Order-Independent
+// Transparency"). Same block in class3 materialF and class2 pbralphaF. Never rigged (hair, worn glass): HAS_SKIN.
+// fs_glass bit 1: glass-like fragments belong to the hybrid OIT's fringe whatever their alpha, never to its core;
+// bit 2: the accumulation writes the glass terms. LLDrawPoolAlpha::setGlassUniforms sets them.
+#if defined(FS_WBOIT) && !defined(HAS_SKIN)
+#define FS_GLASS_SCATTER 1
+uniform int fs_glass;
+uniform vec4 fs_glass_params;   // x: refraction, y: diffusion strength; z, w: projection [0][0] and [1][1] halved
+uniform vec2 fs_glass_zproj;    // projection [2][2] and [3][2]: window depth to distance
+// the scene behind the glass, on untracked unit 49 (LLDrawPoolAlpha::setGlassUniforms sets it below GLSL 4.20)
+#if __VERSION__ >= 420
+layout(binding = 49) uniform sampler2D fs_glass_scene_depth;
+#else
+uniform sampler2D fs_glass_scene_depth;
+#endif
+
+// distance from the camera of a window depth, as fsSoftParticlesF.glsl
+float fsGlassDistance(float window_depth)
+{
+#ifdef REVERSE_Z
+    return fs_glass_zproj.y / (window_depth + fs_glass_zproj.x);
+#else
+    return fs_glass_zproj.y / (window_depth * 2.0 - 1.0 + fs_glass_zproj.x);
+#endif
+}
+
+// One layer's glass terms. a: its coverage, g: how glass-like it is (0 to 1), tint: its linear albedo, bend: the
+// eye space normal map's deviation from the vertex normal, rough: its roughness (0 to 1). Fills glass_out (rgb
+// -log of the transmission it adds over plain coverage, a the blur) and glass_offset (the screen offset it adds); returns
+// the coverage left to its own colour, which takes the place of the alpha in the WBOIT weight and the revealage.
+float fsGlassTerms(float a, float g, vec3 tint, vec3 bend, float rough, out vec4 glass_out, out vec2 glass_offset)
+{
+    glass_out = vec4(0.0);
+    glass_offset = vec2(0.0);
+    a = clamp(a, 0.0, 1.0);
+    g = clamp(g, 0.0, 1.0);
+    if (g <= 0.0 || a <= 0.0)
+    {
+        return a;
+    }
+
+    // a) coloured transmission: a share of the coverage, as large as the tint is saturated, passes the light
+    // behind filtered by the tint's hue at full brightness instead of hiding it. Grey and white glass keep the
+    // stock look. Per channel: beta = (1 - a) + a * share * hue, written as its ratio to the colour's (1 - a_r).
+    float tmax = max(max(tint.r, tint.g), tint.b);
+    vec3 hue = tmax > 1e-4 ? clamp(tint / tmax, vec3(0.0), vec3(1.0)) : vec3(1.0);
+    float share = 0.75 * g * (1.0 - min(min(hue.r, hue.g), hue.b));
+    float a_r = a * (1.0 - share);
+    vec3 beta = vec3(1.0 - a) + (a * share) * hue;
+    vec3 m = clamp(beta / max(1.0 - a_r, 1e-4), vec3(1e-4), vec3(1.0));
+    glass_out.rgb = -log(m);
+
+    // how far the scene lies behind the glass, from the copy taken before the accumulation
+    float d_glass = 1.0 / gl_FragCoord.w;
+    float d_scene = fsGlassDistance(texelFetch(fs_glass_scene_depth, ivec2(gl_FragCoord.xy), 0).r);
+    float gap = d_scene - d_glass;
+    gap = (fsIsNaN(gap) || gap < 0.0) ? 0.0 : min(gap, 64.0); // the sky's infinite distance included
+    float d_back = max(d_glass + gap, 0.05);
+    // a faint film refracts and blurs less, any visible pane fully
+    float k = g * smoothstep(0.0, 0.15, a);
+
+    // c) refraction: the ray bent by the normal map's tilt with an index of refraction of 1.5, displaced over the
+    // gap (at most 4 m), seen from the camera. Flat and smoothly curved glass without a normal map stays put.
+    vec2 bend_uv = -bend.xy * (1.0 - 1.0 / 1.5) * min(gap, 4.0) / d_back * fs_glass_params.zw;
+    glass_offset = bend_uv * (fs_glass_params.x * k);
+
+    // b) diffusion: a blur radius of half the roughness times the gap (at most 8 m), seen from the camera, as a
+    // share of an eighth of the screen height; layers combine as 1 - product(1 - blur)
+    float radius_uv = 0.5 * rough * min(gap, 8.0) / d_back * fs_glass_params.w;
+    glass_out.a = clamp(radius_uv * 8.0 * fs_glass_params.y * k, 0.0, 0.95);
+    return a_r;
+}
+#endif
+// </FS:Trish>
+
 #ifdef FS_HAIR
 // The hair split: core and fringe (LLDrawPoolAlpha::renderHybridOIT) and the core prepasses.
 // Same block in class2 alphaF, class1 fullbrightF, class3 materialF and class2 pbralphaF.
@@ -226,6 +310,16 @@ void main()
     vec4 basecolor = texture(diffuseMap, base_color_texcoord.xy).rgba;
     basecolor.rgb = srgb_to_linear(basecolor.rgb);
 
+    vec3 col = vertex_color.rgb * basecolor.rgb;
+    // <FS:Trish> FSRenderAlphaGlassScattering: how glass-like the fragment is (0: not), its roughness and its normal
+    // map's tilt, for the hybrid OIT's split and the glass terms
+#ifdef FS_GLASS_SCATTER
+    float fs_glass_g = 0.0;
+    float fs_glass_rough = 0.0;
+    vec3 fs_glass_bend = vec3(0.0);
+#endif
+    // </FS:Trish>
+
 #ifdef FOR_IMPOSTOR
     // Flat, unlit base colour -- the impostor bake wants ALBEDO, not a shaded result.
     //
@@ -340,6 +434,19 @@ void main()
     perceptualRoughness = filterSpecularRoughness(perceptualRoughness, norm);
 #endif
 
+    // <FS:Trish> FSRenderAlphaGlassScattering: PBR glass is smooth and non-metallic. Fully glass-like up to a
+    // perceptual roughness of 0.6, not at all from 0.85 or from a metallic of 0.5 on; never the cheap avatar alpha.
+#ifdef FS_GLASS_SCATTER
+    if (fs_glass != 0 && fs_particle == 0)
+    {
+        fs_glass_g = (1.0 - smoothstep(0.6, 0.85, perceptualRoughness)) * (1.0 - smoothstep(0.3, 0.5, metallic));
+        fs_glass_rough = perceptualRoughness;
+        fs_glass_bend = norm - normalize(vary_normal) * facing;
+    }
+#endif
+    // </FS:Trish>
+
+    // emissiveColor is the emissive color factor from GLTF and is already in linear space
     // <FS:Trish> No emissive factor (the glTF default, 0, which most materials keep): the map's
     // fetch would be multiplied by 0, so it is skipped. The test is on a uniform, so every
     // fragment of the draw takes the same branch and the fetch's derivatives are intact.
@@ -370,6 +477,10 @@ void main()
 // its depth pass (3) and the core prepass (4)
 #ifdef FS_HAIR
     // FSRenderAlphaGlassScattering: a glass-like fragment is fringe, whatever its alpha
+    bool fs_hair_core = basecolor.a * vertex_color.a >= fs_hair_cut;
+#ifdef FS_GLASS_SCATTER
+    fs_hair_core = fs_hair_core && !((fs_glass & 1) != 0 && fs_glass_g > 0.0);
+#endif
     // FSRenderAlphaCorePrepass: 4, depth only, the core's fully opaque fragments
     if ((fs_hair_pass == 1 && !fs_hair_core) || (fs_hair_pass == 2 && fs_hair_core) ||
         (fs_hair_pass == 4 && (!fs_hair_core || (fs_hair_opaque_at_cut == 0 && basecolor.a * vertex_color.a < 0.998))))
@@ -535,7 +646,6 @@ void main()
     float final_scale = 1;
     if (classic_mode > 0)
         final_scale = 1.1;
-    frag_color = max(vec4(color.rgb * final_scale,a), vec4(0));
     // Scrubbed the same way softenLightF scrubs the opaque result. max() alone does not do it:
     // it passes an infinity through unchanged, and its answer for a NaN is undefined. This path
     // runs the same unbounded punctual lobe the opaque one does, so it can produce the same
@@ -548,9 +658,19 @@ void main()
 #endif // FOR_IMPOSTOR
 #ifdef FS_WBOIT
     fs_wboit_weight = vec4(0.0);
+    fs_glass_out = vec4(0.0); // <FS:Trish/> FSRenderAlphaGlassScattering
     if (fs_wboit != 0)
     { // weight falls with the square of the view distance in metres (McGuire and Bavoil eq. 7)
         float wboit_a = clamp(frag_color.a, 0.0, 1.0);
+        // <FS:Trish> FSRenderAlphaGlassScattering: the glass terms; the colour keeps the coverage that isn't transmission
+#ifdef FS_GLASS_SCATTER
+        vec2 fs_glass_offset = vec2(0.0);
+        if ((fs_glass & 2) != 0 && fs_glass_g > 0.0)
+        {
+            wboit_a = fsGlassTerms(wboit_a, fs_glass_g, col, fs_glass_bend, fs_glass_rough, fs_glass_out, fs_glass_offset);
+        }
+#endif
+        // </FS:Trish>
         float wboit_z = 1.0 / gl_FragCoord.w;
         float wboit_w = wboit_a * clamp(1.0 / (1e-5 + pow(wboit_z / 5.0, 2.0) + pow(wboit_z / 200.0, 6.0)), 1e-3, 300.0);
 #ifdef FS_VBOIT
@@ -563,7 +683,13 @@ void main()
         // </FS:Trish>
 #endif
         frag_color = vec4(min(frag_color.rgb, vec3(64.0)) * wboit_a * wboit_w, wboit_a);
+        // <FS:Trish> FSRenderAlphaGlassScattering: green and blue add up the glass layers' screen offsets
+#ifdef FS_GLASS_SCATTER
+        fs_wboit_weight = vec4(wboit_a * wboit_w, fs_glass_offset, 0.0);
+#else
         fs_wboit_weight = vec4(wboit_a * wboit_w, 0.0, 0.0, 0.0);
+#endif
+        // </FS:Trish>
     }
 #endif
 }
