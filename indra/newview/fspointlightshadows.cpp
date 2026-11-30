@@ -348,7 +348,7 @@ void FSPointLightShadows::assignSlots(U32 count)
 }
 
 // Whether a drawn face can be kept as it is: -1 yes, 1 something in it changed, 2 it is old
-S32 FSPointLightShadows::facePriority(U32 slot, U32 face) const
+S32 FSPointLightShadows::facePriority(U32 slot, U32 face, std::vector<size_t>& candidates, bool& candidates_ready) const
 {
     const LLPipeline::SpotShadowState& state = mFaces[slot][face];
     if (!state.mValid)
@@ -362,21 +362,30 @@ S32 FSPointLightShadows::facePriority(U32 slot, U32 face) const
     {
         return 1;
     }
-    // an avatar or active object reaching into it now
-    const Slot& s = mSlots[slot];
-    LLVector4a center;
-    center.load3(s.mCenter.mV);
-    const F32 cube_reach = s.mFar * 1.7321f;
+    // The bounding sphere reject is identical for all six faces of this light. Build it once,
+    // lazily: faces already dirty or uncacheable need no dynamic bounds test at all.
     const auto& bounds = gPipeline.fsShadowDynamicBounds();
-    for (const auto& bound : bounds)
+    if (!candidates_ready)
     {
-        LLVector4a delta;
-        delta.setSub(bound.mCenter, center);
-        const F32 reach = cube_reach + bound.mRadius;
-        if (delta.dot3(delta).getF32() > reach * reach)
+        candidates_ready = true;
+        const Slot& s = mSlots[slot];
+        LLVector4a center;
+        center.load3(s.mCenter.mV);
+        const F32 cube_reach = s.mFar * 1.7321f;
+        for (size_t i = 0; i < bounds.size(); ++i)
         {
-            continue;
+            LLVector4a delta;
+            delta.setSub(bounds[i].mCenter, center);
+            const F32 reach = cube_reach + bounds[i].mRadius;
+            if (!(delta.dot3(delta).getF32() > reach * reach))
+            {
+                candidates.push_back(i);
+            }
         }
+    }
+    for (size_t i : candidates)
+    {
+        const auto& bound = bounds[i];
         LLVector4a lo;
         LLVector4a hi;
         lo.setSub(bound.mCenter, bound.mHalfSize);
@@ -630,9 +639,11 @@ void FSPointLightShadows::update(LLCamera& camera)
             whole[whole_count++] = { i, 0, s.mReady ? 1 : 0, 0.f };
             continue;
         }
+        mShadowCandidates.clear();
+        bool candidates_ready = false;
         for (U32 f = 0; f < FACES; ++f)
         {
-            const S32 priority = facePriority(i, f);
+            const S32 priority = facePriority(i, f, mShadowCandidates, candidates_ready);
             if (priority >= 0)
             {
                 faces[face_count++] = { i, f, priority, mFaces[i][f].mRenderTime };

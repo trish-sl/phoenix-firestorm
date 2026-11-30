@@ -279,15 +279,32 @@ void LLDrawPoolAvatar::renderPostDeferred(S32 pass)
 }
 
 
+// <FS> Skip setting up avatar shadow passes disabled by RenderAvatarShadowDetail.
+static S32 fsAvatarShadowDetail()
+{
+    static LLCachedControl<S32> detail(gSavedSettings, "RenderAvatarShadowDetail", 2);
+    return llclamp((S32)detail, 0, 2);
+}
+
+static S32 fsAvatarShadowPass(S32 pass)
+{
+    // With detail 1 the second pass is the mask, not the disabled blend pass.
+    return fsAvatarShadowDetail() == 1 && pass == LLDrawPoolAvatar::SHADOW_PASS_AVATAR_ALPHA_BLEND
+        ? LLDrawPoolAvatar::SHADOW_PASS_AVATAR_ALPHA_MASK : pass;
+}
+// </FS>
+
 S32 LLDrawPoolAvatar::getNumShadowPasses()
 {
     // avatars opaque, avatar alpha, avatar alpha mask, alpha attachments, alpha mask attachments, opaque attachments...
-    return NUM_SHADOW_PASSES;
+    //return NUM_SHADOW_PASSES;
+    return fsAvatarShadowDetail() + 1; // </FS>
 }
 
 void LLDrawPoolAvatar::beginShadowPass(S32 pass)
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_AVATAR;
+    pass = fsAvatarShadowPass(pass); // </FS> RenderAvatarShadowDetail
 
     if (pass == SHADOW_PASS_AVATAR_OPAQUE)
     {
@@ -359,6 +376,7 @@ void LLDrawPoolAvatar::endShadowPass(S32 pass)
 void LLDrawPoolAvatar::renderShadow(S32 pass)
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_AVATAR;
+    pass = fsAvatarShadowPass(pass); // </FS> RenderAvatarShadowDetail
 
     if (mDrawFace.empty())
     {

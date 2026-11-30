@@ -13199,12 +13199,13 @@ void LLVOAvatar::updateImpostors()
     auto fs_visit = [&](LLCharacter* character)
     {
         LLVOAvatar* avatar = (LLVOAvatar*)character;
-        // every visible avatar is noted, so a run of visibility is measured whether or not it needs a redraw
-        const bool fs_just_visible = !avatar->isDead() && avatar->isVisible() && fs_newly_visible(avatar);
-        if (!avatar->isDead()
-            && avatar->isVisible()
-            && avatar->isImpostor()
-            && avatar->needsImpostorUpdate())
+        // Every visible avatar is noted, whether or not it needs a redraw.
+        if (avatar->isDead() || !avatar->isVisible())
+        {
+            return;
+        }
+        const bool fs_just_visible = fs_newly_visible(avatar);
+        if (avatar->isImpostor() && avatar->needsImpostorUpdate())
         {
             const U32 reason = avatar->mLastImpostorUpdateReason;
             const bool from_motion = (reason >= 2 && reason <= 5) || reason == 11;

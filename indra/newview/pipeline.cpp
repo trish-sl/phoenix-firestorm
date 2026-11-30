@@ -17212,7 +17212,15 @@ namespace
             if (p.w <= 1e-4f)
             {
                 ++behind;
+                if (behind != c + 1)
+                {
+                    return true; // the box straddles the eye plane
+                }
                 continue;
+            }
+            if (behind)
+            {
+                return true; // a later corner is in front of the eye plane
             }
             const glm::vec3 ndc = glm::vec3(p) / p.w;
             mn = glm::min(mn, ndc);

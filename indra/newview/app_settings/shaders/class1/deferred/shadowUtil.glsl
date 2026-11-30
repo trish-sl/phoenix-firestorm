@@ -971,24 +971,25 @@ float fsSampleDirectionalShadowCheap(vec3 pos, vec3 norm)
 }
 // </FS:Trish>
 
-float sampleSpotShadow(vec3 pos, vec3 norm, int index, vec2 pos_screen)
+// <FS:Trish> The first two projectors use the same receiver offset and distance fade. Compute
+// those once in the lighting pass, rather than once for each occupied shadow slot.
+float fsSpotShadowFade(vec3 pos)
+{
+    // Euclidean distance gives a camera-direction-independent fade over the last 20% of reach.
+    // This replaces the sun-cascade-based fade. (From Vulkanstorm, by Anne Skydancer.)
+    float reach = spot_shadow_reach > 1.0 ? spot_shadow_reach : 128.0;
+    return clamp((reach - length(pos)) / (0.2 * reach), 0.0, 1.0);
+}
+
+float sampleSpotShadow(vec3 pos, vec3 norm, int index, vec2 pos_screen, float fade)
 {
 #if defined(SPOT_SHADOW)
-    pos += norm * spot_shadow_offset;
-
     vec4 spos = vec4(pos,1.0);
-
-    // The projector shadow fades out with the distance from the camera to the pixel (Euclidean, so
-    // it doesn't depend on which way the camera looks) over the last 20 % of spot_shadow_reach. It
-    // used to fade with the sun's cascade splits, which follow what the camera sees: the fade-out
-    // distance went from 16 m to 256 m with the camera's pitch and yaw, and projector shadows came
-    // and went with the view. (From Vulkanstorm, by Anne Skydancer.)
-    float reach = spot_shadow_reach > 1.0 ? spot_shadow_reach : 128.0;
-    float fade = clamp((reach - length(pos)) / (0.2 * reach), 0.0, 1.0);
     if (fade <= 0.0)
     {
         return 1.0;
     }
+// </FS:Trish>
 
     float shadow;
     vec4 lpos;
