@@ -672,6 +672,8 @@ uniform float fs_specular_occlusion; // FSRenderSpecularOcclusion ? FSRenderSpec
 uniform float fs_micro_shadow;       // FSRenderMicroShadows ? FSRenderMicroShadowsStrength : 0
 uniform float fs_ms_diffuse;         // <FS:Trish/> FSRenderMultiscatterDiffuse ? its strength : 0 (fsDiffuseContrib)
 uniform float fs_cone_spec_occ;      // <FS:Trish/> FSRenderConeSpecularOcclusion ? its strength : 0 (pbrIbl)
+uniform vec2 fs_smooth_terminator;   // <FS:Trish/> FSRenderSmoothTerminator ? (strength, length) : (0, 0.5) (fsSmoothTerminator)
+uniform float fs_diffuse_aa;         // <FS:Trish/> FSRenderDiffuseAA ? its strength : 0 (fsDiffuseContrib)
 
 // Specular occlusion from ambient visibility (Lagarde and de Rousiers 2014, "Moving Frostbite to
 // PBR", listing 26).
@@ -874,9 +876,50 @@ vec3 diffuse(PBRInfo pbrInputs)
 //   fb = (34.5 g^2 - 59 g + 24.5) L.H 2^(-max(73.2 g - 21.2, 8.9) sqrt(N.H))
 //   f  = albedo / pi (fd + fb)
 // Returns the diffuse BRDF times what reaches the diffuse layer; (1 - F) Lambert when off, as before.
-vec3 fsDiffuseContrib(PBRInfo pbrInputs, vec3 F)
+// <FS:Trish> FSRenderDiffuseAA: the Proxima BRDF of Jimenez and Petersen 2023 ("The Rendering of The Callisto
+// Protocol"), their fit of a diffuse BRDF over the same GGX microsurface the specular uses, in place of Lambert.
+// A surface whose normal map detail is lost to distance (FSRenderSpecularAA turns that loss into roughness, which
+// this reads through alpha) keeps lighting as the detail did: flatter, darker head-on and brighter towards the
+// terminator with the light behind the viewer. At alpha 0 it is Lambert.
+//   f = albedo / pi (alpha (-0.55 + 0.19 / N.L) sqrt(1 - cos_k) + 1), cos_k = -V.L (V, L away from the surface)
+// N.L is floored before the division, as the caller multiplies by it again.
+vec3 fsDiffuseBase(PBRInfo pbrInputs, float VdotL)
 {
-    vec3 lambert = (1.0 - F) * diffuse(pbrInputs);
+    vec3 lambert = diffuse(pbrInputs);
+    if (fs_diffuse_aa <= 0.0)
+    {
+        return lambert;
+    }
+    float k = pbrInputs.alphaRoughness * (-0.55 + 0.19 / max(pbrInputs.NdotL, 0.05)) * sqrt(max(1.0 + VdotL, 0.0));
+    vec3 proxima = lambert * max(k + 1.0, 0.0);
+    return mix(lambert, proxima, min(fs_diffuse_aa, 1.0));
+}
+
+// FSRenderSmoothTerminator: the smooth terminator of the same talk. Lambert's terminator (where N.L reaches 0) is
+// harsher than many real materials show, and on low-polygon content it draws a hard line across the shape. Near
+// it the light is eased in by a smoothstep over [0, length] of N.L; the mask leaves the retroreflection (light near
+// the view) and the specular peak alone. Strength above 0 softens, below 0 lifts. 1 when off.
+//   c2 = lerp(1, smoothstep(0, length, N.L), mask strength)
+//   mask = (1 - (1 - th_d)^3) (1 - (1 - th_h)^3), th_d and th_h the L.H and N.H angles over 90 degrees
+float fsSmoothTerminator(float NdotL, float LdotH, float NdotH)
+{
+    if (fs_smooth_terminator.x == 0.0)
+    {
+        return 1.0;
+    }
+    const float INV_HALF_PI = 0.636619772;
+    float td = 1.0 - acos(clamp(LdotH, 0.0, 1.0)) * INV_HALF_PI;
+    float th = 1.0 - acos(clamp(NdotH, 0.0, 1.0)) * INV_HALF_PI;
+    float mask = (1.0 - td * td * td) * (1.0 - th * th * th);
+    float s = smoothstep(0.0, max(fs_smooth_terminator.y, 0.01), NdotL);
+    return mix(1.0, s, mask * clamp(fs_smooth_terminator.x, -1.0, 1.0));
+}
+// </FS:Trish>
+
+vec3 fsDiffuseContrib(PBRInfo pbrInputs, vec3 F, float VdotL)
+{
+    //vec3 lambert = (1.0 - F) * diffuse(pbrInputs);
+    vec3 lambert = (1.0 - F) * fsDiffuseBase(pbrInputs, VdotL); // <FS:Trish/> FSRenderDiffuseAA
     if (fs_ms_diffuse <= 0.0)
     {
         return lambert;
@@ -1014,11 +1057,16 @@ void pbrPunctual(vec3 diffuseColor, vec3 specularColor,
     float D = microfacetDistribution(pbrInputs);
 
     // Calculation of analytical lighting contribution
-    // <FS:Trish> FSRenderMultiscatterDiffuse, (1 - F) Lambert when off
+    // <FS:Trish> FSRenderMultiscatterDiffuse and FSRenderDiffuseAA, (1 - F) Lambert when off
     //vec3 diffuseContrib = (1.0 - F) * diffuse(pbrInputs);
-    vec3 diffuseContrib = fsDiffuseContrib(pbrInputs, F);
+    vec3 diffuseContrib = fsDiffuseContrib(pbrInputs, F, dot(v, l));
     // </FS:Trish>
     vec3 specContrib = F * Vis * D;
+    // <FS:Trish> FSRenderSmoothTerminator: on both lobes, as the talk applies it
+    float fs_terminator = fsSmoothTerminator(NdotL, LdotH, NdotH);
+    diffuseContrib *= fs_terminator;
+    specContrib *= fs_terminator;
+    // </FS:Trish>
 
     nl = NdotL;
 
