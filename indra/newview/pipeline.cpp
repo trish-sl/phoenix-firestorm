@@ -410,6 +410,7 @@ static LLTrace::BlockTimerStatHandle FTM_FS_LIGHT_SUN("FS Light Sun Shadow and S
 static LLTrace::BlockTimerStatHandle FTM_FS_LIGHT_SOFTEN("FS Light Shadow Blur");
 static LLTrace::BlockTimerStatHandle FTM_FS_LIGHT_ATMOS("FS Light Atmospherics SSR Indirect");
 static LLTrace::BlockTimerStatHandle FTM_FS_LIGHT_LOCAL("FS Light Local Lights");
+static LLTrace::BlockTimerStatHandle FTM_FS_LIGHT_GATHER("FS Light Gather"); // <FS:Trish/> calcNearbyLights
 static LLTrace::BlockTimerStatHandle FTM_FS_LIGHT_LOCAL_LOOP("FS Light Local Loop"); // the loop over the nearby lights, in it
 static LLTrace::BlockTimerStatHandle FTM_FS_LIGHT_PROJECTORS("FS Light Projectors");
 static LLTrace::BlockTimerStatHandle FTM_FS_LIGHT_FULLSCREEN("FS Light Fullscreen Lights");
@@ -8470,6 +8471,7 @@ void LLPipeline::calcNearbyLights(LLCamera& camera)
     {
         return;
     }
+    FS_RECORD_BLOCK_TIME(FTM_FS_LIGHT_GATHER); // <FS:Trish/>
 
     static LLCachedControl<S32> local_light_count(gSavedSettings, "RenderLocalLightCount", 256);
 
@@ -8500,10 +8502,16 @@ void LLPipeline::calcNearbyLights(LLCamera& camera)
         static U32 last_scan_light_serial = 0;
         static bool last_scan_attached = true;
         const F32 now = gFrameTimeSeconds;
+        // <FS:Trish> Which lights are nearby is decided against the draw distance: half a metre of camera travel
+        // can't change it visibly, yet it forced a full scan of every light in every region on nearly every frame
+        // while walking or flying. A move of a hundredth of the draw distance (2 m at least) does now.
+        const F32 fs_move_limit = llmax(2.f, max_dist * 0.01f);
+        // </FS:Trish>
         const bool full_scan = !throttle_rescan
             || now - last_scan_time >= 0.1f
             || now < last_scan_time
-            || dist_vec_squared(cam_pos, last_scan_pos) > 0.25f
+            //|| dist_vec_squared(cam_pos, last_scan_pos) > 0.25f
+            || dist_vec_squared(cam_pos, last_scan_pos) > fs_move_limit * fs_move_limit // <FS:Trish/>
             || max_dist != last_scan_max_dist
             || sLightSetSerial != last_scan_light_serial
             || sRenderAttachedLights != last_scan_attached;
