@@ -75,10 +75,10 @@ namespace
     typedef std::shared_ptr<Job> job_ptr_t;
 
     // Keyed by LOD and the parameters inside the job, which outlives its entry
-    typedef std::pair<S32, const LLVolumeParams*> key_t;
+    typedef std::pair<S32, const LLVolumeParams*> fs_job_key_t;
     struct KeyLess
     {
-        bool operator()(const key_t& a, const key_t& b) const
+        bool operator()(const fs_job_key_t& a, const fs_job_key_t& b) const
         {
             if (a.first != b.first)
             {
@@ -87,7 +87,7 @@ namespace
             return *a.second < *b.second;
         }
     };
-    typedef std::map<key_t, job_ptr_t, KeyLess> job_map_t;
+    typedef std::map<fs_job_key_t, job_ptr_t, KeyLess> job_map_t;
 
     // Main thread only
     job_map_t sJobs;                // the jobs refLOD and calcLOD can still take
@@ -152,7 +152,7 @@ namespace
         {
             return nullptr;
         }
-        job_map_t::iterator it = sJobs.find(key_t(lod, &params));
+        job_map_t::iterator it = sJobs.find(fs_job_key_t(lod, &params));
         if (it == sJobs.end())
         {
             return nullptr;
@@ -221,7 +221,7 @@ bool FSVolumePrebuild::lodReady(LLVOVolume* volobj, S32 lod)
 
     LL_PROFILE_ZONE_SCOPED_CATEGORY_VOLUME;
     const U32 frame = LLFrameTimer::getFrameCount();
-    job_map_t::iterator it = sJobs.find(key_t(lod, &params));
+    job_map_t::iterator it = sJobs.find(fs_job_key_t(lod, &params));
     if (it != sJobs.end())
     {
         // Built already, or requested in an earlier frame: switch now. refLOD takes the shape, and finishes
@@ -252,7 +252,7 @@ bool FSVolumePrebuild::lodReady(LLVOVolume* volobj, S32 lod)
     }
 
     LLVolumeLODGroup::sFSPrebuiltLOD = takePrebuilt;
-    sJobs.emplace(key_t(lod, &job->mParams), job);
+    sJobs.emplace(fs_job_key_t(lod, &job->mParams), job);
     sOrder.push_back(job);
     return false;
 }
@@ -270,7 +270,7 @@ void FSVolumePrebuild::onFrame()
     {
         job_ptr_t job = std::move(sOrder.front());
         sOrder.pop_front();
-        job_map_t::iterator it = sJobs.find(key_t(job->mLOD, &job->mParams));
+        job_map_t::iterator it = sJobs.find(fs_job_key_t(job->mLOD, &job->mParams));
         if (it != sJobs.end() && it->second == job)
         {
             sJobs.erase(it);
