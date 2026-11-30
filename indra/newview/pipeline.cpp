@@ -6505,10 +6505,38 @@ bool LLPipeline::beginWBOIT()
         return false;
     }
 
-    if (!mWBOITTarget.isComplete() || mWBOITTarget.getWidth() != width || mWBOITTarget.getHeight() != height)
+    // FSRenderAlphaGlassScattering: the glass layout (second attachment RGBA16F, a third RGBA16F) while it is wanted,
+    // the plain one otherwise. A size the glass layout failed at keeps the plain one rather than retrying every frame.
+    static U32 s_glass_failed_w = 0;
+    static U32 s_glass_failed_h = 0;
+    mFSGlassActive = false;
+    bool glass = fsGlassScatterWanted() && !(s_glass_failed_w == width && s_glass_failed_h == height);
+    if (!glass && mFSGlassScene.isComplete())
+    {
+        mFSGlassScene.release();
+    }
+
+    //if (!mWBOITTarget.isComplete() || mWBOITTarget.getWidth() != width || mWBOITTarget.getHeight() != height)
+    if (!mWBOITTarget.isComplete() || mWBOITTarget.getWidth() != width || mWBOITTarget.getHeight() != height ||
+        mFSGlassLayout != glass)
     {
         mWBOITTarget.release();
-        if (!mWBOITTarget.allocate(width, height, GL_RGBA16F) || !mWBOITTarget.addColorAttachment(GL_R16F))
+        mFSGlassLayout = false;
+        //if (!mWBOITTarget.allocate(width, height, GL_RGBA16F) || !mWBOITTarget.addColorAttachment(GL_R16F))
+        if (glass && (!mWBOITTarget.allocate(width, height, GL_RGBA16F) || !mWBOITTarget.addColorAttachment(GL_RGBA16F) ||
+                      !mWBOITTarget.addColorAttachment(GL_RGBA16F)))
+        {
+            LL_WARNS_ONCE("Rendering") << "Could not allocate the glass scattering targets, glass stays plain WBOIT" << LL_ENDL;
+            mWBOITTarget.release();
+            s_glass_failed_w = width;
+            s_glass_failed_h = height;
+            glass = false;
+        }
+        if (glass)
+        {
+            mFSGlassLayout = true;
+        }
+        else if (!mWBOITTarget.allocate(width, height, GL_RGBA16F) || !mWBOITTarget.addColorAttachment(GL_R16F))
         {
             LL_WARNS_ONCE("Rendering") << "Could not allocate the WBOIT targets, transparency stays sorted" << LL_ENDL;
             mWBOITTarget.release();
@@ -6518,12 +6546,79 @@ bool LLPipeline::beginWBOIT()
         mRT->deferredScreen.shareDepthBuffer(mWBOITTarget);
     }
 
+    // FSRenderAlphaGlassScattering: the scene behind the glass, as it is now: nothing reaches mRT->screen between
+    // here and the composite, so the copy is the background the composite would blend over.
+    if (glass && mFSGlassLayout)
+    {
+        mFSGlassActive = fsCopyGlassScene();
+    }
+
     mWBOITTarget.bindTarget();
     gGL.setColorMask(true, true);
     static const GLfloat accum_clear[] = { 0.f, 0.f, 0.f, 1.f };   // nothing added, fully revealed
     static const GLfloat weight_clear[] = { 0.f, 0.f, 0.f, 0.f };
     glClearBufferfv(GL_COLOR, 0, accum_clear);
     glClearBufferfv(GL_COLOR, 1, weight_clear);
+    if (mFSGlassLayout)
+    {   // FSRenderAlphaGlassScattering: no transmission taken (log 0), nothing blurred (product 1)
+        static const GLfloat glass_clear[] = { 0.f, 0.f, 0.f, 1.f };
+        glClearBufferfv(GL_COLOR, 2, glass_clear);
+    }
+    return true;
+}
+
+// FSRenderAlphaGlassScattering: the setting on and its composite built
+bool LLPipeline::fsGlassScatterWanted()
+{
+    static LLCachedControl<bool> glass(gSavedSettings, "FSRenderAlphaGlassScattering", false);
+    return glass && gFSWBOITGlassCompositeProgram.isComplete();
+}
+
+// Copies mRT->screen's colour (with mips for the blur) and depth into mFSGlassScene, binds that depth on texture
+// unit 49 for the alpha shaders and works out their uniforms. False when the copy can't be had.
+bool LLPipeline::fsCopyGlassScene()
+{
+    LL_PROFILE_GPU_ZONE("glass scene copy");
+
+    const U32 width = mRT->screen.getWidth();
+    const U32 height = mRT->screen.getHeight();
+    if (!mFSGlassScene.isComplete() || mFSGlassScene.getWidth() != width || mFSGlassScene.getHeight() != height)
+    {
+        mFSGlassScene.release();
+        if (!mFSGlassScene.allocate(width, height, GL_RGBA16F, true, LLTexUnit::TT_TEXTURE, LLTexUnit::TMG_AUTO))
+        {
+            LL_WARNS_ONCE("Rendering") << "Could not allocate the glass scattering scene copy, glass stays plain WBOIT" << LL_ENDL;
+            mFSGlassScene.release();
+            return false;
+        }
+    }
+
+    {
+        LLGLDepthTest depth(GL_TRUE, GL_TRUE, GL_ALWAYS);
+        mFSGlassScene.copyContents(mRT->screen, 0, 0, width, height, 0, 0, width, height,
+                                   GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+    }
+    // the colour mips the blur reads, as copyScreenSpaceReflections makes mSceneMap's
+    mFSGlassScene.bindTexture(0, 0, LLTexUnit::TFO_TRILINEAR);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
+
+    // the depth on a unit LLRender doesn't track (the shaders' layout binding), its own active unit put back
+    glActiveTexture(GL_TEXTURE0 + FS_GLASS_DEPTH_UNIT);
+    glBindTexture(GL_TEXTURE_2D, mFSGlassScene.getDepth());
+    glActiveTexture(GL_TEXTURE0 + gGL.getCurrentTexUnitIndex());
+
+    // x: refraction, y: diffusion strength; z, w: projection [0][0] and [1][1] halved (eye x/z to uv). The
+    // depth row turns a window depth into a distance (FSRenderReverseZ: the reversed one, as REVERSE_Z reads it).
+    static LLCachedControl<F32> refraction(gSavedSettings, "FSRenderAlphaGlassRefraction", 0.5f);
+    static LLCachedControl<F32> diffusion(gSavedSettings, "FSRenderAlphaGlassDiffusion", 0.5f);
+    const glm::mat4 proj = FSReverseZ::depthProjection(get_current_projection());
+    mFSGlassParams[0] = llclamp((F32)refraction, 0.f, 2.f);
+    mFSGlassParams[1] = llclamp((F32)diffusion, 0.f, 2.f);
+    mFSGlassParams[2] = proj[0][0] * 0.5f;
+    mFSGlassParams[3] = proj[1][1] * 0.5f;
+    mFSGlassZProj[0] = proj[2][2];
+    mFSGlassZProj[1] = proj[3][2];
     return true;
 }
 
@@ -6532,6 +6627,42 @@ void LLPipeline::endWBOIT()
     LL_PROFILE_GPU_ZONE("wboit composite");
 
     mWBOITTarget.flush(); // back to mRT->screen
+
+    // FSRenderAlphaGlassScattering: the composite writes the whole result, the scene behind the glass read from the
+    // copy (refracted, blurred and tinted) and its glow dimmed by the revealage as below; pixels with nothing
+    // transparent are discarded, as below
+    if (mFSGlassActive)
+    {
+        mFSGlassActive = false;
+        glActiveTexture(GL_TEXTURE0 + FS_GLASS_DEPTH_UNIT);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glActiveTexture(GL_TEXTURE0 + gGL.getCurrentTexUnitIndex());
+
+        if (gFSWBOITGlassCompositeProgram.isComplete())
+        {
+            static LLStaticHashedString fs_glass_zproj("fs_glass_zproj");
+            LLGLDepthTest depth(GL_FALSE, GL_FALSE);
+            LLGLDisable cull(GL_CULL_FACE);
+            LLGLDisable blend(GL_BLEND);
+            gGL.setColorMask(true, true);
+
+            LLGLSLShader& shader = gFSWBOITGlassCompositeProgram;
+            shader.bind();
+            shader.bindTexture(LLShaderMgr::DEFERRED_DIFFUSE, &mWBOITTarget, false, LLTexUnit::TFO_POINT, 0);
+            shader.bindTexture(LLShaderMgr::DEFERRED_SPECULAR, &mWBOITTarget, false, LLTexUnit::TFO_POINT, 1);
+            shader.bindTexture(LLShaderMgr::DEFERRED_EMISSIVE, &mWBOITTarget, false, LLTexUnit::TFO_POINT, 2);
+            shader.bindTexture(LLShaderMgr::SCENE_MAP, &mFSGlassScene, false, LLTexUnit::TFO_TRILINEAR, 0);
+            shader.bindTexture(LLShaderMgr::SCENE_DEPTH, &mFSGlassScene, true, LLTexUnit::TFO_POINT);
+            shader.uniform2f(fs_glass_zproj, mFSGlassZProj[0], mFSGlassZProj[1]);
+            mScreenTriangleVB->setBuffer();
+            mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
+            shader.unbind();
+
+            gGL.setSceneBlendType(LLRender::BT_ALPHA);
+            gGL.setColorMask(true, false);
+            return;
+        }
+    }
 
     // colour = average * (1 - revealage) + scene * revealage; the screen's alpha is glow, which
     // the transparent layers dim by their revealage just as the sorted blend does
@@ -6555,6 +6686,10 @@ void LLPipeline::endWBOIT()
 void LLPipeline::releaseWBOITTarget()
 {
     mWBOITTarget.release();
+    // FSRenderAlphaGlassScattering: its copy follows the screen too
+    mFSGlassScene.release();
+    mFSGlassLayout = false;
+    mFSGlassActive = false;
     // FSRenderAlphaVBOIT's grid and FSRenderWaterPPR's table no longer follow the screen: kept here, released when
     // off (canUseWBOIT, FSVBOIT::beginSplat, FSWaterPPR::build) and in releaseGL
 }

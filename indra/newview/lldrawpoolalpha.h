@@ -111,6 +111,15 @@ private:
     // One order-independent accumulation of the source-over draws: WBOIT, with FSRenderAlphaVBOIT the extinction
     // splat and integration first. with_rigged: the rigged draws too (hybrid OIT). False without the targets.
     bool renderOITAccumulation(bool with_rigged);
+    // FSRenderAlphaGlassScattering: the shaders' fs_glass bits. SPLIT: glass-like fragments leave the hybrid's core
+    // pass for its fringe; WRITE: the accumulation writes the glass terms (uniforms from LLPipeline::fsCopyGlassScene)
+    enum EGlassMode
+    {
+        FS_GLASS_OFF = 0,
+        FS_GLASS_SPLIT = 1,
+        FS_GLASS_WRITE = 2,
+    };
+    void setGlassUniforms(S32 mode);
     // </FS:Trish>
 
     // <FS:Trish> Two-pass rigged alpha (FSRenderHairTwoPass). The values are the shaders' fs_hair_pass.

@@ -5220,7 +5220,7 @@
              bottom="-1">
                 <panel
                  follows="left|top"
-                 height="3494"
+                 height="3616"
                  layout="topleft"
                  left="0"
                  name="experimental_rendering_settings"
@@ -7668,6 +7668,98 @@
                      name="fs_fsrenderalphavboitbias"
                      tool_tip="EXPERIMENTAL. How many slices in front of itself a layer looks for what covers it, 0 to 6. Too low and a surface dims itself; too high and layers just in front of it stop covering it."
                      top="3452"
+                     width="100" />
+                    <!-- </FS:Trish> -->
+                    <!-- <FS:Trish> FSRenderAlphaGlassScattering -->
+                    <text
+                     follows="left|top"
+                     font="SansSerifBold"
+                     height="18"
+                     layout="topleft"
+                     left="15"
+                     name="fs_heading_glass_scattering"
+                     top="3494"
+                     width="340">
+                        Glass tint, refraction and blur
+                    </text>
+                    <button
+                     follows="left|top"
+                     height="19"
+                     label="Reset to default"
+                     layout="topleft"
+                     left="370"
+                     name="reset_fs_heading_glass_scattering"
+                     tool_tip="Set every option in &quot;Glass tint, refraction and blur&quot; back to its default value."
+                     top="3493"
+                     width="120">
+                        <button.commit_callback
+                         function="FSExperimental.ResetSection"
+                         parameter="FSRenderAlphaGlassScattering,FSRenderAlphaGlassRefraction,FSRenderAlphaGlassDiffusion" />
+                    </button>
+                    <check_box
+                     control_name="FSRenderAlphaGlassScattering"
+                     follows="left|top"
+                     height="20"
+                     label="Coloured, refracting and frosted glass (needs WBOIT or hybrid OIT)"
+                     layout="topleft"
+                     left="15"
+                     name="fs_fsrenderalphaglassscattering"
+                     tool_tip="EXPERIMENTAL. With order-independent transparency on (Shadows tab: WBOIT, or Avatar tab: hybrid OIT), glass-like surfaces tint what is behind them by their colour, bend it by their normal map or curvature and blur it by their roughness. Glass-like: smooth, non-metallic PBR alpha, and legacy blended materials with shininess or a glossy specular. Particles, rigged meshes such as hair, and plain alpha without a material are never treated as glass. One copy of the screen per transparency pass. No shader rebuild."
+                     top="3520"
+                     width="475" />
+                    <text
+                     enabled_control="FSRenderAlphaGlassScattering"
+                     follows="left|top"
+                     height="18"
+                     layout="topleft"
+                     left="35"
+                     name="fs_fsrenderalphaglassrefraction_label"
+                     tool_tip="EXPERIMENTAL. How strongly glass bends what is behind it, 0 (none) to 2. Grows with the surface's normal map or curvature and the distance from the glass to what lies behind it."
+                     top="3548"
+                     width="285">
+                        Refraction strength
+                    </text>
+                    <spinner
+                     control_name="FSRenderAlphaGlassRefraction"
+                     decimal_digits="2"
+                     enabled_control="FSRenderAlphaGlassScattering"
+                     follows="left|top"
+                     height="20"
+                     increment="0.1"
+                     layout="topleft"
+                     left="330"
+                     max_val="2"
+                     min_val="0"
+                     name="fs_fsrenderalphaglassrefraction"
+                     tool_tip="EXPERIMENTAL. How strongly glass bends what is behind it, 0 (none) to 2. Grows with the surface's normal map or curvature and the distance from the glass to what lies behind it."
+                     top="3546"
+                     width="100" />
+                    <text
+                     enabled_control="FSRenderAlphaGlassScattering"
+                     follows="left|top"
+                     height="18"
+                     layout="topleft"
+                     left="35"
+                     name="fs_fsrenderalphaglassdiffusion_label"
+                     tool_tip="EXPERIMENTAL. How strongly rough glass blurs what is behind it, 0 (none) to 2. Grows with the surface's roughness and the distance from the glass to what lies behind it."
+                     top="3576"
+                     width="285">
+                        Frosting (blur) strength
+                    </text>
+                    <spinner
+                     control_name="FSRenderAlphaGlassDiffusion"
+                     decimal_digits="2"
+                     enabled_control="FSRenderAlphaGlassScattering"
+                     follows="left|top"
+                     height="20"
+                     increment="0.1"
+                     layout="topleft"
+                     left="330"
+                     max_val="2"
+                     min_val="0"
+                     name="fs_fsrenderalphaglassdiffusion"
+                     tool_tip="EXPERIMENTAL. How strongly rough glass blurs what is behind it, 0 (none) to 2. Grows with the surface's roughness and the distance from the glass to what lies behind it."
+                     top="3574"
                      width="100" />
                     <!-- </FS:Trish> -->
                 </panel>

@@ -62,6 +62,11 @@ float fsVBOITTransmittance();       // fsVBOITF.glsl
 void fsVBOITSplat(float alpha);     // fsVBOITF.glsl
 #endif
 // </FS:Trish>
+// <FS:Trish> FSRenderAlphaGlassScattering (LLPipeline::fsCopyGlassScene, fsWBOITCompositeF.glsl): rgb the sum of
+// -log of the layers' transmission, a the product of (1 - blur). Written by every program the accumulation draws
+// with, zero where not glass-like (only class3 materialF and class2 pbralphaF have glass-like materials).
+layout(location = 2) out vec4 fs_glass_out;
+// </FS:Trish>
 #else
 out vec4 frag_color;
 #endif
@@ -206,6 +211,7 @@ void main()
     // </FS:Trish>
 #ifdef FS_WBOIT
     fs_wboit_weight = vec4(0.0);
+    fs_glass_out = vec4(0.0); // <FS:Trish/> FSRenderAlphaGlassScattering
     if (fs_wboit != 0)
     { // weight falls with the square of the view distance in metres (McGuire and Bavoil eq. 7)
         float wboit_a = clamp(frag_color.a, 0.0, 1.0);

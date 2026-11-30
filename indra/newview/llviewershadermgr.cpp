@@ -319,6 +319,7 @@ LLGLSLShader            gFSWBOITCompositeProgram;
 bool                    gFSAlphaWBOITShaders = false;  // the alpha shaders were built with FS_WBOIT
 bool                    gFSAlphaHybridOITShaders = false; // <FS:Trish/> and with FS_HAIR, rigged and not (FSRenderAlphaHybridOIT)
 bool                    gFSAlphaVBOITShaders = false;  // <FS:Trish/> and with FS_VBOIT and fsVBOITF.glsl (FSRenderAlphaVBOIT)
+LLGLSLShader            gFSWBOITGlassCompositeProgram; // <FS:Trish/> FSRenderAlphaGlassScattering: the composite with FS_GLASS
 // </FS:Trish>
 
 // <FS:Trish> Coloured shadows: translucent casters into the sun cascades' colour maps
@@ -2226,6 +2227,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         gFSIndirectTemporalProgram.unload(); // <FS:Trish/>
         // <FS:Trish> WBOIT
         gFSWBOITCompositeProgram.unload();
+        gFSWBOITGlassCompositeProgram.unload(); // FSRenderAlphaGlassScattering
         gFSAlphaWBOITShaders = false;
         gFSAlphaHybridOITShaders = false;
         gFSAlphaVBOITShaders = false;
@@ -4418,6 +4420,27 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         {
             LL_WARNS("ShaderLoading") << "FS WBOIT Composite failed to build, transparency stays sorted" << LL_ENDL;
             gFSWBOITCompositeProgram.unload();
+        }
+    }
+    // </FS:Trish>
+
+    // <FS:Trish> FSRenderAlphaGlassScattering: the composite that also tints, refracts and blurs the scene behind
+    // glass. Built with the plain one whatever the setting, so toggling it needs no rebuild; without it, the
+    // glass is accumulated as plain WBOIT.
+    gFSWBOITGlassCompositeProgram.unload();
+    if (success && gFSAlphaWBOITShaders)
+    {
+        gFSWBOITGlassCompositeProgram.mName = "FS WBOIT Glass Composite";
+        gFSWBOITGlassCompositeProgram.mShaderFiles.clear();
+        gFSWBOITGlassCompositeProgram.clearPermutations();
+        gFSWBOITGlassCompositeProgram.mShaderFiles.push_back(make_pair("deferred/postDeferredNoTCV.glsl", GL_VERTEX_SHADER));
+        gFSWBOITGlassCompositeProgram.mShaderFiles.push_back(make_pair("deferred/fsWBOITCompositeF.glsl", GL_FRAGMENT_SHADER));
+        gFSWBOITGlassCompositeProgram.mShaderLevel = mShaderLevel[SHADER_DEFERRED];
+        gFSWBOITGlassCompositeProgram.addPermutation("FS_GLASS", "1");
+        if (!gFSWBOITGlassCompositeProgram.createShader())
+        {
+            LL_WARNS("ShaderLoading") << "FS WBOIT Glass Composite failed to build, glass stays plain WBOIT" << LL_ENDL;
+            gFSWBOITGlassCompositeProgram.unload();
         }
     }
     // </FS:Trish>

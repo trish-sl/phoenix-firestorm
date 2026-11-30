@@ -82,6 +82,10 @@ static bool sFSSoftOn = false;      // the setting, for this renderAlpha call
 static bool sFSSoftGroup = false;   // the group is in-world particles and the pass can fade them
 // </FS:Trish>
 
+// <FS:Trish> FSRenderAlphaGlassScattering: renderHybridOIT moves glass-like fragments from its core pass to its fringe
+static bool sFSGlassSplit = false;
+// </FS:Trish>
+
 // minimum alpha before discarding a fragment when rendering impostors
 static const F32 MINIMUM_IMPOSTOR_ALPHA = 0.1f;
 
@@ -683,15 +687,72 @@ bool LLDrawPoolAlpha::renderOITAccumulation(bool with_rigged)
         return false;
     }
     setWBOITOutput(vboit ? FSVBOIT::OUTPUT_VBOIT : FSVBOIT::OUTPUT_WBOIT);
+    // FSRenderAlphaGlassScattering: the glass terms while beginWBOIT has the scene copy for them
+    const bool glass = gPipeline.mFSGlassActive;
+    if (glass)
+    {
+        setGlassUniforms((sFSGlassSplit ? FS_GLASS_SPLIT : FS_GLASS_OFF) | FS_GLASS_WRITE);
+    }
     if (with_rigged)
     {
         forwardRender(true, WBOIT_ACCUMULATE);
     }
     forwardRender(false, WBOIT_ACCUMULATE);
+    if (glass)
+    {
+        setGlassUniforms(sFSGlassSplit ? FS_GLASS_SPLIT : FS_GLASS_OFF);
+    }
     setWBOITOutput(FSVBOIT::OUTPUT_STOCK);
     FSVBOIT::endAccumulation();
     gPipeline.endWBOIT();
     return true;
+}
+
+// FSRenderAlphaGlassScattering: fs_glass (EGlassMode bits) and the uniforms of the glass terms on every program the
+// accumulation, the hybrid's core and fringe passes and their splat may draw with: the non-rigged alpha programs,
+// their splat programs and FSPerfGPUDrivenAlpha's copies of both. The rigged variants are never glass (HAS_SKIN).
+void LLDrawPoolAlpha::setGlassUniforms(S32 mode)
+{
+    static LLStaticHashedString fs_glass("fs_glass");
+    static LLStaticHashedString fs_glass_params("fs_glass_params");
+    static LLStaticHashedString fs_glass_zproj("fs_glass_zproj");
+    static LLStaticHashedString fs_glass_scene_depth("fs_glass_scene_depth");
+
+    std::vector<LLGLSLShader*> shaders = { simple_shader, fullbright_shader, pbr_shader };
+    for (U32 i = 0; i < LLMaterial::SHADER_COUNT; ++i)
+    {
+        if ((i & 0x3) == LLMaterial::DIFFUSE_ALPHA_MODE_BLEND)
+        {
+            shaders.push_back(&gDeferredMaterialProgram[i]);
+        }
+    }
+    std::vector<LLGLSLShader*> programs;
+    for (LLGLSLShader* shader : shaders)
+    {
+        programs.push_back(shader);
+        programs.push_back(FSVBOIT::splatProgram(shader));
+    }
+    fsGDDAlphaPrograms(programs);
+    fsGDDAlphaSplatPrograms(programs);
+
+    const F32* params = gPipeline.mFSGlassParams;
+    const F32* zproj = gPipeline.mFSGlassZProj;
+    for (LLGLSLShader* shader : programs)
+    {
+        if (shader && shader->isComplete() && shader->getUniformLocation(fs_glass) >= 0)
+        {
+            shader->bind();
+            shader->uniform1i(fs_glass, mode);
+            if (mode & FS_GLASS_WRITE)
+            {
+                shader->uniform4f(fs_glass_params, params[0], params[1], params[2], params[3]);
+                shader->uniform2f(fs_glass_zproj, zproj[0], zproj[1]);
+                // the layout binding's unit, for programs below GLSL 4.20
+                shader->uniform1i(fs_glass_scene_depth, (GLint)LLPipeline::FS_GLASS_DEPTH_UNIT);
+            }
+        }
+    }
+    LLGLSLShader::unbind();
 }
 // </FS:Trish>
 // </FS:Trish>
@@ -805,6 +866,15 @@ bool LLDrawPoolAlpha::renderHybridOIT()
     mFSHybridOIT = true;
     setHairUniforms(threshold, false);
 
+    // FSRenderAlphaGlassScattering: glass panes are mostly cores (alpha at or above the threshold). Drawn there, they
+    // would be in the scene the fringe's glass copy is taken from, unrefracted and untinted: glass-like fragments are
+    // left to the fringe instead, whatever their alpha (the fringe draws them sorted if its targets can't be had)
+    sFSGlassSplit = gPipeline.fsGlassScatterWanted();
+    if (sFSGlassSplit)
+    {
+        setGlassUniforms(FS_GLASS_SPLIT);
+    }
+
     // 1. solid cores, writing depth
     {
         LL_PROFILE_GPU_ZONE("alpha oit core");
@@ -851,6 +921,12 @@ bool LLDrawPoolAlpha::renderHybridOIT()
     }
 
     setHairUniforms(threshold, true);
+    // FSRenderAlphaGlassScattering
+    if (sFSGlassSplit)
+    {
+        sFSGlassSplit = false;
+        setGlassUniforms(FS_GLASS_OFF);
+    }
     mFSHybridOIT = false;
     return true;
 }
