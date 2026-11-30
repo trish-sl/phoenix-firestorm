@@ -701,6 +701,7 @@ void LLViewerTexture::updateClass()
     // textures see, and it only follows that state in steps (see the end of this function)
     static F32 s_bias_state = 1.f;
     sDesiredDiscardBias = s_bias_state;
+    const F32 fs_bias_in = s_bias_state; // the settle floor below compares the controller's move with this
     // </FS:Trish>
 
     LLTexturePipelineTester* tester = (LLTexturePipelineTester*)LLMetricPerformanceTesterBasic::getTester(sTesterName);
@@ -785,6 +786,7 @@ void LLViewerTexture::updateClass()
     static LLCachedControl<bool> use_dxgi(gSavedSettings, "FSTextureUseDXGIVRAM", true);
     static F32 live_vram_untracked = -1.f; // GPU MB in use outside of what we track, measured without pressure
     static F32 live_vram_target = -1.f;    // held between reads
+    static F32 live_target_smoothed = -1.f; // what the bias controller sees (see below)
     static std::deque<std::pair<F64, F32>> live_untracked_samples; // (time, untracked MB)
     static std::deque<std::pair<F64, F32>> live_target_samples;    // (time, target MB)
     constexpr F64 UNTRACKED_WINDOW = 20.0;  // seconds
@@ -951,6 +953,27 @@ void LLViewerTexture::updateClass()
         {
             used = tracked;
             target = llmax(live_vram_target, MIN_VRAM_BUDGET);
+            // The live target moves on its own while nothing happens in the scene: the budget the OS grants
+            // follows other programs and the desktop, and what we hold outside our textures reads high each
+            // time the driver is late handing back what the bias just freed. Followed as it is, sitting
+            // still swung the target by 2 GB within a minute (11.2 to 13.3 GB on a 20 GB card), the bias
+            // hunted between 1.2 and 2.0, and textures were shrunk and loaded back without end. The bias
+            // now sees it smoothed over about 8 s. Paging is the emergency and is followed at once.
+            constexpr F32 TARGET_SMOOTH_SECONDS = 8.f;
+            if (live_target_smoothed < 0.f || fs_paging)
+            {
+                live_target_smoothed = target;
+            }
+            else
+            {
+                const F32 k = 1.f - expf(-llmax(gFrameIntervalSeconds.value(), 0.f) / TARGET_SMOOTH_SECONDS);
+                live_target_smoothed += (target - live_target_smoothed) * k;
+            }
+            target = live_target_smoothed;
+        }
+        else
+        {
+            live_target_smoothed = -1.f;
         }
     }
     else
@@ -964,6 +987,7 @@ void LLViewerTexture::updateClass()
         live_target_samples.clear();
         fs_end_paging(); // <FS:Trish/> FSTextureVRAMPagingFloorMB
         fs_live_reserve = -1.f; // <FS:Trish/>
+        live_target_smoothed = -1.f; // <FS:Trish/>
         if (sVRAMSource != VRAM_SOURCE_ESTIMATE)
         {
             sVRAMSource = VRAM_SOURCE_ESTIMATE;
@@ -1163,6 +1187,10 @@ void LLViewerTexture::updateClass()
             else
             {
                 sDesiredDiscardBias += soft_discard_increment * depth * gFrameIntervalSeconds;
+                // A rise here starts the hold before lowering too. Only going over the target used to, so
+                // after a rise in the zone the bias came straight back down once usage left it, the
+                // textures that let in pushed usage back into the zone, and it rose again.
+                since_over_target.reset();
             }
             hold_step_timer.reset();
             recovery_timer.reset(); // the band below no longer resets it, so the delay starts here
@@ -1179,6 +1207,10 @@ void LLViewerTexture::updateClass()
             static LLCachedControl<F32> high_mem_discard_decrement(gSavedSettings, "RenderHighMemMinDiscardDecrement", .1f);
 
             F32 decrement = high_mem_discard_decrement - llmin(over_pct - FREE_PERCENTAGE_TRESHOLD, 0.f);
+            // <FS:Trish> At most twice the stock rate. With a lot of room it reached 0.45 a second, 2.0 down to
+            // 1.2 in two seconds, faster than the textures it lets in arrive and show what they take.
+            decrement = llmin(decrement, 2.f * high_mem_discard_decrement);
+            // </FS:Trish>
             // <FS:Trish> Lowering waits until there has been room for a few seconds. Within the hold after
             // an overshoot the bias stays where it is, except that a hold from a teleport or the login
             // comes down one step of the applied bias every few seconds once the teleport is over. After
@@ -1228,6 +1260,86 @@ void LLViewerTexture::updateClass()
     {
         recovery_timer.reset();
         hold_step_timer.reset(); // <FS:Trish/>
+    }
+    // </FS:Trish>
+
+    // <FS:Trish> Settle floor. A bias that has to rise again soon after coming down came down too far: the
+    // textures it let back in didn't fit. It used to head for 1 every time, so in a scene that needs a bias
+    // above 1 it hunted (1.2 to 2.0 and back while sitting still), shrinking and reloading textures without
+    // end. The level it came down to, plus a step, becomes a floor that lowering stops at. The floor is
+    // tried a step lower after a minute on it with plenty of room, and forgotten after a teleport or a move
+    // of more than 128 m, as the scene and what it needs change: a bias that can afford to come down does.
+    {
+        constexpr F32 FLOOR_STEP = 0.15f;         // one step of the applied bias
+        constexpr F32 RISE_AFTER_LOWER = 30.f;    // seconds: a rise this soon after lowering counts
+        constexpr F32 FLOOR_RELAX_SECONDS = 60.f; // on the floor with plenty of room this long: try lower
+        constexpr F64 FLOOR_FORGET_DISTANCE = 128.0;
+        static F32 s_floor = 1.f;
+        static F32 s_last_lower_time = -1000.f;
+        static bool s_was_lowering = false;
+        static F32 s_lowest_since_rise = 1000.f;   // how far the last lowering went
+        static LLFrameTimer s_floor_room_timer;
+        static LLVector3d s_floor_pos;
+
+        const F32 now = gFrameTimeSeconds;
+        const LLVector3d agent_pos = gAgent.getPositionGlobal();
+        if (s_floor > 1.f && (recent_teleport || dist_vec(agent_pos, s_floor_pos) > FLOOR_FORGET_DISTANCE))
+        {
+            LL_INFOS("FSTextureBias") << llformat("Texture bias settle floor %.2f forgotten (%s)", s_floor,
+                                                  recent_teleport ? "teleport" : "moved away") << LL_ENDL;
+            s_floor = 1.f;
+        }
+
+        const F32 moved = sDesiredDiscardBias - fs_bias_in;
+        if (moved < 0.f)
+        {
+            // Lowering stops at the floor; a bias already below it (the floor was just raised) isn't pushed up
+            if (fs_bias_in >= s_floor)
+            {
+                sDesiredDiscardBias = llmax(sDesiredDiscardBias, s_floor);
+            }
+            if (sDesiredDiscardBias < fs_bias_in)
+            {
+                s_was_lowering = true;
+                s_last_lower_time = now;
+                s_lowest_since_rise = llmin(s_lowest_since_rise, sDesiredDiscardBias);
+            }
+        }
+        else if (moved > 0.f)
+        {
+            if (s_was_lowering && now - s_last_lower_time < RISE_AFTER_LOWER && s_lowest_since_rise < 1000.f)
+            {
+                const F32 floor = llclamp(s_lowest_since_rise + FLOOR_STEP, 1.f, 4.f);
+                if (floor > s_floor + 0.01f)
+                {
+                    LL_INFOS("FSTextureBias") << llformat("Texture bias settle floor %.2f: it had to rise again %.0f s after coming down to %.2f",
+                                                          floor, now - s_last_lower_time, s_lowest_since_rise) << LL_ENDL;
+                    s_floor = floor;
+                    s_floor_pos = agent_pos;
+                }
+            }
+            s_was_lowering = false;
+            s_lowest_since_rise = 1000.f;
+        }
+
+        // Sitting on the floor with plenty of room for a while: try a step lower
+        // "plenty": below the soft zone with a quarter of the target to spare beyond it
+        static LLCachedControl<F32> floor_soft_zone(gSavedSettings, "FSTextureBiasSoftZone", 0.1f);
+        const F32 plenty = -llmax(llclamp((F32)floor_soft_zone, 0.f, 0.5f), 0.1f) - 0.25f;
+        const bool on_floor = s_floor > 1.f && sDesiredDiscardBias <= s_floor + 0.01f;
+        if (on_floor && !is_low && over_pct < plenty && isSystemMemoryRecovered())
+        {
+            if (s_floor_room_timer.getElapsedTimeF32() > FLOOR_RELAX_SECONDS)
+            {
+                s_floor = llmax(s_floor - FLOOR_STEP, 1.f);
+                s_floor_room_timer.reset();
+                LL_INFOS("FSTextureBias") << llformat("Texture bias settle floor lowered to %.2f: plenty of room for a minute", s_floor) << LL_ENDL;
+            }
+        }
+        else
+        {
+            s_floor_room_timer.reset();
+        }
     }
     // </FS:Trish>
 
