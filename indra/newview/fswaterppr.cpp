@@ -25,9 +25,11 @@
  * $/LicenseInfo$
  */
 
-// See fswaterppr.h. The table is two R32UI images at the staged scene's size (fsWaterPPRC.glsl: the nearest
-// mirrored depth and the winning source pixel). The source image is read by the water's SSR program through
-// usampler2D fs_ppr_source on texture unit 46, outside what LLRender tracks; the compute pass reads the depth on
+// See fswaterppr.h. The table is two R32UI images at least the staged scene's size (fsWaterPPRC.glsl: the nearest
+// mirrored depth and the winning source pixel). They only grow: dynamic resolution and snapshots change the staged
+// scene's size often, and both shaders address them with texelFetch inside fs_ppr_size, the size in use, so a
+// larger image serves as is. They shrink once the size in use has stayed well below theirs for a while.
+// The source image is read by the water's SSR program through usampler2D fs_ppr_source on texture unit 46, outside what LLRender tracks; the compute pass reads the depth on
 // unit 47. Both are bound here and the active unit put back. Other raw-unit features use 40 to 45 (fsvboit.cpp
 // 40 and 41).
 
@@ -60,10 +62,15 @@ namespace
     GLint sPhaseLoc = -1;
     GLint sDepthLoc = -1;
 
+    constexpr U32 FS_PPR_SHRINK_FRAMES = 300;   // builds in a row at under half the images' area before they shrink
+
     GLuint sKey = 0;
     GLuint sSource = 0;
-    U32 sWidth = 0;
+    U32 sWidth = 0;             // the size in use (the staged scene's)
     U32 sHeight = 0;
+    U32 sAllocWidth = 0;        // the images' size
+    U32 sAllocHeight = 0;
+    U32 sSmallFrames = 0;
 
     bool sBuilt = false;        // this frame's table is ready for the water
     F32 sPlane[4] = { 0.f, 0.f, 1.f, 0.f };
@@ -165,6 +172,8 @@ namespace
         }
         sKey = sSource = 0;
         sWidth = sHeight = 0;
+        sAllocWidth = sAllocHeight = 0;
+        sSmallFrames = 0;
         sBuilt = false;
     }
 
@@ -188,20 +197,38 @@ namespace
         return name;
     }
 
+    // Images that hold width x height, grown when they don't and shrunk to it after a long stretch well below
     bool ensure_images(U32 width, U32 height)
     {
-        if (sKey && sSource && width == sWidth && height == sHeight)
+        if (sKey && sSource && width <= sAllocWidth && height <= sAllocHeight)
         {
-            return true;
+            if ((U64)width * height * 2 < (U64)sAllocWidth * sAllocHeight)
+            {
+                ++sSmallFrames;
+            }
+            else
+            {
+                sSmallFrames = 0;
+            }
+            if (sSmallFrames < FS_PPR_SHRINK_FRAMES)
+            {
+                sWidth = width;
+                sHeight = height;
+                return true;
+            }
         }
+        const U32 alloc_width = (sKey && sSmallFrames < FS_PPR_SHRINK_FRAMES) ? llmax(width, sAllocWidth) : width;
+        const U32 alloc_height = (sKey && sSmallFrames < FS_PPR_SHRINK_FRAMES) ? llmax(height, sAllocHeight) : height;
         release_images();
-        sKey = make_image(width, height);
-        sSource = make_image(width, height);
+        sKey = make_image(alloc_width, alloc_height);
+        sSource = make_image(alloc_width, alloc_height);
         if (!sKey || !sSource)
         {
             release_images();
             return false;
         }
+        sAllocWidth = alloc_width;
+        sAllocHeight = alloc_height;
         sWidth = width;
         sHeight = height;
         return true;
@@ -220,7 +247,15 @@ namespace FSWaterPPR
     bool build(U32 depth_tex, U32 width, U32 height, const F32 plane[4], const F32* proj, const F32* inv_proj)
     {
         sBuilt = false;
-        if (!enabled() || !depth_tex || !width || !height || !ensure_program())
+        if (!enabled())
+        {
+            if (sKey || sSource)
+            {
+                release_images();   // the setting went off
+            }
+            return false;
+        }
+        if (!depth_tex || !width || !height || !ensure_program())
         {
             return false;
         }
@@ -250,9 +285,19 @@ namespace FSWaterPPR
 
         const GLuint groups_x = (width + 7) / 8;
         const GLuint groups_y = (height + 7) / 8;
-        for (GLint phase = 0; phase < 3; ++phase)
+        // Phase 0 clears both images to all ones. A clear command (OpenGL 4.4) where the driver has one; it is
+        // ordered before the dispatches that follow without a barrier. The clearing dispatch otherwise.
+        GLint first_phase = 0;
+        if (glClearTexSubImage)
         {
-            if (phase > 0)
+            const GLuint none = 0xFFFFFFFFu;
+            glClearTexSubImage(sKey, 0, 0, 0, 0, (GLsizei)width, (GLsizei)height, 1, GL_RED_INTEGER, GL_UNSIGNED_INT, &none);
+            glClearTexSubImage(sSource, 0, 0, 0, 0, (GLsizei)width, (GLsizei)height, 1, GL_RED_INTEGER, GL_UNSIGNED_INT, &none);
+            first_phase = 1;
+        }
+        for (GLint phase = first_phase; phase < 3; ++phase)
+        {
+            if (phase > first_phase)
             {
                 glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
             }

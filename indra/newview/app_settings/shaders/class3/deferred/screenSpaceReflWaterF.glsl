@@ -112,12 +112,14 @@ bool fsPPRReflection(vec3 viewPos, vec3 waveNormal, out vec4 result)
     // Holes (Cichocki's hole patching): where no pixel landed, or where a neighbour sees something much nearer
     // the plane (a smaller offset; the far object that landed here shows through a gap of the near one), use
     // the neighbour's offset from this pixel.
+    // Lengths compared squared: 0.5625 is 0.75 squared
     ivec2 best = ivec2(0);
-    float best_len = 1e9;
+    float best_len2 = 1e18;
     bool have = fsPPRFetch(p, size, best);
     if (have)
     {
-        best_len = length(vec2(best));
+        vec2 b = vec2(best);
+        best_len2 = dot(b, b);
     }
     for (int y = -1; y <= 1; ++y)
     {
@@ -126,11 +128,12 @@ bool fsPPRReflection(vec3 viewPos, vec3 waveNormal, out vec4 result)
             ivec2 off;
             if ((x != 0 || y != 0) && fsPPRFetch(p + ivec2(x, y), size, off))
             {
-                float len = length(vec2(off));
-                if (len < (have ? 0.75 : 1.0) * best_len)
+                vec2 o = vec2(off);
+                float len2 = dot(o, o);
+                if (len2 < (have ? 0.5625 : 1.0) * best_len2)
                 {
                     best = off;
-                    best_len = len;
+                    best_len2 = len2;
                     if (!have)
                     {
                         have = true;
