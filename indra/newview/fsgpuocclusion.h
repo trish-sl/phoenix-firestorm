@@ -53,7 +53,8 @@ class LLSpatialGroup;
 // What is drawn is what the depth test would leave anyway: a batch is only left out when its box lies behind
 // depth already in the buffer. Boxes are in the space a batch's vertices are in (the face extents its batch
 // was built from), transformed by the batch's own modelview projection matrix on the GPU, so moving objects
-// need no update. Rigged batches get their avatar's extents, padded, each frame (not the own avatar's). Batches
+// need no update. Rigged batches get a box each frame from their joints' boxes moved by the joints' world
+// matrices, or else their avatar's extents, padded (not the own avatar's). Batches
 // without a reliable box (flexible, animated children, vertices rewritten in place since, the own avatar's rigged
 // meshes) are always drawn in phase 1.
 namespace FSGPUOcclusion

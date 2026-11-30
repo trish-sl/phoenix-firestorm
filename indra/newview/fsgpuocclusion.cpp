@@ -46,6 +46,14 @@
 // no model matrix, so its record's modelview is the view alone. The own avatar and the animated objects it wears
 // get none (always near the camera, and their extents can lag a fast animation), nor do extents that don't hold
 // the avatar's position (not computed yet).
+// That box alone culls nothing: an attachment is only drawn while its avatar's bridge passed the stock frustum
+// and occlusion tests with those same extents (LLSpatialBridge::setVisible), so every rigged batch drawn is in
+// it. A rigged batch therefore gets a box of its own where it can: registerFace keeps, per joint its faces'
+// vertices are weighted to (any weight), the bounds of those vertices in that joint's space (through the skin's
+// bind pose, as LLSkinningUtil::updateRiggingInfo; kept on the LLFace per volume face), and each frame the box is
+// those joint boxes moved by the joints' world matrices, the ones its skinning palette is made from. A skinned
+// vertex is a weighted mean of its joints' transforms of it, so it lies in that box (padded a little for
+// rounding). rebuildMesh takes them away and gives them back like the static boxes.
 //
 // Slots. A batch with a box gets a slot when it is first drawn: its visibility bit in a buffer that lives
 // across frames (0 for a new slot: it is tested in phase 2 of its first frame). ~LLDrawInfo frees it.
@@ -86,6 +94,7 @@
 #include "llglslshader.h"
 #include "llrender.h"
 #include "llrendertarget.h"
+#include "llskinningutil.h"
 #include "llspatialpartition.h"
 #include "llvertexbuffer.h"
 #include "llviewercamera.h"
@@ -101,6 +110,9 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cfloat>
+#include <cstring>
+#include <memory>
 #include <mutex>
 #include <sstream>
 
@@ -469,6 +481,7 @@ namespace
     U64 sStatPasses[KINDS] = {};
     U64 sStatCommands[KINDS] = {};
     U64 sStatBoxed[KINDS] = {};
+    U64 sStatRigOwn = 0;                // rigged commands with a box of their own (not their avatar's)
     U64 sStatTriangles[KINDS] = {};
     U64 sFrameTriangles[KINDS] = {};    // this frame's commands
     bool sSamplePending = false;        // a sample was taken, not read back yet
@@ -726,7 +739,12 @@ namespace
                 continue;
             }
             out << "; " << KIND_NAMES[k] << ": " << sStatPasses[k] << " passes culled, " << sStatCommands[k] << " commands ("
-                << sStatBoxed[k] << " with a box), " << sStatTriangles[k] << " triangles";
+                << sStatBoxed[k] << " with a box";
+            if (k == (U32)FSGPUOcclusion::KIND_RIGGED)
+            {
+                out << ", " << sStatRigOwn << " of them their own";
+            }
+            out << "), " << sStatTriangles[k] << " triangles";
             if (sSamplePending && glGetNamedBufferSubData)
             {
                 const U32* v = sSampleValues + k * STAT_STRIDE;
@@ -748,6 +766,7 @@ namespace
         {
             sStatPasses[k] = sStatCommands[k] = sStatBoxed[k] = sStatTriangles[k] = 0;
         }
+        sStatRigOwn = 0;
         sSamplePending = false;
         sSampleRequested = false;
         sSampleReady.store(false, std::memory_order_relaxed);
@@ -813,6 +832,248 @@ namespace
 
 namespace
 {
+    // Per-joint rigged bounds: per joint 7 floats, its number and its box (min xyz, max xyz) in its space, by
+    // joint number
+    constexpr size_t RIG_FLOATS = 7;
+    typedef std::shared_ptr<const std::vector<F32>> rig_boxes_t;
+
+    // Scratch for gathering boxes by joint number
+    struct RigScratch
+    {
+        F32 mMin[LL_CHARACTER_MAX_ANIMATED_JOINTS][3];
+        F32 mMax[LL_CHARACTER_MAX_ANIMATED_JOINTS][3];
+        bool mUsed[LL_CHARACTER_MAX_ANIMATED_JOINTS];
+
+        void clear()
+        {
+            memset(mUsed, 0, sizeof(mUsed));
+        }
+
+        void add(S32 joint, const F32* lo, const F32* hi)
+        {
+            if (!mUsed[joint])
+            {
+                mUsed[joint] = true;
+                for (S32 a = 0; a < 3; ++a)
+                {
+                    mMin[joint][a] = lo[a];
+                    mMax[joint][a] = hi[a];
+                }
+                return;
+            }
+            for (S32 a = 0; a < 3; ++a)
+            {
+                mMin[joint][a] = llmin(mMin[joint][a], lo[a]);
+                mMax[joint][a] = llmax(mMax[joint][a], hi[a]);
+            }
+        }
+
+        void add(const std::vector<F32>& boxes)
+        {
+            for (size_t e = 0; e + RIG_FLOATS <= boxes.size(); e += RIG_FLOATS)
+            {
+                add((S32)boxes[e], &boxes[e + 1], &boxes[e + 4]);
+            }
+        }
+
+        rig_boxes_t result() const
+        {
+            auto boxes = std::make_shared<std::vector<F32>>();
+            for (S32 j = 0; j < (S32)LL_CHARACTER_MAX_ANIMATED_JOINTS; ++j)
+            {
+                if (mUsed[j])
+                {
+                    boxes->push_back((F32)j);
+                    boxes->insert(boxes->end(), mMin[j], mMin[j] + 3);
+                    boxes->insert(boxes->end(), mMax[j], mMax[j] + 3);
+                }
+            }
+            if (boxes->empty())
+            {
+                return nullptr;
+            }
+            return boxes;
+        }
+    };
+    RigScratch sRigScratch;     // main thread (registerFace, rebuildMesh)
+
+    // A rigged face's vertices' bounds per joint they are weighted to, in that joint's space, from its volume face
+    // as the stock skinning sees it (positions through the skin's bind pose, as LLSkinningUtil::updateRiggingInfo).
+    // Every joint with any weight on a vertex counts (the stock rigging info leaves weights below 0.2 out): a
+    // skinned vertex is a weighted mean of its joints' transforms of it, so it lies inside the union of those
+    // joints' boxes moved by their world matrices. Kept on the face for its volume face and skin. Null: none
+    // reliable (no weights, a weight naming a joint the palette doesn't have, an unknown joint).
+    rig_boxes_t face_rig_boxes(LLFace* facep)
+    {
+        if (!facep || !facep->mAvatar || facep->mSkinInfo.isNull())
+        {
+            return nullptr;
+        }
+        LLViewerObject* vobj = facep->getViewerObject();
+        LLVolume* volume = vobj ? vobj->getVolume() : nullptr;
+        const S32 te = facep->getTEOffset();
+        if (!volume || te < 0 || te >= volume->getNumVolumeFaces())
+        {
+            return nullptr;
+        }
+        const LLVolumeFace& vf = volume->getVolumeFace(te);
+        const LLMeshSkinInfo* skin = facep->mSkinInfo.get();
+        if (facep->mFSRigBoxesVerts >= 0 && facep->mFSRigBoxesWeights == (const void*)vf.mWeights &&
+            facep->mFSRigBoxesSkin == (const void*)skin && facep->mFSRigBoxesVerts == vf.mNumVertices)
+        {
+            return facep->mFSRigBoxes;
+        }
+        facep->mFSRigBoxes.reset();
+        facep->mFSRigBoxesWeights = (const void*)vf.mWeights;
+        facep->mFSRigBoxesSkin = (const void*)skin;
+        facep->mFSRigBoxesVerts = vf.mNumVertices;
+
+        const S32 verts = vf.mNumVertices;
+        if (verts <= 0 || !vf.mWeights || !vf.mPositions)
+        {
+            return nullptr;
+        }
+        LLSkinningUtil::initJointNums(const_cast<LLMeshSkinInfo*>(skin), facep->mAvatar);
+        const S32 count = (S32)LLSkinningUtil::getMeshJointCount(skin);    // the palette's matrices
+        if (count <= 0 || (S32)skin->mBindPoseMatrix.size() < count || (S32)skin->mJointNums.size() < count)
+        {
+            return nullptr;
+        }
+
+        // by the skin's joint index first (each has its own bind pose), then by joint number
+        static std::vector<F32> lo;
+        static std::vector<F32> hi;
+        static std::vector<U8> used;
+        lo.assign((size_t)count * 3, 0.f);
+        hi.assign((size_t)count * 3, 0.f);
+        used.assign((size_t)count, 0);
+        for (S32 i = 0; i < verts; ++i)
+        {
+            const F32* w = vf.mWeights[i].getF32ptr();
+            for (S32 k = 0; k < 4; ++k)
+            {
+                const F32 whole = floorf(w[k]);
+                if (!(w[k] - whole > 0.f))
+                {   // no weight (or not a number)
+                    continue;
+                }
+                const S32 j = (S32)whole;
+                if (j < 0 || j >= count)
+                {   // the shader would read a matrix the palette doesn't have
+                    return nullptr;
+                }
+                LLVector4a p;
+                skin->mBindPoseMatrix[j].affineTransform(vf.mPositions[i], p);
+                const F32* pp = p.getF32ptr();
+                F32* l = &lo[(size_t)j * 3];
+                F32* h = &hi[(size_t)j * 3];
+                if (!used[j])
+                {
+                    used[j] = 1;
+                    l[0] = h[0] = pp[0];
+                    l[1] = h[1] = pp[1];
+                    l[2] = h[2] = pp[2];
+                    continue;
+                }
+                for (S32 a = 0; a < 3; ++a)
+                {
+                    l[a] = llmin(l[a], pp[a]);
+                    h[a] = llmax(h[a], pp[a]);
+                }
+            }
+        }
+        sRigScratch.clear();
+        for (S32 j = 0; j < count; ++j)
+        {
+            if (!used[j])
+            {
+                continue;
+            }
+            const S32 joint = skin->mJointNums[j];
+            if (joint < 0 || joint >= (S32)LL_CHARACTER_MAX_ANIMATED_JOINTS)
+            {
+                return nullptr;
+            }
+            const F32* l = &lo[(size_t)j * 3];
+            const F32* h = &hi[(size_t)j * 3];
+            for (S32 a = 0; a < 3; ++a)
+            {
+                if (!llfinite(l[a]) || !llfinite(h[a]) || fabsf(l[a]) > 1.0e4f || fabsf(h[a]) > 1.0e4f)
+                {
+                    return nullptr;
+                }
+            }
+            sRigScratch.add(joint, l, h);
+        }
+        facep->mFSRigBoxes = sRigScratch.result();
+        return facep->mFSRigBoxes;
+    }
+
+    // The union of two per-joint bound lists
+    rig_boxes_t merge_rig_boxes(const rig_boxes_t& a, const rig_boxes_t& b)
+    {
+        if (!a || !b)
+        {
+            return nullptr;
+        }
+        if (a == b)
+        {
+            return a;
+        }
+        sRigScratch.clear();
+        sRigScratch.add(*a);
+        sRigScratch.add(*b);
+        return sRigScratch.result();
+    }
+
+    // A rigged batch's own box in agent space, now: its joints' boxes moved by their world matrices (the ones the
+    // skinning palette is made from), padded a little for float rounding. False when it has none.
+    bool rig_batch_box(const LLDrawInfo& info, LLVOAvatar* avatar, LLVector4a box[2])
+    {
+        const rig_boxes_t boxes = info.mFSRigBoxes;
+        if (!boxes || boxes->empty())
+        {
+            return false;
+        }
+        const std::vector<F32>& r = *boxes;
+        F32 lo[3] = { FLT_MAX, FLT_MAX, FLT_MAX };
+        F32 hi[3] = { -FLT_MAX, -FLT_MAX, -FLT_MAX };
+        for (size_t e = 0; e + RIG_FLOATS <= r.size(); e += RIG_FLOATS)
+        {
+            LLJoint* joint = avatar->getJoint((S32)r[e]);
+            if (!joint)
+            {
+                return false;
+            }
+            const LLMatrix4a& m = joint->getWorldMatrix4a();
+            const F32* r0 = m.mMatrix[0].getF32ptr();
+            const F32* r1 = m.mMatrix[1].getF32ptr();
+            const F32* r2 = m.mMatrix[2].getF32ptr();
+            const F32* r3 = m.mMatrix[3].getF32ptr();
+            const F32 c[3] = { (r[e + 1] + r[e + 4]) * 0.5f, (r[e + 2] + r[e + 5]) * 0.5f, (r[e + 3] + r[e + 6]) * 0.5f };
+            const F32 h[3] = { (r[e + 4] - r[e + 1]) * 0.5f, (r[e + 5] - r[e + 2]) * 0.5f, (r[e + 6] - r[e + 3]) * 0.5f };
+            for (S32 a = 0; a < 3; ++a)
+            {   // row vectors: p' = p.x row0 + p.y row1 + p.z row2 + row3
+                const F32 center = c[0] * r0[a] + c[1] * r1[a] + c[2] * r2[a] + r3[a];
+                const F32 half = h[0] * fabsf(r0[a]) + h[1] * fabsf(r1[a]) + h[2] * fabsf(r2[a]);
+                lo[a] = llmin(lo[a], center - half);
+                hi[a] = llmax(hi[a], center + half);
+            }
+        }
+        for (S32 a = 0; a < 3; ++a)
+        {
+            if (!llfinite(lo[a]) || !llfinite(hi[a]) || lo[a] > hi[a] || hi[a] - lo[a] > 1024.f)
+            {
+                return false;
+            }
+            // float rounding, and whatever moves a vertex by a little after the palette (a few cm)
+            const F32 pad = 0.05f + (hi[a] - lo[a]) * 0.02f;
+            box[0].getF32ptr()[a] = lo[a] - pad;
+            box[1].getF32ptr()[a] = hi[a] + pad;
+        }
+        return true;
+    }
+
     // A rigged batch's box in agent space (see the top of the file); false when it has no reliable one
     bool rigged_box(const LLDrawInfo& info, LLVector4a box[2])
     {
@@ -874,8 +1135,18 @@ bool FSGPUOcclusion::enabled()
 void FSGPUOcclusion::initBatchBounds(LLDrawInfo& info, LLFace* facep)
 {
     info.mFSHasBounds = false;
+    info.mFSRigBoxes.reset();
     if (!enabled())
     {
+        return;
+    }
+    if (info.mAvatar.notNull() || info.mSkinInfo.notNull())
+    {   // rigged: per-joint bounds, for a box of its own each frame
+        info.mFSRigBoxes = face_rig_boxes(facep);
+        if (info.mFSRigBoxes)
+        {
+            sBoundsMade.store(true, std::memory_order_relaxed);
+        }
         return;
     }
     LLVector4a box[2];
@@ -890,6 +1161,11 @@ void FSGPUOcclusion::initBatchBounds(LLDrawInfo& info, LLFace* facep)
 
 void FSGPUOcclusion::extendBatchBounds(LLDrawInfo& info, LLFace* facep)
 {
+    if (info.mFSRigBoxes)
+    {   // rigged (one face without bounds: the batch has none)
+        info.mFSRigBoxes = merge_rig_boxes(info.mFSRigBoxes, face_rig_boxes(facep));
+        return;
+    }
     if (!info.mFSHasBounds)
     {
         return;
@@ -917,6 +1193,7 @@ void FSGPUOcclusion::invalidateGroupBounds(LLSpatialGroup* group)
             if (info.notNull())
             {
                 info->mFSHasBounds = false;
+                info->mFSRigBoxes.reset();
             }
         }
     }
@@ -928,13 +1205,15 @@ void FSGPUOcclusion::refreshGroupBounds(LLSpatialGroup* group)
     {
         return;
     }
-    // the group's static batches, by vertex buffer and first index (main thread, like rebuildMesh)
+    // the group's batches, by vertex buffer and first index (main thread, like rebuildMesh)
     struct Batch
     {
         LLDrawInfo* mInfo;
         const LLVertexBuffer* mBuffer;
         LLVector4a mBox[2];
+        rig_boxes_t mRig; // rigged: its faces' per-joint bounds
         U32 mCovered;   // indices of faces found in it
+        bool mRigged;
         bool mBad;      // a face without a box
     };
     static std::vector<Batch> batches;
@@ -943,13 +1222,13 @@ void FSGPUOcclusion::refreshGroupBounds(LLSpatialGroup* group)
     {
         for (LLPointer<LLDrawInfo>& info : pass.second)
         {
-            if (info.notNull() && info->mVertexBuffer.notNull() && info->mCount && info->mAvatar.isNull() &&
-                info->mSkinInfo.isNull())
+            if (info.notNull() && info->mVertexBuffer.notNull() && info->mCount)
             {
                 Batch batch;
                 batch.mInfo = info.get();
                 batch.mBuffer = info->mVertexBuffer.get();
                 batch.mCovered = 0;
+                batch.mRigged = info->mAvatar.notNull() || info->mSkinInfo.notNull();
                 batch.mBad = false;
                 batches.push_back(batch);
             }
@@ -982,8 +1261,12 @@ void FSGPUOcclusion::refreshGroupBounds(LLSpatialGroup* group)
                 continue;
             }
             const U32 start = (U32)face->getIndicesStart();
+            // the face's box and per-joint bounds, made when a batch wants them
             LLVector4a box[2];
-            const bool ok = face_box(face, box);
+            bool ok = false;
+            bool box_made = false;
+            rig_boxes_t rig;
+            bool rig_made = false;
             // every pass's batch of this buffer whose range holds the face's indices
             auto b = std::lower_bound(batches.begin(), batches.end(), vb,
                                       [](const Batch& batch, const LLVertexBuffer* buffer)
@@ -993,6 +1276,29 @@ void FSGPUOcclusion::refreshGroupBounds(LLSpatialGroup* group)
                 if (start + count > b->mInfo->mOffset + b->mInfo->mCount)
                 {
                     continue;
+                }
+                if (b->mRigged)
+                {
+                    if (!rig_made)
+                    {
+                        rig = face_rig_boxes(face);
+                        rig_made = true;
+                    }
+                    if (!rig)
+                    {
+                        b->mBad = true;
+                    }
+                    else
+                    {
+                        b->mRig = b->mCovered ? merge_rig_boxes(b->mRig, rig) : rig;
+                    }
+                    b->mCovered += count;
+                    continue;
+                }
+                if (!box_made)
+                {
+                    ok = face_box(face, box);
+                    box_made = true;
                 }
                 if (!ok)
                 {
@@ -1016,13 +1322,19 @@ void FSGPUOcclusion::refreshGroupBounds(LLSpatialGroup* group)
     // a batch whose indices are all those of faces with a box; its vertex buffer's serial is taken at its next use
     for (const Batch& batch : batches)
     {
-        if (!batch.mBad && batch.mCovered == batch.mInfo->mCount)
+        if (batch.mBad || batch.mCovered != batch.mInfo->mCount)
         {
-            batch.mInfo->mFSBounds[0] = batch.mBox[0];
-            batch.mInfo->mFSBounds[1] = batch.mBox[1];
-            batch.mInfo->mFSBoundsSerial = 0;
-            batch.mInfo->mFSHasBounds = true;
+            continue;
         }
+        if (batch.mRigged)
+        {
+            batch.mInfo->mFSRigBoxes = batch.mRig;
+            continue;
+        }
+        batch.mInfo->mFSBounds[0] = batch.mBox[0];
+        batch.mInfo->mFSBounds[1] = batch.mBox[1];
+        batch.mInfo->mFSBoundsSerial = 0;
+        batch.mInfo->mFSHasBounds = true;
     }
 }
 
@@ -1073,6 +1385,17 @@ void FSGPUOcclusion::makeEntry(LLDrawInfo& info, CullEntry& entry)
             entry.mMin[0] = entry.mMin[1] = entry.mMin[2] = 0.f;
             entry.mMax[0] = entry.mMax[1] = entry.mMax[2] = 0.f;
             return;
+        }
+        // its own instead, where it has one (from the joints as they are now, so not intersected with the
+        // avatar's, which lag): the avatar's is, padded, the box the stock code already culled the avatar with
+        // (LLSpatialBridge::setVisible: an attachment only draws while its avatar's bridge was visible), so on
+        // its own it culls nothing more
+        LLVector4a own[2];
+        if (rig_batch_box(info, info.mAvatar.get(), own))
+        {
+            box[0] = own[0];
+            box[1] = own[1];
+            ++sStatRigOwn;
         }
         if (!info.mFSOcclusionSlot)
         {

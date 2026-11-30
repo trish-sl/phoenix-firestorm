@@ -182,6 +182,9 @@ public:
     U32 mFSBoundsSerial = 0;
     U32 mFSOcclusionSlot = 0;
     bool mFSHasBounds = false;
+    // a rigged batch's bounds per joint its faces are weighted to, in that joint's space (null: none reliable);
+    // its box is made from them and the joints' world matrices each frame
+    std::shared_ptr<const std::vector<F32>> mFSRigBoxes;
     // </FS:Trish>
 
     struct CompareTexture
