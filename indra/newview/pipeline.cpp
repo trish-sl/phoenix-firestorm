@@ -17755,6 +17755,7 @@ namespace
         U32 mWhole = 0;         // drawn whole
         U32 mColored = 0;       // of the drawn ones, with a coloured map
         U32 mDynamic = 0;       // FSPerfSpotShadowSplit dynamic passes that drew something
+        U32 mLightMoved = 0;    // FSPerfSpotShadowSplit: drawn whole because the light itself moved
         F64 mDynamicMs = 0.0;   // all dynamic passes
         F64 mStaticMs = 0.0;    // static parts and whole renders
         LLTimer mLogTimer;
@@ -17780,10 +17781,10 @@ static void fs_log_spot_shadow_stats()
         LL_INFOS("FSShadows") << llformat("Projector shadows over %u frames, per frame: kept whole %.2f, static part kept %.2f, "
                                           "static part drawn %.2f, drawn whole %.2f (with a coloured map %.2f), skipped %.2f; "
                                           "dynamic passes that drew something %.2f; ms per frame: dynamic passes %.2f, "
-                                          "static parts and whole renders %.2f",
+                                          "static parts and whole renders %.2f; drawn whole as the light moved %.2f",
                                           s.mFrames, s.mStill / frames, s.mKept / frames, s.mStaticDrawn / frames,
                                           s.mWhole / frames, s.mColored / frames, s.mSkipped / frames, s.mDynamic / frames,
-                                          s.mDynamicMs / frames, s.mStaticMs / frames)
+                                          s.mDynamicMs / frames, s.mStaticMs / frames, s.mLightMoved / frames)
                               << LL_ENDL;
         // <FS:Trish> FSPerfSpotShadowSplit: what kept a projector's static part from being kept
         LL_INFOS("FSShadows") << llformat("Projector static parts checked over the same frames: keepable %u; not keepable because of: "
@@ -17805,6 +17806,7 @@ static void fs_log_spot_shadow_stats()
     sFSStaticAccepted = 0;
     // </FS:Trish>
     s.mFrames = s.mSkipped = s.mStill = s.mKept = s.mStaticDrawn = s.mWhole = s.mColored = s.mDynamic = 0;
+    s.mLightMoved = 0; // <FS:Trish/>
     s.mDynamicMs = s.mStaticMs = 0.0;
     s.mLogTimer.reset();
 }
@@ -17822,7 +17824,16 @@ bool LLPipeline::fsRenderSpotShadowSplit(U32 slot, LLDrawable* light, const glm:
     LLRenderTarget& cache = mFSSpotStatic[slot];
     const U32 width = target.getWidth();
     const U32 height = target.getHeight();
+    // <FS:Trish> A light that moved since its last render (a rotating or scripted fixture, a worn light) can't keep a
+    // static part: split, it would draw a static and a dynamic pass, two culls and sorts, where one whole render does
+    const bool fs_light_moved = !light_unchanged && !gCubeSnapshot;
+    if (fs_light_moved && split && mFSSpotCacheInUse)
+    {
+        ++sFSSpotStats.mLightMoved;
+    }
+    // </FS:Trish>
     if (!split || !mFSSpotCacheInUse || gCubeSnapshot || gFrameTimeSeconds < state.mSplitRetryTime ||
+        fs_light_moved || // <FS:Trish/>
         !target.getDepth() || !width || !height)
     {
         if (!gCubeSnapshot)
