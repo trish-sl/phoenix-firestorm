@@ -33,8 +33,8 @@
 #include "llframetimer.h"
 #include "llgl.h"
 #include "llglslshader.h"
+#include "llimagegl.h"
 #include "llrender.h"
-#include "llrendertarget.h"
 #include "llshadermgr.h"
 #include "llsurface.h"
 #include "llviewercamera.h"
@@ -43,6 +43,8 @@
 #include "llworld.h"
 #include "pipeline.h"
 #include "workqueue.h"
+
+#include "glm/gtc/packing.hpp"
 
 #include <atomic>
 #include <cmath>
@@ -64,6 +66,15 @@ namespace
 
     // Terrain and water heights are checked for changes this often (seconds)
     constexpr F64 CHECK_INTERVAL = 1.0;
+    // The terrain's heights are sampled for the check only when a terrain patch changed since (see signature()),
+    // and at least this often (seconds) as a safety net
+    constexpr F64 HEIGHTS_INTERVAL = 30.0;
+
+    // The swell noises repeat every this many of their cells (fsShoreSwellsF.glsl fsSwellNoise), so the world
+    // anchored offsets fsShoreSwells takes them at can be wrapped on the CPU
+    constexpr F64 NOISE_PERIOD = 256.0;
+    constexpr F64 NOISE_WANDER_SCALE = 0.021;       // cells per metre of the wavefronts' wander
+    constexpr F64 NOISE_GAP_SCALE = 1.0 / 28.0;     // cells per metre of the gaps along each wave
 
     // Outside every region (void water) the sea floor is this far down: open, deep water
     constexpr F32 VOID_FLOOR = -1000.f;
@@ -78,12 +89,12 @@ namespace
         U64 mSignature = 0;
         std::vector<F32> mHeight; // terrain height per texel
         std::vector<F32> mWater;  // water height per texel
-        std::vector<F32> mOut;    // RGBA per texel: distance, depth, gradient x, gradient y
+        std::vector<U16> mOut;    // RGBA per texel, half floats: distance, depth, gradient x, gradient y
         std::atomic<bool> mDone { false };
     };
     using job_ptr_t = std::shared_ptr<Job>;
 
-    LLRenderTarget* sMap = nullptr; // never destroyed at exit: released with the GL buffers
+    U32 sMap = 0;                   // RGBA16F texture, RES x RES; released with the GL buffers
     bool sValid = false;            // sMap holds a field
     S64 sOriginX = 0;               // its window corner, in cells
     S64 sOriginY = 0;
@@ -95,6 +106,13 @@ namespace
     F64 sLastCheck = -1.0;
     U32 sLastFrame = U32_MAX;
     job_ptr_t sJob;                 // the build in flight, if any
+
+    // The heights' part of the last signature and what it was taken under
+    bool sHeightsKnown = false;
+    U32 sHeightsGeneration = 0;     // LLSurface::sPatchVisibilityGeneration
+    U64 sHeightsShell = 0;          // the rest of the signature (the window, its regions and water heights)
+    U64 sHeightsHash = 0;
+    F64 sHeightsTime = 0.0;
 
     U64 mix_hash(U64 h, U64 v)
     {
@@ -134,29 +152,48 @@ namespace
     }
 
     // What the field depends on: the regions in the window, their water heights and their terrain
-    // (every other grid point: an edit's brush is wider than that)
-    U64 signature(S64 origin_x, S64 origin_y)
+    // (every other grid point: an edit's brush is wider than that).
+    // Sampling the terrain is the costly part (some 150 000 heights over the nine regions a window can
+    // touch), so it is redone only when it can have changed: every change of a patch's heights redoes the
+    // patch's height statistics (LLSurface::idleUpdate, LLSurfacePatch::updateVerticalStats), which bumps
+    // LLSurface::sPatchVisibilityGeneration, as do new patches; or when the window, its regions or their
+    // water heights changed; and every HEIGHTS_INTERVAL seconds regardless.
+    U64 signature(S64 origin_x, S64 origin_y, F64 now)
     {
-        U64 h = mix_hash(0, (U64)origin_x);
-        h = mix_hash(h, (U64)origin_y);
-        for_each_region(origin_x, origin_y, [&h](LLViewerRegion& region, const LLVector3d&, F64)
+        U64 shell = mix_hash(0, (U64)origin_x);
+        shell = mix_hash(shell, (U64)origin_y);
+        for_each_region(origin_x, origin_y, [&shell](LLViewerRegion& region, const LLVector3d&, F64)
         {
-            h = mix_hash(h, region.getHandle());
-            h = mix_hash(h, float_bits(region.getWaterHeight()));
-            const LLSurface& land = region.getLand();
-            h = mix_hash(h, land.hasZData() ? 1 : 0);
-            const S32 n = land.hasZData() ? land.getGridsPerEdge() : 0;
-            for (S32 j = 0; j < n; j += 2)
-            {
-                U64 row = 0;
-                for (S32 i = 0; i < n; i += 2)
-                {
-                    row = row * 31 + float_bits(land.getZ(i, j));
-                }
-                h = mix_hash(h, row);
-            }
+            shell = mix_hash(shell, region.getHandle());
+            shell = mix_hash(shell, float_bits(region.getWaterHeight()));
+            shell = mix_hash(shell, region.getLand().hasZData() ? 1 : 0);
         });
-        return h;
+
+        const U32 generation = LLSurface::sPatchVisibilityGeneration;
+        if (!sHeightsKnown || generation != sHeightsGeneration || shell != sHeightsShell || now - sHeightsTime >= HEIGHTS_INTERVAL)
+        {
+            U64 h = 0;
+            for_each_region(origin_x, origin_y, [&h](LLViewerRegion& region, const LLVector3d&, F64)
+            {
+                const LLSurface& land = region.getLand();
+                const S32 n = land.hasZData() ? land.getGridsPerEdge() : 0;
+                for (S32 j = 0; j < n; j += 2)
+                {
+                    U64 row = 0;
+                    for (S32 i = 0; i < n; i += 2)
+                    {
+                        row = row * 31 + float_bits(land.getZ(i, j));
+                    }
+                    h = mix_hash(h, row);
+                }
+            });
+            sHeightsKnown = true;
+            sHeightsGeneration = generation;
+            sHeightsShell = shell;
+            sHeightsHash = h;
+            sHeightsTime = now;
+        }
+        return mix_hash(shell, sHeightsHash);
     }
 
     // Terrain and water height at the centre of every texel, from the regions' heightmaps.
@@ -349,10 +386,11 @@ namespace
                     gx /= len;
                     gy /= len;
                 }
-                job.mOut[k * 4 + 0] = dist[k];
-                job.mOut[k * 4 + 1] = llclamp(job.mWater[k] - job.mHeight[k], -MAX_DEPTH, MAX_DEPTH);
-                job.mOut[k * 4 + 2] = gx;
-                job.mOut[k * 4 + 3] = gy;
+                // half floats here, so the upload is the texture's own format (RGBA16F)
+                job.mOut[k * 4 + 0] = glm::packHalf1x16(dist[k]);
+                job.mOut[k * 4 + 1] = glm::packHalf1x16(llclamp(job.mWater[k] - job.mHeight[k], -MAX_DEPTH, MAX_DEPTH));
+                job.mOut[k * 4 + 2] = glm::packHalf1x16(gx);
+                job.mOut[k * 4 + 3] = glm::packHalf1x16(gy);
             }
         }
         job.mHeight.clear();
@@ -362,23 +400,29 @@ namespace
         job.mDone.store(true, std::memory_order_release);
     }
 
+    // A plain texture: it is only ever sampled, so it needs no framebuffer. Bilinear, clamped.
     bool upload(const Job& job)
     {
+        LLTexUnit* tex_unit = gGL.getTexUnit(0);
         if (!sMap)
         {
-            sMap = new LLRenderTarget();
-        }
-        if (!sMap->isComplete())
-        {
-            if (!sMap->allocate(RES, RES, GL_RGBA16F, false))
+            LLImageGL::generateTextures(1, &sMap);
+            if (!sMap)
             {
-                sMap->release();
                 return false;
             }
+            tex_unit->bindManual(LLTexUnit::TT_TEXTURE, sMap);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, RES, RES, 0, GL_RGBA, GL_HALF_FLOAT, nullptr);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         }
-        LLTexUnit* tex_unit = gGL.getTexUnit(0);
-        tex_unit->bindManual(LLTexUnit::TT_TEXTURE, sMap->getTexture());
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, RES, RES, GL_RGBA, GL_FLOAT, job.mOut.data());
+        else
+        {
+            tex_unit->bindManual(LLTexUnit::TT_TEXTURE, sMap);
+        }
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, RES, RES, GL_RGBA, GL_HALF_FLOAT, job.mOut.data());
         tex_unit->unbind(LLTexUnit::TT_TEXTURE);
         return true;
     }
@@ -416,7 +460,7 @@ void FSShoreSwells::update()
 {
     if (!enabled())
     {
-        if (sMap || sJob)
+        if (sMap || sJob || sValid)
         {
             release();
         }
@@ -474,7 +518,7 @@ void FSShoreSwells::update()
     if (sLastCheck < 0.0 || now - sLastCheck >= CHECK_INTERVAL)
     {
         sLastCheck = now;
-        sWantSignature = signature(sWantX, sWantY);
+        sWantSignature = signature(sWantX, sWantY, now);
     }
 
     // One build at a time; a change while one runs is picked up when it lands
@@ -503,16 +547,24 @@ S32 FSShoreSwells::bind(LLGLSLShader& shader, S32 unit)
     // The sampler always names a free unit, so it never shares one with a sampler of another type
     shader.uniform1i(s_map, unit_ok ? unit : llmax(shader.getTextureChannel(LLShaderMgr::BUMP_MAP), 0));
     // Reflection probe captures skip them: too small to see there, and the shader stops at once
-    if (!unit_ok || !enabled() || gCubeSnapshot || !sValid || !sMap || !sMap->isComplete())
+    if (!unit_ok || !enabled() || gCubeSnapshot || !sValid || !sMap)
     {
         shader.uniform4f(s_params, 0.f, 0.f, 0.f, 0.f);
         return -1;
     }
 
-    sMap->bindTexture(0, unit, LLTexUnit::TFO_BILINEAR);
+    gGL.getTexUnit(unit)->bindManual(LLTexUnit::TT_TEXTURE, sMap); // bilinear and clamped since upload()
 
     const LLVector3 corner = gAgent.getPosAgentFromGlobal(LLVector3d((F64)sOriginX * CELL, (F64)sOriginY * CELL, 0.0));
     shader.uniform4f(s_grid, corner.mV[VX], corner.mV[VY], 1.f / (F32)(RES * CELL), 1.f / (F32)RES);
+
+    // The noises world anchored: agent space plus the agent space origin's global position, in noise cells and
+    // wrapped where the noises repeat, in double precision, so they don't jump when the agent region changes
+    static LLStaticHashedString s_noise("fs_swell_noise");
+    const LLVector3d agent_origin = gAgent.getPosGlobalFromAgent(LLVector3::zero);
+    auto wrap = [](F64 cells) { return (F32)(cells - NOISE_PERIOD * floor(cells / NOISE_PERIOD)); };
+    shader.uniform4f(s_noise, wrap(agent_origin.mdV[VX] * NOISE_WANDER_SCALE), wrap(agent_origin.mdV[VY] * NOISE_WANDER_SCALE),
+                     wrap(agent_origin.mdV[VX] * NOISE_GAP_SCALE), wrap(agent_origin.mdV[VY] * NOISE_GAP_SCALE));
 
     const F32 length = llclamp((F32)wavelength, 4.f, 60.f);
     // How many wavelengths the bands have travelled, in double precision and wrapped (each band
@@ -526,10 +578,12 @@ void FSShoreSwells::release()
 {
     if (sMap)
     {
-        sMap->release();
+        LLImageGL::deleteTextures(1, &sMap);
+        sMap = 0;
     }
     sJob.reset(); // a build still running finishes into nothing
     sValid = false;
+    sHeightsKnown = false;
     sHaveWant = false;
     sSignature = 0;
     sWantSignature = 0;

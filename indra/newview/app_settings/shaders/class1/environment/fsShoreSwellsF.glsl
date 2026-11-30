@@ -16,6 +16,12 @@ uniform sampler2D fs_swell_map; // r signed distance to the waterline (m, + over
 uniform vec4 fs_swell_grid;     // xy agent space corner of the field, z 1 / its size (m), w 1 / texels across
 uniform vec4 fs_swell_params;   // x strength (0 = off), y 1 / wavelength (m), z wavelengths travelled, w reach from the shore (m)
 uniform vec3 eyeVec;            // camera position, agent space
+// The world position of the agent space origin in cells of the two noises, wrapped where they repeat
+// (FS_SWELL_NOISE_PERIOD cells; fsshoreswells.cpp NOISE_PERIOD): xy for the wavefronts' wander (0.021 cells per
+// metre), zw for the gaps along each wave (1/28). Keeps the noise on the world, not on the agent's region.
+uniform vec4 fs_swell_noise;
+
+#define FS_SWELL_NOISE_PERIOD 256.0
 
 float fsSwellHash(vec2 p)
 {
@@ -24,15 +30,18 @@ float fsSwellHash(vec2 p)
     return fract((q.x + q.y) * q.z);
 }
 
+// Value noise that repeats every FS_SWELL_NOISE_PERIOD cells each way
 float fsSwellNoise(vec2 p)
 {
     vec2 i = floor(p);
     vec2 f = p - i;
     vec2 u = f * f * (3.0 - 2.0 * f);
-    float a = fsSwellHash(i);
-    float b = fsSwellHash(i + vec2(1.0, 0.0));
-    float c = fsSwellHash(i + vec2(0.0, 1.0));
-    float d = fsSwellHash(i + vec2(1.0, 1.0));
+    vec2 i0 = mod(i, FS_SWELL_NOISE_PERIOD);
+    vec2 i1 = mod(i + 1.0, FS_SWELL_NOISE_PERIOD);
+    float a = fsSwellHash(i0);
+    float b = fsSwellHash(vec2(i1.x, i0.y));
+    float c = fsSwellHash(vec2(i0.x, i1.y));
+    float d = fsSwellHash(i1);
     return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
@@ -98,7 +107,7 @@ vec2 fsShoreSwells(vec2 view_offset, float footprint, out float foam)
 
     // Phase along the bands, rising seaward; the travel brings them in. The wavefronts wander a
     // little off the contours, so they are never quite parallel to the shore.
-    float phase = dist * inv_len + fs_swell_params.z + (fsSwellNoise(w * 0.021) - 0.5) * 0.8;
+    float phase = dist * inv_len + fs_swell_params.z + (fsSwellNoise(w * 0.021 + fs_swell_noise.xy) - 0.5) * 0.8;
 
     // Each wave: a crest with a short front (shoreward) and a long back. The front shortens as
     // the water shallows, but never below a few pixels.
@@ -124,10 +133,14 @@ vec2 fsShoreSwells(vec2 view_offset, float footprint, out float foam)
     }
 
     // The variation (the talk's variation texture): sets of bigger and smaller waves, and gaps
-    // along each wave in places of its own, so different waves break in different places
-    float set = 0.6 + 0.4 * fsSwellHash(vec2(idx, 17.0));
-    vec2 gap_offset = vec2(fsSwellHash(vec2(idx, 3.0)), fsSwellHash(vec2(idx, 9.0))) * 97.0;
-    float gap = smoothstep(0.3, 0.6, fsSwellNoise(w * (1.0 / 28.0) + gap_offset));
+    // along each wave in places of its own, so different waves break in different places.
+    // The wave's identity wraps with the travel (fsshoreswells.cpp wraps it every 256 wavelengths, which takes
+    // 256 from idx), so it is taken modulo 256: a wave keeps its look across the wrap. mod keeps the waves
+    // just behind the shore's first (idx -1) consistent too.
+    float wave = mod(idx, 256.0);
+    float set = 0.6 + 0.4 * fsSwellHash(vec2(wave, 17.0));
+    vec2 gap_offset = vec2(fsSwellHash(vec2(wave, 3.0)), fsSwellHash(vec2(wave, 9.0))) * 97.0;
+    float gap = smoothstep(0.3, 0.6, fsSwellNoise(w * (1.0 / 28.0) + fs_swell_noise.zw + gap_offset));
 
     // Height in metres: rising as it shoals, losing most of it once broken
     float height = strength * 0.35 * set * mix(1.0, 1.8, shoal) * mix(1.0, 0.4, breaking) * mix(0.35, 1.0, gap);
