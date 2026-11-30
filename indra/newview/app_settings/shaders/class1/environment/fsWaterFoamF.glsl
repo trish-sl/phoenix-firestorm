@@ -236,14 +236,23 @@ float fsWaterFoam(vec2 screen_tc, vec3 pos, vec3 up, vec2 view_offset)
     // above, the height of whatever rises out of it from below. Either way it closes to zero
     // along the line where something meets the surface.
     float gap = abs(dot(scene.xyz - pos, up));
-    float band = 1.0 - clamp(gap / width, 0.0, 1.0);
+
+    vec2 w = view_offset + eyeVec.xy;
+    float t = fs_foam_params.z;
+
+    // The band follows the terrain's contour, which on a smooth beach is a straight line. Its
+    // width varies along the shore instead (wide tongues and narrow stretches, about 0.3 to 1.8
+    // times the set width), and it washes in and out over about 15 s, each stretch of shore at its
+    // own time, as swash does.
+    float vary = fsFoamValueNoise(w * 0.15 + vec2(t * 0.012, 1.7)) * 0.65
+               + fsFoamValueNoise(w * 0.47 + vec2(-t * 0.018, 4.1)) * 0.35;
+    float swash = 0.5 + 0.5 * sin(t * 0.42 + fsFoamValueNoise(w * 0.06 + vec2(9.2, 0.0)) * 12.0);
+    float reach = width * (0.4 + 0.9 * vary) * (0.7 + 0.45 * swash);
+    float band = 1.0 - clamp(gap / reach, 0.0, 1.0);
     if (!(band > 0.0))
     {
         return 0.0;
     }
-
-    vec2 w = view_offset + eyeVec.xy;
-    float t = fs_foam_params.z;
 
     // Depth precision and pixel footprint cannot hold a band this thin far away
     float far_fade = 1.0 - smoothstep(128.0, 256.0, dist);
@@ -260,8 +269,11 @@ float fsWaterFoam(vec2 screen_tc, vec3 pos, vec3 up, vec2 view_offset)
         cover += streak * pieces * 0.85 * smoothstep(0.0, 0.5, band);
         // No outline where the band ends: the coverage fades out, and the lace with it
         cover = clamp(cover * smoothstep(0.0, 0.3, band), 0.0, 1.0);
-        // The strength thins the foam out, but where the water touches stays dense
+        // The strength thins the foam out, but where the water touches stays dense: thicker as the
+        // swash comes in, and broken into pieces along the shore rather than one even ribbon
         float contact = smoothstep(0.86, 0.99, band);
+        float contact_pieces = smoothstep(0.25, 0.65, fsFoamValueNoise(w * 0.7 + vec2(t * 0.015, 8.4)));
+        contact *= mix(0.35, 1.0, contact_pieces) * mix(0.7, 1.0, swash);
         cover = max(cover * sqrt(strength), contact * (0.75 + 0.25 * strength));
         return cover * far_fade;
     }

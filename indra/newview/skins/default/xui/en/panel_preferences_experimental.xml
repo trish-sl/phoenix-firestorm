@@ -3363,7 +3363,7 @@
                      layout="topleft"
                      left="15"
                      name="fs_fsrendershoreswells"
-                     tool_tip="EXPERIMENTAL. Swells roll in toward the coast in bands, steepen as the water gets shallow and break into foam, with gaps along each band so no two waves break alike. Worked out from the terrain and the region's water height, so it needs no setup. Shore made of objects instead of terrain gets none. Changing it rebuilds the shaders."
+                     tool_tip="EXPERIMENTAL. Swells roll in toward the coast in bands, steepen as the water gets shallow and settle once they break, with gaps along each band so no two waves look alike. Worked out from the terrain and the region's water height, so it needs no setup. Shore made of objects instead of terrain gets none. Changing it rebuilds the shaders."
                      top="2860"
                      width="475" />
                     <text
@@ -3372,7 +3372,7 @@
                      layout="topleft"
                      left="35"
                      name="fs_fsrendershoreswellsstrength_label"
-                     tool_tip="EXPERIMENTAL. How big the shore swells are, and how much foam they make when they break."
+                     tool_tip="EXPERIMENTAL. How big the shore swells are."
                      top="2888"
                      width="285">
                         Swell strength
@@ -3389,7 +3389,7 @@
                      max_val="1.0"
                      min_val="0.0"
                      name="fs_fsrendershoreswellsstrength"
-                     tool_tip="EXPERIMENTAL. How big the shore swells are, and how much foam they make when they break."
+                     tool_tip="EXPERIMENTAL. How big the shore swells are."
                      top="2886"
                      width="100" />
                     <text

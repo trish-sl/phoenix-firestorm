@@ -1,5 +1,5 @@
 // Automatic shore swells (FSRenderShoreSwells): bands of swell that roll in toward the coast,
-// parallel to it, steepen as the water shallows and break into foam, with gaps along each band so
+// parallel to it, steepen as the water shallows and settle once they break, with gaps along each band so
 // no two waves break alike. Linked into the water shader (waterF.glsl) when built with
 // FS_SHORE_SWELLS.
 //
@@ -9,7 +9,7 @@
 // comes from a distance field built from the terrain (fsshoreswells.cpp).
 //
 // No vertex displacement: the water is a flat plane. The bands tilt the normal, like the ripples,
-// so they move the reflection, refraction, specular and glints, and add foam where they break.
+// so they move the reflection, refraction, specular and glints. They add no foam.
 // Everything is prefiltered by the pixel's footprint, so it holds still without TAA.
 
 uniform sampler2D fs_swell_map; // r signed distance to the waterline (m, + over water), g water depth (m), ba gradient of r (seaward, under 1 long where shores compete)
@@ -49,7 +49,7 @@ float fsSwellNoise(vec2 p)
 // view_offset agent space offset of the fragment from the camera (waterV.glsl's view.xy)
 // footprint   size of the pixel on the water in metres (fwidth of view_offset), taken by the
 //             caller before any branch
-// foam        breaking foam cover in [0, 1]
+// foam        always 0 (kept for the caller)
 vec2 fsShoreSwells(vec2 view_offset, float footprint, out float foam)
 {
     foam = 0.0;
@@ -146,8 +146,6 @@ vec2 fsShoreSwells(vec2 view_offset, float footprint, out float foam)
     float height = strength * 0.35 * set * mix(1.0, 1.8, shoal) * mix(1.0, 0.4, breaking) * mix(0.35, 1.0, gap);
     vec2 slope = seaward * (h_slope * inv_len * height * fade);
 
-    // Whitewater: over the top of the front face and trailing behind the crest, where it breaks
-    float white = max(smoothstep(0.35, 1.0, face), exp(-behind * 6.0) * step(0.0, t));
-    foam = clamp(white * breaking * gap * set * fade * (0.5 + 0.5 * sqrt(strength)), 0.0, 1.0);
+    // No whitewater: the swells only raise the surface (the foam stays 0)
     return slope;
 }

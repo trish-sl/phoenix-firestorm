@@ -495,9 +495,10 @@ void main()
 #ifdef FS_WATER_RIPPLES
     foam = max(foam, fs_ripple_foam);
 #endif
-#ifdef FS_SHORE_SWELLS
-    foam = max(foam, fs_swell_foam);
-#endif
+    // Shore swells add no foam: they only raise the surface
+    //#ifdef FS_SHORE_SWELLS
+    //    foam = max(foam, fs_swell_foam);
+    //#endif
     foam *= water_mask;
     // </FS:Trish>
     if (foam > 0.0)
