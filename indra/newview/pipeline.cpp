@@ -27,6 +27,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "pipeline.h"
+#include "fsvboit.h" // <FS:Trish/> FSRenderAlphaVBOIT
 #include "fsreversez.h" // <FS:Trish/> FSRenderReverseZ
 
 // library includes
@@ -1785,6 +1786,7 @@ void LLPipeline::releaseGLBuffers()
 
     releaseLUTBuffers();
     FSVRS::releaseGL(); // <FS:Trish/> Variable rate shading
+    FSVBOIT::releaseGL(); // <FS:Trish/> FSRenderAlphaVBOIT
 
     mWaterDis.release();
 
@@ -6528,6 +6530,7 @@ void LLPipeline::endWBOIT()
 void LLPipeline::releaseWBOITTarget()
 {
     mWBOITTarget.release();
+    FSVBOIT::releaseTargets(); // FSRenderAlphaVBOIT: its grid follows the screen
 }
 // </FS:Trish>
 

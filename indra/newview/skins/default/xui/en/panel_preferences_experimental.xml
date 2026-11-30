@@ -4975,7 +4975,7 @@
              bottom="-1">
                 <panel
                  follows="left|top"
-                 height="3042"
+                 height="3236"
                  layout="topleft"
                  left="0"
                  name="experimental_rendering_settings"
@@ -7100,6 +7100,149 @@
                      name="fs_fsrenderaofullrange"
                      tool_tip="EXPERIMENTAL. How far ambient occlusion may darken the ambient light and reflections. At 0 (the standard look) a fully occluded point still keeps about half of that light, so corners and creases never get properly dark, and reflection probes glow in them; at 1 full occlusion takes all of it. Works with every kind of ambient occlusion. No shader rebuild."
                      top="2998"
+                     width="100" />
+                    <!-- </FS:Trish> -->
+                    <!-- <FS:Trish> FSRenderAlphaVBOIT -->
+                    <text
+                     follows="left|top"
+                     font="SansSerifBold"
+                     height="18"
+                     layout="topleft"
+                     left="15"
+                     name="fs_heading_vboit"
+                     top="3042"
+                     width="340">
+                        Voxel order-independent transparency
+                    </text>
+                    <button
+                     follows="left|top"
+                     height="19"
+                     label="Reset to default"
+                     layout="topleft"
+                     left="370"
+                     name="reset_fs_heading_vboit"
+                     tool_tip="Set every option in &quot;Voxel order-independent transparency&quot; back to its default value."
+                     top="3041"
+                     width="120">
+                        <button.commit_callback
+                         function="FSExperimental.ResetSection"
+                         parameter="FSRenderAlphaVBOIT,FSRenderAlphaVBOITAdaptive,FSRenderAlphaVBOITSlices,FSRenderAlphaVBOITResolution,FSRenderAlphaVBOITBias,FSRenderAlphaVBOITGPUDriven" />
+                    </button>
+                    <check_box
+                     control_name="FSRenderAlphaVBOIT"
+                     follows="left|top"
+                     height="20"
+                     label="Voxel transparency weights (needs WBOIT or hybrid OIT)"
+                     layout="topleft"
+                     left="15"
+                     name="fs_fsrenderalphavboit"
+                     tool_tip="EXPERIMENTAL. With order-independent transparency on (Shadows tab: WBOIT, or Avatar tab: hybrid OIT), weigh each transparent layer by how much light really reaches it through the layers in front, measured in a low resolution grid of depth slices, instead of guessing from its distance. Glass, particles and alpha planes then cover what is behind them as sorted blending would, in any order; layers closer together than a slice still blend evenly. An extra pass over the transparent objects at low resolution. Needs OpenGL 4.3. Rebuilds shaders when changed."
+                     top="3068"
+                     width="475" />
+                    <check_box
+                     control_name="FSRenderAlphaVBOITAdaptive"
+                     enabled_control="FSRenderAlphaVBOIT"
+                     follows="left|top"
+                     height="20"
+                     label="Adaptive slices (only where there is transparency)"
+                     layout="topleft"
+                     left="35"
+                     name="fs_fsrenderalphavboitadaptive"
+                     tool_tip="EXPERIMENTAL. Place the depth slices only at the depths where this frame has transparent objects, so they are as thin as the spread of transparency allows. Off spreads them evenly from near to far. Almost no cost."
+                     top="3090"
+                     width="455" />
+                    <check_box
+                     control_name="FSRenderAlphaVBOITGPUDriven"
+                     enabled_control="FSRenderAlphaVBOIT"
+                     follows="left|top"
+                     height="20"
+                     label="Draw it as multi-draws (with GPU-driven alpha)"
+                     layout="topleft"
+                     left="35"
+                     name="fs_fsrenderalphavboitgpudriven"
+                     tool_tip="EXPERIMENTAL. With GPU-driven alpha on (Performance tab), draw the extra pass and the transparency as multi-draws, which takes most of the extra pass off the CPU."
+                     top="3112"
+                     width="455" />
+                    <text
+                     enabled_control="FSRenderAlphaVBOIT"
+                     follows="left|top"
+                     height="18"
+                     layout="topleft"
+                     left="35"
+                     name="fs_fsrenderalphavboitslices_label"
+                     tool_tip="EXPERIMENTAL. How many depth slices, 32 to 256. More separate transparent layers that lie close together better, at more video memory and GPU time."
+                     top="3140"
+                     width="285">
+                        Depth slices
+                    </text>
+                    <spinner
+                     control_name="FSRenderAlphaVBOITSlices"
+                     decimal_digits="0"
+                     enabled_control="FSRenderAlphaVBOIT"
+                     follows="left|top"
+                     height="20"
+                     increment="32"
+                     layout="topleft"
+                     left="330"
+                     max_val="256"
+                     min_val="32"
+                     name="fs_fsrenderalphavboitslices"
+                     tool_tip="EXPERIMENTAL. How many depth slices, 32 to 256. More separate transparent layers that lie close together better, at more video memory and GPU time."
+                     top="3138"
+                     width="100" />
+                    <text
+                     enabled_control="FSRenderAlphaVBOIT"
+                     follows="left|top"
+                     height="18"
+                     layout="topleft"
+                     left="35"
+                     name="fs_fsrenderalphavboitresolution_label"
+                     tool_tip="EXPERIMENTAL. The grid of depth slices is the screen divided by this, 2 to 16. Lower is sharper where a transparent edge crosses another, but the extra pass costs more."
+                     top="3168"
+                     width="285">
+                        Grid size (screen divided by)
+                    </text>
+                    <spinner
+                     control_name="FSRenderAlphaVBOITResolution"
+                     decimal_digits="0"
+                     enabled_control="FSRenderAlphaVBOIT"
+                     follows="left|top"
+                     height="20"
+                     increment="1"
+                     layout="topleft"
+                     left="330"
+                     max_val="16"
+                     min_val="2"
+                     name="fs_fsrenderalphavboitresolution"
+                     tool_tip="EXPERIMENTAL. The grid of depth slices is the screen divided by this, 2 to 16. Lower is sharper where a transparent edge crosses another, but the extra pass costs more."
+                     top="3166"
+                     width="100" />
+                    <text
+                     enabled_control="FSRenderAlphaVBOIT"
+                     follows="left|top"
+                     height="18"
+                     layout="topleft"
+                     left="35"
+                     name="fs_fsrenderalphavboitbias_label"
+                     tool_tip="EXPERIMENTAL. How many slices in front of itself a layer looks for what covers it, 0 to 6. Too low and a surface dims itself; too high and layers just in front of it stop covering it."
+                     top="3196"
+                     width="285">
+                        Look-back (slices)
+                    </text>
+                    <spinner
+                     control_name="FSRenderAlphaVBOITBias"
+                     decimal_digits="2"
+                     enabled_control="FSRenderAlphaVBOIT"
+                     follows="left|top"
+                     height="20"
+                     increment="0.25"
+                     layout="topleft"
+                     left="330"
+                     max_val="6"
+                     min_val="0"
+                     name="fs_fsrenderalphavboitbias"
+                     tool_tip="EXPERIMENTAL. How many slices in front of itself a layer looks for what covers it, 0 to 6. Too low and a surface dims itself; too high and layers just in front of it stop covering it."
+                     top="3194"
                      width="100" />
                     <!-- </FS:Trish> -->
                 </panel>

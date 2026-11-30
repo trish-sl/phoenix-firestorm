@@ -59,6 +59,13 @@ uniform int classic_mode;
 layout(location = 0) out vec4 frag_color;
 layout(location = 1) out vec4 fs_wboit_weight;
 uniform int fs_wboit; // 1 while accumulating, 0 for the stock sorted output
+// <FS:Trish> FSRenderAlphaVBOIT (fsvboit.cpp): fs_wboit 2 splats the extinction, 3 accumulates weighed by the
+// transmittance in front of the fragment instead of its distance
+#ifdef FS_VBOIT
+void fsVBOITSplat(float alpha);     // fsVBOITF.glsl
+float fsVBOITTransmittance();
+#endif
+// </FS:Trish>
 #else
 out vec4 frag_color;
 #endif
@@ -303,6 +310,19 @@ void main()
     }
 #endif
 
+#ifdef FS_VBOIT
+    // <FS:Trish> FSRenderAlphaVBOIT splat (fsVBOITF.glsl), at the grid's resolution with the colour masked off:
+    // the alpha is known, nothing past here counts
+    if (fs_wboit == 2)
+    {
+        fsVBOITSplat(basecolor.a * vertex_color.a);
+        frag_color = vec4(0.0);
+        fs_wboit_weight = vec4(0.0);
+        return;
+    }
+    // </FS:Trish>
+#endif
+
     bool fs_cheap = (fs_particle & 2) != 0; // <FS:Trish/> cheap avatar alpha
 
     float scol = 1.0;
@@ -419,6 +439,15 @@ void main()
         float wboit_a = clamp(frag_color.a, 0.0, 1.0);
         float wboit_z = 1.0 / gl_FragCoord.w;
         float wboit_w = wboit_a * clamp(1.0 / (1e-5 + pow(wboit_z / 5.0, 2.0) + pow(wboit_z / 200.0, 6.0)), 1e-3, 300.0);
+#ifdef FS_VBOIT
+        // <FS:Trish> FSRenderAlphaVBOIT: the transmittance in front of it; the floor keeps a pixel whose every
+        // layer reads as hidden (the grid is coarser than the screen) an even blend instead of black
+        if (fs_wboit == 3)
+        {
+            wboit_w = fsVBOITTransmittance() + 1e-4;
+        }
+        // </FS:Trish>
+#endif
         frag_color = vec4(min(frag_color.rgb, vec3(64.0)) * wboit_a * wboit_w, wboit_a);
         fs_wboit_weight = vec4(wboit_a * wboit_w, 0.0, 0.0, 0.0);
     }

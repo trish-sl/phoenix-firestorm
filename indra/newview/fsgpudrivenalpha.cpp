@@ -241,6 +241,8 @@ namespace
     bool sPassNoDiscard = false;    // FSRenderAlphaRiggedNoDiscard: the pass may use the no discard program
     LLRender::eBlendFactor sAlphaS = LLRender::BF_ZERO;
     LLRender::eBlendFactor sAlphaD = LLRender::BF_ONE_MINUS_SOURCE_ALPHA;
+    LLRender::eBlendFactor sColorS = LLRender::BF_SOURCE_ALPHA;            // FSRenderAlphaVBOIT: the pass's colour factors
+    LLRender::eBlendFactor sColorD = LLRender::BF_ONE_MINUS_SOURCE_ALPHA;
     F32 sMinimumAlpha = 0.f;
 
     // the group: a candidate per draw (phase one), then the commands of the runs kept (phase two)
@@ -472,7 +474,8 @@ void fsGDDAlphaMarkUniformsDirty()
 // The pass
 
 bool fsGDDAlphaBeginPass(bool rigged, LLGLSLShader* simple, LLGLSLShader* fullbright, LLRender::eBlendFactor alpha_s,
-                         LLRender::eBlendFactor alpha_d, F32 minimum_alpha, bool no_discard)
+                         LLRender::eBlendFactor alpha_d, F32 minimum_alpha, bool no_discard,
+                         LLRender::eBlendFactor color_s, LLRender::eBlendFactor color_d)
 {
     sPassOn = false;
     sPendingSlot = -1;
@@ -508,6 +511,8 @@ bool fsGDDAlphaBeginPass(bool rigged, LLGLSLShader* simple, LLGLSLShader* fullbr
     sPassNoDiscard = rigged && no_discard && sPrograms[F_ALPHA_NO_DISCARD + F_COUNT].isComplete();
     sAlphaS = alpha_s;
     sAlphaD = alpha_d;
+    sColorS = color_s;
+    sColorD = color_d;
     sMinimumAlpha = minimum_alpha;
     return true;
 }
@@ -902,8 +907,9 @@ void fsGDDAlphaFlush(const fs_gdd_alpha_bind_t& bind)
     }
 
     LLGLSLShader& shader = sPrograms[slot];
-    // as the stock loop sets it for every one of these draws (plain source-over, the pass's alpha factors)
-    gGL.blendFunc(LLRender::BF_SOURCE_ALPHA, LLRender::BF_ONE_MINUS_SOURCE_ALPHA, sAlphaS, sAlphaD);
+    // as the stock loop sets it for every one of these draws (plain source-over, or the VBOIT pass's accumulation;
+    // the pass's alpha factors)
+    gGL.blendFunc(sColorS, sColorD, sAlphaS, sAlphaD);
     bind(shader);
     if (LLGLSLShader::sCurBoundShaderPtr != &shader)
     {

@@ -65,6 +65,7 @@ public:
         WBOIT_ACCUMULATE,   // source-over draws only, into the WBOIT targets, no glow, no depth writes
         WBOIT_RESIDUAL,     // custom blend draws only, sorted over the composite, plus every draw's glow
         WBOIT_DEPTH,        // depth only for the accumulated draws, where stock alpha writes depth
+        WBOIT_SPLAT,        // FSRenderAlphaVBOIT: the accumulated draws' extinction, colour off, no depth test
     };
     // </FS:Trish>
 
@@ -104,8 +105,12 @@ private:
     bool TexSetup(LLDrawInfo* draw, bool use_material);
     void RestoreTexSetup(bool tex_setup);
 
-    // <FS:Trish> Switch the non-rigged alpha shaders between stock and WBOIT output
-    void setWBOITOutput(bool enable);
+    // <FS:Trish> Switch the non-rigged alpha shaders between stock and WBOIT output (FSVBOIT::EOutput)
+    //void setWBOITOutput(bool enable);
+    void setWBOITOutput(S32 output);
+    // One order-independent accumulation of the source-over draws: WBOIT, with FSRenderAlphaVBOIT the extinction
+    // splat and integration first. with_rigged: the rigged draws too (hybrid OIT). False without the targets.
+    bool renderOITAccumulation(bool with_rigged);
     // </FS:Trish>
 
     // <FS:Trish> Two-pass rigged alpha (FSRenderHairTwoPass). The values are the shaders' fs_hair_pass.

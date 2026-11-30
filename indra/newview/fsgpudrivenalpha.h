@@ -65,8 +65,12 @@ typedef std::function<void(LLGLSLShader&)> fs_gdd_alpha_bind_t;
 // what the pass sets on its programs.
 // no_discard: FSRenderAlphaRiggedNoDiscard, the rigged pass may draw the draws that could never fail the alpha test
 // with the program built without it (FSAvatarAlpha::noDiscardDraw), as the stock loop does.
+// color_s/color_d: the colour blend factors of every draw it takes (the WBOIT accumulation's ONE, ONE in the
+// FSRenderAlphaVBOIT passes), plain source-over otherwise.
 bool fsGDDAlphaBeginPass(bool rigged, LLGLSLShader* simple, LLGLSLShader* fullbright, LLRender::eBlendFactor alpha_s,
-                         LLRender::eBlendFactor alpha_d, F32 minimum_alpha, bool no_discard);
+                         LLRender::eBlendFactor alpha_d, F32 minimum_alpha, bool no_discard,
+                         LLRender::eBlendFactor color_s = LLRender::BF_SOURCE_ALPHA,
+                         LLRender::eBlendFactor color_d = LLRender::BF_ONE_MINUS_SOURCE_ALPHA);
 // Before a group's draw loop: works out which of its draws go into multi-draws, and uploads them. True if
 // any does. palettes_moved: the palette buffer got new storage meanwhile, so a palette range the stock loop
 // remembers as bound (its last avatar and mesh) is gone.

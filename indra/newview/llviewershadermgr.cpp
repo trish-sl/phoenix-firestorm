@@ -30,6 +30,7 @@
 #include <boost/lexical_cast.hpp>
 #include "fsreversez.h" // <FS:Trish/> FSRenderReverseZ
 #include "fstaa.h" // <FS:Trish/> FSRenderTAA
+#include "fsvboit.h" // <FS:Trish/> FSRenderAlphaVBOIT
 #include "fsphotoshadows.h" // <FS:Trish/> FSRenderPhotoShadows
 #include "fslensflare.h" // <FS:Trish/> FSRenderLensFlareHQ
 extern U32 gFrameCount; // <FS:Trish/> FSRenderCreaseAO: the noise offset while TAA runs
@@ -310,6 +311,7 @@ LLGLSLShader            gGLTFPBRMetallicRoughnessProgram;
 LLGLSLShader            gFSWBOITCompositeProgram;
 bool                    gFSAlphaWBOITShaders = false;  // the alpha shaders were built with FS_WBOIT
 bool                    gFSAlphaHybridOITShaders = false; // <FS:Trish/> and with FS_HAIR, rigged and not (FSRenderAlphaHybridOIT)
+bool                    gFSAlphaVBOITShaders = false;  // <FS:Trish/> and with FS_VBOIT and fsVBOITF.glsl (FSRenderAlphaVBOIT)
 // </FS:Trish>
 
 // <FS:Trish> Coloured shadows: translucent casters into the sun cascades' colour maps
@@ -538,6 +540,28 @@ static void add_soft_particles(LLGLSLShader* shader)
 }
 // </FS:Trish>
 
+// <FS:Trish> FSRenderAlphaVBOIT (fsvboit.cpp): every program that gets FS_WBOIT gets FS_VBOIT and the splat and
+// transmittance helpers too, while loadShadersDeferred finds the setting on and the driver able. The file goes on
+// once: a static program can pass its files to its rigged variant and take FS_WBOIT again after.
+static bool sFSUseVBOIT = false;
+static void add_fs_vboit(LLGLSLShader& shader)
+{
+    if (!sFSUseVBOIT)
+    {
+        return;
+    }
+    shader.addPermutation("FS_VBOIT", "1");
+    for (const auto& file : shader.mShaderFiles)
+    {
+        if (file.first == "deferred/fsVBOITF.glsl")
+        {
+            return;
+        }
+    }
+    shader.mShaderFiles.push_back(make_pair("deferred/fsVBOITF.glsl", GL_FRAGMENT_SHADER));
+}
+// </FS:Trish>
+
 // <FS:Trish> Two-pass rigged alpha (FSRenderHairTwoPass, see LLDrawPoolAlpha::renderRiggedAlphaTwoPass):
 // FS_HAIR goes on the rigged world alpha shaders only. make_rigged_variant copies the defines, so the
 // static shader takes it off again before it is built.
@@ -562,6 +586,7 @@ static bool make_rigged_variant_fs_hair(LLGLSLShader& shader, LLGLSLShader& rigg
     if (hybrid)
     {   // the caller adds it back for the static shader, as without the hybrid
         shader.addPermutation("FS_WBOIT", "1");
+        add_fs_vboit(shader); // <FS:Trish/> FSRenderAlphaVBOIT
     }
     bool success = make_rigged_variant(shader, riggedShader);
     if (hair && !hybrid)
@@ -571,6 +596,7 @@ static bool make_rigged_variant_fs_hair(LLGLSLShader& shader, LLGLSLShader& rigg
     if (hybrid)
     {
         shader.removePermutation("FS_WBOIT");
+        shader.removePermutation("FS_VBOIT"); // <FS:Trish/> FSRenderAlphaVBOIT
     }
     return success;
 }
@@ -2019,6 +2045,10 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         (gGLManager.mGLSLVersionMajor > 3 || (gGLManager.mGLSLVersionMajor == 3 && gGLManager.mGLSLVersionMinor >= 30));
     gFSAlphaWBOITShaders = false;
     gFSAlphaHybridOITShaders = use_wboit && gSavedSettings.getBOOL("FSRenderAlphaHybridOIT");
+    // FSRenderAlphaVBOIT on top: the setting, OpenGL 4.3 (the image atomics need GLSL 4.20, which the loader asks
+    // for from OpenGL 4.2)
+    sFSUseVBOIT = use_wboit && FSVBOIT::wanted();
+    gFSAlphaVBOITShaders = false;
     // </FS:Trish>
 
     // <FS:Trish> Coloured shadows, sun shadows only
@@ -2154,6 +2184,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         gFSWBOITCompositeProgram.unload();
         gFSAlphaWBOITShaders = false;
         gFSAlphaHybridOITShaders = false;
+        gFSAlphaVBOITShaders = false;
         // </FS:Trish>
         unload_fs_colored_shadow_casters(); // <FS:Trish/>
         fsUnloadShadowSinglePassShaders(); // <FS:Trish/>
@@ -2377,6 +2408,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
                 if (alpha_mode == LLMaterial::DIFFUSE_ALPHA_MODE_BLEND && gFSAlphaHybridOITShaders)
                 {
                     gDeferredMaterialProgram[i].addPermutation("FS_WBOIT", "1");
+                    add_fs_vboit(gDeferredMaterialProgram[i]); // <FS:Trish/> FSRenderAlphaVBOIT
                 }
                 // </FS:Trish>
             }
@@ -2387,6 +2419,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
                 if (use_wboit && alpha_mode == LLMaterial::DIFFUSE_ALPHA_MODE_BLEND)
                 {
                     gDeferredMaterialProgram[i].addPermutation("FS_WBOIT", "1");
+                    add_fs_vboit(gDeferredMaterialProgram[i]); // <FS:Trish/> FSRenderAlphaVBOIT
                 }
                 // Hybrid OIT: in-world alpha gets the core and fringe split too
                 if (gFSAlphaHybridOITShaders && alpha_mode == LLMaterial::DIFFUSE_ALPHA_MODE_BLEND)
@@ -2545,6 +2578,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         if (use_wboit)
         {
             shader->addPermutation("FS_WBOIT", "1");
+            add_fs_vboit(*shader); // <FS:Trish/> FSRenderAlphaVBOIT
         }
         // </FS:Trish>
         if (success)
@@ -3130,6 +3164,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
             if (use_wboit && !hud && !no_discard && (!rigged || gFSAlphaHybridOITShaders)) // rigged too for the hybrid OIT
             {
                 shader->addPermutation("FS_WBOIT", "1");
+                add_fs_vboit(*shader); // <FS:Trish/> FSRenderAlphaVBOIT
             }
             // </FS:Trish>
             // <FS:Trish> Fade-in
@@ -3372,6 +3407,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         if (use_wboit)
         {
             gDeferredFullbrightAlphaMaskAlphaProgram.addPermutation("FS_WBOIT", "1");
+            add_fs_vboit(gDeferredFullbrightAlphaMaskAlphaProgram); // <FS:Trish/> FSRenderAlphaVBOIT
         }
         // </FS:Trish>
         add_soft_particles(&gDeferredFullbrightAlphaMaskAlphaProgram); // <FS:Trish/>
@@ -4257,6 +4293,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         if (gFSWBOITCompositeProgram.createShader())
         {
             gFSAlphaWBOITShaders = true;
+            gFSAlphaVBOITShaders = sFSUseVBOIT; // <FS:Trish/> FSRenderAlphaVBOIT
         }
         else
         {

@@ -350,6 +350,7 @@ extern LLGLSLShader         gGLTFPBRMetallicRoughnessProgram;
 extern LLGLSLShader         gFSWBOITCompositeProgram;
 extern bool                 gFSAlphaWBOITShaders;   // the alpha shaders were built with FS_WBOIT
 extern bool                 gFSAlphaHybridOITShaders; // <FS:Trish/> and with FS_HAIR, rigged and not (FSRenderAlphaHybridOIT)
+extern bool                 gFSAlphaVBOITShaders;   // <FS:Trish/> and with FS_VBOIT and fsVBOITF.glsl (FSRenderAlphaVBOIT)
 // </FS:Trish>
 
 // <FS:Trish> Coloured shadows (FSRenderColoredShadows)

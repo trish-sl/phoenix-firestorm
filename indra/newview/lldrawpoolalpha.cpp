@@ -61,6 +61,7 @@
 #include "fsvrs.h" // <FS:Trish/> FSRenderVRSRiggedAlpha
 #include "fssoftparticles.h" // <FS:Trish/> FSRenderSoftParticles
 #include "fstaa.h" // <FS:Trish/> FSRenderTAA: "Highlight Transparent" after the resolve
+#include "fsvboit.h" // <FS:Trish/> FSRenderAlphaVBOIT
 #include <optional> // <FS:Trish/>
 
 bool LLDrawPoolAlpha::sShowDebugAlpha = false;
@@ -376,12 +377,14 @@ void LLDrawPoolAlpha::renderPostDeferred(S32 pass)
     // HUDs and impostors take the stock path (canUseWBOIT).
     //// second pass, regular forward alpha rendering
     //forwardRender();
-    if (gPipeline.canUseWBOIT() && gPipeline.beginWBOIT())
+    // FSRenderAlphaVBOIT: the accumulation weighed by the voxel transmittance (renderOITAccumulation)
+    //if (gPipeline.canUseWBOIT() && gPipeline.beginWBOIT())
+    if (gPipeline.canUseWBOIT() && renderOITAccumulation(false))
     {
-        setWBOITOutput(true);
-        forwardRender(false, WBOIT_ACCUMULATE);
-        setWBOITOutput(false);
-        gPipeline.endWBOIT();
+        //setWBOITOutput(true);
+        //forwardRender(false, WBOIT_ACCUMULATE);
+        //setWBOITOutput(false);
+        //gPipeline.endWBOIT();
 
         forwardRender(false, WBOIT_RESIDUAL);
 
@@ -443,7 +446,7 @@ void LLDrawPoolAlpha::forwardRender(bool rigged, EWBOITPhase wboit_phase)
 
     // <FS:Trish> WBOIT: overlapping accumulated layers must not reject each other, their depth
     // is laid down afterwards by the depth only phase
-    if (wboit_phase == WBOIT_ACCUMULATE)
+    if (wboit_phase == WBOIT_ACCUMULATE || wboit_phase == WBOIT_SPLAT)
     {
         write_depth = false;
     }
@@ -470,7 +473,15 @@ void LLDrawPoolAlpha::forwardRender(bool rigged, EWBOITPhase wboit_phase)
     }
     // </FS:Trish>
 
-    LLGLDepthTest depth(GL_TRUE, write_depth ? GL_TRUE : GL_FALSE);
+    // <FS:Trish> FSRenderAlphaVBOIT splat: into the grid's target, which has no depth buffer; a layer hidden by
+    // the opaque scene only adds extinction behind what it could cover. Colour off, the shaders write images.
+    //LLGLDepthTest depth(GL_TRUE, write_depth ? GL_TRUE : GL_FALSE);
+    LLGLDepthTest depth(wboit_phase == WBOIT_SPLAT ? GL_FALSE : GL_TRUE, write_depth ? GL_TRUE : GL_FALSE);
+    if (wboit_phase == WBOIT_SPLAT)
+    {
+        gGL.setColorMask(false, false);
+    }
+    // </FS:Trish>
     mFSWriteDepth = write_depth; // <FS:Trish/>
 
     mColorSFactor = LLRender::BF_SOURCE_ALPHA;           // } regular alpha blend
@@ -480,7 +491,7 @@ void LLDrawPoolAlpha::forwardRender(bool rigged, EWBOITPhase wboit_phase)
     // <FS:Trish> WBOIT accumulation: the shaders write colour * alpha * weight to add up in the
     // first target's rgb and alpha * weight to add up in the second's red. The stock alpha
     // factors multiply the first target's alpha by (1 - alpha): the revealage.
-    if (wboit_phase == WBOIT_ACCUMULATE)
+    if (wboit_phase == WBOIT_ACCUMULATE || wboit_phase == WBOIT_SPLAT) // <FS:Trish/> FSRenderAlphaVBOIT
     {
         mColorSFactor = LLRender::BF_ONE;
         mColorDFactor = LLRender::BF_ONE;
@@ -539,9 +550,15 @@ void LLDrawPoolAlpha::forwardRender(bool rigged, EWBOITPhase wboit_phase)
 // <FS:Trish> Weighted blended order-independent transparency: the non-rigged alpha shaders are
 // built with FS_WBOIT while FSRenderAlphaWBOIT is on. fs_wboit picks their output: 0 the stock
 // colour, 1 the weighted accumulation terms. Rigged variants are never switched.
-void LLDrawPoolAlpha::setWBOITOutput(bool enable)
+// <FS:Trish> FSRenderAlphaVBOIT: 2 the extinction splat, 3 the accumulation weighed by the transmittance
+// (FSVBOIT::EOutput), with the pass's uniforms; FSPerfGPUDrivenAlpha's copies of the programs too, as they may
+// draw those passes
+//void LLDrawPoolAlpha::setWBOITOutput(bool enable)
+void LLDrawPoolAlpha::setWBOITOutput(S32 output)
+// </FS:Trish>
 {
     static LLStaticHashedString fs_wboit("fs_wboit");
+    const bool vboit = output == FSVBOIT::OUTPUT_SPLAT || output == FSVBOIT::OUTPUT_VBOIT; // <FS:Trish/>
 
     std::vector<LLGLSLShader*> shaders = { simple_shader, fullbright_shader, pbr_shader };
     for (U32 i = 0; i < LLMaterial::SHADER_COUNT; ++i)
@@ -551,25 +568,92 @@ void LLDrawPoolAlpha::setWBOITOutput(bool enable)
             shaders.push_back(&gDeferredMaterialProgram[i]);
         }
     }
+    // <FS:Trish> FSRenderAlphaVBOIT: FSPerfGPUDrivenAlpha's copies (non-rigged; the hybrid's passes stay stock)
+    {
+        std::vector<LLGLSLShader*> gdd;
+        fsGDDAlphaPrograms(gdd);
+        for (LLGLSLShader* shader : gdd)
+        {
+            if (shader && !shader->mFeatures.mFSGDDSkinning)
+            {
+                shaders.push_back(shader);
+            }
+        }
+    }
+    // </FS:Trish>
 
     for (LLGLSLShader* shader : shaders)
     {
         if (shader && shader->isComplete())
         {
             shader->bind();
-            shader->uniform1i(fs_wboit, enable ? 1 : 0);
+            // <FS:Trish> FSRenderAlphaVBOIT
+            //shader->uniform1i(fs_wboit, enable ? 1 : 0);
+            shader->uniform1i(fs_wboit, output);
+            if (vboit)
+            {
+                FSVBOIT::applyUniforms(*shader);
+            }
+            // </FS:Trish>
         }
         // the hybrid OIT accumulates the rigged fringe too
         LLGLSLShader* rigged = shader && mFSHybridOIT ? shader->mRiggedVariant : nullptr;
         if (rigged && rigged != shader && rigged->isComplete())
         {
             rigged->bind();
-            rigged->uniform1i(fs_wboit, enable ? 1 : 0);
+            // <FS:Trish> FSRenderAlphaVBOIT
+            //rigged->uniform1i(fs_wboit, enable ? 1 : 0);
+            rigged->uniform1i(fs_wboit, output);
+            if (vboit)
+            {
+                FSVBOIT::applyUniforms(*rigged);
+            }
+            // </FS:Trish>
         }
     }
 
     LLGLSLShader::unbind();
 }
+
+// <FS:Trish> FSRenderAlphaVBOIT (fsvboit.cpp): the splat and its integration ahead of the WBOIT accumulation, which
+// then weighs each fragment by the transmittance in front of it. Without it (setting off, no OpenGL 4.3, not
+// allocated), plain WBOIT. The splat binds its own low resolution target, so it goes before the WBOIT targets.
+bool LLDrawPoolAlpha::renderOITAccumulation(bool with_rigged)
+{
+    const bool vboit = FSVBOIT::beginSplat(with_rigged);
+    if (vboit)
+    {
+        LL_PROFILE_GPU_ZONE("vboit splat");
+        setWBOITOutput(FSVBOIT::OUTPUT_SPLAT);
+        if (with_rigged)
+        {
+            forwardRender(true, WBOIT_SPLAT);
+        }
+        forwardRender(false, WBOIT_SPLAT);
+        FSVBOIT::endSplat();
+    }
+
+    if (!gPipeline.beginWBOIT())
+    {
+        if (vboit)
+        {
+            setWBOITOutput(FSVBOIT::OUTPUT_STOCK);
+            FSVBOIT::endAccumulation();
+        }
+        return false;
+    }
+    setWBOITOutput(vboit ? FSVBOIT::OUTPUT_VBOIT : FSVBOIT::OUTPUT_WBOIT);
+    if (with_rigged)
+    {
+        forwardRender(true, WBOIT_ACCUMULATE);
+    }
+    forwardRender(false, WBOIT_ACCUMULATE);
+    setWBOITOutput(FSVBOIT::OUTPUT_STOCK);
+    FSVBOIT::endAccumulation();
+    gPipeline.endWBOIT();
+    return true;
+}
+// </FS:Trish>
 // </FS:Trish>
 
 // <FS:Trish> Two-pass rigged alpha (FSRenderHairTwoPass). Layered alpha blended rigged mesh (hair,
@@ -691,15 +775,17 @@ bool LLDrawPoolAlpha::renderHybridOIT()
     {
         LL_PROFILE_GPU_ZONE("alpha oit fringe");
         mHairPass = HAIR_FRINGE;
-        if (gPipeline.beginWBOIT())
-        {
-            setWBOITOutput(true);
-            forwardRender(true, WBOIT_ACCUMULATE);
-            forwardRender(false, WBOIT_ACCUMULATE);
-            setWBOITOutput(false);
-            gPipeline.endWBOIT();
-        }
-        else
+        // FSRenderAlphaVBOIT: the fringe weighed by the voxel transmittance too (renderOITAccumulation)
+        //if (gPipeline.beginWBOIT())
+        //{
+        //    setWBOITOutput(true);
+        //    forwardRender(true, WBOIT_ACCUMULATE);
+        //    forwardRender(false, WBOIT_ACCUMULATE);
+        //    setWBOITOutput(false);
+        //    gPipeline.endWBOIT();
+        //}
+        //else
+        if (!renderOITAccumulation(true))
         {
             forwardRender(true);
             forwardRender(false);
@@ -1153,8 +1239,14 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
     const bool fs_no_discard = fs_no_discard_setting && rigged && !depth_only && wboit_phase == WBOIT_OFF && mHairPass == HAIR_OFF &&
         !mFSHybridOIT && !LLPipeline::sImpostorRender && !LLPipeline::sRenderingHUDs && simple_shader == &gDeferredAlphaProgram &&
         gFSDeferredSkinnedAlphaNoDiscardProgram.isComplete();
-    const bool fs_gdd = !depth_only && wboit_phase == WBOIT_OFF && mHairPass == HAIR_OFF && !gCubeSnapshot &&
-        fsGDDAlphaBeginPass(rigged, simple_shader, fullbright_shader, mAlphaSFactor, mAlphaDFactor, MINIMUM_ALPHA, fs_no_discard);
+    // FSRenderAlphaVBOITGPUDriven: the VBOIT splat and accumulation of non-rigged draws too, the multi-draws blending as
+    // the accumulation does (the splat's colour is masked off)
+    const bool fs_gdd_vboit = !rigged && FSVBOIT::gpuDriven() && (wboit_phase == WBOIT_ACCUMULATE || wboit_phase == WBOIT_SPLAT);
+    //const bool fs_gdd = !depth_only && wboit_phase == WBOIT_OFF && mHairPass == HAIR_OFF && !gCubeSnapshot &&
+    //    fsGDDAlphaBeginPass(rigged, simple_shader, fullbright_shader, mAlphaSFactor, mAlphaDFactor, MINIMUM_ALPHA, fs_no_discard);
+    const bool fs_gdd = !depth_only && (wboit_phase == WBOIT_OFF || fs_gdd_vboit) && mHairPass == HAIR_OFF && !gCubeSnapshot &&
+        fsGDDAlphaBeginPass(rigged, simple_shader, fullbright_shader, mAlphaSFactor, mAlphaDFactor, MINIMUM_ALPHA, fs_no_discard,
+                            mColorSFactor, mColorDFactor);
     // </FS:Trish>
 
     // <FS:Trish> FSRenderCheapAvatarAlpha (fsavataralpha.cpp): whether this pass may light the alpha of distant
@@ -1191,7 +1283,7 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                 FSVRS::endRiggedAlpha();
             }
         }
-    } fs_vrs_rigged{ rigged && !depth_only && FSVRS::beginRiggedAlpha() };
+    } fs_vrs_rigged{ rigged && !depth_only && wboit_phase != WBOIT_SPLAT && FSVRS::beginRiggedAlpha() }; // not the VBOIT splat: one atomic per coarse block would under-count
     // </FS:Trish>
 
     // <FS:Trish> Soft particles: whether this pass can fade them (main view, no rigged or depth only pass)
@@ -1584,7 +1676,7 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                 {
                     // <FS:Trish> WBOIT accumulation keeps its additive blend for every draw
                     //gGL.blendFunc((LLRender::eBlendFactor) params.mBlendFuncSrc, (LLRender::eBlendFactor) params.mBlendFuncDst, mAlphaSFactor, mAlphaDFactor);
-                    if (wboit_phase == WBOIT_ACCUMULATE)
+                    if (wboit_phase == WBOIT_ACCUMULATE || wboit_phase == WBOIT_SPLAT) // <FS:Trish/> FSRenderAlphaVBOIT
                     {
                         gGL.blendFunc(mColorSFactor, mColorDFactor, mAlphaSFactor, mAlphaDFactor);
                     }
@@ -1649,7 +1741,7 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                 // If this alpha mesh has glow, then draw it a second time to add the destination-alpha (=glow).  Interleaving these state-changing calls is expensive, but glow must be drawn Z-sorted with alpha.
                 // <FS:Trish> WBOIT: no glow while accumulating, the residual phase adds it
                 //if (getType() != LLDrawPool::POOL_ALPHA_PRE_WATER &&
-                if (wboit_phase != WBOIT_ACCUMULATE && getType() != LLDrawPool::POOL_ALPHA_PRE_WATER &&
+                if (wboit_phase != WBOIT_ACCUMULATE && wboit_phase != WBOIT_SPLAT && getType() != LLDrawPool::POOL_ALPHA_PRE_WATER &&
                 // </FS:Trish>
                     // <FS:Trish> Two-pass rigged alpha: a split draw's glow goes with its fringe pass
                     (mHairPass == HAIR_OFF || hair_split == (mHairPass == HAIR_FRINGE)) &&
