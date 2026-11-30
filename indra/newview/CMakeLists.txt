@@ -271,6 +271,7 @@ set(viewer_SOURCE_FILES
     fsskinonce.cpp
     fsskinpalettebuffer.cpp
     fssoftparticles.cpp
+    fsspd.cpp
     fsspotlightbatch.cpp
     fstaa.cpp
     fstexturerelease.cpp
@@ -1247,6 +1248,7 @@ set(viewer_HEADER_FILES
     fsskinonce.h
     fsskinpalettebuffer.h
     fssoftparticles.h
+    fsspd.h
     fsspotlightbatch.h
     fstaa.h
     fstexturerelease.h

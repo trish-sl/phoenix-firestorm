@@ -10606,7 +10606,7 @@
              bottom="-1">
                 <panel
                  follows="left|top"
-                 height="3285"
+                 height="3311"
                  layout="topleft"
                  left="0"
                  name="experimental_performance_settings"
@@ -11643,6 +11643,19 @@
                      top="1884"
                      width="475" />
                     <!-- </FS:Trish> -->
+                    <!-- <FS:Trish> FSPerfSinglePassDownsample -->
+                    <check_box
+                     control_name="FSPerfSinglePassDownsample"
+                     follows="left|top"
+                     height="20"
+                     label="Build depth and luminance mip chains in one pass"
+                     layout="topleft"
+                     left="15"
+                     name="fs_fsperfsinglepassdownsample"
+                     tool_tip="EXPERIMENTAL. Needs OpenGL 4.3. The depth pyramids of the screen-space reflections and of the GPU occlusion culling, and the mips the auto exposure measures the scene with, are each built by one compute pass (after AMD's FidelityFX Single Pass Downsampler) instead of one pass per level with a wait between each. The same values, so nothing looks different; saves a little graphics card time when those features are on."
+                     top="1910"
+                     width="475" />
+                    <!-- </FS:Trish> -->
                     <text
                      follows="left|top"
                      font="SansSerifBold"
@@ -11650,7 +11663,7 @@
                      layout="topleft"
                      left="15"
                      name="fs_heading_render_thread"
-                     top="1924"
+                     top="1950"
                      width="340">
                         Render thread
                     </text>
@@ -11662,7 +11675,7 @@
                      left="370"
                      name="reset_fs_heading_render_thread"
                      tool_tip="Set every option in &quot;Render thread&quot; back to its default value."
-                     top="1923"
+                     top="1949"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -11677,7 +11690,7 @@
                      left="15"
                      name="fs_fsrenderthread"
                      tool_tip="EXPERIMENTAL. Windows only, takes effect after a restart. The main thread hands its OpenGL work to a render thread, which talks to the graphics driver while the main thread already prepares the next frame. Can raise the frame rate when the main thread is the bottleneck. The picture is the same; if something renders wrongly or the viewer stalls, turn it off."
-                     top="1950"
+                     top="1976"
                      width="475" />
                     <text
                      follows="left|top"
@@ -11686,7 +11699,7 @@
                      layout="topleft"
                      left="15"
                      name="fs_heading_shaders"
-                     top="1992"
+                     top="2018"
                      width="340">
                         Shaders
                     </text>
@@ -11698,7 +11711,7 @@
                      left="370"
                      name="reset_fs_heading_shaders"
                      tool_tip="Set every option in &quot;Shaders&quot; back to its default value."
-                     top="1991"
+                     top="2017"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -11713,7 +11726,7 @@
                      left="15"
                      name="fs_fsperfparallelshadercompile"
                      tool_tip="EXPERIMENTAL. Shorter pauses when graphics settings change and shaders are rebuilt, because the graphics driver compiles them on several threads at once. Needs a driver that supports parallel shader compile (current NVIDIA and AMD drivers, Mesa). Without that support nothing changes. Applies from the next shader rebuild."
-                     top="2018"
+                     top="2044"
                      width="475" />
                     <text
                      follows="left|top"
@@ -11722,7 +11735,7 @@
                      layout="topleft"
                      left="15"
                      name="fs_heading_user_interface"
-                     top="2060"
+                     top="2086"
                      width="340">
                         User interface
                     </text>
@@ -11734,7 +11747,7 @@
                      left="370"
                      name="reset_fs_heading_user_interface"
                      tool_tip="Set every option in &quot;User interface&quot; back to its default value."
-                     top="2059"
+                     top="2085"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -11747,7 +11760,7 @@
                      left="35"
                      name="fs_fsrenderuicap_label"
                      tool_tip="EXPERIMENTAL. Draws the interface into its own image and redraws it only when needed: every frame while you use it (mouse over it, typing into it, dragging a window), at most this many times a second when something in it changes, otherwise a few times a second. Saves a large part of the main thread's frame when windows and chat are open. 0 draws the interface every frame as before."
-                     top="2088"
+                     top="2114"
                      width="285">
                         UI redraw cap (per second, 0 = every frame)
                     </text>
@@ -11763,7 +11776,7 @@
                      min_val="0"
                      name="fs_fsrenderuicap"
                      tool_tip="EXPERIMENTAL. Draws the interface into its own image and redraws it only when needed: every frame while you use it (mouse over it, typing into it, dragging a window), at most this many times a second when something in it changes, otherwise a few times a second. Saves a large part of the main thread's frame when windows and chat are open. 0 draws the interface every frame as before."
-                     top="2086"
+                     top="2112"
                      width="100" />
                     <text
                      follows="left|top"
@@ -11772,7 +11785,7 @@
                      left="35"
                      name="fs_fsrenderuiidlerate_label"
                      tool_tip="EXPERIMENTAL. With the redraw cap on, how often the interface is redrawn while nothing uses it. Most changes (text, counters, chat) show up at this rate."
-                     top="2116"
+                     top="2142"
                      width="285">
                         UI idle refresh (per second)
                     </text>
@@ -11789,7 +11802,7 @@
                      min_val="0.5"
                      name="fs_fsrenderuiidlerate"
                      tool_tip="EXPERIMENTAL. With the redraw cap on, how often the interface is redrawn while nothing uses it. Most changes (text, counters, chat) show up at this rate."
-                     top="2114"
+                     top="2140"
                      width="100" />
                     <text
                      follows="left|top"
@@ -11798,7 +11811,7 @@
                      layout="topleft"
                      left="15"
                      name="fs_heading_uploads_inventory"
-                     top="2156"
+                     top="2182"
                      width="340">
                         Uploads and inventory
                     </text>
@@ -11810,7 +11823,7 @@
                      left="370"
                      name="reset_fs_heading_uploads_inventory"
                      tool_tip="Set every option in &quot;Uploads and inventory&quot; back to its default value."
-                     top="2155"
+                     top="2181"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -11825,7 +11838,7 @@
                      left="35"
                      name="fs_fsperfparalleltextureencode"
                      tool_tip="The viewer freezes while it compresses a texture for upload, about a second per large texture, and a material upload compresses up to four. With this on, each texture is compressed on several cores and the maps of a material at the same time, so the freeze is several times shorter. Applies to textures, materials, snapshots and mesh textures."
-                     top="2179"
+                     top="2205"
                      width="455" />
                     <check_box
                      control_name="FSPerfInventoryLazySort"
@@ -11836,7 +11849,7 @@
                      left="35"
                      name="fs_fsperfinventorylazysort"
                      tool_tip="Opening the inventory, switching its tabs or changing the sort order sorted every folder at once, a freeze of a few hundred milliseconds with large inventories. With this on, open folders are sorted right away and each closed folder when you open it. With folders sorted by date everything is still sorted at once, since that order depends on what is inside them."
-                     top="2202"
+                     top="2228"
                      width="455" />
                     <text
                      follows="left|top"
@@ -11845,7 +11858,7 @@
                      layout="topleft"
                      left="15"
                      name="perf_heading_other"
-                     top="2244"
+                     top="2270"
                      width="340">
                         Other
                     </text>
@@ -11857,7 +11870,7 @@
                      left="370"
                      name="reset_perf_heading_other"
                      tool_tip="Set every option in &quot;Other&quot; back to its default value."
-                     top="2243"
+                     top="2269"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -11872,7 +11885,7 @@
                      left="15"
                      name="perf_audiothrottlechecks"
                      tool_tip="EXPERIMENTAL. Re-check whether each sound source is muted or allowed by parcel rules 4 times a second, or right away when the mute list, parcel or your position changes, instead of every frame."
-                     top="2267"
+                     top="2293"
                      width="475" />
                     <check_box
                      control_name="FSPerfInventoryIdleThrottle"
@@ -11883,7 +11896,7 @@
                      left="15"
                      name="perf_inventoryidlethrottle"
                      tool_tip="EXPERIMENTAL. Inventory panels that are not on screen update their folder views twice a second instead of every frame."
-                     top="2289"
+                     top="2315"
                      width="475" />
                     <check_box
                      control_name="FSPerfHoverPickThrottle"
@@ -11894,7 +11907,7 @@
                      left="15"
                      name="fs_fsperfhoverpickthrottle"
                      tool_tip="EXPERIMENTAL. While the mouse, its buttons and the camera stay still, the viewer reuses what it found under the mouse for up to a tenth of a second instead of casting a ray through the scene every frame. Something moving under a still mouse is noticed within that time."
-                     top="2319"
+                     top="2345"
                      width="475" />
                     <text
                      follows="left|top"
@@ -11903,7 +11916,7 @@
                      layout="topleft"
                      left="15"
                      name="fs_heading_scene_updates"
-                     top="2361"
+                     top="2387"
                      width="340">
                         Scene updates
                     </text>
@@ -11915,7 +11928,7 @@
                      left="370"
                      name="reset_fs_heading_scene_updates"
                      tool_tip="Set every option in &quot;Scene updates&quot; back to its default value."
-                     top="2360"
+                     top="2386"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -11930,7 +11943,7 @@
                      left="15"
                      name="fs_fsperfvertexarrayobjects"
                      tool_tip="Vertex buffers drawn more than once keep a vertex array object per shader layout, so a draw binds one object instead of setting up its buffers and attributes again. Off: the standard path."
-                     top="2389"
+                     top="2415"
                      width="475" />
                     <check_box
                      control_name="FSPerfDSATextureBinds"
@@ -11941,7 +11954,7 @@
                      left="15"
                      name="fs_fsperfdsatexturebinds"
                      tool_tip="EXPERIMENTAL. Draws bind their textures with one call that names the texture unit, instead of switching the active unit first: about one OpenGL call fewer per texture bound. Only on OpenGL 4.5 (not macOS). Off: the standard path."
-                     top="2415"
+                     top="2441"
                      width="475" />
                     <check_box
                      control_name="FSPerfRebuildNearestFirst"
@@ -11952,7 +11965,7 @@
                      left="15"
                      name="fs_fsperfrebuildnearestfirst"
                      tool_tip="When geometry updates (level of detail changes, new objects) can't all be done in one frame, do the ones in view and nearest the camera first, so the objects around you sharpen before distant ones. Off: the standard order."
-                     top="2441"
+                     top="2467"
                      width="475" />
                     <check_box
                      control_name="RenderReflectionProbeSharedShadows"
@@ -11963,7 +11976,7 @@
                      left="15"
                      name="fs_renderreflectionprobesharedshadows"
                      tool_tip="Render the sun shadows once per reflection probe update and share them between its 12 face renders, instead of rendering them for every face. Off: the standard path."
-                     top="2467"
+                     top="2493"
                      width="475" />
                     <text
                      follows="left|top"
@@ -11972,7 +11985,7 @@
                      left="35"
                      name="fs_renderreflectionproberefreshframeinterval_label"
                      tool_tip="While refreshing a reflection probe that is already complete, render one cube face every this many frames. New probes, the sky probe and moving probes still update every frame. 1 is standard."
-                     top="2495"
+                     top="2521"
                      width="285">
                         Frames per face when refreshing a probe
                     </text>
@@ -11988,7 +12001,7 @@
                      min_val="1"
                      name="fs_renderreflectionproberefreshframeinterval"
                      tool_tip="While refreshing a reflection probe that is already complete, render one cube face every this many frames. New probes, the sky probe and moving probes still update every frame. 1 is standard."
-                     top="2493"
+                     top="2519"
                      width="100" />
                     <text
                      follows="left|top"
@@ -11997,7 +12010,7 @@
                      left="35"
                      name="fs_renderreflectionprobeminrefresh_label"
                      tool_tip="A complete reflection probe that doesn't move is not re-rendered until this many seconds after its last refresh. Sky changes still refresh it. 0 is standard."
-                     top="2523"
+                     top="2549"
                      width="285">
                         Shortest time between probe refreshes (s)
                     </text>
@@ -12013,7 +12026,7 @@
                      min_val="0"
                      name="fs_renderreflectionprobeminrefresh"
                      tool_tip="A complete reflection probe that doesn't move is not re-rendered until this many seconds after its last refresh. Sky changes still refresh it. 0 is standard."
-                     top="2521"
+                     top="2547"
                      width="100" />
                     <text
                      follows="left|top"
@@ -12022,7 +12035,7 @@
                      left="35"
                      name="fs_renderhiddenavatarupdateperiod_label"
                      tool_tip="Avatars outside the camera view are fully updated every this many frames (at most 2 with sun shadows on). 1 is standard, every frame."
-                     top="2551"
+                     top="2577"
                      width="285">
                         Frames between off-screen avatar updates
                     </text>
@@ -12038,7 +12051,7 @@
                      min_val="1"
                      name="fs_renderhiddenavatarupdateperiod"
                      tool_tip="Avatars outside the camera view are fully updated every this many frames (at most 2 with sun shadows on). 1 is standard, every frame."
-                     top="2549"
+                     top="2575"
                      width="100" />
                     <check_box
                      control_name="FSPerfThreadedObjectUpdates"
@@ -12049,7 +12062,7 @@
                      left="15"
                      name="fs_fsperfthreadedobjectupdates"
                      tool_tip="EXPERIMENTAL. While objects around you are created from the object cache (arriving somewhere, logging in, turning around), the ones coming up next are decoded on worker threads: their shape parameters and their texture faces. The main thread then only applies them, at the same moment and in the same order as before, and decodes anything the workers haven't reached yet itself. Updates sent straight from the region (movement, changes, removals) are handled as before. The result is identical; the gain is small."
-                     top="2579"
+                     top="2605"
                      width="475" />
                     <check_box
                      control_name="FSPerfThreadedGeometry"
@@ -12060,7 +12073,7 @@
                      left="15"
                      name="fs_fsperfthreadedgeometry"
                      tool_tip="EXPERIMENTAL. When a prim switches to a level of detail whose shape hasn&apos;t been built yet (arriving somewhere, moving the camera through a build), the shape is built on a worker thread instead of the main thread, and the prim keeps its current detail for one more frame meanwhile. Sculpts, meshes, flexible prims, HUDs and what you are editing are handled as before. Off: the standard path."
-                     top="2605"
+                     top="2631"
                      width="475" />
                     <!-- <FS:Trish> FSPerfTextureUpdateSlice -->
                     <check_box
@@ -12072,7 +12085,7 @@
                      left="15"
                      name="fs_fsperftextureupdateslice"
                      tool_tip="EXPERIMENTAL. While the camera stands still, a texture that is already loaded at the sharpness it needs and isn&apos;t on anything moving has its priority worked out on one pass of the texture sweep out of every few instead of on every pass. Textures still loading, sharpening or shrinking, avatar, UI and sculpt textures, projector textures and textures on moving objects keep the normal rate, and so does everything while the camera moves or turns, during a teleport and after the texture memory limit tightens. Saves main thread time in a still scene with many textures."
-                     top="2635"
+                     top="2661"
                      width="475" />
                     <text
                      follows="left|top"
@@ -12081,7 +12094,7 @@
                      left="35"
                      name="fs_fsperftextureupdateslicepasses_label"
                      tool_tip="A settled texture is looked at on one pass of the texture sweep out of this many (a pass takes 10 to 20 frames). 1 is the normal rate; higher saves more, but with the camera still a moving object coming closer sharpens a little later."
-                     top="2663"
+                     top="2689"
                      width="285">
                         Texture sweeps per settled texture check
                     </text>
@@ -12098,7 +12111,7 @@
                      min_val="1"
                      name="fs_fsperftextureupdateslicepasses"
                      tool_tip="A settled texture is looked at on one pass of the texture sweep out of this many (a pass takes 10 to 20 frames). 1 is the normal rate; higher saves more, but with the camera still a moving object coming closer sharpens a little later."
-                     top="2661"
+                     top="2687"
                      width="100" />
                     <!-- </FS:Trish> -->
                     <!-- <FS:Trish> FSAutoSizeResources -->
@@ -12109,7 +12122,7 @@
                      layout="topleft"
                      left="15"
                      name="perf_heading_resources"
-                     top="2697"
+                     top="2723"
                      width="340">
                         Memory sizes
                     </text>
@@ -12122,7 +12135,7 @@
                      left="15"
                      name="fs_fsautosizeresources"
                      tool_tip="Sizes that used to be fixed follow the graphics card and what the scene actually uses. The GPU-driven draw arenas start at about what they held at most in your last session, make room by dropping copies not drawn for a couple of seconds before they grow, grow in smaller steps once they are large, and give back memory they no longer use after it has been steady for a few minutes while video memory is short. The GPU-driven upload ring is sized for the most a frame needed in the last minute. With live video memory on, the memory kept free for the system (when left at 0) is 12% of the card, between 1.5 and 3 GB. Nothing here changes what is drawn. Off: the fixed sizes as before."
-                     top="2721"
+                     top="2747"
                      width="475" />
                     <!-- </FS:Trish> -->
                     <!-- <FS:Trish> FSRenderLighterWhileMoving -->
@@ -12133,7 +12146,7 @@
                      layout="topleft"
                      left="15"
                      name="perf_heading_while_moving"
-                     top="2775"
+                     top="2801"
                      width="340">
                         While moving
                     </text>
@@ -12145,7 +12158,7 @@
                      left="370"
                      name="reset_perf_heading_while_moving"
                      tool_tip="Set every option in &quot;While moving&quot; back to its default value."
-                     top="2774"
+                     top="2800"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -12160,7 +12173,7 @@
                      left="15"
                      name="fs_fsrenderlighterwhilemoving"
                      tool_tip="EXPERIMENTAL. Walking and running never counted as moving for the motion throttles, which only reacted to turning faster than 35 degrees a second or travelling faster than 20 m/s, so every step changed object detail, re-rendered the far sun shadows and filled texture memory. This adds a walking tier (walking, running, gentle turns) that the options below use; each must be on as well. Off: everything as before."
-                     top="2799"
+                     top="2825"
                      width="475" />
                     <check_box
                      control_name="FSRenderMovingRebuildBudget"
@@ -12172,7 +12185,7 @@
                      left="35"
                      name="fs_fsrendermovingrebuildbudget"
                      tool_tip="EXPERIMENTAL. While moving, the group rebuild throttle (debug setting FSPerfGroupRebuildBudgetMs) also works at walking speed, with a budget of what the last frame left of the target frame time (the frame rate limit, or 60), at least 1 ms. Bursts of detail changes are spread over several frames instead of 20-30 ms spikes. What is in view and nearest sharpens first."
-                     top="2825"
+                     top="2851"
                      width="455" />
                     <check_box
                      control_name="FSRenderMovingLODHold"
@@ -12184,7 +12197,7 @@
                      left="35"
                      name="fs_fsrendermovinglodhold"
                      tool_tip="EXPERIMENTAL. While moving, objects don&apos;t drop to a lower level of detail, and only go up once clearly past the threshold (15%), so objects at the edge don&apos;t flip back and forth. Held changes are applied once the camera is still. Objects you walk towards may sharpen a moment later; objects behind you keep their detail until you stop."
-                     top="2851"
+                     top="2877"
                      width="455" />
                     <check_box
                      control_name="FSRenderMovingShadowReduce"
@@ -12196,7 +12209,7 @@
                      left="35"
                      name="fs_fsrendermovingshadowreduce"
                      tool_tip="EXPERIMENTAL. Needs &apos;Fewer small shadows while the camera moves fast&apos; (Shadows tab). While walking, running or turning gently, the far sun shadow maps leave out objects twice as small as they otherwise would. Small distant shadows may pop back in when you stop."
-                     top="2877"
+                     top="2903"
                      width="455" />
                     <check_box
                      control_name="FSRenderMovingTextureBiasHold"
@@ -12208,7 +12221,7 @@
                      left="35"
                      name="fs_fsrendermovingtexturebiashold"
                      tool_tip="EXPERIMENTAL. While moving, texture memory nearing its limit doesn&apos;t raise the discard bias and loaded textures aren&apos;t shrunk (each shrunk texture is a new texture, thousands of them mid-walk). The bias carries on once you stop. Running out of memory still lowers texture resolution at once."
-                     top="2903"
+                     top="2929"
                      width="455" />
                     <check_box
                      control_name="FSRenderMovingShadowHold"
@@ -12220,7 +12233,7 @@
                      left="35"
                      name="fs_fsrendermovingshadowhold"
                      tool_tip="EXPERIMENTAL. Needs &apos;Update far sun shadows every N frames&apos; above 1 (Shadows tab). Moving 2% of the shadow range or turning 3 degrees used to render every far shadow map, every frame while walking. Now a far map keeps its interval while what the view needs from it (the visible surfaces in its range, with a few texels to spare, and its depth range) still fits inside it; when it doesn&apos;t, all are rendered at once as before. Distant moving objects&apos; shadows follow at the interval, as when still."
-                     top="2929"
+                     top="2955"
                      width="455" />
                     <check_box
                      control_name="FSRenderMovingShadowCache"
@@ -12232,7 +12245,7 @@
                      left="35"
                      name="fs_fsrendermovingshadowcache"
                      tool_tip="EXPERIMENTAL. Needs &apos;Cache static far shadows&apos; (Shadows tab). The cache ignores changes of objects too small to cast into it, lets level of detail changes wait while the camera moves (2 seconds at most, or until it stops), keeps its map from shrinking while moving, and is stored while moving. A distant object&apos;s shadow may show its previous level of detail for up to 2 seconds."
-                     top="2955"
+                     top="2981"
                      width="455" />
                     <check_box
                      control_name="FSRenderMovingProbeHold"
@@ -12244,7 +12257,7 @@
                      left="35"
                      name="fs_fsrendermovingprobehold"
                      tool_tip="EXPERIMENTAL. While moving, reflection probes that already have a picture aren&apos;t refreshed; they are once you stop. New probes and probes a sky change needs are still captured. Reflections of things that changed while you walked update when you stop."
-                     top="2981"
+                     top="3007"
                      width="455" />
                     <check_box
                      control_name="FSRenderAsyncOcclusionReadback"
@@ -12255,7 +12268,7 @@
                      left="15"
                      name="fs_fsrenderasyncocclusionreadback"
                      tool_tip="With the render thread on: hidden-object test results are read from what the render thread has already collected, never with a read that makes the main thread wait for it. A test it no longer tracks (after a shader build) isn&apos;t waited for: its objects show until a new test answers, which can cost a little more drawing for a frame. Off: as before."
-                     top="3011"
+                     top="3037"
                      width="475" />
                     <!-- </FS:Trish> -->
                     <!-- <FS:Trish> Hitches -->
@@ -12266,7 +12279,7 @@
                      layout="topleft"
                      left="15"
                      name="perf_heading_hitches"
-                     top="3053"
+                     top="3079"
                      width="340">
                         Hitches
                     </text>
@@ -12278,7 +12291,7 @@
                      left="370"
                      name="reset_perf_heading_hitches"
                      tool_tip="Set every option in &quot;Hitches&quot; back to its default value."
-                     top="3052"
+                     top="3078"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -12294,7 +12307,7 @@
                      left="35"
                      name="fs_fsperfrenderthreadkeepvaostate"
                      tool_tip="EXPERIMENTAL. With the render thread on: after a shader build the main thread forgot what it knew of every mesh&apos;s buffers and waited for the render thread once for each on its next draw, thousands of waits in one frame. It now keeps what didn&apos;t change. The picture is the same; if something renders wrongly after changing a shader setting, turn it off."
-                     top="3079"
+                     top="3105"
                      width="455" />
                     <check_box
                      control_name="FSPerfFastRiggedPick"
@@ -12305,7 +12318,7 @@
                      left="15"
                      name="fs_fsperffastriggedpick"
                      tool_tip="EXPERIMENTAL. A right click on an avatar or a worn mesh (or the edit tools on one) worked out every vertex of every rigged mesh along the mouse ray, a third of a second over a few detailed avatars. Now only the parts the ray can reach are worked out, parts already worked out for the same pose are reused, and a hovered worn mesh is worked out a few times a second at most. What gets clicked is the same."
-                     top="3101"
+                     top="3127"
                      width="475" />
                     <check_box
                      control_name="FSPerfGDDArenaSmoothGrowth"
@@ -12317,7 +12330,7 @@
                      left="15"
                      name="fs_fsperfgddarenasmoothgrowth"
                      tool_tip="EXPERIMENTAL. With &quot;Size internal memory to the graphics card and the scene&quot; on: the memory GPU-driven drawing copies meshes into grows before it is full, at the start of a frame, one part at a time and in video memory only. Growing it all at once in a busy scene stalled the viewer for most of a second."
-                     top="3123"
+                     top="3149"
                      width="475" />
                     <!-- </FS:Trish> -->
                     <!-- <FS:Trish> FSPerfAnimationLOD -->
@@ -12328,7 +12341,7 @@
                      layout="topleft"
                      left="15"
                      name="perf_heading_animationlod"
-                     top="3165"
+                     top="3191"
                      width="340">
                         Avatar animation detail
                     </text>
@@ -12340,7 +12353,7 @@
                      left="370"
                      name="reset_perf_heading_animationlod"
                      tool_tip="Set every option in &quot;Avatar animation detail&quot; back to its default value."
-                     top="3164"
+                     top="3190"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -12355,7 +12368,7 @@
                      left="15"
                      name="fs_fsperfanimationlod"
                      tool_tip="EXPERIMENTAL. Avatars that are small on screen (far away, unless the camera is zoomed onto them) work out their animations only every 2nd, 3rd or 4th frame instead of every frame, spread over the frames. They still move and turn smoothly every frame and their animations keep their timing; only the pose itself steps, and never by more than an eighth of a second. Your own avatar, avatars sitting on the same object as you, the avatar you select or focus the camera on, worn animated objects and avatars that just arrived, sat down or stood up stay at every frame, and everyone does in mouselook and while a snapshot window is open. Saves main thread time in crowds; compare the frame rate with it on and off and watch distant dancers."
-                     top="3191"
+                     top="3217"
                      width="475" />
                     <text
                      enabled_control="FSPerfAnimationLOD"
@@ -12365,7 +12378,7 @@
                      left="35"
                      name="fs_fsperfanimationlodscreensize_label"
                      tool_tip="How big an avatar has to be on screen, as a share of the screen height, to be animated every frame. Below it every 2nd frame, below half of it every 3rd, below a quarter every 4th. Larger values throttle more avatars and save more; smaller ones keep more at every frame."
-                     top="3219"
+                     top="3245"
                      width="285">
                         Every frame above this share of the screen
                     </text>
@@ -12382,7 +12395,7 @@
                      min_val="0.05"
                      name="fs_fsperfanimationlodscreensize"
                      tool_tip="How big an avatar has to be on screen, as a share of the screen height, to be animated every frame. Below it every 2nd frame, below half of it every 3rd, below a quarter every 4th. Larger values throttle more avatars and save more; smaller ones keep more at every frame."
-                     top="3217"
+                     top="3243"
                      width="100" />
                     <text
                      enabled_control="FSPerfAnimationLOD"
@@ -12392,7 +12405,7 @@
                      left="35"
                      name="fs_fsperfanimationlodmaxperiod_label"
                      tool_tip="The most frames between two poses of the smallest avatars on screen. 2 is the gentlest; 4 saves the most."
-                     top="3247"
+                     top="3273"
                      width="285">
                         Most frames between poses
                     </text>
@@ -12409,7 +12422,7 @@
                      min_val="2"
                      name="fs_fsperfanimationlodmaxperiod"
                      tool_tip="The most frames between two poses of the smallest avatars on screen. 2 is the gentlest; 4 saves the most."
-                     top="3245"
+                     top="3271"
                      width="100" />
                     <!-- </FS:Trish> -->
                 </panel>

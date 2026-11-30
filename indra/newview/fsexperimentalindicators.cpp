@@ -608,6 +608,7 @@ namespace
         { "FSPerfGPUDrivenSharedMatrices", CS, VN },
         { "FSPerfGPUDrivenBuildCache", CS, VN },
         { "FSRenderGPUOcclusionCulling", CS, VN },
+        { "FSPerfSinglePassDownsample", CS, VN },
         { "FSRenderMergePostPasses", CS, VN },
         { "FSRenderAerialPerspectiveLUT", CS, VN },
         { "FSRenderThread", CS, VN },

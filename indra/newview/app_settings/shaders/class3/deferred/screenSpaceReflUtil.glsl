@@ -67,6 +67,26 @@ float ssrStdDepth(float d)
 }
 // </FS:Trish>
 
+// <FS:Trish> FSPerfSinglePassDownsample: with fs_hiz_spd the Hi-Z levels after the first come from a texture
+// of their own (fsspd.cpp builds them in one compute dispatch, the same values hiZReduceF.glsl gives the depth's
+// levels), its level k being the pyramid's k + 1, on the texture unit fsspd.cpp binds it to
+uniform int fs_hiz_spd;
+#if __VERSION__ >= 420
+layout(binding = 44) uniform sampler2D fs_hiz_levels;
+#endif
+
+float fsHiZFetch(ivec2 cell, int level)
+{
+#if __VERSION__ >= 420
+    if (fs_hiz_spd != 0 && level > 0)
+    {
+        return texelFetch(fs_hiz_levels, cell, level - 1).r;
+    }
+#endif
+    return texelFetch(sceneDepth, cell, level).r;
+}
+// </FS:Trish>
+
 float random(vec2 uv)
 {
     return fract(sin(dot(uv, vec2(12.9898, 78.233))) * 43758.5453123);
@@ -269,7 +289,8 @@ vec4 hiZTrace(vec3 origin, vec3 dir, vec3 viewRay, int maxIterations)
         // Min depth in this cell (closest surface, standard GL).
         // <FS:Trish> FSRenderReverseZ
         //float cellDepth = texelFetch(sceneDepth, cellIndex, curLevel).r;
-        float cellDepth = ssrStdDepth(texelFetch(sceneDepth, cellIndex, curLevel).r);
+        //float cellDepth = ssrStdDepth(texelFetch(sceneDepth, cellIndex, curLevel).r);
+        float cellDepth = ssrStdDepth(fsHiZFetch(cellIndex, curLevel)); // FSPerfSinglePassDownsample
         // </FS:Trish>
 
         // Parametric T to the depth surface.

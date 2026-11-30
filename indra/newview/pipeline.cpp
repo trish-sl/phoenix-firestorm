@@ -32,6 +32,7 @@
 #include "fsvolumetricfog.h" // <FS:Trish/> FSRenderVolumetricFog
 #include "fsaerialperspective.h" // <FS:Trish/> FSRenderAerialPerspectiveLUT
 #include "fsscreenspaceshadows.h" // <FS:Trish/> FSRenderScreenSpaceShadows
+#include "fsspd.h" // <FS:Trish/> FSPerfSinglePassDownsample
 #include "fsreversez.h" // <FS:Trish/> FSRenderReverseZ
 
 // library includes
@@ -1795,6 +1796,7 @@ void LLPipeline::releaseGLBuffers()
     FSWaterPPR::releaseGL(); // <FS:Trish/> FSRenderWaterPPR
     FSVolumetricFog::releaseGL(); // <FS:Trish/> FSRenderVolumetricFog
     FSAerialPerspective::releaseGL(); // <FS:Trish/> FSRenderAerialPerspectiveLUT
+    FSSPD::releaseGL(); // <FS:Trish/> FSPerfSinglePassDownsample
 
     mWaterDis.release();
 
@@ -10231,7 +10233,25 @@ void LLPipeline::generateLuminance(LLRenderTarget* src, LLRenderTarget* dst)
 
         mScreenTriangleVB->setBuffer();
         mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
+        // <FS:Trish> FSPerfSinglePassDownsample: the mips in one compute dispatch instead of glGenerateMipmap
+        //dst->flush();
+        const bool fs_spd_mips = dst == &mLuminanceMap && FSSPD::enabled(); // R16F, power of two, made with TMG_AUTO
+        if (fs_spd_mips)
+        {
+            dst->setGenerateMipMaps(LLTexUnit::TMG_NONE);
+        }
         dst->flush();
+        if (fs_spd_mips)
+        {
+            dst->setGenerateMipMaps(LLTexUnit::TMG_AUTO);
+            if (!FSSPD::generateMeanMips(*dst))
+            {
+                LL_PROFILE_GPU_ZONE("rt generate mipmaps");
+                dst->bindTexture(0, 0, LLTexUnit::TFO_TRILINEAR);
+                glGenerateMipmap(GL_TEXTURE_2D);
+            }
+        }
+        // </FS:Trish>
 
         // note -- unbind AFTER the glGenerateMipMap so time in generatemipmap can be profiled under "Luminance"
         // also note -- keep an eye on the performance of glGenerateMipmap, might need to replace it with a mip generation shader
@@ -11225,6 +11245,14 @@ void LLPipeline::buildHiZBuffer()
 
     S32 mipLevels = mSceneMap.getMipLevels();
     if (mipLevels <= 1) return;
+
+    // FSPerfSinglePassDownsample: all the levels in one compute dispatch, into a texture of their own (fsspd.h);
+    // the levels of the depth below otherwise
+    if (FSSPD::buildSSRHiZ(mSceneMap.getDepth(), mSceneMap.getWidth(), mSceneMap.getHeight(), (U32)mipLevels))
+    {
+        return;
+    }
+    FSSPD::invalidateSSRHiZ();
 
     LLGLDepthTest depth(GL_TRUE, GL_TRUE, GL_ALWAYS);
 
@@ -15430,6 +15458,8 @@ void LLPipeline::bindReflectionProbes(LLGLSLShader& shader)
         {
             gGL.getTexUnit(channel)->bind(&mSceneMap, true);
         }
+        // FSPerfSinglePassDownsample: the Hi-Z levels after the first, when built in one dispatch
+        FSSPD::bindSSRHiZ(shader, mSceneMap.getWidth(), mSceneMap.getHeight());
     }
     // </FS:Trish>
 }

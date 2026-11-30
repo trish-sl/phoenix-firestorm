@@ -76,6 +76,7 @@
 
 #include "fsglstream.h"
 #include "fsskinpalettebuffer.h"
+#include "fsspd.h"
 
 #include "lldir.h"
 #include "lldrawable.h"
@@ -555,6 +556,15 @@ namespace
         }
         LL_PROFILE_GPU_ZONE("occlusion hi-z");
         gGL.flush();
+
+        // FSPerfSinglePassDownsample: every level in one compute dispatch (fsspd.h), the same values as the chain below
+        const bool reverse_z = LLGLSLShader::sGlobalDefines.count("REVERSE_Z") > 0;
+        if (FSSPD::reduce(rt.getDepth(), true, 0, width, height, sPyramid, 0, sPyramidLevels,
+                          reverse_z ? FSSPD::OP_MIN : FSSPD::OP_MAX, FSSPD::RULE_ODD_LAST, false))
+        {
+            return true;
+        }
+
         LLTexUnit* unit = gGL.getTexUnit(TEX_UNIT);
         const U32 sampler = unit->getCurrSampler();
 
