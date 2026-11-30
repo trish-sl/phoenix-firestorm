@@ -1,0 +1,311 @@
+/**
+ * @file fswaterppr.cpp
+ * @brief FSRenderWaterPPR: pixel-projected reflections of the scene in the water plane
+ *
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * Phoenix Firestorm Viewer Source Code
+ * Copyright (C) 2026, The Phoenix Firestorm Project, Inc.
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation;
+ * version 2.1 of the License only.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ *
+ * The Phoenix Firestorm Project, Inc., 1831 Oakwood Drive, Fairmont, Minnesota 56031-3225 USA
+ * http://www.firestormviewer.org
+ * $/LicenseInfo$
+ */
+
+// See fswaterppr.h. The table is two R32UI images at the staged scene's size (fsWaterPPRC.glsl: the nearest
+// mirrored depth and the winning source pixel). The source image is read by the water's SSR program through
+// usampler2D fs_ppr_source on texture unit 46, outside what LLRender tracks; the compute pass reads the depth on
+// unit 47. Both are bound here and the active unit put back. Other raw-unit features use 40 to 45 (fsvboit.cpp
+// 40 and 41).
+
+#include "llviewerprecompiledheaders.h"
+
+#include "fswaterppr.h"
+
+#include "fsglstream.h"
+
+#include "lldir.h"
+#include "llfile.h"
+#include "llgl.h"
+#include "llglslshader.h"
+#include "llrender.h"
+#include "llviewercontrol.h"
+
+#include <sstream>
+
+namespace
+{
+    constexpr GLuint FS_PPR_UNIT_SOURCE = 46;   // screenSpaceReflWaterF.glsl layout binding
+    constexpr GLuint FS_PPR_UNIT_DEPTH = 47;
+
+    bool sProgramTried = false;
+    GLuint sProgram = 0;
+    GLint sSizeLoc = -1;
+    GLint sPlaneLoc = -1;
+    GLint sProjLoc = -1;
+    GLint sInvProjLoc = -1;
+    GLint sPhaseLoc = -1;
+    GLint sDepthLoc = -1;
+
+    GLuint sKey = 0;
+    GLuint sSource = 0;
+    U32 sWidth = 0;
+    U32 sHeight = 0;
+
+    bool sBuilt = false;        // this frame's table is ready for the water
+    F32 sPlane[4] = { 0.f, 0.f, 1.f, 0.f };
+
+    bool enabled()
+    {
+        static LLCachedControl<bool> setting(gSavedSettings, "FSRenderWaterPPR", false);
+        return setting && gGLManager.mGLVersion >= 4.3f && glDispatchCompute && glMemoryBarrier && glBindImageTexture &&
+            glTexStorage2D;
+    }
+
+    std::string read_shader(const std::string& file)
+    {
+        const std::string& delim = gDirUtilp->getDirDelimiter();
+        const std::string path = gDirUtilp->getExpandedFilename(LL_PATH_APP_SETTINGS, "shaders",
+                                                                "class1" + delim + "deferred" + delim + file);
+        llifstream in(path.c_str());
+        if (!in.is_open())
+        {
+            LL_WARNS("ShaderLoading") << "FSRenderWaterPPR: can't open " << path << LL_ENDL;
+            return std::string();
+        }
+        std::stringstream text;
+        text << in.rdbuf();
+        return text.str();
+    }
+
+    // Once per GL context (releaseGL starts over)
+    bool ensure_program()
+    {
+        if (sProgramTried)
+        {
+            return sProgram != 0;
+        }
+        sProgramTried = true;
+        const std::string body = read_shader("fsWaterPPRC.glsl");
+        if (body.empty())
+        {
+            return false;
+        }
+        FSGLStream::DirectScope direct;
+
+        std::string source = "#version 430 core\n";
+        if (LLGLSLShader::sGlobalDefines.count("REVERSE_Z"))
+        {
+            source += "#define REVERSE_Z 1\n";
+        }
+        source += body;
+        const GLchar* text = source.c_str();
+        GLuint shader = glCreateShader(GL_COMPUTE_SHADER);
+        if (!shader)
+        {
+            return false;
+        }
+        glShaderSource(shader, 1, &text, nullptr);
+        glCompileShader(shader);
+        GLint ok = GL_FALSE;
+        glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+        if (ok != GL_TRUE)
+        {
+            GLchar log[2048] = {};
+            glGetShaderInfoLog(shader, sizeof(log) - 1, nullptr, log);
+            LL_WARNS("ShaderLoading") << "FSRenderWaterPPR: the projection failed to compile: " << log << LL_ENDL;
+            glDeleteShader(shader);
+            return false;
+        }
+        GLuint program = glCreateProgram();
+        glAttachShader(program, shader);
+        glLinkProgram(program);
+        glDeleteShader(shader);
+        glGetProgramiv(program, GL_LINK_STATUS, &ok);
+        if (ok != GL_TRUE)
+        {
+            GLchar log[2048] = {};
+            glGetProgramInfoLog(program, sizeof(log) - 1, nullptr, log);
+            LL_WARNS("ShaderLoading") << "FSRenderWaterPPR: the projection failed to link: " << log << LL_ENDL;
+            glDeleteProgram(program);
+            return false;
+        }
+        sProgram = program;
+        sSizeLoc = glGetUniformLocation(program, "fs_ppr_size");
+        sPlaneLoc = glGetUniformLocation(program, "fs_ppr_plane");
+        sProjLoc = glGetUniformLocation(program, "fs_ppr_proj");
+        sInvProjLoc = glGetUniformLocation(program, "fs_ppr_inv_proj");
+        sPhaseLoc = glGetUniformLocation(program, "fs_ppr_phase");
+        sDepthLoc = glGetUniformLocation(program, "fs_ppr_depth");
+        return true;
+    }
+
+    void release_images()
+    {
+        if (sKey)
+        {
+            glDeleteTextures(1, &sKey);
+        }
+        if (sSource)
+        {
+            glDeleteTextures(1, &sSource);
+        }
+        sKey = sSource = 0;
+        sWidth = sHeight = 0;
+        sBuilt = false;
+    }
+
+    GLuint make_image(U32 width, U32 height)
+    {
+        GLuint name = 0;
+        glGenTextures(1, &name);
+        if (!name)
+        {
+            return 0;
+        }
+        glActiveTexture(GL_TEXTURE0 + FS_PPR_UNIT_SOURCE);
+        glBindTexture(GL_TEXTURE_2D, name);
+        glTexStorage2D(GL_TEXTURE_2D, 1, GL_R32UI, (GLsizei)width, (GLsizei)height);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glActiveTexture(GL_TEXTURE0 + gGL.getCurrentTexUnitIndex());
+        return name;
+    }
+
+    bool ensure_images(U32 width, U32 height)
+    {
+        if (sKey && sSource && width == sWidth && height == sHeight)
+        {
+            return true;
+        }
+        release_images();
+        sKey = make_image(width, height);
+        sSource = make_image(width, height);
+        if (!sKey || !sSource)
+        {
+            release_images();
+            return false;
+        }
+        sWidth = width;
+        sHeight = height;
+        return true;
+    }
+
+    void bind_untracked(GLuint unit, GLuint name)
+    {
+        glActiveTexture(GL_TEXTURE0 + unit);
+        glBindTexture(GL_TEXTURE_2D, name);
+        glActiveTexture(GL_TEXTURE0 + gGL.getCurrentTexUnitIndex());
+    }
+}
+
+namespace FSWaterPPR
+{
+    bool build(U32 depth_tex, U32 width, U32 height, const F32 plane[4], const F32* proj, const F32* inv_proj)
+    {
+        sBuilt = false;
+        if (!enabled() || !depth_tex || !width || !height || !ensure_program())
+        {
+            return false;
+        }
+        if (!ensure_images(width, height))
+        {
+            LL_WARNS_ONCE("Rendering") << "FSRenderWaterPPR: could not allocate its images; the water marches its reflections"
+                                       << LL_ENDL;
+            return false;
+        }
+        LL_PROFILE_GPU_ZONE("water ppr");
+        gGL.flush();
+
+        for (U32 i = 0; i < 4; ++i)
+        {
+            sPlane[i] = plane[i];
+        }
+
+        glUseProgram(sProgram);
+        bind_untracked(FS_PPR_UNIT_DEPTH, depth_tex);
+        glUniform1i(sDepthLoc, (GLint)FS_PPR_UNIT_DEPTH);
+        glUniform2i(sSizeLoc, (GLint)width, (GLint)height);
+        glUniform4fv(sPlaneLoc, 1, plane);
+        glUniformMatrix4fv(sProjLoc, 1, GL_FALSE, proj);
+        glUniformMatrix4fv(sInvProjLoc, 1, GL_FALSE, inv_proj);
+        glBindImageTexture(0, sKey, 0, GL_FALSE, 0, GL_READ_WRITE, GL_R32UI);
+        glBindImageTexture(1, sSource, 0, GL_FALSE, 0, GL_READ_WRITE, GL_R32UI);
+
+        const GLuint groups_x = (width + 7) / 8;
+        const GLuint groups_y = (height + 7) / 8;
+        for (GLint phase = 0; phase < 3; ++phase)
+        {
+            if (phase > 0)
+            {
+                glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
+            }
+            glUniform1i(sPhaseLoc, phase);
+            glDispatchCompute(groups_x, groups_y, 1);
+        }
+        glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
+
+        glBindImageTexture(0, 0, 0, GL_FALSE, 0, GL_READ_WRITE, GL_R32UI);
+        glBindImageTexture(1, 0, 0, GL_FALSE, 0, GL_READ_WRITE, GL_R32UI);
+        bind_untracked(FS_PPR_UNIT_DEPTH, 0);
+        glUseProgram(LLGLSLShader::sCurBoundShader);
+        sBuilt = true;
+        return true;
+    }
+
+    void bindForWater(LLGLSLShader& shader)
+    {
+        static LLStaticHashedString fs_water_ppr("fs_water_ppr");
+        static LLStaticHashedString fs_ppr_plane("fs_ppr_plane");
+        static LLStaticHashedString fs_ppr_size("fs_ppr_size");
+        shader.uniform1f(fs_water_ppr, sBuilt ? 1.f : 0.f);
+        if (!sBuilt)
+        {
+            return;
+        }
+        shader.uniform4f(fs_ppr_plane, sPlane[0], sPlane[1], sPlane[2], sPlane[3]);
+        shader.uniform2f(fs_ppr_size, (F32)sWidth, (F32)sHeight);
+        bind_untracked(FS_PPR_UNIT_SOURCE, sSource);
+    }
+
+    void unbind()
+    {
+        if (sBuilt)
+        {
+            bind_untracked(FS_PPR_UNIT_SOURCE, 0);
+        }
+        sBuilt = false;
+    }
+
+    void releaseTargets()
+    {
+        release_images();
+    }
+
+    void releaseGL()
+    {
+        release_images();
+        if (sProgram)
+        {
+            glDeleteProgram(sProgram);
+        }
+        sProgram = 0;
+        sProgramTried = false;
+    }
+}

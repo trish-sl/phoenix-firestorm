@@ -279,6 +279,7 @@ set(viewer_SOURCE_FILES
     fsvboit.cpp
     fsvrs.cpp
     fswaterobstacles.cpp
+    fswaterppr.cpp
     fswaterripples.cpp
     fswindfield.cpp
     fsworldmapmessage.cpp
@@ -1251,6 +1252,7 @@ set(viewer_HEADER_FILES
     fsvboit.h
     fsvrs.h
     fswaterobstacles.h
+    fswaterppr.h
     fswaterripples.h
     fswindfield.h
     fsworldmapmessage.h

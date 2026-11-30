@@ -233,6 +233,7 @@ namespace
         { "FSRenderShoreSwellsWavelength", CL, VM },
         { "FSRenderShoreSwellsSpeed", CL, VM },
         { "FSRenderShoreSwellsReach", CL, VM },
+        { "FSRenderWaterPPR", CL, VM },
         { "FSRenderWaterFogVariation", CL, VM },
         { "FSRenderWaterFogPatchSize", CL, VM },
 

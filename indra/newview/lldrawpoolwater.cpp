@@ -25,6 +25,8 @@
  */
 
 #include "llviewerprecompiledheaders.h"
+
+#include "fswaterppr.h" // <FS:Trish/> FSRenderWaterPPR
 #include "llfeaturemanager.h"
 #include "lldrawpoolwater.h"
 
@@ -649,6 +651,7 @@ void LLDrawPoolWater::renderSSR()
     LLVector4 rotated_light_direction = LLEnvironment::instance().getClampedLightNorm();
     gSSRWaterProgram.uniform3fv(LLViewerShaderMgr::LIGHTNORM, 1, rotated_light_direction.mV);
     gSSRWaterProgram.uniform3fv(LLShaderMgr::WL_CAMPOSLOCAL, 1, LLViewerCamera::getInstance()->getOrigin().mV);
+    FSWaterPPR::bindForWater(gSSRWaterProgram); // <FS:Trish/> FSRenderWaterPPR: its table, or off
 
     LLGLDisable cullface(GL_CULL_FACE);
 

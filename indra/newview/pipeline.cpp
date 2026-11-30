@@ -28,6 +28,7 @@
 
 #include "pipeline.h"
 #include "fsvboit.h" // <FS:Trish/> FSRenderAlphaVBOIT
+#include "fswaterppr.h" // <FS:Trish/> FSRenderWaterPPR
 #include "fsvolumetricfog.h" // <FS:Trish/> FSRenderVolumetricFog
 #include "fsreversez.h" // <FS:Trish/> FSRenderReverseZ
 
@@ -1788,6 +1789,7 @@ void LLPipeline::releaseGLBuffers()
     releaseLUTBuffers();
     FSVRS::releaseGL(); // <FS:Trish/> Variable rate shading
     FSVBOIT::releaseGL(); // <FS:Trish/> FSRenderAlphaVBOIT
+    FSWaterPPR::releaseGL(); // <FS:Trish/> FSRenderWaterPPR
     FSVolumetricFog::releaseGL(); // <FS:Trish/> FSRenderVolumetricFog
 
     mWaterDis.release();
@@ -6539,6 +6541,7 @@ void LLPipeline::releaseWBOITTarget()
 {
     mWBOITTarget.release();
     FSVBOIT::releaseTargets(); // FSRenderAlphaVBOIT: its grid follows the screen
+    FSWaterPPR::releaseTargets(); // FSRenderWaterPPR: its table follows the screen too
 }
 // </FS:Trish>
 
@@ -10953,6 +10956,21 @@ void LLPipeline::renderSSRWater()
 
     LL_PROFILE_GPU_ZONE("SSR water");
 
+    // <FS:Trish> FSRenderWaterPPR: the projected reflection table from the staged scene (last frame's depth, in
+    // last frame's view, where the water's SSR shader works), before the SSR buffer is bound
+    {
+        const glm::mat4 last_view = get_last_modelview();
+        const F32 water_height = LLEnvironment::instance().getWaterHeight();
+        const glm::vec3 normal = glm::normalize(glm::vec3(last_view * glm::vec4(0.f, 0.f, 1.f, 0.f)));
+        const glm::vec3 point = glm::vec3(last_view * glm::vec4(0.f, 0.f, water_height, 1.f));
+        const F32 plane[4] = { normal.x, normal.y, normal.z, -glm::dot(normal, point) };
+        const glm::mat4 proj = glm::make_mat4(gGLProjection);
+        const glm::mat4 inv_proj = glm::inverse(proj);
+        FSWaterPPR::build(mSceneMap.isComplete() ? mSceneMap.getDepth() : 0, mSceneMap.getWidth(), mSceneMap.getHeight(), plane,
+                          glm::value_ptr(proj), glm::value_ptr(inv_proj));
+    }
+    // </FS:Trish>
+
     gGL.setColorMask(true, true);
     mSSRBuffer.bindTarget();
 
@@ -10962,6 +10980,7 @@ void LLPipeline::renderSSRWater()
     LLGLDisable blend(GL_BLEND);
 
     static_cast<LLDrawPoolWater*>(pool)->renderSSR();
+    FSWaterPPR::unbind(); // <FS:Trish/> FSRenderWaterPPR
 
     // <FS:Trish> no mip chain when filterSSRBuffer will write it (see fs_flush_ssr_buffer)
     //mSSRBuffer.flush();
