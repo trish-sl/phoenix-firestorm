@@ -361,13 +361,18 @@ void main()
                 light = mix(light, unshadowed, fade);
             }
 
-            // Local lights, through the same phase function, scaled like the stock surface falloff. Averaged over
-            // the froxel at the same four points spread through it as the sun shadow taps: one point at the
-            // column's centre and the slice's middle made small lights and projector cone edges shimmer and pop
-            // as the camera moved and the froxels slid across them.
+            // Local lights, through the same phase function, scaled like the stock surface falloff. One point at
+            // the column's centre and the slice's middle made small lights and projector cone edges shimmer and pop
+            // as the camera moved and the froxels slid across them, so there the light is averaged over the same
+            // four points spread through the froxel as the sun shadow taps. Where the light varies smoothly across
+            // the froxel (a light much bigger than it, away from a projector's cone edge) one point is the same
+            // average, so the four are only taken where they make a difference.
             if (light_count > 0)
             {
                 vec3 local_light = vec3(0.0);
+                // the froxel's size: its depth and its width at its middle
+                float froxel_size = max(d_far - d_near, d_mid * froxel_angle);
+                vec3 p_mid = view_dir * t_mid;
                 for (int j = 0; j < light_count; ++j)
                 {
                     // the slice's stretch of the ray against the light's (both widened by the froxel's width)
@@ -379,10 +384,36 @@ void main()
                     vec4 lp = fs_vfog_lights[i * 3];
                     vec4 lc = fs_vfog_lights[i * 3 + 1];
                     vec4 ld = fs_vfog_lights[i * 3 + 2];
-                    for (int k = 0; k < 4; ++k)
+
+                    vec3 lv0 = lp.xyz - p_mid;
+                    float r0 = length(lv0);
+                    if (r0 >= lp.w + froxel_size)
                     {
-                        float d = mix(d_near, d_far, tap_offset[k].z);
-                        vec3 p = tap_ray[k] * d;
+                        continue;   // no part of the froxel is in its reach
+                    }
+                    bool smooth_here = lp.w > 6.0 * froxel_size && r0 < lp.w - froxel_size;
+                    if (smooth_here && ld.w >= -1.0)
+                    {
+                        // Projector: the cone's factor is flat (0 or 1) across the froxel unless its edge is near.
+                        // The froxel spans about froxel_size / r0 radians seen from the light, which moves the
+                        // cosine by at most that much.
+                        float c0 = dot(-lv0 / max(r0, 1e-4), ld.xyz);
+                        float margin = froxel_size / max(r0, 1e-3);
+                        if (c0 < ld.w - margin)
+                        {
+                            continue;   // wholly outside the cone
+                        }
+                        smooth_here = c0 > mix(ld.w, 1.0, 0.15) + margin;
+                    }
+                    int taps = smooth_here ? 1 : 4;
+                    vec3 sum = vec3(0.0);
+                    for (int k = 0; k < taps; ++k)
+                    {
+                        vec3 p = p_mid;
+                        if (!smooth_here)
+                        {
+                            p = tap_ray[k] * mix(d_near, d_far, tap_offset[k].z);
+                        }
                         vec3 lv = lp.xyz - p;
                         float r = length(lv);
                         if (r >= lp.w)
@@ -398,10 +429,11 @@ void main()
                             atten *= smoothstep(ld.w, mix(ld.w, 1.0, 0.15), c);
                         }
                         vec3 tap_dir = p / max(length(p), 1e-4);
-                        local_light += lc.rgb * (atten * fsHeightFogPhase(dot(tap_dir, to_light), g));
+                        sum += lc.rgb * (atten * fsHeightFogPhase(dot(tap_dir, to_light), g));
                     }
+                    local_light += smooth_here ? sum : 0.25 * sum;
                 }
-                light += local_light * (0.25 * fs_vfog_inject.w * (1.0 - fade));
+                light += local_light * (fs_vfog_inject.w * (1.0 - fade));
             }
         }
 
