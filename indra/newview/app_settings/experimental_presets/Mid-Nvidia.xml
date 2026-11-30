@@ -42,12 +42,16 @@
     <real>0.2</real>
     <key>FSDecodedTextureCache</key>
     <boolean>0</boolean>
+    <key>FSExperimentalReleaseNonAdjacentRegions</key>
+    <boolean>1</boolean>
     <key>FSFastSelfRez</key>
     <boolean>1</boolean>
     <key>FSImpostorMinInterval</key>
     <real>2.0</real>
     <key>FSImpostorUpdateBudget</key>
     <integer>1</integer>
+    <key>FSLowPriorityTextureThreads</key>
+    <boolean>1</boolean>
     <key>FSPerfAlphaGlowSkip</key>
     <boolean>1</boolean>
     <key>FSPerfAlphaResortOnly</key>
@@ -154,6 +158,10 @@
     <real>120.0</real>
     <key>FSPerfProbeRealtimeFacesPerFrame</key>
     <integer>6</integer>
+    <key>FSPerfProbeRelight</key>
+    <boolean>1</boolean>
+    <key>FSPerfProbeRelightBudgetMB</key>
+    <integer>128</integer>
     <key>FSPerfProbeReuseIrradiance</key>
     <boolean>1</boolean>
     <key>FSPerfProbeSkipUnchanged</key>
@@ -180,6 +188,8 @@
     <boolean>1</boolean>
     <key>FSPerfRiggedPaletteCache</key>
     <boolean>1</boolean>
+    <key>FSPerfShadowCasterCulling</key>
+    <boolean>1</boolean>
     <key>FSPerfShadowMergedBatches</key>
     <boolean>1</boolean>
     <key>FSPerfShadowPointCloudFromCull</key>
@@ -198,6 +208,8 @@
     <boolean>1</boolean>
     <key>FSPerfShadowStaticCacheSunAngle</key>
     <real>0.1</real>
+    <key>FSPerfSinglePassDownsample</key>
+    <boolean>1</boolean>
     <key>FSPerfSpotShadowCache</key>
     <boolean>1</boolean>
     <key>FSPerfSpotShadowSplit</key>
@@ -217,6 +229,8 @@
     <key>FSPerfVertexArrayObjects</key>
     <boolean>1</boolean>
     <key>FSPrioritizeTextureDecodes</key>
+    <boolean>1</boolean>
+    <key>FSRenderAerialPerspectiveLUT</key>
     <boolean>1</boolean>
     <key>FSRenderAlphaCoverage</key>
     <boolean>1</boolean>
@@ -288,6 +302,8 @@
     <boolean>1</boolean>
     <key>FSRenderDebandStrength</key>
     <real>1.0</real>
+    <key>FSRenderDualFilterBlur</key>
+    <boolean>1</boolean>
     <key>FSRenderDynamicResolution</key>
     <boolean>0</boolean>
     <key>FSRenderDynamicResolutionInterval</key>
@@ -395,6 +411,8 @@
     <key>FSRenderMovingTextureBiasHold</key>
     <boolean>1</boolean>
     <key>FSRenderMultiscatter</key>
+    <boolean>1</boolean>
+    <key>FSRenderNeighborAdjacentOnly</key>
     <boolean>1</boolean>
     <key>FSRenderNightVision</key>
     <real>0.0</real>
@@ -658,6 +676,8 @@
     <boolean>1</boolean>
     <key>FSTextureAvatarSmallPartsSize</key>
     <integer>128</integer>
+    <key>FSTextureFetchSelfHeal</key>
+    <boolean>1</boolean>
     <key>FSTextureOccludedDiscard</key>
     <boolean>1</boolean>
     <key>FSTexturePriorityGLTFScale</key>

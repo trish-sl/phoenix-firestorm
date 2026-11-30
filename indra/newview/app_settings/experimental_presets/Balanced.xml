@@ -6,6 +6,10 @@
   <integer>1</integer>
   <key>Settings</key>
   <map>
+    <key>FSExperimentalReleaseNonAdjacentRegions</key>
+    <boolean>1</boolean>
+    <key>FSLowPriorityTextureThreads</key>
+    <boolean>1</boolean>
     <key>FSPerfAlphaResortOnly</key>
     <boolean>1</boolean>
     <key>FSPerfAttachmentExtentsCache</key>
@@ -20,13 +24,23 @@
     <boolean>1</boolean>
     <key>FSPerfLightRescanThrottle</key>
     <boolean>1</boolean>
+    <key>FSPerfProbeRelight</key>
+    <boolean>1</boolean>
+    <key>FSPerfProbeRelightBudgetMB</key>
+    <integer>128</integer>
     <key>FSPerfProbeUniformCache</key>
     <boolean>1</boolean>
     <key>FSPerfRiggedPaletteCache</key>
     <boolean>1</boolean>
+    <key>FSPerfShadowCasterCulling</key>
+    <boolean>1</boolean>
     <key>FSPerfShadowMergedBatches</key>
     <boolean>1</boolean>
+    <key>FSPerfSinglePassDownsample</key>
+    <boolean>1</boolean>
     <key>FSPrioritizeTextureDecodes</key>
+    <boolean>1</boolean>
+    <key>FSRenderAerialPerspectiveLUT</key>
     <boolean>1</boolean>
     <key>FSRenderBloom</key>
     <boolean>1</boolean>
@@ -40,7 +54,11 @@
     <real>0.5</real>
     <key>FSRenderCreaseAO</key>
     <boolean>1</boolean>
+    <key>FSRenderDualFilterBlur</key>
+    <boolean>1</boolean>
     <key>FSRenderMultiscatter</key>
+    <boolean>1</boolean>
+    <key>FSRenderNeighborAdjacentOnly</key>
     <boolean>1</boolean>
     <key>FSRenderProbeBlendSmooth</key>
     <real>1.0</real>
@@ -68,6 +86,8 @@
     <real>0.5</real>
     <key>FSRenderSunRaysSteps</key>
     <integer>24</integer>
+    <key>FSTextureFetchSelfHeal</key>
+    <boolean>1</boolean>
   </map>
 </map>
 </llsd>

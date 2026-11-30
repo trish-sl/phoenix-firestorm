@@ -6,6 +6,8 @@
   <integer>1</integer>
   <key>Settings</key>
   <map>
+    <key>FSLowPriorityTextureThreads</key>
+    <boolean>1</boolean>
     <key>FSPerfAlphaResortOnly</key>
     <boolean>1</boolean>
     <key>FSPerfAttachmentExtentsCache</key>
@@ -24,7 +26,11 @@
     <boolean>1</boolean>
     <key>FSPerfRiggedPaletteCache</key>
     <boolean>1</boolean>
+    <key>FSPerfShadowCasterCulling</key>
+    <boolean>1</boolean>
     <key>FSPerfShadowMergedBatches</key>
+    <boolean>1</boolean>
+    <key>FSPerfSinglePassDownsample</key>
     <boolean>1</boolean>
     <key>FSRenderAOFullRange</key>
     <real>0.05</real>
@@ -84,6 +90,8 @@
     <real>0.75</real>
     <key>FSRenderSunRaysSteps</key>
     <integer>32</integer>
+    <key>FSTextureFetchSelfHeal</key>
+    <boolean>1</boolean>
     <key>RenderAlphaBlendShadows</key>
     <boolean>1</boolean>
     <key>RenderScreenSpaceReflectionGlossySamples</key>

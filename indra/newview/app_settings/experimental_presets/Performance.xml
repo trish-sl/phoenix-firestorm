@@ -12,10 +12,14 @@
     <boolean>1</boolean>
     <key>FSDecodedTextureCache</key>
     <boolean>0</boolean>
+    <key>FSExperimentalReleaseNonAdjacentRegions</key>
+    <boolean>1</boolean>
     <key>FSFastSelfRez</key>
     <boolean>1</boolean>
     <key>FSImpostorMinInterval</key>
     <real>2.0</real>
+    <key>FSLowPriorityTextureThreads</key>
+    <boolean>1</boolean>
     <key>FSPerfAlphaGlowSkip</key>
     <boolean>1</boolean>
     <key>FSPerfAlphaResortOnly</key>
@@ -122,6 +126,10 @@
     <real>120.0</real>
     <key>FSPerfProbeRealtimeFacesPerFrame</key>
     <integer>6</integer>
+    <key>FSPerfProbeRelight</key>
+    <boolean>1</boolean>
+    <key>FSPerfProbeRelightBudgetMB</key>
+    <integer>128</integer>
     <key>FSPerfProbeReuseIrradiance</key>
     <boolean>1</boolean>
     <key>FSPerfProbeSkipUnchanged</key>
@@ -148,6 +156,8 @@
     <boolean>1</boolean>
     <key>FSPerfRiggedPaletteCache</key>
     <boolean>1</boolean>
+    <key>FSPerfShadowCasterCulling</key>
+    <boolean>1</boolean>
     <key>FSPerfShadowMergedBatches</key>
     <boolean>1</boolean>
     <key>FSPerfShadowPointCloudFromCull</key>
@@ -162,6 +172,8 @@
     <boolean>1</boolean>
     <key>FSPerfShadowStaticCacheSunAngle</key>
     <real>0.1</real>
+    <key>FSPerfSinglePassDownsample</key>
+    <boolean>1</boolean>
     <key>FSPerfSpotShadowCache</key>
     <boolean>1</boolean>
     <key>FSPerfSpotShadowSplit</key>
@@ -182,6 +194,8 @@
     <boolean>1</boolean>
     <key>FSPrioritizeTextureDecodes</key>
     <boolean>1</boolean>
+    <key>FSRenderAerialPerspectiveLUT</key>
+    <boolean>1</boolean>
     <key>FSRenderAvatarShadowCascades</key>
     <integer>1</integer>
     <key>FSRenderAvatarShadowDistance</key>
@@ -194,6 +208,8 @@
     <boolean>1</boolean>
     <key>FSRenderClusteredLights</key>
     <boolean>1</boolean>
+    <key>FSRenderDualFilterBlur</key>
+    <boolean>1</boolean>
     <key>FSRenderDynamicResolution</key>
     <boolean>0</boolean>
     <key>FSRenderDynamicResolutionMinScale</key>
@@ -203,6 +219,8 @@
     <key>FSRenderGPUOcclusionCulling</key>
     <boolean>1</boolean>
     <key>FSRenderGTAOHalfRes</key>
+    <boolean>1</boolean>
+    <key>FSRenderLowResParticles</key>
     <boolean>1</boolean>
     <key>FSRenderMergePostPasses</key>
     <boolean>1</boolean>
@@ -219,6 +237,8 @@
     <key>FSRenderMovingShadowReduce</key>
     <boolean>1</boolean>
     <key>FSRenderMovingTextureBiasHold</key>
+    <boolean>1</boolean>
+    <key>FSRenderNeighborAdjacentOnly</key>
     <boolean>1</boolean>
     <key>FSRenderOcclusionAfterOpaque</key>
     <boolean>1</boolean>
@@ -248,6 +268,8 @@
     <boolean>1</boolean>
     <key>FSRenderUICap</key>
     <integer>30</integer>
+    <key>FSTextureFetchSelfHeal</key>
+    <boolean>1</boolean>
     <key>FSTextureOccludedDiscard</key>
     <boolean>1</boolean>
     <key>RenderAMDDisableTextureThreading</key>

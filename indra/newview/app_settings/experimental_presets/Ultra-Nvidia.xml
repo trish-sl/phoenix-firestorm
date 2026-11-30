@@ -42,12 +42,16 @@
     <real>0.2</real>
     <key>FSDecodedTextureCache</key>
     <boolean>0</boolean>
+    <key>FSExperimentalReleaseNonAdjacentRegions</key>
+    <boolean>1</boolean>
     <key>FSFastSelfRez</key>
     <boolean>1</boolean>
     <key>FSImpostorMinInterval</key>
     <real>2.0</real>
     <key>FSImpostorUpdateBudget</key>
     <integer>1</integer>
+    <key>FSLowPriorityTextureThreads</key>
+    <boolean>1</boolean>
     <key>FSPerfAlphaGlowSkip</key>
     <boolean>1</boolean>
     <key>FSPerfAlphaResortOnly</key>
@@ -158,6 +162,8 @@
     <real>120.0</real>
     <key>FSPerfProbeRealtimeFacesPerFrame</key>
     <integer>6</integer>
+    <key>FSPerfProbeRelight</key>
+    <boolean>1</boolean>
     <key>FSPerfProbeReuseIrradiance</key>
     <boolean>1</boolean>
     <key>FSPerfProbeSkipUnchanged</key>
@@ -184,6 +190,8 @@
     <boolean>1</boolean>
     <key>FSPerfRiggedPaletteCache</key>
     <boolean>1</boolean>
+    <key>FSPerfShadowCasterCulling</key>
+    <boolean>1</boolean>
     <key>FSPerfShadowMergedBatches</key>
     <boolean>1</boolean>
     <key>FSPerfShadowPointCloudFromCull</key>
@@ -202,6 +210,8 @@
     <boolean>1</boolean>
     <key>FSPerfShadowStaticCacheSunAngle</key>
     <real>0.1</real>
+    <key>FSPerfSinglePassDownsample</key>
+    <boolean>1</boolean>
     <key>FSPerfSpotShadowCache</key>
     <boolean>1</boolean>
     <key>FSPerfSpotShadowSplit</key>
@@ -221,6 +231,8 @@
     <key>FSPerfVertexArrayObjects</key>
     <boolean>1</boolean>
     <key>FSPrioritizeTextureDecodes</key>
+    <boolean>1</boolean>
+    <key>FSRenderAerialPerspectiveLUT</key>
     <boolean>1</boolean>
     <key>FSRenderAlphaCoverage</key>
     <boolean>1</boolean>
@@ -308,6 +320,8 @@
     <boolean>1</boolean>
     <key>FSRenderDebandStrength</key>
     <real>1.0</real>
+    <key>FSRenderDualFilterBlur</key>
+    <boolean>1</boolean>
     <key>FSRenderDustMotes</key>
     <boolean>1</boolean>
     <key>FSRenderDustMotesBrightness</key>
@@ -462,6 +476,8 @@
     <boolean>1</boolean>
     <key>FSRenderMultiscatter</key>
     <boolean>1</boolean>
+    <key>FSRenderNeighborAdjacentOnly</key>
+    <boolean>1</boolean>
     <key>FSRenderNightVision</key>
     <real>0.0</real>
     <key>FSRenderOcclusionAfterOpaque</key>
@@ -500,20 +516,18 @@
     <real>0.3</real>
     <key>FSRenderReverseZ</key>
     <boolean>0</boolean>
-    <key>FSRenderShadowBiasMetres</key>
-    <real>0.05</real>
-    <key>FSRenderShadowBiasTexels</key>
-    <real>1.0</real>
-    <key>FSRenderShadowCascadeBand</key>
-    <real>0.25</real>
-    <key>FSRenderSSRPrecise</key>
-    <boolean>0</boolean>
     <key>FSRenderSeaHorizon</key>
     <boolean>0</boolean>
     <key>FSRenderShadowAlphaCascades</key>
     <integer>1</integer>
+    <key>FSRenderShadowBiasMetres</key>
+    <real>0.05</real>
     <key>FSRenderShadowBiasMetric</key>
     <boolean>1</boolean>
+    <key>FSRenderShadowBiasTexels</key>
+    <real>1.0</real>
+    <key>FSRenderShadowCascadeBand</key>
+    <real>0.25</real>
     <key>FSRenderShadowFadeLength</key>
     <real>0.2</real>
     <key>FSRenderShadowFarCascadeInterval</key>
@@ -640,6 +654,8 @@
     <real>2.0</real>
     <key>FSRenderSSGIStrength</key>
     <real>1.5</real>
+    <key>FSRenderSSRPrecise</key>
+    <boolean>0</boolean>
     <key>FSRenderStarExtinction</key>
     <boolean>1</boolean>
     <key>FSRenderSunDiscDetail</key>
@@ -790,6 +806,8 @@
     <integer>128</integer>
     <key>FSTextureBiasRamp</key>
     <integer>1</integer>
+    <key>FSTextureFetchSelfHeal</key>
+    <boolean>1</boolean>
     <key>FSTextureMaterialMapDistance</key>
     <real>16.0</real>
     <key>FSTextureMaterialMapReduce</key>
