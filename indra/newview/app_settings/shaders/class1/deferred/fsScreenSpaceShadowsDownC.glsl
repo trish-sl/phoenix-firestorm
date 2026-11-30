@@ -22,3 +22,4 @@
  * $/LicenseInfo$
  */
 
+// fsscreenspaceshadows.cpp puts "#version 430 core", REVERSE_Z (as the global defines have it) and

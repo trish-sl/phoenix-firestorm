@@ -195,9 +195,11 @@ void fs_add_shadow_slope_bias(LLGLSLShader& shader)
 }
 
 // Cloud shadows: an extra term of the deferred sun shadow, in
+// fsShadowExtrasF.glsl, which joins the sun programs only while cloud shadows are on
 void add_sun_shadow_extras(LLGLSLShader& shader)
 {
     static LLCachedControl<bool> cloud_shadows(gSavedSettings, "FSRenderCloudShadows", false);
+    if (gSavedSettings.getS32("RenderShadowDetail") <= 0 || !cloud_shadows)
     {
         return; // the light map's sun channel is only read with sun shadows on
     }
@@ -1566,6 +1568,7 @@ void fsLoadSSRAndOnDemandPrograms(LLViewerShaderMgr& mgr, bool success)
     if (success)
     {
         FSShadowDepthFit::loadShaders(); // built on first use
+        FSScreenSpaceShadows::loadShaders(); // built on first use (FSRenderScreenSpaceShadows)
         FSTiledSoften::loadShaders(); // built from the soften program (FSPerfTiledSoftenLight)
         FSTiledSoften::submitPrograms(); // with this load's programs, or else on first use
         FSProbeBlend::loadShaders(); // built on first use (FSRenderProbeRefreshBlend)

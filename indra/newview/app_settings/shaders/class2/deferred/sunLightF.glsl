@@ -57,6 +57,7 @@ uniform float spot_shadow_offset;
 float fsSpotShadowFade(vec3 pos);
 float sampleSpotShadow(vec3 pos, vec3 norm, int index, vec2 pos_screen, float fade);
 // </FS:Trish>
+#if defined(FS_CLOUD_SHADOWS)
 float fsSunShadowExtras(float shadow, vec3 pos, vec3 norm); // fsShadowExtrasF.glsl
 #endif
 
@@ -89,6 +90,7 @@ void main()
     col.r = sampleDirectionalShadow(pos.xyz, norm.xyz, pos_screen);
 #endif
     // </FS:Trish>
+#if defined(FS_CLOUD_SHADOWS)
     col.r = fsSunShadowExtras(col.r, pos.xyz, norm.xyz);
 #endif
     col.g = 1.0f;

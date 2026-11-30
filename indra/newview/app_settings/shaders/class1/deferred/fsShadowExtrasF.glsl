@@ -24,6 +24,7 @@
 // sunLightF / sunLightSSAOF (fsSunShadowExtras). Built into the two deferred sun programs as one
 // of their own files, so the program's permutation defines reach it:
 //   FS_CLOUD_SHADOWS    the sky's cloud layer, projected along the light onto each pixel
+// The effect is disabled in reflection probe captures (cube_snapshot).
 
 uniform int cube_snapshot;
 uniform vec3 sun_dir;   // view space
@@ -122,11 +123,13 @@ float fsCloudShadow(vec3 pos, vec3 light_dir)
 }
 #endif // FS_CLOUD_SHADOWS
 
+
 // sun shadow (light map red channel) of the pixel at view space position pos with normal norm
 float fsSunShadowExtras(float shadow, vec3 pos, vec3 norm)
 {
     if (cube_snapshot != 0)
     {
+        return shadow; // probes keep the plain shadow: too rare for moving clouds, too coarse for contact
     }
 #if defined(FS_CLOUD_SHADOWS)
     if (shadow > 0.0)

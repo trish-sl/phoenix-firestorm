@@ -118,6 +118,7 @@ void FSComputePass::texture(U32 unit, GLuint texture, GLenum target)
     {
         glActiveTexture(GL_TEXTURE0 + unit);
         glBindTexture(target, texture);
+        glActiveTexture(GL_TEXTURE0 + gGL.getCurrentTexUnitIndex());
     }
     // once per unit and target, however often a loop rebinds it, so restore unbinds each once
     for (const Texture& bound : mTextures)

@@ -44,9 +44,11 @@ extern LLGLSLShader gFSPhotoShadowApplyProgram;   // fsPhotoShadowApplyF.glsl
 // stair steps of its texels. Here, every frame the near sun cascades (0 and 1, those around the
 // camera) are drawn with the light coming from another point of the sun's disc (a Halton sequence
 // over the disc) and with the shadow map shifted by a fraction of a texel. The sun shadow each
+// pixel ends up with (the light map's sun channel, after the blur) is
 // blended with the frames before it in a history of its own, weighted 1/n up to
 // FSRenderPhotoShadowsFrames, and written back before the lighting pass reads it. The average of
 // those hard shadows converges to the disc's real shadow: contact hard, widening with distance, and
+// free of texel steps.
 //
 // The blend starts over:
 //  - for the whole picture when the camera moves, turns or zooms (its unjittered matrices), the

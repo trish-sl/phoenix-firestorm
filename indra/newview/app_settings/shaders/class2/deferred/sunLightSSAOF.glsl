@@ -51,6 +51,7 @@ uniform float spot_shadow_offset;
 float fsSpotShadowFade(vec3 pos);
 float sampleSpotShadow(vec3 pos, vec3 norm, int index, vec2 pos_screen, float fade);
 // </FS:Trish>
+#if defined(FS_CLOUD_SHADOWS)
 float fsSunShadowExtras(float shadow, vec3 pos, vec3 norm); // fsShadowExtrasF.glsl
 #endif
 float calcAmbientOcclusion(vec4 pos, vec3 norm, vec2 pos_screen);
@@ -123,6 +124,7 @@ void main()
 #endif
     }
     // </FS:Trish>
+#if defined(FS_CLOUD_SHADOWS)
     col.r = fsSunShadowExtras(col.r, pos.xyz, norm.xyz);
 #endif
     // Geometric normal, not the shading one. The occlusion test compares neighbouring depths
