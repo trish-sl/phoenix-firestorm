@@ -29825,6 +29825,61 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>1.0</real>
     </map>
+    <key>FSRenderSmoothTerminator</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. PBR materials: soften the hard line where a surface turns away from the sun or a local light (the smooth terminator of Jimenez and Petersen 2023, The Callisto Protocol). Helps low-polygon content most. Uniform-driven, no shader rebuild.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSRenderSmoothTerminatorStrength</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSRenderSmoothTerminator: how strongly the terminator is softened (0 to 1). Negative values (down to -1) lift the light near the terminator instead.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>0.5</real>
+    </map>
+    <key>FSRenderSmoothTerminatorLength</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSRenderSmoothTerminator: how wide the softened band is, as a fraction of the way from the terminator to light falling straight on (0.01 to 1).</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>0.5</real>
+    </map>
+    <key>FSRenderDiffuseAA</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. PBR materials: diffuse lighting that follows surface roughness (the Proxima model of Jimenez and Petersen 2023, The Callisto Protocol), so normal-mapped detail lost to distance keeps lighting as the detail did instead of turning plain and flat-shaded. Pairs with specular anti-aliasing, which turns that lost detail into roughness. Uniform-driven, no shader rebuild.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSRenderDiffuseAAStrength</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSRenderDiffuseAA: blend from Lambert diffuse (0) to the full roughness-aware diffuse (1).</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>1.0</real>
+    </map>
     <key>FSRenderMicroShadows</key>
     <map>
       <key>Comment</key>
