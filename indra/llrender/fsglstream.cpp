@@ -2653,6 +2653,69 @@ namespace
         }
     FSGL_END
 
+    // <FS:Trish> Recorded instead of synchronous: FSRenderAlphaVBOIT uploads its depth warp with glTexSubImage1D, and
+    // FSRenderWaterPPR and FSRenderScreenSpaceShadows clear their images with glClearTex(Sub)Image, every frame. Each
+    // made the main thread wait for the render thread to catch up, several times a frame.
+    FSGL_BEGIN(glTexSubImage1D)
+        static void APIENTRY call(GLenum target, GLint level, GLint x, GLsizei w, GLenum fmt, GLenum type, const void* px)
+        {
+            if (!tRecording) { P::passthrough(target, level, x, w, fmt, type, px); return; }
+            texUpload<P, FSGL_BLOB(glTexSubImage1D, 6), 6>(px ? texBytes(w, 1, 1, fmt, type, false) : 0, target, level, x, w, fmt, type, px);
+        }
+    FSGL_END
+
+    // Bytes of the one texel a glClearTex(Sub)Image reads (the unpack state doesn't apply to it), or SIZE_MAX if we
+    // can't tell (the call is then synchronous)
+    size_t clearTexelBytes(GLenum format, GLenum type)
+    {
+        size_t comps = 0;
+        switch (format)
+        {
+        case GL_RED: case GL_RED_INTEGER: case GL_DEPTH_COMPONENT: case GL_STENCIL_INDEX: comps = 1; break;
+        case GL_RG: case GL_RG_INTEGER: case GL_DEPTH_STENCIL: comps = 2; break;
+        case GL_RGB: case GL_BGR: case GL_RGB_INTEGER: comps = 3; break;
+        case GL_RGBA: case GL_BGRA: case GL_RGBA_INTEGER: comps = 4; break;
+        default: return SIZE_MAX;
+        }
+        switch (type)
+        {
+        case GL_UNSIGNED_BYTE: case GL_BYTE: return comps;
+        case GL_UNSIGNED_SHORT: case GL_SHORT: case GL_HALF_FLOAT: return comps * 2;
+        case GL_UNSIGNED_INT: case GL_INT: case GL_FLOAT: return comps * 4;
+        case GL_UNSIGNED_INT_24_8: return 4;
+        default: return SIZE_MAX;
+        }
+    }
+
+    FSGL_BEGIN(glClearTexImage)
+        static void APIENTRY call(GLuint tex, GLint level, GLenum fmt, GLenum type, const void* data)
+        {
+            if (!tRecording) { P::passthrough(tex, level, fmt, type, data); return; }
+            const size_t bytes = data ? clearTexelBytes(fmt, type) : 0;
+            if (bytes == SIZE_MAX)
+            {
+                P::sync(tex, level, fmt, type, data);
+                return;
+            }
+            FSGL_BLOB(glClearTexImage, 4)::record(bytes, tex, level, fmt, type, data);
+        }
+    FSGL_END
+
+    FSGL_BEGIN(glClearTexSubImage)
+        static void APIENTRY call(GLuint tex, GLint level, GLint x, GLint y, GLint z, GLsizei w, GLsizei h, GLsizei d, GLenum fmt, GLenum type, const void* data)
+        {
+            if (!tRecording) { P::passthrough(tex, level, x, y, z, w, h, d, fmt, type, data); return; }
+            const size_t bytes = data ? clearTexelBytes(fmt, type) : 0;
+            if (bytes == SIZE_MAX)
+            {
+                P::sync(tex, level, x, y, z, w, h, d, fmt, type, data);
+                return;
+            }
+            FSGL_BLOB(glClearTexSubImage, 10)::record(bytes, tex, level, x, y, z, w, h, d, fmt, type, data);
+        }
+    FSGL_END
+    // </FS:Trish>
+
     FSGL_BEGIN(glCompressedTexImage2D)
         static void APIENTRY call(GLenum target, GLint level, GLenum ifmt, GLsizei w, GLsizei h, GLint border, GLsizei size, const void* data)
         {
