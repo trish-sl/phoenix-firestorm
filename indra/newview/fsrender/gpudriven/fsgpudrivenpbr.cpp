@@ -1754,6 +1754,9 @@ namespace
             source.mCheckedFrame = frame;
         }
         k.mCheckedEpoch = epoch;
+        // The check's own parts are split into the stages a build has (one pass in eight), so the statistics line
+        // shows what a reused pass costs: the material records, the arena, the copies, the matrix table
+        fsGDDLap(FS_GDD_STAGE_TEXTURES);
         // Then the arena: every batch's entry where the kept commands say. A store view (FSPerfGeometryStore) is
         // its buffer's slice, which only a release can move or free, and an entry only goes with the arena's epoch
         // moving on; so a pass of store views alone needs no lookups while neither moved since the last check.
@@ -1789,10 +1792,12 @@ namespace
             k.mArenaEpoch = arena.epoch();
             k.mStoreReleases = releases;
         }
+        fsGDDLap(FS_GDD_STAGE_ARENA);
 
         // the kept lists are the pass's, drawn from where they are
         sCur = &k.mLists;
         sUploads = 0;
+        fsGDDLap(FS_GDD_STAGE_RECORDS);
         sMatrices.begin(proj, view, true);
         if (!sMatrices.replay(kept.mMatrices, proj, view, sRemap))
         {   // the matrices are at other indices than the kept records say (the shared matrix table): the
@@ -1804,6 +1809,7 @@ namespace
             }
             sUploads = UPLOAD_RECORDS;
         }
+        fsGDDLap(FS_GDD_STAGE_MATRICES);
         sCurIndirect = &kept.mCommandBuffer;
         sCurRecords = &kept.mRecordBuffer;
         sCurMaterials = &kept.mDataBuffer;
@@ -2049,6 +2055,7 @@ namespace
         }
 
         emit_grouped();
+        fsGDDLap(FS_GDD_STAGE_RECORDS);
 
         if (cache)
         {

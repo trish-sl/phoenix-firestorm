@@ -797,6 +797,13 @@ void fs_unbind_sun_shadow_extras(LLGLSLShader& shader)
 // FSRenderSkinDetectMaterial adds a material test to the skin weight (fsSkinUtil.glsl), which
 // reads the g-buffer's specular attachment; FSRenderSkinDebug replaces both passes with a tint
 // of the avatar pixels by that weight.
+// tiled: the sun light pass of this light pass classified the screen's tiles (FSPerfTiledSoftenLight),
+// so both passes are drawn over the tiles with an avatar surface only (FSTiledSoften::skinProgram):
+// the shader writes nothing that is read elsewhere and reads the scratch at skin pixels only.
+// The prep pass (pass 2) first writes each skin pixel's clamped irradiance and skin weight into sSkinPrep, once:
+// every tap of both blur passes read them from there instead of working them out again from three g-buffer
+// attachments and the screen (about 14 taps a pixel a pass, 5 fetches and the skin weight maths each).
+namespace
 
 void fs_render_skin_sss(LLRenderTarget* screen, bool tiled)
 {

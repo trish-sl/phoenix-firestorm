@@ -116,6 +116,8 @@ void LLPipeline::renderDeferredLighting()
     LLRenderTarget*& deferred_light_target = f.deferred_light_target;
     deferred_light_target = &mRT->lightMap;
     // </FS:Trish>
+    // <FS:Trish> FSPerfTiledSoftenLight: this light pass classified the screen's tiles (the skin scattering
+    // below then draws over the avatar tiles only)
     bool& fs_tiles_classified = f.fs_tiles_classified;
     fs_tiles_classified = false;
     // </FS:Trish>
@@ -168,6 +170,7 @@ void LLPipeline::renderDeferredLighting()
         gGL.setColorMask(true, true);
     }
 
+    fs_render_skin_sss(screen_target, fs_tiles_classified); // <FS:Trish/>
 
     // fullbright pools (fs_take_tag_depth)
     // </FS:Trish>

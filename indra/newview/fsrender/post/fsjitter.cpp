@@ -30,3 +30,6 @@
         fsDrawScreenTriangle(screen_triangle);
         fsDrawScreenTriangle(triangle);
         FSFrameData::captureCamera(); // the camera as culling saw it, if the G-buffer didn't take it yet
+        const U32 width = screen.getWidth();
+        const U32 height = screen.getHeight();
+        LL_PROFILE_GPU_ZONE("fsr pre alpha copy");

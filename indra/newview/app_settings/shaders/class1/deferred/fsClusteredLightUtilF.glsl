@@ -1,3 +1,6 @@
+/**
+ * @file class1/deferred/fsClusteredLightUtilF.glsl
+ * @brief The clustered point light loop, shared by the separate pass and the tiled sun light pass
  *
  * $LicenseInfo:firstyear=2026&license=viewerlgpl$
  * Phoenix Firestorm Viewer Source Code
@@ -22,8 +25,38 @@
  * $/LicenseInfo$
  */
 
+// The per pixel light loop of the clustered point lights (FSRenderClusteredLights), linked into two
+// programs so that both light with the same code:
+//  - the separate full screen pass, fsClusteredLightF.glsl (gFSClusteredLightProgram);
+//  - the tile class builds of the sun light program when they light the point lights themselves
+//    (FSPerfTiledClusteredLights, FS_TILED_CLUSTERED in softenLightF.glsl, fstiledsoften.cpp).
+// fsclusteredlights.cpp binds the light data and the cluster lists to either program.
 //
 // The per light maths is multiPointLightF.glsl's, line for line: the same attenuation, PBR and
+// legacy branches, clamps and classic mode scale.
+//
+// In the tile class builds, what the class's tiles cannot hold is left out, as softenLightF.glsl
+// leaves it out: no avatar skin in the PBR, legacy and sky classes (the classify pass tests skin
+// wider than the skin weight does), and no PBR pixel in the legacy and sky classes (decided from
+// the same flag test; the legacy class keeps the PBR lights while the weather is loaded, below). Every pixel still takes the branch it takes in the separate pass. The legacy
+// loop stays in every class: a pixel with a sky flag that is not at the far plane takes it there.
+
+/*[EXTRA_CODE_HERE]*/
+
+#if defined(FS_TILE_SKY) || defined(FS_TILE_NO_SKIN)
+#undef FS_SKIN_LIGHTING
+#undef FS_SKIN_DUAL_SPEC
+#undef FS_SKIN_TRANS_LOCAL
+#endif
+// With the weather loaded the legacy class keeps the PBR lights: softenLightF.glsl's legacy branch hands a pixel
+// fully covered by snow to these lights as PBR (to light it as the same snow on a PBR floor). Without the PBR loop
+// it fell into the legacy one with the PBR forms of its colour and material, so the lamps lit the snow differently
+// in every 16 pixel tile with no PBR pixel: square steps in the light on lying and deep snow over legacy ground.
+// The sky class has no legacy branch, so nothing there is handed over.
+#if defined(FS_TILE_SKY) || (defined(FS_TILE_NO_PBR) && !defined(FS_WEATHER))
+#define FS_CL_NO_PBR 1
+#endif
+
 uniform samplerBuffer fs_cl_lights;     // per light: eye space centre + size, linear colour + falloff
 uniform usamplerBuffer fs_cl_lists;     // per cluster: offset, count; then the light indices
 uniform ivec4 fs_cl_dims;               // tiles across, tiles down, depth slices
@@ -38,6 +71,11 @@ float fsMicroShadow(float nl, float ao); // deferredUtil.glsl: normal-map micro-
 float fsGeoHorizon(vec3 geo, vec3 l); // deferredUtil.glsl: no light from below the surface's own plane, part of the micro-shadows
 float unpackRoughness(vec2 p);
 float calcLegacyDistanceAttenuation(float distance, float falloff);
+bool isFarDepth(float d);
+vec3 srgb_to_linear(vec3 c);
+
+// The pixel's multiple-scattering factor passed in (deferredUtil.glsl): taken once before the loop
+// instead of a LUT fetch per light
 void pbrPunctual(vec3 diffuseColor, vec3 specularColor,
                     float perceptualRoughness,
                     float metallic,
@@ -54,6 +92,7 @@ void fsPbrPunctualSphere(vec3 diffuseColor, vec3 specularColor, float perceptual
                     vec3 n, vec3 v, vec3 lv, float light_radius, out float nl, out vec3 diff, out vec3 spec,
                     vec3 ms_comp);
 #endif
+
 // Avatar skin lighting (fsSkinUtil.glsl)
 #ifdef FS_SKIN_LIGHTING
 float fsSkinWeightGB(GBufferInfo gb, vec2 tc);
@@ -93,6 +132,7 @@ vec3 fsLocalShadow(int idx, vec3 pos_agent, vec3 n_agent, vec3 shading_light)
 #endif
 
 // The cluster of a pixel, as fsclusteredlights.cpp bins them
+int fsClusterOf(vec2 tc, float depth)
 {
     ivec2 tile = clamp(ivec2(tc * fs_cl_scale.xy), ivec2(0), fs_cl_dims.xy - ivec2(1));
     // nearer than 1 m (where the slices start) is slice 0, past the farthest light the last slice
@@ -101,10 +141,21 @@ vec3 fsLocalShadow(int idx, vec3 pos_agent, vec3 n_agent, vec3 shading_light)
     return (slice * fs_cl_dims.y + tile.y) * fs_cl_dims.x + tile.x;
 }
 
+// The light list of a pixel's cluster: its first entry and its count. tc: screen coordinate,
+// pos: eye space position
+ivec2 fsClusterListOf(vec2 tc, vec3 pos)
+{
+    int cluster = fsClusterOf(tc, -pos.z);
     int first = int(texelFetch(fs_cl_lists, cluster * 2).r);
     int count = int(texelFetch(fs_cl_lists, cluster * 2 + 1).r);
     // a cluster lists each light at most once: a broken list can't loop for long (a GPU timeout)
     count = min(count, textureSize(fs_cl_lights) / 2);
+    return ivec2(first, count);
+}
+
+// The sum of the lights of a cluster list on one pixel, before the classic mode scale
+{
+    vec3 final_color = vec3(0, 0, 0);
 #ifdef FS_SKIN_LIGHTING
     float fs_skin = fsSkinWeightGB(gb, tc); // how much of this pixel is avatar skin, 0 elsewhere
 #endif
@@ -127,6 +178,7 @@ vec3 fsLocalShadow(int idx, vec3 pos_agent, vec3 n_agent, vec3 shading_light)
     vec3  h, l, v = -normalize(pos);
     float nh, nv, vh, lightDist;
 
+#ifndef FS_CL_NO_PBR
     if (GET_GBUFFER_FLAG(gb.gbufferFlag, GBUFFER_FLAG_HAS_PBR))
     {
         vec3 orm = spec.rgb;
@@ -189,6 +241,14 @@ vec3 fsLocalShadow(int idx, vec3 pos_agent, vec3 n_agent, vec3 shading_light)
             else if (fs_thick > 0.0 && dist <= 1.0) // skin: light through it from behind
             {
                                lightColor * calcLegacyDistanceAttenuation(dist, falloff);
+#ifdef FS_POINT_SHADOW_MAP
+            }
+#endif
+        }
+    }
+    else
+#endif // FS_CL_NO_PBR
+    {
         diffuse = srgb_to_linear(diffuse);
         spec.rgb = srgb_to_linear(spec.rgb);
 
@@ -254,3 +314,39 @@ vec3 fsLocalShadow(int idx, vec3 pos_agent, vec3 n_agent, vec3 shading_light)
                 else if (fs_thick > 0.0) // skin: light through it from behind
                 {
                                    light_col.rgb * calcLegacyDistanceAttenuation(dist, light_col.a);
+#ifdef FS_POINT_SHADOW_MAP
+                }
+#endif
+            }
+        }
+    }
+    return final_color;
+}
+
+vec3 fsClusteredLightSum(vec2 tc, vec3 pos, GBufferInfo gb, int first, int count)
+{
+// What the separate pass adds for the lights (its debug heat map aside): the sum scaled for classic
+// mode (classic: the sky can auto adjust, as the light passes' classic_mode) and floored at 0
+vec3 fsClusteredLightScale(vec3 sum, int classic)
+{
+    float final_scale = 1.0;
+    if (classic > 0)
+        final_scale = 0.9;
+    return max(sum * final_scale, vec3(0));
+}
+
+// The tiled sun light pass's share of a pixel: nothing for the sky (no surface to light), else the
+// pixel's cluster lit as the separate pass lights it
+vec3 fsClusteredLightPixel(vec2 tc, float depth, vec3 pos, GBufferInfo gb, int classic)
+{
+    if (isFarDepth(depth))
+    {
+        return vec3(0.0);
+    }
+    ivec2 list = fsClusterListOf(tc, pos);
+    if (list.y <= 0)
+    {
+        return vec3(0.0);
+    }
+    return fsClusteredLightScale(fsClusteredLightSum(tc, pos, gb, list.x, list.y), classic);
+}

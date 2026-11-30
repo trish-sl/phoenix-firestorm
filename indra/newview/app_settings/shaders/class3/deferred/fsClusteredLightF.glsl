@@ -30,6 +30,12 @@
 // of (offset, count) per cluster followed by the clusters' lists of light indices. Each pixel
 // finds its cluster and lights itself with that list only.
 //
+// The light loop is in fsClusteredLightUtilF.glsl, which the tiled sun light pass links too when
+// it lights these lights itself (FSPerfTiledClusteredLights). Its per light maths is
+// multiPointLightF.glsl's, line for line: the same attenuation, PBR and legacy branches, clamps
+// and classic mode scale, so the result is what the stock box and full screen passes add up to,
+// within float rounding (the stock passes add in the half float target one light at a time, here
+// the sum is taken first).
 
 /*[EXTRA_CODE_HERE]*/
 
@@ -48,6 +54,10 @@ vec2 getScreenCoord(vec4 clip);
 GBufferInfo getGBuffer(vec2 screenpos);
 // Weather: the rain's wetness and puddles and the lying snow or sand, from the weather pass's layer
 
+// fsClusteredLightUtilF.glsl
+ivec2 fsClusterListOf(vec2 tc, vec3 pos);
+vec3 fsClusteredLightSum(vec2 tc, vec3 pos, GBufferInfo gb, int first, int count);
+vec3 fsClusteredLightScale(vec3 sum, int classic);
 
 vec3 heatColor(float t)
 {
@@ -71,6 +81,9 @@ void main()
         return;
     }
 
+    ivec2 list = fsClusterListOf(tc, pos);
+    int first = list.x;
+    int count = list.y;
 
     if (count <= 0)
     {
@@ -82,6 +95,8 @@ void main()
     vec3 heat = fs_cl_debug != 0 ? heatColor(float(count) / 32.0) * 0.25 : vec3(0.0);
 
     GBufferInfo gb = getGBuffer(tc);
+    vec3 final_color = fsClusteredLightSum(tc, pos, gb, first, count);
 
+    frag_color.rgb = fsClusteredLightScale(final_color, classic_mode) + heat;
     frag_color.a   = 0.0;
 }

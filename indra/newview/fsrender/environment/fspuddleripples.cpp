@@ -22,6 +22,11 @@
  * $/LicenseInfo$
  */
 
+#include "llframetimer.h"
+#include "llgl.h"
+#include "llglslshader.h"
+#include "llrender.h"
+#include "llrendertarget.h"
 #include "llvertexbuffer.h"
 #include "llviewercamera.h"
 #include "llviewercontrol.h"

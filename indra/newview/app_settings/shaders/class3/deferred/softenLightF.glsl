@@ -25,6 +25,32 @@
 
 /*[EXTRA_CODE_HERE]*/
 
+// <FS:Trish> FSPerfTiledSoftenLight (fstiledsoften.cpp): the builds for one class of screen tile leave out the
+// code no pixel of their tiles reaches, decided per tile from the g-buffer flag main() branches on
+// (fsTiledSoftenClassifyC.glsl). Every pixel still takes its own branch, with the same code.
+//  FS_TILE_SKY:       every pixel is HDRI or WindLight sky, which copies its stored colour
+//  FS_TILE_NO_PBR:    no pixel is PBR
+//  FS_TILE_NO_LEGACY: no pixel takes the legacy branch
+//  FS_TILE_NO_SKIN:   no pixel is an avatar surface, so the skin weight is 0 everywhere
+#ifdef FS_TILE_SKY
+// the sky branches read none of these: they only add 0 or change values those branches don't read
+#undef FS_FOLIAGE
+#undef FS_WATER_CAUSTICS
+#undef FS_WET_SHORE
+#undef FS_INDIRECT
+#undef FS_COLORED_SHADOW
+#define FS_TILE_NO_PBR 1
+#define FS_TILE_NO_LEGACY 1
+#define FS_TILE_NO_SKIN 1
+#endif
+#ifdef FS_TILE_NO_SKIN
+#undef FS_SKIN_LIGHTING
+#undef FS_SKIN_SHEEN
+#undef FS_SKIN_WARM_SHADOWS
+#undef FS_SKIN_DUAL_SPEC
+#endif
+// </FS:Trish>
+
 #define FLT_MAX 3.402823466e+38
 
 out vec4 frag_color;
@@ -71,6 +97,9 @@ void sampleReflectionProbesLegacy(inout vec3 ambenv, inout vec3 glossenv, inout 
         vec2 tc, vec3 pos, vec3 norm, float glossiness, float envIntensity, bool transparent, vec3 amblit_linear);
 void applyGlossEnv(inout vec3 color, vec3 glossenv, vec4 spec, vec3 pos, vec3 norm);
 void applyLegacyEnv(inout vec3 color, vec3 legacyenv, vec4 spec, vec3 pos, vec3 norm, float envIntensity);
+// <FS:Trish> The environment reflection alone, for fully fullbright legacy pixels (reflectionProbeF.glsl)
+void fsSampleReflectionProbesLegacyEnv(inout vec3 legacyenv, vec2 tc, vec3 pos, vec3 norm, float envIntensity);
+// </FS:Trish>
 float getDepth(vec2 pos_screen);
 
 #if defined(FS_COLORED_SHADOW)
@@ -92,6 +121,13 @@ uniform float fs_foliage; // strength of the sunlight seen through backlit leave
 #ifdef FS_WET_SHORE
 float fsWetShore(vec3 pos, vec3 norm, vec4 water_plane);
 #endif
+// <FS:Trish> FSPerfTiledClusteredLights: the tile class builds that also light the clustered point lights
+// (fsClusteredLightUtilF.glsl, fstiledsoften.cpp) in place of their separate pass
+#ifdef FS_TILED_CLUSTERED
+uniform int fs_cl_classic; // the light passes' classic mode, set apart from this program's own classic_mode
+vec3 fsClusteredLightPixel(vec2 tc, float depth, vec3 pos, GBufferInfo gb, int classic);
+#endif
+// </FS:Trish>
 // <FS:Trish> Avatar skin lighting (fsSkinUtil.glsl)
 #ifdef FS_SKIN_LIGHTING
 float fsSkinWeightGB(GBufferInfo gb, vec2 tc);
@@ -369,13 +405,20 @@ void main()
     vec3 additive = vec3(0);
     vec3 atten = vec3(1);
 
-    calcAtmosphericVarsLinear(pos.xyz, gb.normal, light_dir, sunlit, amblit, additive, atten);
     // The HDRI and WindLight sky branches below copy a stored colour and read none of the
     // atmospheric terms, so skip the per-fragment sky model for them. Sky is routinely a large
     // share of the screen, and the precedence here matches the branch order below.
     bool is_pbr = GET_GBUFFER_FLAG(gb.gbufferFlag, GBUFFER_FLAG_HAS_PBR);
+    // <FS:Trish> FSPerfTiledSoftenLight: what the flag gives on every pixel of this build's tiles
+#ifdef FS_TILE_NO_PBR
+    is_pbr = false;
+#endif
+    // </FS:Trish>
     bool needs_atmos = is_pbr ||
         !(GET_GBUFFER_FLAG(gb.gbufferFlag, GBUFFER_FLAG_HAS_HDRI) || GET_GBUFFER_FLAG(gb.gbufferFlag, GBUFFER_FLAG_SKIP_ATMOS));
+#ifdef FS_TILE_SKY
+    needs_atmos = false; // <FS:Trish/> FSPerfTiledSoftenLight: every pixel of these tiles is sky
+#endif
 
     if (needs_atmos)
     {
@@ -451,6 +494,7 @@ void main()
 #endif
 
 #if defined(FS_WEATHER) && !defined(FS_SKIP_WEATHER) // FSDebugSoftenSkip: timing only, no weather layer
+#ifdef FS_TILED_CLUSTERED
     vec3  radiance  = vec3(0);
 
     // Firestorm inputs to the ambient and reflection terms below: the bent normal the
@@ -588,6 +632,7 @@ void main()
     }
     else
     {
+#ifndef FS_TILE_NO_LEGACY // <FS:Trish/> FSPerfTiledSoftenLight: no pixel of these tiles takes this branch
         // legacy shaders are still writng sRGB to gbuffer
         baseColor.rgb = srgb_to_linear(baseColor.rgb);
 
@@ -600,13 +645,31 @@ void main()
         spec.rgb = max(spec.rgb, vec3(0.04 * fs_wet));
         envIntensity = max(envIntensity, 0.35 * fs_wet);
 
+#ifdef FS_TILED_CLUSTERED
         vec3 irradiance = amblit;
         vec3 glossenv = vec3(0);
         vec3 legacyenv = vec3(0);
 #ifdef FS_SKIP_PROBES // FSDebugSoftenSkip: timing only, no probe walk
 #elif defined(FS_INDIRECT)
+        // <FS:Trish> Fully fullbright (baseColor.a at 1): the mix with the albedo at the end of this
+        // branch keeps none of the lighting worked out before it, so go straight to the albedo and what
+        // follows that mix, the environment reflection. Its inputs (the decoded and wet adjusted albedo,
+        // spec and envIntensity above, the lookup itself) are as in the full branch. Everything after
+        // this branch (caustics, the final scale, the merged clustered lights) is unchanged.
+        {
+            color.rgb = baseColor.rgb;
 
-        sampleReflectionProbesLegacy(irradiance, glossenv, legacyenv, tc, pos.xyz, gb.normal, spec.a, envIntensity, false, amblit_linear);
+            if (envIntensity > 0.0)
+            {  // add environment map
+                vec3 fs_legacyenv = vec3(0);
+                fsSampleReflectionProbesLegacyEnv(fs_legacyenv, tc, pos.xyz, gb.normal, envIntensity);
+                applyLegacyEnv(color, fs_legacyenv, spec, pos.xyz, gb.normal, envIntensity);
+            }
+        }
+        else
+        {
+        // </FS:Trish>
+        float da          = clamp(dot(gb.normal, light_dir.xyz), 0.0, 1.0);
 
         adjustIrradiance(irradiance, ambocc);
 #if defined(HAS_SSAO)
@@ -728,6 +791,8 @@ void main()
         {  // add environment map
             applyLegacyEnv(color, legacyenv, spec, pos.xyz, gb.normal, envIntensity);
         }
+        } // <FS:Trish/> fully fullbright, above
+#endif // <FS:Trish/> FS_TILE_NO_LEGACY
    }
 
 #ifdef FS_WATER_CAUSTICS
@@ -741,6 +806,11 @@ void main()
 
 
     frag_color.rgb = clampHDRRange(color.rgb * final_scale); //output linear since local lights will be added to this shader's results
+    // <FS:Trish> FSPerfTiledClusteredLights: the clustered point lights added to the sun light here, as the separate
+    // pass would add them right after it (additive blend): the same g-buffer reads (gb, pos and tc are unchanged
+    // above), the same maths and scale, nothing for the sky
 #if defined(FS_TILED_CLUSTERED) && !defined(FS_SKIP_CLUSTERED) // FSDebugSoftenSkip: timing only, no merged lights
+#endif
+    // </FS:Trish>
     frag_color.a = 0.0;
 }

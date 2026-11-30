@@ -67,3 +67,5 @@
                                           FSFrameHooks::writes(FSFrameResource::POST_TARGET, FSGPU::IMAGE_WRITE) });
                                       &flush_held_present, &flush_active,
                                       { FSFrameHooks::writes(FSFrameResource::BACK_BUFFER, FSGPU::ATTACHMENT) });
+        const U32 width = screen.getWidth();
+        const U32 height = screen.getHeight();
