@@ -65,6 +65,7 @@
 #include "fslighterwhilemoving.h" // <FS:Trish/> FSRenderMovingProbeHold
 #include "fsprobeblend.h" // <FS:Trish/> FSRenderProbeRefreshBlend
 #include "fsfoginterior.h" // <FS:Trish/> FSRenderProbeInteriorMask
+#include "fsproberelight.h" // <FS:Trish/> FSPerfProbeRelight
 #include "llvovolume.h" // <FS:Trish/> probe light signatures
 static U64 fs_probe_light_signature(const LLReflectionMap* probe); // <FS:Trish/> defined with the unchanged-probe checks
 
@@ -414,6 +415,7 @@ void LLReflectionMapManager::update()
     }
 
     FSProbeBlend::step(*this); // <FS:Trish/> FSRenderProbeRefreshBlend: running refresh blends
+    FSProbeRelight::frameUpdate(); // <FS:Trish/> FSPerfProbeRelight: storage budget and log
 
     llassert(mProbes[0] == mDefaultProbe);
 
@@ -1444,6 +1446,7 @@ void LLReflectionMapManager::deleteProbe(U32 i)
         mRealtimeProbe = nullptr;
         mRealtimeFace = 0;
     }
+    FSProbeRelight::forget(probe); // FSPerfProbeRelight: and its stored G-buffers
     // </FS:Trish>
 
     // remove from any Neighbors lists
@@ -1525,6 +1528,8 @@ void LLReflectionMapManager::updateProbeFace(LLReflectionMap* probe, U32 face)
     // <FS:Trish> Capture radiance with the new irradiance, while preserving
     // the old-to-new blend displayed by the main view.
     const bool fs_capture_new_irradiance = isRadiancePass() && FSProbeBlend::beginRadianceCapture(*this, probe);
+    // FSPerfProbeRelight: the face display_cube_face is about to capture (regular updates of local probes only)
+    FSProbeRelight::beginFace(probe, face, probe != mDefaultProbe && probe == mUpdatingProbe && !mRealtimeUpdating);
     // </FS:Trish>
     if (probe == mDefaultProbe)
     {
@@ -1562,7 +1567,8 @@ void LLReflectionMapManager::updateProbeFace(LLReflectionMap* probe, U32 face)
         // </FS:Trish>
     }
 
-    if (fs_capture_new_irradiance) // <FS:Trish> restore the displayed blend
+    FSProbeRelight::endFace(); // <FS:Trish> FSPerfProbeRelight
+    if (fs_capture_new_irradiance) // restore the displayed blend
     {
         FSProbeBlend::endRadianceCapture(*this, probe);
     }
@@ -2435,6 +2441,7 @@ void LLReflectionMapManager::cleanup()
     mRealtimeProbe = nullptr;
     mRealtimeFace = 0;
     FSProbeBlend::release(); // FSRenderProbeRefreshBlend: its programs, target and the probes it holds
+    FSProbeRelight::release(); // FSPerfProbeRelight: its stored G-buffers and program
     // </FS:Trish>
 
     if (mUBO != 0)

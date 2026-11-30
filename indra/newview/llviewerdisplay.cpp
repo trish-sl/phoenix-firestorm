@@ -107,6 +107,7 @@
 #include "fsgpuocclusion.h" // <FS:Trish/> FSRenderGPUOcclusionCulling
 #include "fsblocktimer.h" // <FS:Trish/> FSPerfProfileLogInterval render breakdown
 #include "fsskinonce.h" // <FS:Trish/>
+#include "fsproberelight.h" // <FS:Trish/> FSPerfProbeRelight
 
 // <FS:PP> Render chat range spheres in 3D world
 #include "lfsimfeaturehandler.h"
@@ -1511,7 +1512,23 @@ void display_cube_face()
 
     LLViewerCamera::sCurCameraID = LLViewerCamera::CAMERA_WORLD;
 
-    gPipeline.renderGeomDeferred(*LLViewerCamera::getInstance());
+    // <FS:Trish> FSPerfProbeRelight: a reflection probe face whose scene hasn't changed takes its stored
+    // G-buffer and draws only the sky into it; a fully rendered one keeps its G-buffer for next time
+    //gPipeline.renderGeomDeferred(*LLViewerCamera::getInstance());
+    if (FSProbeRelight::restoreGBuffer(gPipeline.mRT->deferredScreen))
+    {
+        gPipeline.pushRenderTypeMask();
+        gPipeline.andRenderTypeMask(LLPipeline::RENDER_TYPE_SKY, LLPipeline::RENDER_TYPE_WL_SKY, LLPipeline::RENDER_TYPE_CLOUDS,
+                                    LLPipeline::END_RENDER_TYPES);
+        gPipeline.renderGeomDeferred(*LLViewerCamera::getInstance());
+        gPipeline.popRenderTypeMask();
+    }
+    else
+    {
+        gPipeline.renderGeomDeferred(*LLViewerCamera::getInstance());
+        FSProbeRelight::storeGBuffer(gPipeline.mRT->deferredScreen);
+    }
+    // </FS:Trish>
 
     gPipeline.mRT->deferredScreen.flush();
 

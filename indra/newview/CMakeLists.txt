@@ -244,6 +244,7 @@ set(viewer_SOURCE_FILES
     fsposingmotion.cpp
     fsprimfeedauth.cpp
     fsprobeblend.cpp
+    fsproberelight.cpp
     fsradar.cpp
     fsrenderthread.cpp
     fsriggedpick.cpp
@@ -1221,6 +1222,7 @@ set(viewer_HEADER_FILES
     fsposingmotion.h
     fsprimfeedauth.h
     fsprobeblend.h
+    fsproberelight.h
     fsradar.h
     fsrenderthread.h
     fsriggedpick.h

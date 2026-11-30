@@ -5220,7 +5220,7 @@
              bottom="-1">
                 <panel
                  follows="left|top"
-                 height="3442"
+                 height="3494"
                  layout="topleft"
                  left="0"
                  name="experimental_rendering_settings"
@@ -5857,7 +5857,7 @@
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
-                         parameter="FSPerfProbeUpdatePriority,FSPerfProbeSkipUnchanged,FSPerfProbeMaxStaleSeconds,FSPerfProbeSunAngleThreshold,FSPerfProbeRealtimeFacesPerFrame,FSRenderProbeFilterQuality,FSRenderProbeBlendSmooth,FSPerfProbeFastLights,FSPerfProbeReuseIrradiance,FSPerfProbeIrradianceMaxAge,FSPerfProbeSlowSky,FSPerfProbeSkyUnchangedPeriod,FSRenderProbeRefreshBlend,FSRenderProbeRefreshBlendTime" />
+                         parameter="FSPerfProbeUpdatePriority,FSPerfProbeSkipUnchanged,FSPerfProbeMaxStaleSeconds,FSPerfProbeSunAngleThreshold,FSPerfProbeRealtimeFacesPerFrame,FSRenderProbeFilterQuality,FSRenderProbeBlendSmooth,FSPerfProbeFastLights,FSPerfProbeReuseIrradiance,FSPerfProbeIrradianceMaxAge,FSPerfProbeSlowSky,FSPerfProbeSkyUnchangedPeriod,FSRenderProbeRefreshBlend,FSRenderProbeRefreshBlendTime,FSPerfProbeRelight,FSPerfProbeRelightBudgetMB" />
                     </button>
                     <check_box
                      control_name="FSPerfProbeUpdatePriority"
@@ -6135,6 +6135,46 @@
                      top="1226"
                      width="100" />
                     <!-- </FS:Trish> -->
+                    <!-- <FS:Trish> FSPerfProbeRelight -->
+                    <check_box
+                     control_name="FSPerfProbeRelight"
+                     follows="left|top"
+                     height="20"
+                     label="Relight probes from what they saw instead of redrawing them"
+                     layout="topleft"
+                     left="15"
+                     name="fs_fsperfproberelight"
+                     tool_tip="EXPERIMENTAL. Reflection probes keep what each side saw (its surfaces, without lighting). When a probe is retaken and nothing it can see has changed, for example after the sun or sky changed, or for the second half of every probe refresh, only the lighting is redone on what was kept instead of drawing the scene again. Reflections look the same. Anything near the probe that moves, appears, disappears or is rebuilt makes that probe draw its scene again, as does a kept view older than 'Longest time between refreshes'. Uses video memory, up to 'Probe relight memory'."
+                     top="1252"
+                     width="475" />
+                    <text
+                     enabled_control="FSPerfProbeRelight"
+                     follows="left|top"
+                     height="18"
+                     layout="topleft"
+                     left="35"
+                     name="fs_fsperfproberelightbudgetmb_label"
+                     tool_tip="EXPERIMENTAL. With 'Relight probes from what they saw', the video memory in MB kept for it. Each probe takes about 32 MB at the default probe resolution (44 MB with the emissive buffer); when full, the probe used longest ago gives up its memory."
+                     top="1280"
+                     width="285">
+                        Probe relight memory (MB)
+                    </text>
+                    <spinner
+                     control_name="FSPerfProbeRelightBudgetMB"
+                     decimal_digits="0"
+                     enabled_control="FSPerfProbeRelight"
+                     follows="left|top"
+                     height="20"
+                     increment="32"
+                     layout="topleft"
+                     left="330"
+                     max_val="2048"
+                     min_val="64"
+                     name="fs_fsperfproberelightbudgetmb"
+                     tool_tip="EXPERIMENTAL. With 'Relight probes from what they saw', the video memory in MB kept for it. Each probe takes about 32 MB at the default probe resolution (44 MB with the emissive buffer); when full, the probe used longest ago gives up its memory."
+                     top="1278"
+                     width="100" />
+                    <!-- </FS:Trish> -->
                     <text
                      follows="left|top"
                      font="SansSerifBold"
@@ -6142,7 +6182,7 @@
                      layout="topleft"
                      left="15"
                      name="fs_heading_shading"
-                     top="1288"
+                     top="1340"
                      width="340">
                         Shading
                     </text>
@@ -6154,7 +6194,7 @@
                      left="370"
                      name="reset_fs_heading_shading"
                      tool_tip="Set every option in &quot;Shading&quot; back to its default value."
-                     top="1287"
+                     top="1339"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -6169,7 +6209,7 @@
                      left="15"
                      name="fs_fsrenderspecularocclusion"
                      tool_tip="EXPERIMENTAL. Makes reflections respect ambient occlusion the way a glossy surface really would: reflections inside creases, corners and under objects fade at grazing views, while a reflection looking straight out of an opening stays bright. Works best with Ambient Occlusion enabled or PBR materials that have an occlusion map. Almost no GPU cost."
-                     top="1314"
+                     top="1366"
                      width="475" />
                     <check_box
                      control_name="FSRenderMicroShadows"
@@ -6180,7 +6220,7 @@
                      left="15"
                      name="fs_fsrendermicroshadows"
                      tool_tip="EXPERIMENTAL. Lets the fine detail of normal maps (brick, fabric, bark) shadow itself when the sun or a local light comes in at a low angle, for more depth. Needs ambient occlusion: from Ambient Occlusion or a PBR material's occlusion map. Almost no GPU cost."
-                     top="1340"
+                     top="1392"
                      width="475" />
                     <text
                      follows="left|top"
@@ -6189,7 +6229,7 @@
                      left="35"
                      name="fs_fsrenderspecularocclusionstrength_label"
                      tool_tip="EXPERIMENTAL. 0 keeps the old, plain occlusion of reflections, 1 is the full view-dependent specular occlusion."
-                     top="1368"
+                     top="1420"
                      width="285">
                         Specular occlusion strength
                     </text>
@@ -6206,7 +6246,7 @@
                      min_val="0"
                      name="fs_fsrenderspecularocclusionstrength"
                      tool_tip="EXPERIMENTAL. 0 keeps the old, plain occlusion of reflections, 1 is the full view-dependent specular occlusion."
-                     top="1366"
+                     top="1418"
                      width="100" />
                     <text
                      follows="left|top"
@@ -6215,7 +6255,7 @@
                      left="35"
                      name="fs_fsrendermicroshadowsstrength_label"
                      tool_tip="EXPERIMENTAL. How strongly normal-map detail shadows itself at low light angles. 0 is none."
-                     top="1396"
+                     top="1448"
                      width="285">
                         Micro-shadow strength
                     </text>
@@ -6232,7 +6272,7 @@
                      min_val="0"
                      name="fs_fsrendermicroshadowsstrength"
                      tool_tip="EXPERIMENTAL. How strongly normal-map detail shadows itself at low light angles. 0 is none."
-                     top="1394"
+                     top="1446"
                      width="100" />
                     <!-- <FS:Trish> -->
                     <check_box
@@ -6244,7 +6284,7 @@
                      left="15"
                      name="fs_fsrendermultiscatter"
                      tool_tip="EXPERIMENTAL. Adds back the light that rough PBR surfaces lose between their microscopic facets, for reflections and for the sun and local lights. Rough metals (brushed steel, gold, copper) are up to about 40 % too dark without it; shiny and non-metal surfaces barely change. Changes the look of PBR content. Costs one lookup per light. Changing it rebuilds the shaders."
-                     top="1422"
+                     top="1474"
                      width="475" />
                     <!-- </FS:Trish> -->
                     <!-- <FS:Trish> Chan 2018 material models -->
@@ -6257,7 +6297,7 @@
                      left="15"
                      name="fs_fsrendermultiscatterdiffuse"
                      tool_tip="EXPERIMENTAL. PBR materials: a diffuse lighting model that follows the surface roughness (Call of Duty: WWII), for the sun and local lights. Rough surfaces like concrete, stone and cloth look flatter and brighter towards grazing angles; smooth ones darken towards their edges as their reflection takes the light, so materials of different roughness look more different. Changes the look of PBR content. Almost no GPU cost."
-                     top="1448"
+                     top="1500"
                      width="475" />
                     <check_box
                      control_name="FSRenderConeSpecularOcclusion"
@@ -6268,7 +6308,7 @@
                      left="15"
                      name="fs_fsrenderconespecularocclusion"
                      tool_tip="EXPERIMENTAL. PBR materials: reflections in cracks and creases are occluded by a cone of visibility from the material occlusion (Call of Duty: WWII), integrating the reflection only over the directions left open, instead of the usual approximation. Glossy surfaces seen at grazing angles keep their reflection. Works best with an occlusion map or Normal-map occlusion. Almost no GPU cost."
-                     top="1474"
+                     top="1526"
                      width="475" />
                     <check_box
                      control_name="FSRenderNormalMapAO"
@@ -6279,7 +6319,7 @@
                      left="15"
                      name="fs_fsrendernormalmapao"
                      tool_tip="EXPERIMENTAL. PBR materials: works out ambient occlusion from the normal map, so grooves, gaps between bricks and folds darken in ambient light even when the material has no occlusion map. Also gives micro-shadows and reflection occlusion something to work with. Where a material has its own occlusion map, the darker of the two is used. Costs 8 extra normal map lookups per pixel in the G-buffer pass."
-                     top="1500"
+                     top="1552"
                      width="475" />
                     <text
                      follows="left|top"
@@ -6288,7 +6328,7 @@
                      left="35"
                      name="fs_fsrendermultiscatterdiffusestrength_label"
                      tool_tip="EXPERIMENTAL. 0 is plain Lambert diffuse, 1 the full multiple-scattering diffuse model."
-                     top="1528"
+                     top="1580"
                      width="285">
                         Multiple-scattering diffuse strength
                     </text>
@@ -6305,7 +6345,7 @@
                      min_val="0"
                      name="fs_fsrendermultiscatterdiffusestrength"
                      tool_tip="EXPERIMENTAL. 0 is plain Lambert diffuse, 1 the full multiple-scattering diffuse model."
-                     top="1526"
+                     top="1578"
                      width="100" />
                     <text
                      follows="left|top"
@@ -6314,7 +6354,7 @@
                      left="35"
                      name="fs_fsrenderconespecularocclusionstrength_label"
                      tool_tip="EXPERIMENTAL. 0 keeps the usual reflection occlusion, 1 is the full cone-based occlusion."
-                     top="1556"
+                     top="1608"
                      width="285">
                         Cone reflection occlusion strength
                     </text>
@@ -6331,7 +6371,7 @@
                      min_val="0"
                      name="fs_fsrenderconespecularocclusionstrength"
                      tool_tip="EXPERIMENTAL. 0 keeps the usual reflection occlusion, 1 is the full cone-based occlusion."
-                     top="1554"
+                     top="1606"
                      width="100" />
                     <text
                      follows="left|top"
@@ -6340,7 +6380,7 @@
                      left="35"
                      name="fs_fsrendernormalmapaostrength_label"
                      tool_tip="EXPERIMENTAL. How strongly the occlusion worked out from the normal map darkens. 0 is none."
-                     top="1584"
+                     top="1636"
                      width="285">
                         Normal-map occlusion strength
                     </text>
@@ -6357,7 +6397,7 @@
                      min_val="0"
                      name="fs_fsrendernormalmapaostrength"
                      tool_tip="EXPERIMENTAL. How strongly the occlusion worked out from the normal map darkens. 0 is none."
-                     top="1582"
+                     top="1634"
                      width="100" />
                     <!-- </FS:Trish> -->
                     <!-- <FS:Trish> Jimenez and Petersen 2023 -->
@@ -6370,7 +6410,7 @@
                      left="15"
                      name="fs_fsrendersmoothterminator"
                      tool_tip="EXPERIMENTAL. PBR materials: softens the hard line where a surface turns away from the sun or a local light (The Callisto Protocol). Helps low-polygon content most. Almost no GPU cost."
-                     top="1610"
+                     top="1662"
                      width="475" />
                     <check_box
                      control_name="FSRenderDiffuseAA"
@@ -6381,7 +6421,7 @@
                      left="15"
                      name="fs_fsrenderdiffuseaa"
                      tool_tip="EXPERIMENTAL. PBR materials: diffuse lighting that follows surface roughness (The Callisto Protocol), so normal-map detail lost to distance keeps lighting as the detail did. Pairs with Specular anti-aliasing. Almost no GPU cost."
-                     top="1636"
+                     top="1688"
                      width="475" />
                     <text
                      follows="left|top"
@@ -6390,7 +6430,7 @@
                      left="35"
                      name="fs_fsrendersmoothterminatorstrength_label"
                      tool_tip="EXPERIMENTAL. How strongly the terminator is softened. Negative values lift the light near the terminator instead."
-                     top="1664"
+                     top="1716"
                      width="285">
                         Smooth terminator strength
                     </text>
@@ -6407,7 +6447,7 @@
                      min_val="-1"
                      name="fs_fsrendersmoothterminatorstrength"
                      tool_tip="EXPERIMENTAL. How strongly the terminator is softened. Negative values lift the light near the terminator instead."
-                     top="1662"
+                     top="1714"
                      width="100" />
                     <text
                      follows="left|top"
@@ -6416,7 +6456,7 @@
                      left="35"
                      name="fs_fsrendersmoothterminatorlength_label"
                      tool_tip="EXPERIMENTAL. How wide the softened band is, from the terminator towards light falling straight on."
-                     top="1692"
+                     top="1744"
                      width="285">
                         Smooth terminator width
                     </text>
@@ -6433,7 +6473,7 @@
                      min_val="0.01"
                      name="fs_fsrendersmoothterminatorlength"
                      tool_tip="EXPERIMENTAL. How wide the softened band is, from the terminator towards light falling straight on."
-                     top="1690"
+                     top="1742"
                      width="100" />
                     <text
                      follows="left|top"
@@ -6442,7 +6482,7 @@
                      left="35"
                      name="fs_fsrenderdiffuseaastrength_label"
                      tool_tip="EXPERIMENTAL. 0 is plain Lambert diffuse, 1 the full roughness-aware diffuse."
-                     top="1720"
+                     top="1772"
                      width="285">
                         Diffuse anti-aliasing strength
                     </text>
@@ -6459,7 +6499,7 @@
                      min_val="0"
                      name="fs_fsrenderdiffuseaastrength"
                      tool_tip="EXPERIMENTAL. 0 is plain Lambert diffuse, 1 the full roughness-aware diffuse."
-                     top="1718"
+                     top="1770"
                      width="100" />
                     <!-- </FS:Trish> -->
                     <!-- <FS:Trish> Patry 2021 (Ghost of Tsushima), Sloan 2017 -->
@@ -6472,7 +6512,7 @@
                      left="15"
                      name="fs_fsrenderprobeshboost"
                      tool_tip="EXPERIMENTAL. Gives the reflection probes' ambient light more direction (Ghost of Tsushima's directionality boost), so normal maps read under ambient light instead of looking flat. Probes are captured again when changed. No cost after that."
-                     top="1746"
+                     top="1798"
                      width="475" />
                     <check_box
                      control_name="FSRenderProbeSHAdaptiveDering"
@@ -6483,7 +6523,7 @@
                      left="15"
                      name="fs_fsrenderprobeshadaptivedering"
                      tool_tip="EXPERIMENTAL. Smooths each probe's ambient light only as much as it needs to never turn negative, instead of smoothing every probe by a fixed amount, so most probes keep more detail. Probes are captured again when changed. No cost after that."
-                     top="1768"
+                     top="1820"
                      width="475" />
                     <check_box
                      control_name="FSRenderHorizonCone"
@@ -6494,7 +6534,7 @@
                      left="15"
                      name="fs_fsrenderhorizoncone"
                      tool_tip="EXPERIMENTAL. PBR materials: hides the part of a rough reflection that would come from inside the surface, so the back sides of normal-mapped bumps stop glowing. Very little GPU cost."
-                     top="1790"
+                     top="1842"
                      width="475" />
                     <check_box
                      control_name="FSRenderProbeParallaxRoughness"
@@ -6505,7 +6545,7 @@
                      left="15"
                      name="fs_fsrenderprobeparallaxroughness"
                      tool_tip="EXPERIMENTAL. Box and sphere reflection probes: rough reflections are blurred for where you are, not where the probe was captured, so shiny objects near a wall reflect it sharply. Almost no GPU cost."
-                     top="1812"
+                     top="1864"
                      width="475" />
                     <text
                      enabled_control="FSRenderProbeSHBoost"
@@ -6515,7 +6555,7 @@
                      left="35"
                      name="fs_fsrenderprobeshbooststrength_label"
                      tool_tip="EXPERIMENTAL. How far the ambient light moves toward its brightest direction. Ghost of Tsushima used 0.25."
-                     top="1840"
+                     top="1892"
                      width="285">
                         Directional ambient strength
                     </text>
@@ -6532,7 +6572,7 @@
                      min_val="0"
                      name="fs_fsrenderprobeshbooststrength"
                      tool_tip="EXPERIMENTAL. How far the ambient light moves toward its brightest direction. Ghost of Tsushima used 0.25."
-                     top="1838"
+                     top="1890"
                      width="100" />
                     <text
                      enabled_control="FSRenderHorizonCone"
@@ -6542,7 +6582,7 @@
                      left="35"
                      name="fs_fsrenderhorizonconestrength_label"
                      tool_tip="EXPERIMENTAL. How much of the reflected light from inside the surface is hidden."
-                     top="1868"
+                     top="1920"
                      width="285">
                         Horizon occlusion strength
                     </text>
@@ -6559,7 +6599,7 @@
                      min_val="0"
                      name="fs_fsrenderhorizonconestrength"
                      tool_tip="EXPERIMENTAL. How much of the reflected light from inside the surface is hidden."
-                     top="1866"
+                     top="1918"
                      width="100" />
                     <!-- </FS:Trish> -->
                     <!-- <FS:Trish> FSRenderProbeInteriorMask -->
@@ -6572,7 +6612,7 @@
                      left="15"
                      name="fs_fsrenderprobeinteriormask"
                      tool_tip="EXPERIMENTAL. Keeps the sky probe's ambient light and sky reflections out of buildings where no local reflection probe covers them, so rooms stop glowing with sky light (after Ghost of Tsushima's interior masks). Interiors are guessed from a map of the roofs around you, made with a few ray casts per frame: a spot under a roof with roofs all around fades toward the nearby automatic probes or a dim fallback. Manual probes are not changed. Does not need the height fog. Some CPU time while the map fills, a little graphics card time per pixel."
-                     top="1894"
+                     top="1946"
                      width="475" />
                     <text
                      enabled_control="FSRenderProbeInteriorMask"
@@ -6582,7 +6622,7 @@
                      left="35"
                      name="fs_fsrenderprobeinteriormaskstrength_label"
                      tool_tip="EXPERIMENTAL. How much of the sky probe's light is replaced inside buildings."
-                     top="1922"
+                     top="1974"
                      width="285">
                         Interior mask strength
                     </text>
@@ -6599,7 +6639,7 @@
                      min_val="0"
                      name="fs_fsrenderprobeinteriormaskstrength"
                      tool_tip="EXPERIMENTAL. How much of the sky probe's light is replaced inside buildings."
-                     top="1920"
+                     top="1972"
                      width="100" />
                     <!-- </FS:Trish> -->
                     <text
@@ -6609,7 +6649,7 @@
                      layout="topleft"
                      left="15"
                      name="fs_heading_terrain"
-                     top="1968"
+                     top="2020"
                      width="340">
                         Terrain
                     </text>
@@ -6621,7 +6661,7 @@
                      left="370"
                      name="reset_fs_heading_terrain"
                      tool_tip="Set every option in &quot;Terrain&quot; back to its default value."
-                     top="1463"
+                     top="1515"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -6634,7 +6674,7 @@
                      left="15"
                      name="fs_fsrenderterrainantitiling_label"
                      tool_tip="EXPERIMENTAL. Breaks up the visible repetition of the terrain textures, on legacy and PBR terrain. Macro variation: each texture is blended with a copy of itself at a much larger scale, by soft noise, with a slight brightness and hue jitter; one extra texture read per layer. Hex tiling: near the camera the texture is laid out on hexagonal cells, each shifted and turned at random and blended along the texture's own contrast, so no repeat is left to see; three reads per layer for colour and normal, macro variation beyond the distance below. Rebuilds shaders."
-                     top="1994"
+                     top="2046"
                      width="305">
                         Hide texture repetition on terrain
                     </text>
@@ -6646,7 +6686,7 @@
                      left="330"
                      name="fs_fsrenderterrainantitiling"
                      tool_tip="EXPERIMENTAL. Breaks up the visible repetition of the terrain textures, on legacy and PBR terrain. Macro variation: each texture is blended with a copy of itself at a much larger scale, by soft noise, with a slight brightness and hue jitter; one extra texture read per layer. Hex tiling: near the camera the texture is laid out on hexagonal cells, each shifted and turned at random and blended along the texture's own contrast, so no repeat is left to see; three reads per layer for colour and normal, macro variation beyond the distance below. Rebuilds shaders."
-                     top="1992"
+                     top="2044"
                      width="160">
                         <combo_box.item
                          label="Off"
@@ -6668,7 +6708,7 @@
                      left="35"
                      name="fs_fsrenderterrainantitilingstrength_label"
                      tool_tip="EXPERIMENTAL. How strong the terrain anti-tiling is: how much of the large-scale copy and brightness jitter is mixed in, and how far the hex cells are shifted and turned."
-                     top="2022"
+                     top="2074"
                      width="285">
                         Strength
                     </text>
@@ -6685,7 +6725,7 @@
                      min_val="0"
                      name="fs_fsrenderterrainantitilingstrength"
                      tool_tip="EXPERIMENTAL. How strong the terrain anti-tiling is: how much of the large-scale copy and brightness jitter is mixed in, and how far the hex cells are shifted and turned."
-                     top="2020"
+                     top="2072"
                      width="100" />
                     <text
                      follows="left|top"
@@ -6694,7 +6734,7 @@
                      left="35"
                      name="fs_fsrenderterrainantitilinghexdistance_label"
                      tool_tip="EXPERIMENTAL. Hex tiling is used within this distance of the camera, in meters, and macro variation beyond it. Farther costs more GPU time on wide terrain views."
-                     top="2050"
+                     top="2102"
                      width="285">
                         Hex tiling distance (m)
                     </text>
@@ -6711,7 +6751,7 @@
                      min_val="4"
                      name="fs_fsrenderterrainantitilinghexdistance"
                      tool_tip="EXPERIMENTAL. Hex tiling is used within this distance of the camera, in meters, and macro variation beyond it. Farther costs more GPU time on wide terrain views."
-                     top="2048"
+                     top="2100"
                      width="100" />
                     <check_box
                      control_name="FSRenderTerrainAntiTilingNoRotation"
@@ -6723,7 +6763,7 @@
                      left="35"
                      name="fs_fsrenderterrainantitilingnorotation"
                      tool_tip="EXPERIMENTAL. Shift the terrain textures without turning them. For textures with a direction, such as paving, planks, rows of crops or ripples in sand."
-                     top="2076"
+                     top="2128"
                      width="455" />
                     <text
                      follows="left|top"
@@ -6732,7 +6772,7 @@
                      layout="topleft"
                      left="15"
                      name="fs_heading_fade_in"
-                     top="2114"
+                     top="2166"
                      width="340">
                         Fade-in
                     </text>
@@ -6744,7 +6784,7 @@
                      left="370"
                      name="reset_fs_heading_fade_in"
                      tool_tip="Set every option in &quot;Fade-in&quot; back to its default value."
-                     top="2113"
+                     top="2165"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -6759,7 +6799,7 @@
                      left="15"
                      name="fs_fsrenderfadein"
                      tool_tip="EXPERIMENTAL. Objects dissolve smoothly into view once they have loaded, the way games fade in streamed scenery, instead of popping in. Applies after login, teleports and when new objects come into range. Attachments and HUDs are not faded. Very little GPU cost."
-                     top="2140"
+                     top="2192"
                      width="475" />
                     <text
                      follows="left|top"
@@ -6768,7 +6808,7 @@
                      left="35"
                      name="fs_fsrenderfadeintime_label"
                      tool_tip="EXPERIMENTAL. How many seconds a new object takes to fade fully into view."
-                     top="2168"
+                     top="2220"
                      width="285">
                         Fade time (seconds)
                     </text>
@@ -6785,7 +6825,7 @@
                      min_val="0.1"
                      name="fs_fsrenderfadeintime"
                      tool_tip="EXPERIMENTAL. How many seconds a new object takes to fade fully into view."
-                     top="2166"
+                     top="2218"
                      width="100" />
                     <!-- <FS:Trish> FSRenderFadeLOD -->
                     <check_box
@@ -6798,7 +6838,7 @@
                      left="35"
                      name="fs_fsrenderfadelod"
                      tool_tip="EXPERIMENTAL. When an object switches to more or less detail as you move (or a mesh's better detail finishes loading), its old and new shapes dissolve into each other over the fade time instead of the shape snapping. Avatars switching from impostor to full detail also dissolve their impostor away. Attachments, animated objects, glow and semi-transparent surfaces still switch at once. Very little GPU cost while a change dissolves, none otherwise."
-                     top="2192"
+                     top="2244"
                      width="455" />
                     <!-- </FS:Trish> -->
                     <!-- <FS:Trish> FSMeshLODRebuild -->
@@ -6809,7 +6849,7 @@
                      layout="topleft"
                      left="15"
                      name="fs_heading_mesh_detail"
-                     top="2234"
+                     top="2286"
                      width="340">
                         Mesh detail
                     </text>
@@ -6821,7 +6861,7 @@
                      left="370"
                      name="reset_fs_heading_mesh_detail"
                      tool_tip="Set every option in &quot;Mesh detail&quot; back to its default value."
-                     top="2233"
+                     top="2285"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -6836,7 +6876,7 @@
                      left="15"
                      name="fs_fsmeshlodrebuild"
                      tool_tip="EXPERIMENTAL. Some meshes come with nearly empty or squashed low detail versions to save land impact, so from a distance they turn into spikes or vanish, and raising the object detail setting to hide that costs a lot of frame time. With this on, such a version is replaced on your screen only by one simplified from a better version of the same mesh the viewer already has. Nothing extra is downloaded, rigged meshes are left alone, and land impact, physics and what others see do not change. The work runs in the background; turning it off puts the original versions back."
-                     top="2260"
+                     top="2312"
                      width="475" />
                     <text
                      follows="left|top"
@@ -6845,7 +6885,7 @@
                      left="35"
                      name="fs_fsmeshlodrebuildminratio_label"
                      tool_tip="EXPERIMENTAL. A low detail version with fewer triangles than this share of the better version is treated as broken. Applies one detail step down; each further step allows 4 times fewer. Higher replaces more meshes."
-                     top="2288"
+                     top="2340"
                      width="285">
                         Broken below this triangle share
                     </text>
@@ -6862,7 +6902,7 @@
                      min_val="0"
                      name="fs_fsmeshlodrebuildminratio"
                      tool_tip="EXPERIMENTAL. A low detail version with fewer triangles than this share of the better version is treated as broken. Applies one detail step down; each further step allows 4 times fewer. Higher replaces more meshes."
-                     top="2286"
+                     top="2338"
                      width="100" />
                     <text
                      follows="left|top"
@@ -6871,7 +6911,7 @@
                      left="35"
                      name="fs_fsmeshlodrebuildcachemb_label"
                      tool_tip="EXPERIMENTAL. Disk space in MB kept for rebuilt detail versions, so they are not worked out again next time. The oldest are removed when it is full. 0 keeps nothing on disk."
-                     top="2314"
+                     top="2366"
                      width="285">
                         Disk cache (MB)
                     </text>
@@ -6888,7 +6928,7 @@
                      min_val="0"
                      name="fs_fsmeshlodrebuildcachemb"
                      tool_tip="EXPERIMENTAL. Disk space in MB kept for rebuilt detail versions, so they are not worked out again next time. The oldest are removed when it is full. 0 keeps nothing on disk."
-                     top="2312"
+                     top="2364"
                      width="100" />
                     <check_box
                      control_name="FSMeshLODRebuildDebug"
@@ -6900,7 +6940,7 @@
                      left="35"
                      name="fs_fsmeshlodrebuilddebug"
                      tool_tip="EXPERIMENTAL. Writes a line of statistics to the log every 10 seconds, and labels objects whose detail was rebuilt with floating text, which replaces any floating text they had."
-                     top="2338"
+                     top="2390"
                      width="455" />
                     <!-- </FS:Trish> -->
                     <text
@@ -6910,7 +6950,7 @@
                      layout="topleft"
                      left="15"
                      name="fs_heading_local_lights"
-                     top="2380"
+                     top="2432"
                      width="340">
                         Local lights
                     </text>
@@ -6922,7 +6962,7 @@
                      left="370"
                      name="reset_fs_heading_local_lights"
                      tool_tip="Set every option in &quot;Local lights&quot; back to its default value."
-                     top="2379"
+                     top="2431"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -6937,7 +6977,7 @@
                      left="15"
                      name="fs_fsrenderclusteredlights"
                      tool_tip="EXPERIMENTAL. Lights all local point lights in one pass: the screen is cut into tiles and depth slices, and each pixel is lit only by the lights that can reach its slice. Instead of one pass per light, so places with many lights (clubs, events, cities at night) cost much less GPU and CPU time. Lighting should look the same. Projectors and spotlights are unchanged."
-                     top="2406"
+                     top="2458"
                      width="475" />
                     <check_box
                      control_name="FSRenderClusteredLightsDebug"
@@ -6949,7 +6989,7 @@
                      left="35"
                      name="fs_fsrenderclusteredlightsdebug"
                      tool_tip="EXPERIMENTAL. Tints lit surfaces by how many lights their tile and depth slice lists: blue for one, through green to red for 32 or more. For checking where lights pile up; turn it off for normal viewing."
-                     top="2432"
+                     top="2484"
                      width="475" />
                     <text
                      follows="left|top"
@@ -6958,7 +6998,7 @@
                      left="15"
                      name="fs_fsrenderlocallightshadows_label"
                      tool_tip="EXPERIMENTAL. Real shadows from this many local point lights, 0 for none: the ones that matter most on screen (bright, large and near), not worn ones. Each light gets a shadow map drawn from the light in all six directions, so walls, furniture and avatars block it wherever they are, on screen or not, with smooth edges that need no TAA. A map is only drawn again where something in it changes: a still room costs nothing to keep, avatars and moving objects near the light do. Needs shadows. Turning it on or off rebuilds shaders."
-                     top="2458"
+                     top="2510"
                      width="310">
                         Lights with real shadows (0 = off)
                     </text>
@@ -6974,7 +7014,7 @@
                      min_val="0"
                      name="fs_fsrenderlocallightshadows"
                      tool_tip="EXPERIMENTAL. Real shadows from this many local point lights, 0 for none: the ones that matter most on screen (bright, large and near), not worn ones. Each light gets a shadow map drawn from the light in all six directions, so walls, furniture and avatars block it wherever they are, on screen or not, with smooth edges that need no TAA. A map is only drawn again where something in it changes: a still room costs nothing to keep, avatars and moving objects near the light do. Needs shadows. Turning it on or off rebuilds shaders."
-                     top="2456"
+                     top="2508"
                      width="100" />
                     <text
                      follows="left|top"
@@ -6983,7 +7023,7 @@
                      left="15"
                      name="fs_fsrenderlocallightshadowresolution_label"
                      tool_tip="EXPERIMENTAL. Texels across each of the six faces of a light's shadow map. 512 gives edges about 2 cm wide at 5 m from the light. Memory per light, with the copy kept for static casters: 12 MB at 512, 48 MB at 1024, 192 MB at 2048; each face also takes longer to redraw, so 2048 is for photos or few lights."
-                     top="2486"
+                     top="2538"
                      width="310">
                         Shadow map size per face
                     </text>
@@ -7000,7 +7040,7 @@
                      min_val="128"
                      name="fs_fsrenderlocallightshadowresolution"
                      tool_tip="EXPERIMENTAL. Texels across each of the six faces of a light's shadow map. 512 gives edges about 2 cm wide at 5 m from the light. Memory per light, with the copy kept for static casters: 12 MB at 512, 48 MB at 1024, 192 MB at 2048; each face also takes longer to redraw, so 2048 is for photos or few lights."
-                     top="2484"
+                     top="2536"
                      width="100" />
                     <text
                      follows="left|top"
@@ -7009,7 +7049,7 @@
                      left="15"
                      name="fs_fsrenderlocallightshadowdistance_label"
                      tool_tip="EXPERIMENTAL. Lights farther than this from the camera (meters, measured to the edge of their reach) get no shadow map; their shadows fade out over the last fifth of it."
-                     top="2514"
+                     top="2566"
                      width="310">
                         Real shadows up to (m)
                     </text>
@@ -7026,7 +7066,7 @@
                      min_val="4"
                      name="fs_fsrenderlocallightshadowdistance"
                      tool_tip="EXPERIMENTAL. Lights farther than this from the camera (meters, measured to the edge of their reach) get no shadow map; their shadows fade out over the last fifth of it."
-                     top="2512"
+                     top="2564"
                      width="100" />
                     <text
                      follows="left|top"
@@ -7035,7 +7075,7 @@
                      left="15"
                      name="fs_fsrenderlocallightshadowstrength_label"
                      tool_tip="EXPERIMENTAL. How much of the light a shadow from a shadow map takes away: 1 is fully dark."
-                     top="2542"
+                     top="2594"
                      width="310">
                         Real shadow strength
                     </text>
@@ -7052,7 +7092,7 @@
                      min_val="0"
                      name="fs_fsrenderlocallightshadowstrength"
                      tool_tip="EXPERIMENTAL. How much of the light a shadow from a shadow map takes away: 1 is fully dark."
-                     top="2540"
+                     top="2592"
                      width="100" />
                     <text
                      follows="left|top"
@@ -7061,7 +7101,7 @@
                      left="15"
                      name="fs_fsrenderlocallightshadowfacesperframe_label"
                      tool_tip="EXPERIMENTAL. At most this many shadow map faces (six per light) are drawn per frame: new lights first, then the faces whose avatars or objects changed longest ago. Lower spreads the cost of many moving avatars over more frames; their shadows then lag a little."
-                     top="2570"
+                     top="2622"
                      width="310">
                         Shadow faces drawn per frame
                     </text>
@@ -7078,7 +7118,7 @@
                      min_val="1"
                      name="fs_fsrenderlocallightshadowfacesperframe"
                      tool_tip="EXPERIMENTAL. At most this many shadow map faces (six per light) are drawn per frame: new lights first, then the faces whose avatars or objects changed longest ago. Lower spreads the cost of many moving avatars over more frames; their shadows then lag a little."
-                     top="2568"
+                     top="2620"
                      width="100" />
                     <text
                      follows="left|top"
@@ -7087,7 +7127,7 @@
                      layout="topleft"
                      left="15"
                      name="rendering_heading"
-                     top="2612"
+                     top="2664"
                      width="340">
                         Rendering workarounds
                     </text>
@@ -7099,7 +7139,7 @@
                      left="370"
                      name="reset_rendering_heading"
                      tool_tip="Set every option in &quot;Rendering and diagnostics&quot; back to its default value."
-                     top="2611"
+                     top="2663"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -7114,7 +7154,7 @@
                      left="15"
                      name="render_alpha_blend_shadows"
                      tool_tip="Render alpha-blended objects into shadow maps; animated transparent effects may be expensive shadow casters"
-                     top="2635"
+                     top="2687"
                      width="475" />
                     <check_box
                      control_name="RLVaDebugSphereUseOpaqueDepth"
@@ -7125,7 +7165,7 @@
                      left="15"
                      name="rlva_debug_sphere_opaque_depth"
                      tool_tip="Use a pre-alpha depth snapshot so alpha wearables do not punch through the RLVa sphere effect"
-                     top="2663"
+                     top="2715"
                      width="475" />
                     <check_box
                      control_name="RenderAMDDisableShaderCache"
@@ -7136,7 +7176,7 @@
                      left="15"
                      name="render_amd_disable_shader_cache"
                      tool_tip="Bypass viewer shader binary caching on Windows AMD; restart required"
-                     top="2709"
+                     top="2761"
                      width="475" />
                     <check_box
                      control_name="RenderAMDDisableTextureThreading"
@@ -7147,7 +7187,7 @@
                      left="15"
                      name="render_amd_disable_texture_threading"
                      tool_tip="Force main-thread texture and media uploads on Windows AMD; restart required"
-                     top="2732"
+                     top="2784"
                      width="475" />
                     <check_box
                      control_name="RenderRiggedDirectNormals"
@@ -7158,7 +7198,7 @@
                      left="15"
                      name="render_rigged_direct_normals"
                      tool_tip="Transform rigged mesh normals and tangents as directions; restart required"
-                     top="2755"
+                     top="2807"
                      width="475" />
                     <check_box
                      control_name="RenderRiggedLocalOrigin"
@@ -7169,7 +7209,7 @@
                      left="15"
                      name="render_rigged_local_origin"
                      tool_tip="Test avatar-root-relative rigged mesh skinning; restart required"
-                     top="2778"
+                     top="2830"
                      width="475" />
                     <check_box
                      control_name="RenderRiggedPreciseMath"
@@ -7180,7 +7220,7 @@
                      left="15"
                      name="render_rigged_precise_math"
                      tool_tip="Test precise arithmetic and invariant positions in skinning shaders; restart required and may reduce performance"
-                     top="2801"
+                     top="2853"
                      width="475" />
                     <check_box
                      control_name="RenderGLMultiThreadedTexturesNVIDIA"
@@ -7191,7 +7231,7 @@
                      left="15"
                      name="render_nvidia_threaded_textures"
                      tool_tip="Create textures on a background OpenGL context on NVIDIA GPUs, whatever threaded textures is set to; restart required"
-                     top="2824"
+                     top="2876"
                      width="475" />
                     <!-- <FS:Trish> -->
                     <text
@@ -7201,7 +7241,7 @@
                      layout="topleft"
                      left="15"
                      name="fs_heading_depth"
-                     top="2860"
+                     top="2912"
                      width="340">
                         Depth precision
                     </text>
@@ -7213,7 +7253,7 @@
                      left="370"
                      name="reset_fs_heading_depth"
                      tool_tip="Set every option in &quot;Depth precision&quot; back to its default value."
-                     top="2859"
+                     top="2911"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -7228,7 +7268,7 @@
                      left="15"
                      name="fs_fsrenderreversez"
                      tool_tip="EXPERIMENTAL. Stores depth with the near plane at 1 and the far plane at 0 in a 32 bit floating point depth buffer, which keeps depth precise all the way to the draw distance. Removes the flickering where distant surfaces meet (mainland at 500 m and more) and sharpens what reads depth far away: screen-space reflections, ambient occlusion and fog. Shadow maps are unchanged. Needs OpenGL 4.5; stays off on older drivers. Almost no GPU cost. Changing it rebuilds the shaders."
-                     top="2886"
+                     top="2938"
                      width="475" />
                     <text
                      follows="left|top"
@@ -7237,7 +7277,7 @@
                      layout="topleft"
                      left="15"
                      name="fs_heading_taa"
-                     top="2922"
+                     top="2974"
                      width="340">
                         Temporal anti-aliasing
                     </text>
@@ -7249,7 +7289,7 @@
                      left="370"
                      name="reset_fs_heading_taa"
                      tool_tip="Set every option in &quot;Temporal anti-aliasing&quot; back to its default value."
-                     top="2921"
+                     top="2973"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -7264,7 +7304,7 @@
                      left="15"
                      name="fs_fsrendertaa"
                      tool_tip="EXPERIMENTAL. Moves the camera by a fraction of a pixel every frame and blends each frame with the ones before it, following the camera's movement and checking depth and the colours around each pixel. Smooths edges, thin geometry, foliage, hair and shimmering highlights far better than FXAA or SMAA, which it replaces while on. Snapshots keep the anti-aliasing chosen in Graphics. Needs HDR. Objects that move by themselves, such as walking avatars, can leave faint trails. About half a millisecond at 1440p. Switching it rebuilds the shaders."
-                     top="2948"
+                     top="3000"
                      width="475" />
                     <text
                      follows="left|top"
@@ -7273,7 +7313,7 @@
                      left="35"
                      name="fs_fsrendertaahistory_label"
                      tool_tip="EXPERIMENTAL. How much of the earlier frames is kept each frame. Higher is smoother and steadier but softer, and moving objects trail longer. 0.9 is a good balance."
-                     top="2976"
+                     top="3028"
                      width="285">
                         History weight
                     </text>
@@ -7290,7 +7330,7 @@
                      min_val="0.5"
                      name="fs_fsrendertaahistory"
                      tool_tip="EXPERIMENTAL. How much of the earlier frames is kept each frame. Higher is smoother and steadier but softer, and moving objects trail longer. 0.9 is a good balance."
-                     top="2974"
+                     top="3026"
                      width="100" />
                     <text
                      follows="left|top"
@@ -7299,7 +7339,7 @@
                      left="35"
                      name="fs_fsrendertaareactive_label"
                      tool_tip="EXPERIMENTAL. How strongly blended transparency, particles and water drop the earlier frames. Higher keeps them free of trails; lower keeps their edges smoother."
-                     top="3002"
+                     top="3054"
                      width="285">
                         Transparency and water response
                     </text>
@@ -7316,7 +7356,7 @@
                      min_val="0.0"
                      name="fs_fsrendertaareactive"
                      tool_tip="EXPERIMENTAL. How strongly blended transparency, particles and water drop the earlier frames. Higher keeps them free of trails; lower keeps their edges smoother."
-                     top="3000"
+                     top="3052"
                      width="100" />
                     <text
                      follows="left|top"
@@ -7325,7 +7365,7 @@
                      left="35"
                      name="fs_fsrendertaasharpness_label"
                      tool_tip="EXPERIMENTAL. Sharpens the anti-aliased image with CAS, to win back the softness of blending frames. While TAA runs it takes the place of the CAS sharpness setting, so the image is sharpened once. 0 turns sharpening off."
-                     top="3028"
+                     top="3080"
                      width="285">
                         Sharpness
                     </text>
@@ -7342,7 +7382,7 @@
                      min_val="0.0"
                      name="fs_fsrendertaasharpness"
                      tool_tip="EXPERIMENTAL. Sharpens the anti-aliased image with CAS, to win back the softness of blending frames. While TAA runs it takes the place of the CAS sharpness setting, so the image is sharpened once. 0 turns sharpening off."
-                     top="3026"
+                     top="3078"
                      width="100" />
                     <text
                      follows="left|top"
@@ -7351,7 +7391,7 @@
                      left="35"
                      name="fs_fsrendertaatexturebias_label"
                      tool_tip="EXPERIMENTAL. Objects, avatars and the classic terrain sample their textures this many mip levels sharper while TAA runs, since the blended frames resolve finer detail than a single frame. Lower is sharper but can shimmer on fine patterns. 0 turns it off. Shadows, reflections, HUDs and the UI are not affected."
-                     top="3054"
+                     top="3106"
                      width="285">
                         Texture detail
                     </text>
@@ -7368,7 +7408,7 @@
                      min_val="-1.5"
                      name="fs_fsrendertaatexturebias"
                      tool_tip="EXPERIMENTAL. Objects, avatars and the classic terrain sample their textures this many mip levels sharper while TAA runs, since the blended frames resolve finer detail than a single frame. Lower is sharper but can shimmer on fine patterns. 0 turns it off. Shadows, reflections, HUDs and the UI are not affected."
-                     top="3052"
+                     top="3104"
                      width="100" />
                     <!-- </FS:Trish> -->
                     <!-- <FS:Trish> -->
@@ -7379,7 +7419,7 @@
                      layout="topleft"
                      left="15"
                      name="fs_heading_crease_occlusion"
-                     top="3094"
+                     top="3146"
                      width="340">
                         Corner and crease occlusion
                     </text>
@@ -7391,7 +7431,7 @@
                      left="370"
                      name="reset_fs_heading_crease_occlusion"
                      tool_tip="Set every option in &quot;Corner and crease occlusion&quot; back to its default value."
-                     top="3093"
+                     top="3145"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -7407,7 +7447,7 @@
                      left="15"
                      name="fs_fsrendercreaseao"
                      tool_tip="EXPERIMENTAL. A second, short range ambient occlusion at full resolution, on top of GTAO or the classic one, that darkens inside corners, creases, folds and the seams between objects, which the wider search barely sees. Needs Ambient Occlusion enabled. About 20 depth reads per pixel. Rebuilds the lighting shader."
-                     top="3120"
+                     top="3172"
                      width="475" />
                     <text
                      follows="left|top"
@@ -7416,7 +7456,7 @@
                      left="35"
                      name="fs_fsrendercreaseaoradius_label"
                      tool_tip="EXPERIMENTAL. How far crease occlusion looks around each point, in metres. Also capped at 24 pixels on screen. Smaller keeps it to tight creases; larger reaches into wider corners."
-                     top="3150"
+                     top="3202"
                      width="285">
                         Crease occlusion radius (m)
                     </text>
@@ -7433,7 +7473,7 @@
                      min_val="0.02"
                      name="fs_fsrendercreaseaoradius"
                      tool_tip="EXPERIMENTAL. How far crease occlusion looks around each point, in metres. Also capped at 24 pixels on screen. Smaller keeps it to tight creases; larger reaches into wider corners."
-                     top="3148"
+                     top="3200"
                      width="100" />
                     <text
                      follows="left|top"
@@ -7442,7 +7482,7 @@
                      left="35"
                      name="fs_fsrendercreaseaostrength_label"
                      tool_tip="EXPERIMENTAL. How dark crease occlusion makes corners and creases, 0 to 1."
-                     top="3178"
+                     top="3230"
                      width="285">
                         Crease occlusion strength
                     </text>
@@ -7459,7 +7499,7 @@
                      min_val="0.0"
                      name="fs_fsrendercreaseaostrength"
                      tool_tip="EXPERIMENTAL. How dark crease occlusion makes corners and creases, 0 to 1."
-                     top="3176"
+                     top="3228"
                      width="100" />
                     <text
                      follows="left|top"
@@ -7468,7 +7508,7 @@
                      left="15"
                      name="fs_fsrenderaofullrange_label"
                      tool_tip="EXPERIMENTAL. How far ambient occlusion may darken the ambient light and reflections. At 0 (the standard look) a fully occluded point still keeps about half of that light, so corners and creases never get properly dark, and reflection probes glow in them; at 1 full occlusion takes all of it. Works with every kind of ambient occlusion. No shader rebuild."
-                     top="3206"
+                     top="3258"
                      width="305">
                         Ambient occlusion depth
                     </text>
@@ -7484,7 +7524,7 @@
                      min_val="0.0"
                      name="fs_fsrenderaofullrange"
                      tool_tip="EXPERIMENTAL. How far ambient occlusion may darken the ambient light and reflections. At 0 (the standard look) a fully occluded point still keeps about half of that light, so corners and creases never get properly dark, and reflection probes glow in them; at 1 full occlusion takes all of it. Works with every kind of ambient occlusion. No shader rebuild."
-                     top="3204"
+                     top="3256"
                      width="100" />
                     <!-- </FS:Trish> -->
                     <!-- <FS:Trish> FSRenderAlphaVBOIT -->
@@ -7495,7 +7535,7 @@
                      layout="topleft"
                      left="15"
                      name="fs_heading_vboit"
-                     top="3248"
+                     top="3300"
                      width="340">
                         Voxel order-independent transparency
                     </text>
@@ -7507,7 +7547,7 @@
                      left="370"
                      name="reset_fs_heading_vboit"
                      tool_tip="Set every option in &quot;Voxel order-independent transparency&quot; back to its default value."
-                     top="3247"
+                     top="3299"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -7522,7 +7562,7 @@
                      left="15"
                      name="fs_fsrenderalphavboit"
                      tool_tip="EXPERIMENTAL. With order-independent transparency on (Shadows tab: WBOIT, or Avatar tab: hybrid OIT), weigh each transparent layer by how much light really reaches it through the layers in front, measured in a low resolution grid of depth slices, instead of guessing from its distance. Glass, particles and alpha planes then cover what is behind them as sorted blending would, in any order; layers closer together than a slice still blend evenly. An extra pass over the transparent objects at low resolution. Needs OpenGL 4.3. Rebuilds shaders when changed."
-                     top="3274"
+                     top="3326"
                      width="475" />
                     <check_box
                      control_name="FSRenderAlphaVBOITAdaptive"
@@ -7534,7 +7574,7 @@
                      left="35"
                      name="fs_fsrenderalphavboitadaptive"
                      tool_tip="EXPERIMENTAL. Place the depth slices only at the depths where this frame has transparent objects, so they are as thin as the spread of transparency allows. Off spreads them evenly from near to far. Almost no cost."
-                     top="3296"
+                     top="3348"
                      width="455" />
                     <check_box
                      control_name="FSRenderAlphaVBOITGPUDriven"
@@ -7546,7 +7586,7 @@
                      left="35"
                      name="fs_fsrenderalphavboitgpudriven"
                      tool_tip="EXPERIMENTAL. With GPU-driven alpha on (Performance tab), draw the extra pass and the transparency as multi-draws, which takes most of the extra pass off the CPU."
-                     top="3318"
+                     top="3370"
                      width="455" />
                     <text
                      enabled_control="FSRenderAlphaVBOIT"
@@ -7556,7 +7596,7 @@
                      left="35"
                      name="fs_fsrenderalphavboitslices_label"
                      tool_tip="EXPERIMENTAL. How many depth slices, 32 to 256. More separate transparent layers that lie close together better, at more video memory and GPU time."
-                     top="3346"
+                     top="3398"
                      width="285">
                         Depth slices
                     </text>
@@ -7573,7 +7613,7 @@
                      min_val="32"
                      name="fs_fsrenderalphavboitslices"
                      tool_tip="EXPERIMENTAL. How many depth slices, 32 to 256. More separate transparent layers that lie close together better, at more video memory and GPU time."
-                     top="3344"
+                     top="3396"
                      width="100" />
                     <text
                      enabled_control="FSRenderAlphaVBOIT"
@@ -7583,7 +7623,7 @@
                      left="35"
                      name="fs_fsrenderalphavboitresolution_label"
                      tool_tip="EXPERIMENTAL. The grid of depth slices is the screen divided by this, 2 to 16. Lower is sharper where a transparent edge crosses another, but the extra pass costs more."
-                     top="3374"
+                     top="3426"
                      width="285">
                         Grid size (screen divided by)
                     </text>
@@ -7600,7 +7640,7 @@
                      min_val="2"
                      name="fs_fsrenderalphavboitresolution"
                      tool_tip="EXPERIMENTAL. The grid of depth slices is the screen divided by this, 2 to 16. Lower is sharper where a transparent edge crosses another, but the extra pass costs more."
-                     top="3372"
+                     top="3424"
                      width="100" />
                     <text
                      enabled_control="FSRenderAlphaVBOIT"
@@ -7610,7 +7650,7 @@
                      left="35"
                      name="fs_fsrenderalphavboitbias_label"
                      tool_tip="EXPERIMENTAL. How many slices in front of itself a layer looks for what covers it, 0 to 6. Too low and a surface dims itself; too high and layers just in front of it stop covering it."
-                     top="3402"
+                     top="3454"
                      width="285">
                         Look-back (slices)
                     </text>
@@ -7627,7 +7667,7 @@
                      min_val="0"
                      name="fs_fsrenderalphavboitbias"
                      tool_tip="EXPERIMENTAL. How many slices in front of itself a layer looks for what covers it, 0 to 6. Too low and a surface dims itself; too high and layers just in front of it stop covering it."
-                     top="3400"
+                     top="3452"
                      width="100" />
                     <!-- </FS:Trish> -->
                 </panel>

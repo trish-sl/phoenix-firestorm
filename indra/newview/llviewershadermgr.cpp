@@ -71,6 +71,7 @@ extern U32 gFrameCount; // <FS:Trish/> FSRenderCreaseAO: the noise offset while 
 #include "fsscreenspaceshadows.h" // <FS:Trish/> FSRenderScreenSpaceShadows
 #include "fstiledsoften.h" // <FS:Trish/> FSPerfTiledSoftenLight
 #include "fsprobeblend.h" // <FS:Trish/> FSRenderProbeRefreshBlend
+#include "fsproberelight.h" // <FS:Trish/> FSPerfProbeRelight
 #include "fssettingstuner.h" // <FS:Trish/> a measurement starts over on a shader reload
 #include "llviewercamera.h" // <FS:Trish/> height fog: far clip for the sky
 #include "fsshadowsinglepass.h" // <FS:Trish/>
@@ -4931,6 +4932,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         FSScreenSpaceShadows::loadShaders(); // built on first use (FSRenderScreenSpaceShadows)
         FSTiledSoften::loadShaders(); // built on first use from the soften program (FSPerfTiledSoftenLight)
         FSProbeBlend::loadShaders(); // built on first use (FSRenderProbeRefreshBlend)
+        FSProbeRelight::loadShaders(); // built on first use (FSPerfProbeRelight)
     }
     // </FS:Trish>
 

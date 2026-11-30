@@ -373,6 +373,8 @@ namespace
         { "FSPerfProbeIrradianceMaxAge", CL, VN },
         { "FSPerfProbeSlowSky", CS, VN },
         { "FSPerfProbeSkyUnchangedPeriod", CS, VN },
+        { "FSPerfProbeRelight", CS, VN },
+        { "FSPerfProbeRelightBudgetMB", CS, VN },
         { "FSRenderSpecularOcclusion", CL, VM },
         { "FSRenderMicroShadows", CL, VM },
         { "FSRenderSpecularOcclusionStrength", CL, VM },
