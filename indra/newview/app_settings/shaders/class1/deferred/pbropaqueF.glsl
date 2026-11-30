@@ -109,15 +109,21 @@ uniform mat3 normal_matrix;
 // so a flat or evenly tilted surface is never occluded, only one whose slope bends up around it (a groove, a
 // gap between bricks). Visibility is 1 - the mean of the four positive sines (two GTAO slices with a cosine
 // weight), at two radii. 8 normal map taps, only with the setting on; 1 when off.
+// The radii are in texels of the mip the pixel actually sees, and the taps read that mip: in texels of the full
+// map, a distant surface's taps all landed in one filtered texel and its occlusion faded out, while the slopes
+// they compare were already averaged over the footprint. The sine above depends only on slopes, not on the
+// distance, so the same formula holds at every mip. Up close (mip 0) it is as before. Not for the default flat
+// map (4 x 4) of a material without a normal map, which has nothing to occlude. Away from mip 0 the pixel's
+// own slope is read again at that mip, a ninth tap.
 uniform float fs_normal_map_ao; // FSRenderNormalMapAO ? its strength : 0
 
-float fsNormalMapAOSlope(vec2 uv, int axis)
+float fsNormalMapAOSlope(vec2 uv, int axis, float lod)
 {
-    vec3 n = texture(bumpMap, uv).xyz * 2.0 - 1.0;
+    vec3 n = textureLod(bumpMap, uv, lod).xyz * 2.0 - 1.0;
     return -n[axis] / max(n.z, 0.2);
 }
 
-float fsNormalMapAOVisibility(vec2 uv, vec2 slope, vec2 texel, float radius)
+float fsNormalMapAOVisibility(vec2 uv, vec2 slope, vec2 texel, float radius, float lod)
 {
     float occ = 0.0;
     for (int axis = 0; axis < 2; ++axis)
@@ -126,8 +132,8 @@ float fsNormalMapAOVisibility(vec2 uv, vec2 slope, vec2 texel, float radius)
         float s0 = slope[axis];
         float inv = inversesqrt(1.0 + s0 * s0);
         // forward: the neighbour's height over the pixel's own plane, and backward the same mirrored
-        float sf = fsNormalMapAOSlope(uv + offset, axis);
-        float sb = fsNormalMapAOSlope(uv - offset, axis);
+        float sf = fsNormalMapAOSlope(uv + offset, axis, lod);
+        float sb = fsNormalMapAOSlope(uv - offset, axis, lod);
         float hf = 0.5 * (s0 + sf) * radius;
         float hb = -0.5 * (s0 + sb) * radius;
         occ += max(0.5 * (sf - s0) * radius * inversesqrt(hf * hf + radius * radius) * inv, 0.0);
@@ -142,9 +148,24 @@ float fsNormalMapAO(vec2 uv, vec3 n)
     {
         return 1.0;
     }
-    vec2 texel = 1.0 / vec2(textureSize(bumpMap, 0));
+    vec2 size = vec2(textureSize(bumpMap, 0));
+    if (max(size.x, size.y) <= 4.0)
+    {
+        return 1.0;     // the flat default (flatnormal.tga), uniform across the draw
+    }
+    // the isotropic mip of the footprint, as trilinear filtering picks it, kept to mips of 16 texels or more
+    vec2 dx = dFdx(uv) * size;
+    vec2 dy = dFdy(uv) * size;
+    float lod = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8));
+    lod = clamp(lod, 0.0, max(log2(min(size.x, size.y)) - 4.0, 0.0));
+    vec2 texel = exp2(lod) / size;
+    // the pixel's own slope from the same mip as its neighbours' (the caller's tap may be anisotropic, finer)
+    if (lod > 0.0)
+    {
+        n = textureLod(bumpMap, uv, lod).xyz * 2.0 - 1.0;
+    }
     vec2 slope = -n.xy / max(n.z, 0.2);
-    float vis = 0.5 * (fsNormalMapAOVisibility(uv, slope, texel, 3.0) + fsNormalMapAOVisibility(uv, slope, texel, 10.0));
+    float vis = 0.5 * (fsNormalMapAOVisibility(uv, slope, texel, 3.0, lod) + fsNormalMapAOVisibility(uv, slope, texel, 10.0, lod));
     return mix(1.0, vis, min(fs_normal_map_ao, 1.0));
 }
 // </FS:Trish>

@@ -557,7 +557,8 @@ float sphereWeight(vec3 pos, vec3 dir, vec3 origin, float r, vec4 i, out float d
 // the cube's view, so the GGX alpha to sample with scales by that (tan of the cone angle goes with alpha). The
 // lod here is linear in perceptual roughness, the square root of alpha. A shiny object near a wall then
 // reflects it as sharply as it should, a surface far from it more blurred. Automatic probes have no parallax
-// (their v lies 4096 m out, the ratio 1). 0 off.
+// (their v lies 4096 m out, the ratio 1), so the callers skip them: refIndex[i].w is 0 for an automatic probe,
+// negative for a box and 1 or more for a manual sphere. 0 off.
 uniform float fs_probe_parallax_rough;
 float fsParallaxLod(float lod, vec3 pos, vec3 v, vec3 c)
 {
@@ -565,8 +566,12 @@ float fsParallaxLod(float lod, vec3 pos, vec3 v, vec3 c)
     {
         return lod;
     }
-    float ratio = clamp(length(v - pos) / max(length(v - c), 1e-3), 1.0 / 16.0, 16.0);
-    return lod * mix(1.0, sqrt(ratio), min(fs_probe_parallax_rough, 1.0));
+    // sqrt(d_e / d_c) from the squared distances, two inverse square roots in place of three square roots
+    // and a division: inversesqrt(inversesqrt(x)) = x^(1/4). Clamped as the ratio was, to 1/16 to 16.
+    vec3 to_pos = v - pos;
+    vec3 to_c = v - c;
+    float ratio2 = clamp(dot(to_pos, to_pos) / max(dot(to_c, to_c), 1e-6), 1.0 / 256.0, 256.0);
+    return lod * mix(1.0, inversesqrt(inversesqrt(ratio2)), min(fs_probe_parallax_rough, 1.0));
 }
 // </FS:Trish>
 
@@ -596,7 +601,12 @@ vec3 tapRefMap(vec3 pos, vec3 dir, out float w, out float dw, float lod, vec3 c,
         w = sphereWeight(pos, dir, refSphere[i].xyz, r, refParams[i], dw);
     }
 
-    lod = fsParallaxLod(lod, pos, v, c); // <FS:Trish/> FSRenderProbeParallaxRoughness
+    // <FS:Trish> FSRenderProbeParallaxRoughness, manual probes only (see fsParallaxLod)
+    if (refIndex[i].w != 0)
+    {
+        lod = fsParallaxLod(lod, pos, v, c);
+    }
+    // </FS:Trish>
 
     v -= c;
     v = env_mat * v;
@@ -961,7 +971,7 @@ void sampleProbesAmbientAndGloss(vec3 pos, vec3 norm, vec3 refDir, float lod, ve
         }
 
         // Radiance, as tapRefMap.
-        float fs_lod = fsParallaxLod(lod, pos, vr, c); // <FS:Trish/> FSRenderProbeParallaxRoughness
+        float fs_lod = p != 0 ? fsParallaxLod(lod, pos, vr, c) : lod; // <FS:Trish/> FSRenderProbeParallaxRoughness, manual probes only
         vr = env_mat * (vr - c);
         //vec3 refcol = textureLod(reflectionProbes, vec4(vr, refIndex[i].x), lod).rgb * refParams[i].y;
         vec3 refcol = textureLod(reflectionProbes, vec4(vr, refIndex[i].x), fs_lod).rgb * refParams[i].y; // <FS:Trish/>

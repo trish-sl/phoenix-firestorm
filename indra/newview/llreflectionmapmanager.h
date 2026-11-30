@@ -328,7 +328,11 @@ private:
     // Face edge length the SH projection integrates over. Irradiance is band-limited to nine
     // coefficients, so this only has to be fine enough not to alias the source before the
     // integral -- it is not an output resolution and does not bound reconstruction quality.
-    U32 mSHProjectionRes = 32;
+    // <FS:Trish> 16: the mip the projection reads is already a box-filtered average of the finer ones, and
+    // nine coefficients hold nothing a 16x16 face cannot; a quarter of the texels for the same integral
+    //U32 mSHProjectionRes = 32;
+    U32 mSHProjectionRes = 16;
+    // </FS:Trish>
 
     // maximum LoD of reflection probes (mip levels - 1)
     F32 mMaxProbeLOD = 6.f;

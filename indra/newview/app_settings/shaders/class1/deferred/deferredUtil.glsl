@@ -650,6 +650,17 @@ float horizonOcclusion(vec3 r, vec3 geometricNormal)
     return horizon * horizon;
 }
 
+// <FS:Trish> acos to about 7e-5 radians (Abramowitz and Stegun 4.4.45, the form of Lagarde's acosFast4):
+// one square root and a cubic in place of the library acos, for fsHorizonOcclusion and fsSmoothTerminator.
+float fsFastAcos(float x)
+{
+    float ax = min(abs(x), 1.0);
+    float s = ((-0.0187293 * ax + 0.0742610) * ax - 0.2121144) * ax + 1.5707288;
+    s *= sqrt(1.0 - ax);
+    return x >= 0.0 ? s : 3.14159265 - s;
+}
+// </FS:Trish>
+
 // <FS:Trish> FSRenderHorizonCone: indirect specular horizon occlusion of Patry, "Real-Time Samurai Cinema"
 // (SIGGRAPH 2021 Advances, Ghost of Tsushima). The term above only acts once the reflection points below the
 // surface and ignores roughness; the back sides of normal map bumps keep reflecting light from inside the
@@ -661,16 +672,23 @@ float horizonOcclusion(vec3 r, vec3 geometricNormal)
 // clamped to 2 theta_p since the BRDF already accounts for a flat surface and r turns twice as far as the
 // normal. The occluded fraction is 0.95 smoothstep(0, 2 theta_c, theta_o). Returns the visible fraction, the
 // smaller of this and the term above, so neither counts twice. fs_horizon_cone: its strength, 0 off.
+// theta_p is signed: positive when n_p leans the way r heads along the surface, which turns r down toward the
+// horizon (the back side of a bump); negative when it leans toward the viewer and lifts r away from it, which
+// can only open the cone compared with the flat surface the BRDF already accounts for, so it occludes nothing.
+// Unsigned, a bump facing the viewer was occluded as if it faced away, on rough surfaces at grazing angles.
 uniform float fs_horizon_cone;
 float fsHorizonOcclusion(vec3 r, vec3 n_m, vec3 n_v, float perceptual_roughness)
 {
-    float stock = horizonOcclusion(r, n_v);
     if (fs_horizon_cone <= 0.0)
     {
-        return stock;
+        return horizonOcclusion(r, n_v);
     }
     vec3 rn = normalize(r);
     vec3 vn = normalize(n_v);
+    // horizonOcclusion(r, n_v), from the vectors already normalized here
+    float rv = dot(rn, vn);
+    float stock = clamp(1.0 + rv, 0.0, 1.0);
+    stock *= stock;
     vec3 plane = cross(rn, vn);
     float plane_len2 = dot(plane, plane);
     if (plane_len2 < 1e-8)
@@ -686,10 +704,16 @@ float fsHorizonOcclusion(vec3 r, vec3 n_m, vec3 n_v, float perceptual_roughness)
     }
     np *= inversesqrt(np_len2);
     const float HALF_PI = 1.5707963;
-    float theta_p = acos(clamp(dot(np, vn), -1.0, 1.0));
-    float theta_r = acos(clamp(dot(rn, vn), -1.0, 1.0));
-    float alpha = perceptual_roughness * perceptual_roughness;
-    float theta_c = atan(alpha * 4.3588989);
+    //float theta_p = acos(clamp(dot(np, vn), -1.0, 1.0));
+    //float theta_r = acos(clamp(dot(rn, vn), -1.0, 1.0));
+    //float alpha = perceptual_roughness * perceptual_roughness;
+    //float theta_c = atan(alpha * 4.3588989);
+    // signed, see above: rn - vn rv is the way r heads along the surface
+    float theta_p = fsFastAcos(clamp(dot(np, vn), -1.0, 1.0));
+    theta_p = dot(np, rn - vn * rv) >= 0.0 ? theta_p : -theta_p;
+    float theta_r = fsFastAcos(clamp(rv, -1.0, 1.0));
+    float x = perceptual_roughness * perceptual_roughness * 4.3588989;
+    float theta_c = fsFastAcos(inversesqrt(1.0 + x * x)); // atan(x), x >= 0
     float theta_o = min(theta_r + theta_c - HALF_PI, 2.0 * theta_p);
     float occluded = 0.95 * smoothstep(0.0, max(2.0 * theta_c, 1e-4), theta_o);
     return min(stock, 1.0 - occluded * min(fs_horizon_cone, 1.0));
@@ -850,7 +874,12 @@ void pbrIbl(vec3 diffuseColor,
     diffuseOut = irradiance * diffuseColor * (gtaoMultiBounce(ao, diffuseColor) * kd);
     // <FS:Trish> The reflection's own visibility
     //specularOut = (radiance * FssEss + ms) * fsSpecularOcclusion(ao, nv, perceptualRough);
-    specularOut = (radiance * FssEss + ms) * fsSpecularOcclusion(specAo, nv, perceptualRough);
+    // (not evaluated when FSRenderConeSpecularOcclusion at full strength replaces it entirely, below)
+    specularOut = vec3(0.0);
+    if (fs_cone_spec_occ < 1.0)
+    {
+        specularOut = (radiance * FssEss + ms) * fsSpecularOcclusion(specAo, nv, perceptualRough);
+    }
     // </FS:Trish>
     // <FS:Trish> FSRenderConeSpecularOcclusion (Chan 2018): the reflection's visibility as a cone around the normal
     // (cos^2 of its half-angle = 1 - visibility, Nusselt), and the split-sum integral taken only over light
@@ -868,7 +897,8 @@ void pbrIbl(vec3 diffuseColor,
         vec3 FssEssCone = specularColor * cone.x + cone.y;
         // the multiple-scattering lobe loses as much as the single one does
         float kept = clamp((cone.x + cone.y) / max(brdf.x + brdf.y, 1e-4), 0.0, 1.0);
-        specularOut = mix(specularOut, radiance * FssEssCone + ms * kept, min(fs_cone_spec_occ, 1.0));
+        vec3 cone_spec = radiance * FssEssCone + ms * kept;
+        specularOut = fs_cone_spec_occ >= 1.0 ? cone_spec : mix(specularOut, cone_spec, fs_cone_spec_occ);
     }
     // </FS:Trish>
     // </FS:Trish>
@@ -954,8 +984,8 @@ float fsSmoothTerminator(float NdotL, float LdotH, float NdotH)
         return 1.0;
     }
     const float INV_HALF_PI = 0.636619772;
-    float td = 1.0 - acos(clamp(LdotH, 0.0, 1.0)) * INV_HALF_PI;
-    float th = 1.0 - acos(clamp(NdotH, 0.0, 1.0)) * INV_HALF_PI;
+    float td = 1.0 - fsFastAcos(clamp(LdotH, 0.0, 1.0)) * INV_HALF_PI;
+    float th = 1.0 - fsFastAcos(clamp(NdotH, 0.0, 1.0)) * INV_HALF_PI;
     float mask = (1.0 - td * td * td) * (1.0 - th * th * th);
     float s = smoothstep(0.0, max(fs_smooth_terminator.y, 0.01), NdotL);
     return mix(1.0, s, mask * clamp(fs_smooth_terminator.x, -1.0, 1.0));
@@ -964,11 +994,10 @@ float fsSmoothTerminator(float NdotL, float LdotH, float NdotH)
 
 vec3 fsDiffuseContrib(PBRInfo pbrInputs, vec3 F, float VdotL)
 {
-    //vec3 lambert = (1.0 - F) * diffuse(pbrInputs);
-    vec3 lambert = (1.0 - F) * fsDiffuseBase(pbrInputs, VdotL); // <FS:Trish/> FSRenderDiffuseAA
     if (fs_ms_diffuse <= 0.0)
     {
-        return lambert;
+        //vec3 lambert = (1.0 - F) * diffuse(pbrInputs);
+        return (1.0 - F) * fsDiffuseBase(pbrInputs, VdotL); // <FS:Trish/> FSRenderDiffuseAA
     }
     float a2 = max(pbrInputs.alphaRoughness * pbrInputs.alphaRoughness, 1e-6);
     float g = clamp(log2(max(2.0 / a2 - 1.0, 1.0)) / 18.0, 0.0, 1.0);
@@ -988,7 +1017,13 @@ vec3 fsDiffuseContrib(PBRInfo pbrInputs, vec3 F, float VdotL)
     float fb = ((34.5 * g - 59.0) * g + 24.5) * LdotH * exp2(-max(73.2 * g - 21.2, 8.9) * sqrt(pbrInputs.NdotH));
 
     vec3 chan = pbrInputs.diffuseColor / M_PI * (fd + fb);
-    return mix(lambert, chan, min(fs_ms_diffuse, 1.0));
+    // at full strength the base below would be mixed away entirely: not evaluated (with FSRenderDiffuseAA, Proxima)
+    if (fs_ms_diffuse >= 1.0)
+    {
+        return chan;
+    }
+    vec3 lambert = (1.0 - F) * fsDiffuseBase(pbrInputs, VdotL);
+    return mix(lambert, chan, fs_ms_diffuse);
 }
 // </FS:Trish>
 
