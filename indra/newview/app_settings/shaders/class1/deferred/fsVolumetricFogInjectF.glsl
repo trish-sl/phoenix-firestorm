@@ -361,14 +361,17 @@ void main()
                 light = mix(light, unshadowed, fade);
             }
 
-            // Local lights, through the same phase function, scaled like the stock surface falloff
+            // Local lights, through the same phase function, scaled like the stock surface falloff. Averaged over
+            // the froxel at the same four points spread through it as the sun shadow taps: one point at the
+            // column's centre and the slice's middle made small lights and projector cone edges shimmer and pop
+            // as the camera moved and the froxels slid across them.
             if (light_count > 0)
             {
-                vec3 p = view_dir * t_mid;
                 vec3 local_light = vec3(0.0);
                 for (int j = 0; j < light_count; ++j)
                 {
-                    if (t_mid < light_span[j].x || t_mid > light_span[j].y)
+                    // the slice's stretch of the ray against the light's (both widened by the froxel's width)
+                    if (t_far < light_span[j].x || t_near > light_span[j].y)
                     {
                         continue;
                     }
@@ -376,23 +379,29 @@ void main()
                     vec4 lp = fs_vfog_lights[i * 3];
                     vec4 lc = fs_vfog_lights[i * 3 + 1];
                     vec4 ld = fs_vfog_lights[i * 3 + 2];
-                    vec3 lv = lp.xyz - p;
-                    float r = length(lv);
-                    if (r >= lp.w)
+                    for (int k = 0; k < 4; ++k)
                     {
-                        continue;
+                        float d = mix(d_near, d_far, tap_offset[k].z);
+                        vec3 p = tap_ray[k] * d;
+                        vec3 lv = lp.xyz - p;
+                        float r = length(lv);
+                        if (r >= lp.w)
+                        {
+                            continue;
+                        }
+                        vec3 to_light = lv / max(r, 1e-4);
+                        float atten = fsVFogLightAtten(r / lp.w, lc.w);
+                        if (ld.w >= -1.0)
+                        {
+                            // Projector: its cone, softened over the outer sixth of its angle
+                            float c = dot(-to_light, ld.xyz);
+                            atten *= smoothstep(ld.w, mix(ld.w, 1.0, 0.15), c);
+                        }
+                        vec3 tap_dir = p / max(length(p), 1e-4);
+                        local_light += lc.rgb * (atten * fsHeightFogPhase(dot(tap_dir, to_light), g));
                     }
-                    vec3 to_light = lv / max(r, 1e-4);
-                    float atten = fsVFogLightAtten(r / lp.w, lc.w);
-                    if (ld.w >= -1.0)
-                    {
-                        // Projector: its cone, softened over the outer sixth of its angle
-                        float c = dot(-to_light, ld.xyz);
-                        atten *= smoothstep(ld.w, mix(ld.w, 1.0, 0.15), c);
-                    }
-                    local_light += lc.rgb * (atten * fsHeightFogPhase(dot(view_dir, to_light), g));
                 }
-                light += local_light * (fs_vfog_inject.w * (1.0 - fade));
+                light += local_light * (0.25 * fs_vfog_inject.w * (1.0 - fade));
             }
         }
 
