@@ -123,6 +123,9 @@
         // the irradiance half is still stored, for the radiance half of this refresh only
         sSceneStable = false;
         sSceneKeyReady = !radiance;
+        // nothing stored for this face yet (a probe's first capture, or storage just started again after a pause):
+        // not a miss the hit rate counts, or every window after a pause failed by construction and the pause doubled
+    ++sWindowFaces;
     if (!sSceneStable || !stored->mSceneStable)
     return relight_face(*slot, gbuffer, false);
     // a scene still rebuilding, or not looked at (paused): good for this refresh's radiance half only
@@ -132,6 +135,9 @@
     face.mSceneStable = sSceneStable;
     // FSPerfProbeRelightMinHitRate: when probes kept between refreshes hardly ever get used, all but one probe's
     // storage is freed for a while (budget_slots); that one still serves the radiance half of every refresh.
+    // While paused, and when the clock went back, the window starts over, so the first window after a pause measures
+    // storage in use, not the pause
+    if (sWindowStart < 0.f || gFrameTimeSeconds < sWindowStart || paused())
     else if (gFrameTimeSeconds - sWindowStart >= (sWindowFaces >= HIT_RATE_MIN_FACES ? HIT_RATE_WINDOW : HIT_RATE_WINDOW_MAX))
         if (min_hit_rate > 0.f && sSlots.size() > 1)
                 const U32 mb = (U32)(((sSlots.size() - 1) * sLayout.mBytesPerProbe) / (1024 * 1024));

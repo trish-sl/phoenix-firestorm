@@ -45,6 +45,9 @@
 //    kept draw infos to its render map (fs_bucket_shared_shadow_cull): the render map stateSort built;
 //  - marks its groups visible for its camera, marks the drawables of its drawable groups (avatars,
 //    terrain, trees) visible into its cull and puts their faces in the face pools, as stateSort did
+//    (fsShadowSharedSortCascade);
+//  - takes the draw infos of what its bridges hold (attachments, animesh, moving linksets). Marking a bridge
+//    visible is what adds its groups to the cull, so the union, which is never sorted, doesn't have them.
 // Everything after that (the static cache, single pass recording, alpha and rigged casters, the avatar
 // cascade and distance limits) reads the same render map and face pools as before. The draw infos are
 // kept as raw pointers for the sun cascade loop only: nothing in the loop rebuilds a group once the
@@ -297,6 +300,7 @@ void LLPipeline::fsShadowSharedSortCascade(LLCamera& camera, LLCullResult& resul
 
     grabReferences(result);
     fsGDDNewCull(); // as postSort, once per cull
+    const U32 union_groups = (U32)sCull->getVisibleGroupsSize(); // fs_bucket_shared_shadow_cull took their draw infos
 
     // (sUseOcclusion is 0 here, so stateSort's checkOcclusion and occluded tests did nothing)
     for (LLCullResult::sg_iterator iter = sCull->beginDrawableGroups(); iter != sCull->endDrawableGroups(); ++iter)
@@ -312,13 +316,53 @@ void LLPipeline::fsShadowSharedSortCascade(LLCamera& camera, LLCullResult& resul
             markVisible((LLDrawable*)(*i)->getDrawable(), camera);
         }
     }
+    U32 index = 0;
+    bool rebuilt = false;
     const U32 frame = (U32)LLFrameTimer::getFrameCount();
     LLTimer rebuild_timer;
     F32 rebuild_ms = 0.f;
+    for (LLCullResult::sg_iterator iter = sCull->beginVisibleGroups(); iter != sCull->endVisibleGroups(); ++iter, ++index)
     {
         LLSpatialGroup* group = *iter;
+        if (group->isDead())
         {
+            continue;
         }
+        group->setVisible();
+        if (index < union_groups)
+        {
+            continue;
+        }
+        // A bridge's group, added by markVisible above: stateSort's and postSort's work for it. Without it nothing worn
+        // and no moving linkset cast a sun shadow. The rebuilds free no draw info of the shared list or an earlier
+        // cascade: a bridge's groups aren't in the first, and only the first cascade to see one finds it dirty.
+        stateSort(group, camera);
+        group->rebuildMesh();
+        if (RenderAutoHideSurfaceAreaLimit > 0.f &&
+            group->mSurfaceArea > RenderAutoHideSurfaceAreaLimit * llmax(group->mObjectBoxSize, 10.f))
+        {
+            continue;
+        }
+        if (group->hasState(LLSpatialGroup::NEW_DRAWINFO) && group->hasState(LLSpatialGroup::GEOM_DIRTY))
+        {
+            const bool shadow_only = group->mFSMainVisibleFrame + 1 < frame && !group->isHUDGroup();
+            group->rebuildGeom();
+            rebuilt = true;
+        }
+        for (const auto& pass : group->mDrawMap)
+        {
+            if (hasRenderType(pass.first))
+            {
+                for (const LLPointer<LLDrawInfo>& info : pass.second)
+                {
+                    sCull->pushDrawInfo(pass.first, info.get());
+                }
+            }
+        }
+    }
+    if (rebuilt)
+    {
+        LLVertexBuffer::flushBuffers();
     }
     for (LLCullResult::drawable_iterator iter = sCull->beginVisibleList(); iter != sCull->endVisibleList(); ++iter)
     {

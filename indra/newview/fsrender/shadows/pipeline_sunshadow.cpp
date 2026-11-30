@@ -140,6 +140,8 @@ static void bucketShadowCull(LLCullResult& src, LLCamera& cam, LLCullResult& dst
         if (!group->isDead() &&
             !LLPipeline::isShadowCasterTooSmall(group, min_caster_size) &&
             !fs_cascade_drops_group(drop_avatars, group) &&
+            shadowGroupInCascade(group, cam) &&
+            !FSShadowCasterCulling::culls(cascade, group)) // FSPerfShadowCasterCulling: its shadow reaches nothing in view
         // </FS:Trish>
         {
             dst.pushVisibleGroup(group);
@@ -161,6 +163,8 @@ static void bucketShadowCull(LLCullResult& src, LLCamera& cam, LLCullResult& dst
         if (!group->isDead() &&
             !LLPipeline::isShadowCasterTooSmall(group, min_caster_size) &&
             !fs_cascade_drops_group(drop_avatars, group) &&
+            shadowGroupInCascade(group, cam) &&
+            !FSShadowCasterCulling::culls(cascade, group)) // FSPerfShadowCasterCulling: its shadow reaches nothing in view
         // </FS:Trish>
         {
             dst.pushDrawableGroup(group);
@@ -218,6 +222,8 @@ static void fs_bucket_shared_shadow_cull(LLCullResult& src, LLCamera& cam, LLCul
         if (!group->isDead() &&
             !LLPipeline::isShadowCasterTooSmall(group, min_caster_size) &&
             !fs_cascade_drops_group(drop_avatars, group) &&
+            shadowGroupInCascade(group, cam) &&
+            !FSShadowCasterCulling::culls(cascade, group)) // FSPerfShadowCasterCulling: its shadow reaches nothing in view
         {
             dst.pushVisibleGroup(group);
             for (U32 k = entry.mBegin; k < entry.mEnd; ++k)
@@ -237,6 +243,8 @@ static void fs_bucket_shared_shadow_cull(LLCullResult& src, LLCamera& cam, LLCul
         if (!group->isDead() &&
             !LLPipeline::isShadowCasterTooSmall(group, min_caster_size) &&
             !fs_cascade_drops_group(drop_avatars, group) &&
+            shadowGroupInCascade(group, cam) &&
+            !FSShadowCasterCulling::culls(cascade, group)) // FSPerfShadowCasterCulling: its shadow reaches nothing in view
         {
             dst.pushDrawableGroup(group);
         }
@@ -1063,6 +1071,16 @@ void LLPipeline::fsShadowSunCascades(FSSunShadowFrame& f)
         f.union_result = &sUnionShadowResult;
         fsShadowSinglePassBegin(); // <FS:Trish/> FSPerfShadowSinglePass
         fsParallelShadowCullBegin(have_union_cull); // <FS:Trish/> FSPerfParallelShadowCull
+        // <FS:Trish> FSPerfShadowCasterCulling: receiver masks for the main view's cascades. With the union cull
+        // (one walk for all cascades) each cascade's bucketing tests them instead of the walk. Not for the far
+        // cascades while the static cache or the far cascade throttle can keep their maps for views the masks
+        // weren't built for.
+        {
+            static LLCachedControl<U32> fs_far_interval(gSavedSettings, "FSRenderShadowFarCascadeInterval", 1);
+            //FSShadowCasterCulling::beginUpdate((have_union_cull || probe_shadow_done) ? nullptr : fs_main_cull, fs_far_masks);
+            FSShadowCasterCulling::beginUpdate(probe_shadow_done ? nullptr : fs_main_cull, fs_far_masks);
+        }
+        // </FS:Trish>
         //for (S32 j = 0; j < (gCubeSnapshot ? 2 : 4); j++)
         for (S32 j = 0; !probe_shadow_done && j < (gCubeSnapshot ? 2 : 4); j++) // <FS:Trish/>
         {
@@ -1076,6 +1094,7 @@ void LLPipeline::fsShadowSunCascades(FSSunShadowFrame& f)
         fsShadowSinglePassFinish(); // <FS:Trish/> FSPerfShadowSinglePass: the recorded casters, once for all cascades
         } // <FS:Trish/> FSPerfProfileLogInterval
         fsShadowSharedSortEnd(); // <FS:Trish/> FSPerfShadowSharedStateSort: its draw info list is for this loop only
+        FSShadowCasterCulling::endUpdate(); // <FS:Trish/> FSPerfShadowCasterCulling: the masks are for this loop only
         mColoredShadowCascade = -1; // <FS:Trish/> not for the projector shadows below
     }
 

@@ -1222,6 +1222,11 @@ public:
         {
             return;
         }
+        // FSPerfShadowCasterCulling: a sun cascade's static caster whose shadow reaches nothing in view
+        if (FSShadowCasterCulling::cullsSerial((LLSpatialGroup*)base_group))
+        {
+            return;
+        }
         LLOctreeCull::processGroup(base_group);
     }
     // </FS:Trish>
