@@ -27537,6 +27537,17 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>1</integer>
     </map>
+    <key>FSPerfShadowCasterCulling</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. Leave buildings and other static objects out of a sun shadow cascade when their shadow can't fall on anything the camera sees this frame (shadow caster culling with a receiver mask, after Bittner et al., I3D 2011): the visible objects, terrain, water and avatars of the camera's cull are drawn into a small grid in the sun's view of each cascade, and a caster is kept only when something visible lies below it in a cell it covers. Shadows look the same; saves culling, sorting and drawing in scenes with much hidden behind or below the view. Not used for reflection probes and snapshots, nor while sun rays, underwater rays or volumetric fog are on or GLTF scenes are shown; the far cascades only when neither the static far shadow cache nor the far cascade interval keep their maps. Logs how many casters it left out every 10 seconds.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
     <key>FSPerfLightRescanThrottle</key>
     <map>
       <key>Comment</key>

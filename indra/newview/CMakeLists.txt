@@ -263,6 +263,7 @@ set(viewer_SOURCE_FILES
     fsshadowcacheoffenders.cpp
     fsshadowdepthfit.cpp
     fsshadowscreenfilter.cpp
+    fsshadowcasterculling.cpp
     fsshadowsinglepass.cpp
     fsshoreswells.cpp
     fsskinonce.cpp
@@ -1238,6 +1239,7 @@ set(viewer_HEADER_FILES
     fsshadowscreenfilter.h
     fsshadowsinglepass.h
     fsshoreswells.h
+    fsshadowcasterculling.h
     fsskinonce.h
     fsskinpalettebuffer.h
     fssoftparticles.h

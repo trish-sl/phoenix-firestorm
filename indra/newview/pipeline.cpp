@@ -163,6 +163,7 @@
 #include "fssoftparticles.h" // <FS:Trish/> FSRenderSoftParticles
 #include "fsavatarocclusion.h" // <FS:Trish/> FSRenderAvatarOcclusion
 #include "fsparallelcull.h" // <FS:Trish/> FSPerfParallelShadowCull
+#include "fsshadowcasterculling.h" // <FS:Trish/> FSPerfShadowCasterCulling
 #include "fsgpudrivendraws.h" // <FS:Trish/> FSPerfGPUDrivenDraws
 #include "fsgpudrivenshadowalpha.h" // <FS:Trish/> FSPerfGPUDrivenShadowAlpha
 #include "fsblocktimer.h" // <FS:Trish/> FSPerfProfileLogInterval render breakdown
@@ -20934,6 +20935,7 @@ void LLPipeline::generateSunShadow(LLCamera& camera)
     {
         gatherShadowReceiverBounds();
     }
+    LLCullResult* fs_main_cull = isAvatarOnlyRender() ? nullptr : sCull; // FSPerfShadowCasterCulling: the receivers
     // </FS:Trish>
 
     LLCamera main_camera = camera;
@@ -21334,6 +21336,15 @@ void LLPipeline::generateSunShadow(LLCamera& camera)
 
         fsShadowSinglePassBegin(); // <FS:Trish/> FSPerfShadowSinglePass
         fsParallelShadowCullBegin(have_union_cull); // <FS:Trish/> FSPerfParallelShadowCull
+        // <FS:Trish> FSPerfShadowCasterCulling: receiver masks for the main view's cascades. Not with the union cull
+        // (one walk for all cascades), nor for the far cascades while the static cache or the far cascade throttle
+        // can keep their maps for views the masks weren't built for.
+        {
+            static LLCachedControl<U32> fs_far_interval(gSavedSettings, "FSRenderShadowFarCascadeInterval", 1);
+            const bool fs_far_masks = !mFSShadowCacheInUse && (U32)fs_far_interval <= 1;
+            FSShadowCasterCulling::beginUpdate((have_union_cull || probe_shadow_done) ? nullptr : fs_main_cull, fs_far_masks);
+        }
+        // </FS:Trish>
         //for (S32 j = 0; j < (gCubeSnapshot ? 2 : 4); j++)
         for (S32 j = 0; !probe_shadow_done && j < (gCubeSnapshot ? 2 : 4); j++) // <FS:Trish/>
         {
@@ -21402,6 +21413,13 @@ void LLPipeline::generateSunShadow(LLCamera& camera)
 
             shadow_cam.calcAgentFrustumPlanes(frust);
             shadow_cam.mFrustumCornerDist = 0.f;
+            // <FS:Trish> FSPerfShadowCasterCulling: the slice's corners, before updateFrustumPlanes replaces them
+            LLVector3 fs_slice[8];
+            for (U32 i = 0; i < 8; ++i)
+            {
+                fs_slice[i] = frust[i];
+            }
+            // </FS:Trish>
 
             if (!gPipeline.hasRenderDebugMask(LLPipeline::RENDER_DEBUG_SHADOW_FRUSTA) && !gCubeSnapshot)
             {
@@ -21869,6 +21887,11 @@ void LLPipeline::generateSunShadow(LLCamera& camera)
 
             stop_glerror();
 
+            // <FS:Trish> FSPerfShadowCasterCulling: this cascade's receiver mask, before it is culled
+            FSShadowCasterCulling::buildCascade(j, view[j], fs_slice, camera.getOrigin(), min_texel_size,
+                                                (U32)llmax(shadow_map_width, shadow_map_height), texel_snap);
+            // </FS:Trish>
+
             // <FS:Trish> FSPerfParallelShadowCull: culled with the other cascades after this loop, and drawn then
             if (fsParallelShadowCullDefer(j, shadow_cam, min_texel_size))
             {
@@ -21907,7 +21930,9 @@ void LLPipeline::generateSunShadow(LLCamera& camera)
                 sShadowMinCasterSize = have_union_cull ? 0.f : min_caster_size; // <FS:Trish/> used by LLOctreeCullShadow
                 fsShadowCacheBeginCascade(j, proj[j], view[j]); // <FS:Trish/> FSPerfShadowStaticCache
                 fsShadowSinglePassBeginCascade(j, proj[j], view[j], result[j]); // <FS:Trish/> FSPerfShadowSinglePass
+                FSShadowCasterCulling::setSerialCascade(have_union_cull ? -1 : j); // <FS:Trish/> FSPerfShadowCasterCulling
                 renderShadow(view[j], proj[j], shadow_cam, result[j], true, !have_union_cull);
+                FSShadowCasterCulling::setSerialCascade(-1); // <FS:Trish/>
                 fsShadowSinglePassEndCascade(); // <FS:Trish/>
                 fsShadowCacheEndCascade(); // <FS:Trish/>
                 sShadowMinCasterSize = 0.f; // <FS:Trish/>
@@ -21928,6 +21953,7 @@ void LLPipeline::generateSunShadow(LLCamera& camera)
         fsShadowSinglePassFinish(); // <FS:Trish/> FSPerfShadowSinglePass: the recorded casters, once for all cascades
         } // <FS:Trish/> FSPerfProfileLogInterval
         fsShadowSharedSortEnd(); // <FS:Trish/> FSPerfShadowSharedStateSort: its draw info list is for this loop only
+        FSShadowCasterCulling::endUpdate(); // <FS:Trish/> FSPerfShadowCasterCulling: the masks are for this loop only
         mColoredShadowCascade = -1; // <FS:Trish/> not for the projector shadows below
     }
 

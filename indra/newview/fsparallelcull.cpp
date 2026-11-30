@@ -65,6 +65,8 @@
 
 #include "fsparallelcull.h"
 
+#include "fsshadowcasterculling.h"
+
 #include "pipeline.h"
 
 #include "llagent.h"
@@ -257,8 +259,10 @@ namespace
     class FSOctreeCullShadowJob : public LLViewerOctreeCull
     {
     public:
-        FSOctreeCullShadowJob(LLCamera* camera, F32 min_caster_size, std::vector<LLSpatialGroup*>& out)
-            : LLViewerOctreeCull(camera), mMinCasterSize(min_caster_size), mOut(out) { }
+        // mask_cascade: the sun cascade whose receiver mask (FSPerfShadowCasterCulling) the groups are tested
+        // against, -1 for none
+        FSOctreeCullShadowJob(LLCamera* camera, F32 min_caster_size, std::vector<LLSpatialGroup*>& out, S32 mask_cascade = -1)
+            : LLViewerOctreeCull(camera), mMinCasterSize(min_caster_size), mOut(out), mMaskCascade(mask_cascade) { }
 
         // LLOctreeCull::earlyFail calls checkOcclusion, which returns at once with occlusion off, and
         // then fails only with occlusion on
@@ -282,6 +286,10 @@ namespace
                 return;
             }
             if (group->isEmpty())   // markNotCulled skips these
+            {
+                return;
+            }
+            if (FSShadowCasterCulling::culls(mMaskCascade, group))   // its shadow reaches nothing in view
             {
                 return;
             }
@@ -312,6 +320,7 @@ namespace
     private:
         F32                             mMinCasterSize;
         std::vector<LLSpatialGroup*>&   mOut;
+        S32                             mMaskCascade;
     };
 
     // what LLPipeline::generateSunShadow had set up for a cascade's draw
@@ -540,7 +549,7 @@ void LLPipeline::fsParallelShadowCullFlush()
             LL_PROFILE_ZONE_NAMED_CATEGORY_PIPELINE("fs shadow cull job");
             FSCullJob& job = sJobs[sJobOrder[index]];
             FSDeferredCascade& rec = sDeferred[job.mDeferred];
-            FSOctreeCullShadowJob culler(&rec.mCamera, rec.mMinCasterSize, job.mGroups);
+            FSOctreeCullShadowJob culler(&rec.mCamera, rec.mMinCasterSize, job.mGroups, rec.mCascade);
             culler.traverse(job.mPartition->mOctree);
         });
     }
@@ -605,7 +614,9 @@ void LLPipeline::fsParallelShadowCullFlush()
             sShadowRender = true;
             sUseOcclusion = 0;
             LLCamera verify_cam = rec.mCamera;
+            FSShadowCasterCulling::setSerialCascade(j);    // the same receiver mask as the parallel cull
             updateCull(verify_cam, sVerifyResult);
+            FSShadowCasterCulling::setSerialCascade(-1);
             sShadowRender = saved_shadow_render;
             sUseOcclusion = saved_occlusion;
             mNumVisibleNodes = saved_nodes;

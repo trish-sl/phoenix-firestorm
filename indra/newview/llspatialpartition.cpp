@@ -63,6 +63,7 @@
 #include "fslighterwhilemoving.h" // <FS:Trish/> FSRenderMovingShadowCache
 #include "fsshadowcacheoffenders.h" // <FS:Trish/> FSPerfShadowStaticCacheFilter, FSPerfShadowStaticCacheDemote
 #include "fslodfade.h" // <FS:Trish/> FSRenderFadeLOD
+#include "fsshadowcasterculling.h" // <FS:Trish/> FSPerfShadowCasterCulling
 // </FS:Beq>
 #include "rlvactions.h"     // <FS:Zi> Optionally treat @touchthis exceptions as ignore touch
 
@@ -1492,6 +1493,11 @@ public:
     virtual void processGroup(LLViewerOctreeGroup* base_group)
     {
         if (LLPipeline::isShadowCasterTooSmall((LLSpatialGroup*)base_group, LLPipeline::sShadowMinCasterSize))
+        {
+            return;
+        }
+        // FSPerfShadowCasterCulling: a sun cascade's static caster whose shadow reaches nothing in view
+        if (FSShadowCasterCulling::cullsSerial((LLSpatialGroup*)base_group))
         {
             return;
         }

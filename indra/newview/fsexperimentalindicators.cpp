@@ -542,6 +542,7 @@ namespace
         { "FSPerfAlphaResortOnly", CS, VN },
         { "FSPerfRebuildTimeBudget", CS, VN },
         { "FSPerfShadowPointCloudFromCull", CS, VN },
+        { "FSPerfShadowCasterCulling", CS, VN },
         { "FSPerfShadowSharedStateSort", CS, VN },
         { "FSPerfRepresentativeFragmentTest", CS, VN },
         { "FSPerfAlphaGlowSkip", CS, VN },
