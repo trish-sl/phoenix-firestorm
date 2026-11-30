@@ -611,6 +611,7 @@ namespace
         { "FSPerfGPUDrivenBuildCache", CS, VN },
         { "FSRenderGPUOcclusionCulling", CS, VN },
         { "FSPerfSinglePassDownsample", CS, VN },
+        { "FSPerfTiledSoftenLight", CS, VN },
         { "FSRenderMergePostPasses", CS, VN },
         { "FSRenderAerialPerspectiveLUT", CS, VN },
         { "FSRenderThread", CS, VN },

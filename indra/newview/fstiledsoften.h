@@ -1,0 +1,79 @@
+/**
+ * @file fstiledsoften.h
+ * @brief FSPerfTiledSoftenLight: the sun light pass drawn per class of screen tile
+ *
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * Phoenix Firestorm Viewer Source Code
+ * Copyright (C) 2026, The Phoenix Firestorm Project, Inc.
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation;
+ * version 2.1 of the License only.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ *
+ * The Phoenix Firestorm Project, Inc., 1831 Oakwood Drive, Fairmont, Minnesota 56031-3225 USA
+ * http://www.firestormviewer.org
+ * $/LicenseInfo$
+ */
+
+#ifndef FS_TILEDSOFTEN_H
+#define FS_TILEDSOFTEN_H
+
+#include "stdtypes.h"
+
+class LLGLSLShader;
+class LLRenderTarget;
+
+// After Ramy El Garawany, "Deferred Lighting in Uncharted 4" (SIGGRAPH 2016, Advances in Real-Time Rendering): the
+// screen is cut into 16x16 pixel tiles, a compute pass (fsTiledSoftenClassifyC.glsl, OpenGL 4.3) sorts each tile by
+// what its pixels need from the full-screen sun light pass (softenLightF.glsl, GPU zone "atmospherics"), and each
+// class of tile is drawn as instanced quads (fsTiledSoftenV.glsl, one indirect draw per class) with a build of that
+// program that leaves out what none of its pixels takes:
+//  - sky: every pixel is sky (HDRI or WindLight, the g-buffer flag says so) and only copies its stored colour;
+//  - PBR: PBR and sky pixels only, no avatar skin: the legacy material branch and the skin terms are left out;
+//  - legacy: legacy and sky pixels only, no avatar skin: the PBR branch and the skin terms are left out;
+//  - full: everything else (PBR next to legacy, or avatar skin), the program as it is.
+// The classes are decided from the same g-buffer flag the program branches on, so every pixel takes the same branch
+// with the same code as in the full-screen pass; only the code no pixel of the tile reaches is gone, which lets the
+// smaller builds run with fewer registers and more pixels in flight. The skin test is a little wider than the
+// program's own (a superset), so a skin pixel is never in a class without the skin terms.
+// Main view only; probe captures, other views, a failed build, no OpenGL 4.3 or the setting off draw the
+// full-screen pass as before.
+namespace FSTiledSoften
+{
+    enum EClass
+    {
+        CLASS_SKY = 0,
+        CLASS_PBR,
+        CLASS_LEGACY,
+        CLASS_FULL,
+        CLASS_COUNT
+    };
+
+    // Before the sun light pass of the main view, with the g-buffer (gbuffer) written and screen the target it draws
+    // into: when the setting is on and everything it needs is built, classifies the tiles (GPU zone "tile classify")
+    // and returns true; the pass is then drawn once per class, with program(c) and draw(c). False: draw the
+    // full-screen pass.
+    bool classify(LLRenderTarget& gbuffer, LLRenderTarget& screen);
+
+    // The build of the sun light program for a class of tile, valid after classify returned true
+    LLGLSLShader* program(U32 tile_class);
+
+    // With program(tile_class) bound and set up as the full-screen pass would be: draws that class's tiles
+    void draw(U32 tile_class);
+
+    // Shaders reloaded: the programs are built again from the sun light program on first use
+    void loadShaders();
+    void releaseGL();
+}
+
+#endif // FS_TILEDSOFTEN_H

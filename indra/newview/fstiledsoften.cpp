@@ -1,0 +1,630 @@
+/**
+ * @file fstiledsoften.cpp
+ * @brief FSPerfTiledSoftenLight: the sun light pass drawn per class of screen tile
+ *
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * Phoenix Firestorm Viewer Source Code
+ * Copyright (C) 2026, The Phoenix Firestorm Project, Inc.
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation;
+ * version 2.1 of the License only.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ *
+ * The Phoenix Firestorm Project, Inc., 1831 Oakwood Drive, Fairmont, Minnesota 56031-3225 USA
+ * http://www.firestormviewer.org
+ * $/LicenseInfo$
+ */
+
+// See fstiledsoften.h. The technique is from El Garawany's SIGGRAPH 2016 talk on Uncharted 4's deferred lighting;
+// the code here, in fsTiledSoftenClassifyC.glsl and fsTiledSoftenV.glsl is this viewer's own.
+//
+// Raw GL, outside what LLRender tracks: texture unit 54 holds the g-buffer's normal attachment (whose alpha is the
+// material flag) during the classify dispatch only, and the tile lists as a buffer texture (fsTiledSoftenV.glsl
+// layout binding) during the class draws only. Other raw-unit features use 40 to 48. The draw commands and the tile
+// lists are shader storage bindings 0 and 1 during the dispatch only (as the other compute passes, which unbind
+// theirs).
+//
+// GPU data: one DrawArraysIndirectCommand per class (6 vertices, one instance per tile), whose instance counts the
+// dispatch counts up, and a list of tiles per class, each of room for every tile of the screen (a tile is in exactly
+// one list), the tile's x in the low 16 bits and its y in the high ones.
+
+#include "llviewerprecompiledheaders.h"
+
+#include "fstiledsoften.h"
+
+#include "fsglstream.h"
+
+#include "lldir.h"
+#include "llfile.h"
+#include "llframetimer.h"
+#include "llgl.h"
+#include "llglslshader.h"
+#include "llrender.h"
+#include "llrendertarget.h"
+#include "llvertexbuffer.h"
+#include "llviewercontrol.h"
+#include "llviewershadermgr.h"
+
+#include <atomic>
+#include <sstream>
+
+namespace
+{
+    constexpr GLuint FS_TILE_UNIT = 54;             // fsTiledSoftenV.glsl layout binding
+    constexpr GLuint FS_TILE_COMMAND_BINDING = 0;   // fsTiledSoftenClassifyC.glsl, during the dispatch only
+    constexpr GLuint FS_TILE_LIST_BINDING = 1;
+    constexpr U32 FS_TILE_SIZE = 16;                // pixels, the work group's size too
+    constexpr U32 FS_TILE_STAT_DELAY = 4;           // frames between a sample and reading it back
+
+    const char* const CLASS_NAMES[FSTiledSoften::CLASS_COUNT] = { "sky", "PBR", "legacy", "full" };
+
+    struct DrawCommand
+    {
+        GLuint mCount;
+        GLuint mInstanceCount;
+        GLuint mFirst;
+        GLuint mBaseInstance;
+    };
+
+    // the class builds of the sun light program
+    LLGLSLShader sPrograms[FSTiledSoften::CLASS_COUNT];
+    bool sProgramsTried = false;
+    bool sProgramsReady = false;
+    bool sSkin = false;                 // the sun light program lights avatar skin (FS_SKIN_LIGHTING)
+    GLuint sSoftenBuiltFrom = 0;        // the sun light program they were built from
+
+    // the classify pass
+    bool sComputeTried = false;
+    GLuint sCompute = 0;
+    GLint sLocFlags = -1;
+    GLint sLocScreen = -1;
+    GLint sLocSkin = -1;
+    GLint sLocStride = -1;
+
+    // GPU data, for a screen of sWidth x sHeight
+    GLuint sCommands = 0;
+    GLuint sLists = 0;
+    GLuint sListTexture = 0;
+    GLuint sReadback = 0;
+    U32 sWidth = 0;
+    U32 sHeight = 0;
+    U32 sTilesX = 0;
+    U32 sTilesY = 0;
+    U32 sStride = 0;                    // entries per class list: every tile of the screen
+    U32 sFailedWidth = 0;               // the size the buffers last failed for
+    U32 sFailedHeight = 0;
+
+    // the tile quad, (0, 0) to (1, 1), as two triangles
+    LLPointer<LLVertexBuffer> sQuad;
+
+    bool sActive = false;               // classify ran this frame
+
+    // statistics: every 10 s while on
+    LLFrameTimer sStatTimer;
+    U64 sStatFrames = 0;
+    U32 sFrame = 0;
+    bool sSamplePending = false;        // a sample was taken, not read back yet
+    bool sSampleRequested = false;
+    U32 sSampleFrame = 0;
+    std::atomic<bool> sSampleReady{ false };
+    DrawCommand sSampleValues[FSTiledSoften::CLASS_COUNT] = {};
+
+    const LLStaticHashedString sTileBase("fs_tile_base");
+    const LLStaticHashedString sTileTarget("fs_tile_target");
+
+    bool supported()
+    {
+        return gGLManager.mGLVersion >= 4.3f && glDispatchCompute && glMemoryBarrier && glBindBufferBase &&
+               glDrawArraysIndirect && glTexBuffer && glBindSampler;
+    }
+
+    std::string read_shader(const std::string& file)
+    {
+        const std::string& delim = gDirUtilp->getDirDelimiter();
+        const std::string path = gDirUtilp->getExpandedFilename(LL_PATH_APP_SETTINGS, "shaders",
+                                                                "class1" + delim + "deferred" + delim + file);
+        llifstream in(path.c_str());
+        if (!in.is_open())
+        {
+            LL_WARNS("ShaderLoading") << "FSPerfTiledSoftenLight: can't open " << path << LL_ENDL;
+            return std::string();
+        }
+        std::stringstream text;
+        text << in.rdbuf();
+        return text.str();
+    }
+
+    // Render thread (or main thread, not recording), in stream order: the sample, copied a few frames ago
+    void read_sample(U64 name)
+    {
+        if (glGetNamedBufferSubData && name)
+        {
+            glGetNamedBufferSubData((GLuint)name, 0, sizeof(sSampleValues), sSampleValues);
+        }
+        sSampleReady.store(true, std::memory_order_release);
+    }
+
+    void unload_programs()
+    {
+        for (LLGLSLShader& program : sPrograms)
+        {
+            program.unload();
+        }
+        sProgramsReady = false;
+    }
+
+    // Once per shader load (loadShaders starts over), from the sun light program as it was built
+    bool ensure_programs()
+    {
+        if (sProgramsTried)
+        {
+            return sProgramsReady;
+        }
+        sProgramsTried = true;
+
+        const LLGLSLShader& soften = gDeferredSoftenProgram;
+        if (!soften.isComplete() || soften.mShaderFiles.empty())
+        {
+            return false;
+        }
+        sSoftenBuiltFrom = soften.mProgramObject;
+        sSkin = soften.mDefines.count("FS_SKIN_LIGHTING") != 0;
+
+        FSGLStream::DirectScope direct;
+        const GLuint bound = LLGLSLShader::sCurBoundShader;
+        bool ok = true;
+        for (U32 c = 0; c < FSTiledSoften::CLASS_COUNT && ok; ++c)
+        {
+            LLGLSLShader& program = sPrograms[c];
+            program.unload();   // clears the files, defines and features: set them after
+            program.mName = std::string("FS Tiled Soften Shader (") + CLASS_NAMES[c] + ")";
+            program.mFeatures = soften.mFeatures;
+            program.mShaderFiles = soften.mShaderFiles;
+            program.mDefines = soften.mDefines;
+            program.mShaderLevel = soften.mShaderLevel;
+            program.mShaderGroup = soften.mShaderGroup;
+
+            // the tile quads in place of the full-screen triangle
+            bool vertex = false;
+            for (auto& file : program.mShaderFiles)
+            {
+                if (file.second == GL_VERTEX_SHADER)
+                {
+                    file.first = "deferred/fsTiledSoftenV.glsl";
+                    vertex = true;
+                }
+            }
+
+            // what the class's tiles leave out (softenLightF.glsl)
+            switch (c)
+            {
+            case FSTiledSoften::CLASS_SKY:
+                program.addPermutation("FS_TILE_SKY", "1");
+                break;
+            case FSTiledSoften::CLASS_PBR:
+                program.addPermutation("FS_TILE_NO_LEGACY", "1");
+                program.addPermutation("FS_TILE_NO_SKIN", "1");
+                break;
+            case FSTiledSoften::CLASS_LEGACY:
+                program.addPermutation("FS_TILE_NO_PBR", "1");
+                program.addPermutation("FS_TILE_NO_SKIN", "1");
+                break;
+            default:
+                program.addPermutation("FS_TILE_FULL", "1");
+                break;
+            }
+
+            // A build that fell back to a lower shader class would not light as the sun light program does
+            ok = vertex && program.createShader() && program.mShaderLevel == soften.mShaderLevel &&
+                 program.getUniformLocation(sTileBase) >= 0 && program.getUniformLocation(sTileTarget) >= 0;
+            if (!ok)
+            {
+                LL_WARNS("ShaderLoading") << "FSPerfTiledSoftenLight: " << program.mName
+                                          << " failed to build; the sun light pass stays full screen" << LL_ENDL;
+            }
+        }
+        glUseProgram(bound);    // building binds the programs
+        if (!ok)
+        {
+            unload_programs();
+            return false;
+        }
+        LL_INFOS("ShaderLoading") << "FSPerfTiledSoftenLight: the tile class programs are ready" << LL_ENDL;
+        sProgramsReady = true;
+        return true;
+    }
+
+    // Once per GL context and shader load (loadShaders starts over)
+    bool ensure_compute()
+    {
+        if (sComputeTried)
+        {
+            return sCompute != 0;
+        }
+        sComputeTried = true;
+        const std::string body = read_shader("fsTiledSoftenClassifyC.glsl");
+        if (body.empty())
+        {
+            return false;
+        }
+        FSGLStream::DirectScope direct;
+
+        GLint units = 0;
+        glGetIntegerv(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, &units);
+        if (units <= (GLint)FS_TILE_UNIT)
+        {
+            LL_INFOS("ShaderLoading") << "FSPerfTiledSoftenLight: the driver has " << units
+                                      << " texture units; the sun light pass stays full screen" << LL_ENDL;
+            return false;
+        }
+
+        std::string source = "#version 430 core\n";
+        source += llformat("#define FS_TILE_SIZE %u\n", FS_TILE_SIZE);
+        source += body;
+        const GLchar* text = source.c_str();
+        GLuint shader = glCreateShader(GL_COMPUTE_SHADER);
+        if (!shader)
+        {
+            return false;
+        }
+        glShaderSource(shader, 1, &text, nullptr);
+        glCompileShader(shader);
+        GLint ok = GL_FALSE;
+        glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+        if (ok != GL_TRUE)
+        {
+            GLchar log[2048] = {};
+            glGetShaderInfoLog(shader, sizeof(log) - 1, nullptr, log);
+            LL_WARNS("ShaderLoading") << "FSPerfTiledSoftenLight: the classify pass failed to compile: " << log << LL_ENDL;
+            glDeleteShader(shader);
+            return false;
+        }
+        GLuint program = glCreateProgram();
+        glAttachShader(program, shader);
+        glLinkProgram(program);
+        glDeleteShader(shader);     // goes with the program
+        glGetProgramiv(program, GL_LINK_STATUS, &ok);
+        if (ok != GL_TRUE)
+        {
+            GLchar log[2048] = {};
+            glGetProgramInfoLog(program, sizeof(log) - 1, nullptr, log);
+            LL_WARNS("ShaderLoading") << "FSPerfTiledSoftenLight: the classify pass failed to link: " << log << LL_ENDL;
+            glDeleteProgram(program);
+            return false;
+        }
+        sLocFlags = glGetUniformLocation(program, "fs_tile_flags");
+        sLocScreen = glGetUniformLocation(program, "fs_tile_screen");
+        sLocSkin = glGetUniformLocation(program, "fs_tile_skin");
+        sLocStride = glGetUniformLocation(program, "fs_tile_stride");
+        if (sLocFlags < 0 || sLocScreen < 0 || sLocStride < 0)
+        {
+            LL_WARNS("ShaderLoading") << "FSPerfTiledSoftenLight: the classify pass lacks its uniforms" << LL_ENDL;
+            glDeleteProgram(program);
+            return false;
+        }
+        sCompute = program;
+        return true;
+    }
+
+    void delete_compute()
+    {
+        if (sCompute)
+        {
+            glDeleteProgram(sCompute);
+        }
+        sCompute = 0;
+        sComputeTried = false;
+    }
+
+    bool ensure_quad()
+    {
+        if (sQuad)
+        {
+            return true;
+        }
+        LLPointer<LLVertexBuffer> quad = new LLVertexBuffer(LLVertexBuffer::MAP_VERTEX);
+        if (!quad->allocateBuffer(6, 0))
+        {
+            return false;
+        }
+        LLStrider<LLVector3> vert;
+        if (!quad->getVertexStrider(vert))
+        {
+            return false;
+        }
+        // counter-clockwise, as the full-screen triangle
+        vert[0].set(0.f, 0.f, 0.f);
+        vert[1].set(1.f, 0.f, 0.f);
+        vert[2].set(1.f, 1.f, 0.f);
+        vert[3].set(0.f, 0.f, 0.f);
+        vert[4].set(1.f, 1.f, 0.f);
+        vert[5].set(0.f, 1.f, 0.f);
+        quad->unmapBuffer();
+        sQuad = quad;
+        return true;
+    }
+
+    void release_buffers()
+    {
+        if (sListTexture)
+        {
+            glDeleteTextures(1, &sListTexture);
+        }
+        GLuint buffers[3] = { sCommands, sLists, sReadback };
+        for (GLuint buffer : buffers)
+        {
+            if (buffer)
+            {
+                glDeleteBuffers(1, &buffer);
+            }
+        }
+        sCommands = sLists = sReadback = sListTexture = 0;
+        sWidth = sHeight = sTilesX = sTilesY = sStride = 0;
+        sSamplePending = false;
+        sSampleRequested = false;
+        sSampleReady.store(false, std::memory_order_relaxed);
+    }
+
+    bool ensure_buffers(U32 width, U32 height)
+    {
+        if (sCommands && sWidth == width && sHeight == height)
+        {
+            return true;
+        }
+        if (width == sFailedWidth && height == sFailedHeight)
+        {
+            return false;   // not again every frame for the same size
+        }
+        release_buffers();
+        sFailedWidth = width;
+        sFailedHeight = height;
+        const U32 tiles_x = (width + FS_TILE_SIZE - 1) / FS_TILE_SIZE;
+        const U32 tiles_y = (height + FS_TILE_SIZE - 1) / FS_TILE_SIZE;
+        const U32 stride = tiles_x * tiles_y;
+        if (!stride || tiles_x > 0xFFFF || tiles_y > 0xFFFF)
+        {
+            return false;
+        }
+
+        FSGLStream::DirectScope direct;
+        GLint max_texels = 0;
+        glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE, &max_texels);
+        if ((U64)stride * FSTiledSoften::CLASS_COUNT > (U64)llmax(max_texels, 0))
+        {
+            LL_WARNS_ONCE("Rendering") << "FSPerfTiledSoftenLight: the tile lists are larger than the driver's buffer textures ("
+                                       << max_texels << " texels); the sun light pass stays full screen" << LL_ENDL;
+            return false;
+        }
+
+        GLuint buffers[3] = {};
+        glGenBuffers(3, buffers);
+        sCommands = buffers[0];
+        sLists = buffers[1];
+        sReadback = buffers[2];
+        glGenTextures(1, &sListTexture);
+        if (!sCommands || !sLists || !sReadback || !sListTexture)
+        {
+            release_buffers();
+            return false;
+        }
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, sCommands);
+        glBufferData(GL_SHADER_STORAGE_BUFFER, sizeof(DrawCommand) * FSTiledSoften::CLASS_COUNT, nullptr, GL_DYNAMIC_DRAW);
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, sLists);
+        glBufferData(GL_SHADER_STORAGE_BUFFER, (GLsizeiptr)stride * FSTiledSoften::CLASS_COUNT * sizeof(GLuint), nullptr,
+                     GL_DYNAMIC_COPY);
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, sReadback);
+        glBufferData(GL_SHADER_STORAGE_BUFFER, sizeof(DrawCommand) * FSTiledSoften::CLASS_COUNT, nullptr, GL_STREAM_READ);
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+
+        glActiveTexture(GL_TEXTURE0 + FS_TILE_UNIT);
+        glBindTexture(GL_TEXTURE_BUFFER, sListTexture);
+        glTexBuffer(GL_TEXTURE_BUFFER, GL_R32UI, sLists);
+        glBindTexture(GL_TEXTURE_BUFFER, 0);
+        glActiveTexture(GL_TEXTURE0 + gGL.getCurrentTexUnitIndex());
+
+        sWidth = width;
+        sHeight = height;
+        sTilesX = tiles_x;
+        sTilesY = tiles_y;
+        sStride = stride;
+        sFailedWidth = sFailedHeight = 0;
+        return true;
+    }
+
+    void log_stats()
+    {
+        ++sStatFrames;
+        if (sSamplePending && !sSampleRequested && sFrame - sSampleFrame >= FS_TILE_STAT_DELAY)
+        {
+            FSGLStream::recordCall(&read_sample, (U64)sReadback);
+            sSampleRequested = true;
+        }
+        if (sStatTimer.getElapsedTimeF32() < 10.f || (sSamplePending && !sSampleReady.load(std::memory_order_acquire)))
+        {
+            return;
+        }
+        std::ostringstream out;
+        out << "Tiled sun light pass, last 10 s: " << sStatFrames << " frames, " << sTilesX << "x" << sTilesY << " tiles of "
+            << FS_TILE_SIZE << " pixels";
+        if (sSamplePending)
+        {
+            const U32 total = sTilesX * sTilesY;
+            out << "; one frame:";
+            for (U32 c = 0; c < FSTiledSoften::CLASS_COUNT; ++c)
+            {
+                const U32 count = sSampleValues[c].mInstanceCount;
+                out << (c ? ", " : " ") << CLASS_NAMES[c] << " " << count << " ("
+                    << (total ? (U32)((U64)count * 100 / total) : 0) << "%)";
+            }
+        }
+        LL_INFOS("FSTiledSoften") << out.str() << LL_ENDL;
+        sStatTimer.reset();
+        sStatFrames = 0;
+        sSamplePending = false;
+        sSampleRequested = false;
+        sSampleReady.store(false, std::memory_order_relaxed);
+    }
+}
+
+namespace FSTiledSoften
+{
+    bool classify(LLRenderTarget& gbuffer, LLRenderTarget& screen)
+    {
+        static LLCachedControl<bool> setting(gSavedSettings, "FSPerfTiledSoftenLight", false);
+        sActive = false;
+        if (!setting)
+        {
+            if (sCommands || sProgramsReady)
+            {
+                // switched off: give the memory and the programs back, built again if it comes back on
+                release_buffers();
+                unload_programs();
+                sProgramsTried = false;
+                sQuad = nullptr;
+                sFailedWidth = sFailedHeight = 0;
+            }
+            return false;
+        }
+        if (!supported())
+        {
+            return false;
+        }
+        const U32 width = screen.getWidth();
+        const U32 height = screen.getHeight();
+        const U32 flags = gbuffer.getTexture(2);    // the normal attachment, its alpha the material flag
+        if (!width || !height || !flags || gbuffer.getWidth() != width || gbuffer.getHeight() != height)
+        {
+            return false;   // the pass reads the g-buffer pixel for pixel
+        }
+        bool rebuild = sProgramsReady &&
+            (!gDeferredSoftenProgram.isComplete() || gDeferredSoftenProgram.mProgramObject != sSoftenBuiltFrom);
+        for (const LLGLSLShader& built : sPrograms)
+        {
+            rebuild = rebuild || (sProgramsReady && !built.isComplete());
+        }
+        if (rebuild)
+        {
+            // the sun light program was built again without loadShaders, or these were unloaded: build them again
+            unload_programs();
+            sProgramsTried = false;
+        }
+        if (!ensure_compute() || !ensure_programs() || !ensure_quad() || !ensure_buffers(width, height))
+        {
+            return false;
+        }
+
+        LL_PROFILE_GPU_ZONE("tile classify");
+        gGL.flush();
+        ++sFrame;
+
+        // every class's command back to no instances
+        DrawCommand commands[CLASS_COUNT];
+        for (DrawCommand& command : commands)
+        {
+            command.mCount = 6;
+            command.mInstanceCount = 0;
+            command.mFirst = 0;
+            command.mBaseInstance = 0;
+        }
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, sCommands);
+        glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, sizeof(commands), commands);
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+
+        glUseProgram(sCompute);
+        glActiveTexture(GL_TEXTURE0 + FS_TILE_UNIT);
+        glBindTexture(GL_TEXTURE_2D, flags);
+        glBindSampler(FS_TILE_UNIT, gGL.getDepthFetchSampler());   // point sampling, whatever the texture's own
+        glActiveTexture(GL_TEXTURE0 + gGL.getCurrentTexUnitIndex());
+        glUniform1i(sLocFlags, (GLint)FS_TILE_UNIT);
+        glUniform2i(sLocScreen, (GLint)width, (GLint)height);
+        glUniform1i(sLocSkin, sSkin ? 1 : 0);
+        glUniform1ui(sLocStride, (GLuint)sStride);
+        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, FS_TILE_COMMAND_BINDING, sCommands);
+        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, FS_TILE_LIST_BINDING, sLists);
+        glDispatchCompute(sTilesX, sTilesY, 1);
+        // the draws read the commands, and the lists through the buffer texture
+        glMemoryBarrier(GL_COMMAND_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT | GL_SHADER_STORAGE_BARRIER_BIT |
+                        GL_BUFFER_UPDATE_BARRIER_BIT);
+        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, FS_TILE_LIST_BINDING, 0);
+        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, FS_TILE_COMMAND_BINDING, 0);    // also unbinds the generic binding
+        glActiveTexture(GL_TEXTURE0 + FS_TILE_UNIT);
+        glBindSampler(FS_TILE_UNIT, 0);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glActiveTexture(GL_TEXTURE0 + gGL.getCurrentTexUnitIndex());
+        glUseProgram(LLGLSLShader::sCurBoundShader);
+
+        // a sample of the counts for the statistics line: copied now, read back a few frames later
+        if (!sSamplePending && sStatTimer.getElapsedTimeF32() >= 10.f && glGetNamedBufferSubData && glCopyBufferSubData)
+        {
+            glBindBuffer(GL_COPY_READ_BUFFER, sCommands);
+            glBindBuffer(GL_COPY_WRITE_BUFFER, sReadback);
+            glCopyBufferSubData(GL_COPY_READ_BUFFER, GL_COPY_WRITE_BUFFER, 0, 0, sizeof(DrawCommand) * CLASS_COUNT);
+            glBindBuffer(GL_COPY_READ_BUFFER, 0);
+            glBindBuffer(GL_COPY_WRITE_BUFFER, 0);
+            sSamplePending = true;
+            sSampleRequested = false;
+            sSampleReady.store(false, std::memory_order_relaxed);
+            sSampleFrame = sFrame;
+        }
+        log_stats();
+
+        sActive = true;
+        return true;
+    }
+
+    LLGLSLShader* program(U32 tile_class)
+    {
+        return (sActive && tile_class < CLASS_COUNT) ? &sPrograms[tile_class] : nullptr;
+    }
+
+    void draw(U32 tile_class)
+    {
+        LLGLSLShader* shader = LLGLSLShader::sCurBoundShaderPtr;
+        if (!sActive || tile_class >= CLASS_COUNT || !shader || shader != &sPrograms[tile_class] || !sQuad)
+        {
+            return;
+        }
+        shader->uniform1i(sTileBase, (GLint)(tile_class * sStride));
+        shader->uniform2f(sTileTarget, (F32)sWidth, (F32)sHeight);
+
+        glActiveTexture(GL_TEXTURE0 + FS_TILE_UNIT);
+        glBindTexture(GL_TEXTURE_BUFFER, sListTexture);
+        glActiveTexture(GL_TEXTURE0 + gGL.getCurrentTexUnitIndex());
+
+        sQuad->setBuffer();
+        gGL.syncMatrices();
+        glBindBuffer(GL_DRAW_INDIRECT_BUFFER, sCommands);
+        glDrawArraysIndirect(GL_TRIANGLES, (const void*)(uintptr_t)(tile_class * sizeof(DrawCommand)));
+        glBindBuffer(GL_DRAW_INDIRECT_BUFFER, 0);
+
+        glActiveTexture(GL_TEXTURE0 + FS_TILE_UNIT);
+        glBindTexture(GL_TEXTURE_BUFFER, 0);
+        glActiveTexture(GL_TEXTURE0 + gGL.getCurrentTexUnitIndex());
+    }
+
+    void loadShaders()
+    {
+        unload_programs();
+        sProgramsTried = false;
+        sActive = false;
+        delete_compute();
+    }
+
+    void releaseGL()
+    {
+        release_buffers();
+        loadShaders();
+        sQuad = nullptr;
+        sFailedWidth = sFailedHeight = 0;
+    }
+}

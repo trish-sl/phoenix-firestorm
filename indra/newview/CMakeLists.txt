@@ -275,6 +275,7 @@ set(viewer_SOURCE_FILES
     fsspotlightbatch.cpp
     fstaa.cpp
     fstexturerelease.cpp
+    fstiledsoften.cpp
     fstoolhudmove.cpp
     fstoolmeasure.cpp
     fsvirtualtrackpad.cpp
@@ -1252,6 +1253,7 @@ set(viewer_HEADER_FILES
     fsspotlightbatch.h
     fstaa.h
     fstexturerelease.h
+    fstiledsoften.h
     fstoolhudmove.h
     fstoolmeasure.h
     fsvirtualtrackpad.h

@@ -25,6 +25,33 @@
 
 /*[EXTRA_CODE_HERE]*/
 
+// <FS:Trish> FSPerfTiledSoftenLight (fstiledsoften.cpp): the builds for one class of screen tile leave out the
+// code no pixel of their tiles reaches, decided per tile from the g-buffer flag main() branches on
+// (fsTiledSoftenClassifyC.glsl). Every pixel still takes its own branch, with the same code.
+//  FS_TILE_SKY:       every pixel is HDRI or WindLight sky, which copies its stored colour
+//  FS_TILE_NO_PBR:    no pixel is PBR
+//  FS_TILE_NO_LEGACY: no pixel takes the legacy branch
+//  FS_TILE_NO_SKIN:   no pixel is an avatar surface, so the skin weight is 0 everywhere
+#ifdef FS_TILE_SKY
+// the sky branches read none of these: they only add 0 or change values those branches don't read
+#undef FS_FOLIAGE
+#undef FS_WATER_CAUSTICS
+#undef FS_WET_SHORE
+#undef FS_INDIRECT
+#undef FS_AVATAR_OCCLUSION
+#undef FS_COLORED_SHADOW
+#define FS_TILE_NO_PBR 1
+#define FS_TILE_NO_LEGACY 1
+#define FS_TILE_NO_SKIN 1
+#endif
+#ifdef FS_TILE_NO_SKIN
+#undef FS_SKIN_LIGHTING
+#undef FS_SKIN_SHEEN
+#undef FS_SKIN_WARM_SHADOWS
+#undef FS_SKIN_DUAL_SPEC
+#endif
+// </FS:Trish>
+
 #define FLT_MAX 3.402823466e+38
 
 out vec4 frag_color;
@@ -362,8 +389,16 @@ void main()
     // atmospheric terms, so skip the per-fragment sky model for them. Sky is routinely a large
     // share of the screen, and the precedence here matches the branch order below.
     bool is_pbr = GET_GBUFFER_FLAG(gb.gbufferFlag, GBUFFER_FLAG_HAS_PBR);
+    // <FS:Trish> FSPerfTiledSoftenLight: what the flag gives on every pixel of this build's tiles
+#ifdef FS_TILE_NO_PBR
+    is_pbr = false;
+#endif
+    // </FS:Trish>
     bool needs_atmos = is_pbr ||
         !(GET_GBUFFER_FLAG(gb.gbufferFlag, GBUFFER_FLAG_HAS_HDRI) || GET_GBUFFER_FLAG(gb.gbufferFlag, GBUFFER_FLAG_SKIP_ATMOS));
+#ifdef FS_TILE_SKY
+    needs_atmos = false; // <FS:Trish/> FSPerfTiledSoftenLight: every pixel of these tiles is sky
+#endif
 
     if (needs_atmos)
     {
@@ -578,6 +613,7 @@ void main()
     }
     else
     {
+#ifndef FS_TILE_NO_LEGACY // <FS:Trish/> FSPerfTiledSoftenLight: no pixel of these tiles takes this branch
         // legacy shaders are still writng sRGB to gbuffer
         baseColor.rgb = srgb_to_linear(baseColor.rgb);
 
@@ -751,6 +787,7 @@ void main()
         {  // add environment map
             applyLegacyEnv(color, legacyenv, spec, pos.xyz, gb.normal, envIntensity);
         }
+#endif // <FS:Trish/> FS_TILE_NO_LEGACY
    }
 
 #ifdef FS_WATER_CAUSTICS

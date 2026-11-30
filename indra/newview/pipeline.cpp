@@ -33,6 +33,7 @@
 #include "fsaerialperspective.h" // <FS:Trish/> FSRenderAerialPerspectiveLUT
 #include "fsscreenspaceshadows.h" // <FS:Trish/> FSRenderScreenSpaceShadows
 #include "fsspd.h" // <FS:Trish/> FSPerfSinglePassDownsample
+#include "fstiledsoften.h" // <FS:Trish/> FSPerfTiledSoftenLight
 #include "fsreversez.h" // <FS:Trish/> FSRenderReverseZ
 
 // library includes
@@ -1797,6 +1798,7 @@ void LLPipeline::releaseGLBuffers()
     FSVolumetricFog::releaseGL(); // <FS:Trish/> FSRenderVolumetricFog
     FSAerialPerspective::releaseGL(); // <FS:Trish/> FSRenderAerialPerspectiveLUT
     FSSPD::releaseGL(); // <FS:Trish/> FSPerfSinglePassDownsample
+    FSTiledSoften::releaseGL(); // <FS:Trish/> FSPerfTiledSoftenLight
     FSFogInterior::releaseGL(); // <FS:Trish/> FSRenderProbeInteriorMask
 
     mWaterDis.release();
@@ -14201,7 +14203,9 @@ void LLPipeline::renderDeferredLighting()
         if (RenderDeferredAtmospheric)
         {  // apply sunlight contribution
             FS_RECORD_BLOCK_TIME(FTM_FS_LIGHT_ATMOS); // <FS:Trish/>
-            LLGLSLShader &soften_shader = gDeferredSoftenProgram;
+            // <FS:Trish> FSPerfTiledSoftenLight: the program is chosen per tile class below
+            //LLGLSLShader &soften_shader = gDeferredSoftenProgram;
+            // </FS:Trish>
 
             // <FS:Trish> Bent normals and indirect light, before the soften program; the passes nest
             // their own targets and return to the screen
@@ -14209,7 +14213,19 @@ void LLPipeline::renderDeferredLighting()
             // </FS:Trish>
 
             LL_PROFILE_ZONE_NAMED_CATEGORY_PIPELINE("renderDeferredLighting - atmospherics");
+            // <FS:Trish> FSPerfTiledSoftenLight: the main view's screen tiles sorted by what their pixels need (GPU
+            // zone "tile classify"), and the pass drawn once per class of tile, each with the build of the program
+            // that leaves out what none of its pixels takes (fstiledsoften.h). Otherwise the full-screen pass once.
+            const bool fs_tiled = mRT == &mMainRT && !gCubeSnapshot && FSTiledSoften::classify(mRT->deferredScreen, *screen_target);
+            const U32 fs_soften_passes = fs_tiled ? (U32)FSTiledSoften::CLASS_COUNT : 1;
+            // </FS:Trish>
             LL_PROFILE_GPU_ZONE("atmospherics");
+            // <FS:Trish> FSPerfTiledSoftenLight
+            for (U32 fs_pass = 0; fs_pass < fs_soften_passes; ++fs_pass)
+            {
+            LLGLSLShader* fs_tile_shader = fs_tiled ? FSTiledSoften::program(fs_pass) : nullptr;
+            LLGLSLShader &soften_shader = fs_tile_shader ? *fs_tile_shader : gDeferredSoftenProgram;
+            // </FS:Trish>
             bindDeferredShader(soften_shader);
             fs_bind_indirect(soften_shader, fs_indirect); // <FS:Trish/>
 
@@ -14236,12 +14252,25 @@ void LLPipeline::renderDeferredLighting()
                 LLGLDepthTest depth(GL_FALSE);
                 LLGLDisable   blend(GL_BLEND);
 
+                // <FS:Trish> FSPerfTiledSoftenLight: this class's tiles, one indirect draw
+                if (fs_tile_shader)
+                {
+                    FSTiledSoften::draw(fs_pass);
+                }
+                else
+                {
+                // </FS:Trish>
                 // full screen blit
                 mScreenTriangleVB->setBuffer();
                 mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
+                } // <FS:Trish/>
             }
 
-            unbindDeferredShader(gDeferredSoftenProgram);
+            // <FS:Trish> FSPerfTiledSoftenLight
+            //unbindDeferredShader(gDeferredSoftenProgram);
+            unbindDeferredShader(soften_shader);
+            }
+            // </FS:Trish>
         }
 
         static LLCachedControl<S32> local_light_count(gSavedSettings, "RenderLocalLightCount", 256);
