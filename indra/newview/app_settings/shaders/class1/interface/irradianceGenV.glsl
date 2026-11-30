@@ -31,7 +31,12 @@ out vec3 vary_dir;
 
 void main()
 {
-    gl_Position = vec4(position, 1.0);
+    // <FS:Trish> Probe generation uses z=-1 in position as the cube-face sample direction.
+    // Reverse-Z uses a 0..1 clip volume, so sending that same z to gl_Position clips the
+    // entire fullscreen quad even with depth testing disabled. Its raster depth is irrelevant.
+    //gl_Position = vec4(position, 1.0);
+    gl_Position = vec4(position.xy, 0.0, 1.0);
+    // </FS:Trish>
 
     vary_dir = vec3(modelview_matrix * vec4(position, 1.0)).xyz;
 }
