@@ -82,11 +82,72 @@ vec3 cubeDirection(int face, float u, float v)
                    return vec3(  -u,   -v, -1.0);
 }
 
+// <FS:Trish> The whole set at once: every fragment now projects all nine coefficients (the same texel
+// reads, nine multiply-adds instead of one), so it can refine the set before writing its own.
+//// Real second-order SH basis, evaluated for one index. Kept as a switch on a value that is
+//// uniform across the whole draw (it comes from the fragment's x position, and each fragment
+//// owns exactly one coefficient), so no lane in a quad disagrees about which branch it is in.
+//float shBasis(int i, vec3 d)
+//{
+//    if (i == 0) return 0.282095;
+//    if (i == 1) return 0.488603 * d.y;
+//    if (i == 2) return 0.488603 * d.z;
+//    if (i == 3) return 0.488603 * d.x;
+//    if (i == 4) return 1.092548 * d.x * d.y;
+//    if (i == 5) return 1.092548 * d.y * d.z;
+//    if (i == 6) return 0.315392 * (3.0 * d.z * d.z - 1.0);
+//    if (i == 7) return 1.092548 * d.x * d.z;
+//                return 0.546274 * (d.x * d.x - d.y * d.y);
+//}
+void shBasis9(vec3 d, out float y[9])
 {
+    y[0] = 0.282095;
+    y[1] = 0.488603 * d.y;
+    y[2] = 0.488603 * d.z;
+    y[3] = 0.488603 * d.x;
+    y[4] = 1.092548 * d.x * d.y;
+    y[5] = 1.092548 * d.y * d.z;
+    y[6] = 0.315392 * (3.0 * d.z * d.z - 1.0);
+    y[7] = 1.092548 * d.x * d.z;
+    y[8] = 0.546274 * (d.x * d.x - d.y * d.y);
 }
 
+// FSRenderProbeSHBoost (x, its strength; 0 off) and FSRenderProbeSHAdaptiveDering (y, 1 on), after Patry,
+// "Real-Time Samurai Cinema" (SIGGRAPH 2021 Advances, Ghost of Tsushima) and Sloan, "Deringing Spherical
+// Harmonics" (SIGGRAPH Asia 2017). Both off: the coefficients exactly as projected.
+uniform vec2 fs_sh_refine;
+
+const vec3 FS_SH_LUMA = vec3(0.2126, 0.7152, 0.0722);
+const float FS_SH_A1 = 0.6666667;  // the clamped cosine's bands over pi, as evalSHIrradiance applies them
+const float FS_SH_A2 = 0.25;
+
+// Directionality boost: nine coefficients hold the light's average and its broad gradient, so a probe lit
+// from one side shades normal maps flatly. Move the set part of the way toward a single delta in the
+// direction of its linear maximum (the luminance gradient of band 1), with the probe's own average: the
+// average is kept and the light gains a direction.
+void fsSHBoost(inout vec3 c[9], float k)
+{
+    vec3 dir = vec3(dot(c[3], FS_SH_LUMA), dot(c[1], FS_SH_LUMA), dot(c[2], FS_SH_LUMA));
+    float len2 = dot(dir, dir);
+    if (k <= 0.0 || len2 < 1e-12)
+    {
+        return;
+    }
+    float y[9];
+    shBasis9(dir * inversesqrt(len2), y);
+    vec3 intensity = c[0] / 0.282095;   // the delta whose average is the probe's
+    for (int i = 1; i < 9; ++i)
+    {
+        c[i] = mix(c[i], intensity * y[i], k);
+    }
+}
+
+// The lowest irradiance over the sphere, in the darkest channel, with bands 1 and 2 scaled by w1 and w2. The
+// irradiance is a quadratic polynomial on the sphere, smooth enough for a fixed spread of directions to find
+// its minimum closely; the caller keeps a margin, and evalSHIrradiance still clamps at zero.
 // The directions are a Fibonacci spiral, tabulated rather than built with a sqrt, a sin and a cos each time:
 //   z = 1 - (2 i + 1) / 128, r = sqrt(1 - z^2), phi = 2.39996323 i, d = (r cos(phi), r sin(phi), z)
+const int FS_SH_DIRS = 128;
 const vec3 FS_SH_DIR[128] = vec3[128](
     vec3(0.1247556, 0.0000000, 0.9921875), vec3(-0.1587069, 0.1453885, 0.9765625), vec3(0.0241964, -0.2757057, 0.9609375),
     vec3(0.1984521, 0.2588456, 0.9453125), vec3(-0.3627185, -0.0641598, 0.9296875), vec3(0.3422047, -0.2176826, 0.9140625),
@@ -132,14 +193,43 @@ const vec3 FS_SH_DIR[128] = vec3[128](
     vec3(0.3659485, -0.0419859, -0.9296875), vec3(-0.2138241, 0.2462997, -0.9453125), vec3(-0.0073873, -0.2766669, -0.9609375),
     vec3(0.1495728, 0.1547697, -0.9765625), vec3(-0.1245248, -0.0075858, -0.9921875)
 );
+float fsSHMinIrradiance(vec3 c[9], float w1, float w2)
+{
+    float lowest = 1e30;
+    for (int i = 0; i < FS_SH_DIRS; ++i)
+    {
         vec3 d = FS_SH_DIR[i];
+        float y[9];
+        shBasis9(d, y);
+        vec3 b1 = c[1] * y[1] + c[2] * y[2] + c[3] * y[3];
+        vec3 b2 = c[4] * y[4] + c[5] * y[5] + c[6] * y[6] + c[7] * y[7] + c[8] * y[8];
+        vec3 e = c[0] * y[0] + (FS_SH_A1 * w1) * b1 + (FS_SH_A2 * w2) * b2;
+        lowest = min(lowest, min(e.r, min(e.g, e.b)));
+    }
+    return lowest;
+}
+
+// Adaptive deringing (Sloan 2017): the least windowing that keeps this probe's irradiance non-negative, from
+// his table of sinc^4 windows (the last one makes even a single delta non-negative after the cosine), found
 // by a binary search of the table (entries 1 to 6; the minimum rises as the window tightens, which the
 // bisection below assumes too), then bisecting between its two entries around the answer. One window for all
 // three channels, so the colour does not shift. A probe that does not ring keeps its full detail; the fixed
 // window of FSRenderProbeSHDering windowed every probe as hard as the worst case.
+const float FS_SH_W1[7] = float[7](1.0, 0.9941, 0.9872, 0.9634, 0.9602, 0.9184, 0.8915);
+const float FS_SH_W2[7] = float[7](1.0, 0.9766, 0.9493, 0.9355, 0.9207, 0.8710, 0.8030);
+void fsSHDering(inout vec3 c[9])
+{
+    vec3 avg = c[0] * 0.282095;
+    float margin = 0.002 * max(avg.r, max(avg.g, avg.b));
+    if (fsSHMinIrradiance(c, 1.0, 1.0) >= margin)
+    {
+        return;
+    }
     // the first entry that does not ring, or the last one: at most three tests where stepping took five
+    int k = 1;
     int k_hi = 6;
     while (k < k_hi)
+    {
         int mid = (k + k_hi) / 2;
         if (fsSHMinIrradiance(c, FS_SH_W1[mid], FS_SH_W2[mid]) < margin)
         {
@@ -149,6 +239,36 @@ const vec3 FS_SH_DIR[128] = vec3[128](
         {
             k_hi = mid;
         }
+    }
+    float lo = 0.0;     // at entry k - 1: rings
+    float hi = 1.0;     // at entry k: does not (or the last entry, the most there is)
+    for (int step = 0; step < 4; ++step)
+    {
+        float t = 0.5 * (lo + hi);
+        float w1 = mix(FS_SH_W1[k - 1], FS_SH_W1[k], t);
+        float w2 = mix(FS_SH_W2[k - 1], FS_SH_W2[k], t);
+        if (fsSHMinIrradiance(c, w1, w2) >= margin)
+        {
+            hi = t;
+        }
+        else
+        {
+            lo = t;
+        }
+    }
+    float w1 = mix(FS_SH_W1[k - 1], FS_SH_W1[k], hi);
+    float w2 = mix(FS_SH_W2[k - 1], FS_SH_W2[k], hi);
+    for (int i = 1; i < 4; ++i)
+    {
+        c[i] *= w1;
+    }
+    for (int i = 4; i < 9; ++i)
+    {
+        c[i] *= w2;
+    }
+}
+// </FS:Trish>
+
 void main()
 {
     int coef = int(gl_FragCoord.x);
@@ -156,6 +276,14 @@ void main()
     float res     = float(u_width);
     float inv_res = 1.0 / res;
 
+    // <FS:Trish> all nine sums (see shBasis9)
+    //vec3 sum = vec3(0.0);
+    vec3 sum[9];
+    for (int i = 0; i < 9; ++i)
+    {
+        sum[i] = vec3(0.0);
+    }
+    // </FS:Trish>
 
     // <FS:Trish> Faces innermost: a texel's solid angle and its direction's length depend only on (u, v), the
     // same on all six faces, so they are taken once per (u, v) rather than once per face (four atan and four
@@ -199,12 +327,28 @@ void main()
 
                 vec3 radiance = textureLod(reflectionProbes, vec4(dir, float(sourceIdx)), mipLevel).rgb;
 
+                float basis[9];
                 shBasis9(dir * inv_len, basis);
+                vec3 weighted = radiance * sa;
+                for (int i = 0; i < 9; ++i)
+                {
+                    sum[i] += weighted * basis[i];
+                }
             }
         }
     }
     // </FS:Trish>
 
+    // <FS:Trish> FSRenderProbeSHBoost, then FSRenderProbeSHAdaptiveDering (the boost sharpens, so it rings more)
+    fsSHBoost(sum, clamp(fs_sh_refine.x, 0.0, 1.0));
+    if (fs_sh_refine.y > 0.5)
+    {
+        fsSHDering(sum);
+    }
+    // </FS:Trish>
+
     // Signed: bands 1 and 2 are negative over half the sphere by construction, which is why this
     // target cannot be one of the unsigned float formats the radiance chain uses.
+    //frag_color = vec4(sum, 1.0);
+    frag_color = vec4(sum[coef], 1.0); // <FS:Trish/> this fragment's coefficient
 }

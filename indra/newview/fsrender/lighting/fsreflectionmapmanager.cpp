@@ -875,9 +875,18 @@ void LLReflectionMapManager::applyProbeShaderUniforms()
     // FSRenderProbeSHDering: the local probes' irradiance window (evalSHIrradiance in reflectionProbeF.glsl).
     // Set on every bind, before the early return below: a program that never gets it reads 0, the full kernel.
     static LLCachedControl<F32> sh_dering(gSavedSettings, "FSRenderProbeSHDering", 1.f);
+    // FSRenderProbeSHAdaptiveDering: the projection windows each probe as much as it needs, so no fixed window here.
+    // (deferred lighting, PBR alpha) binds them through here.
+    static LLCachedControl<bool> sh_adaptive(gSavedSettings, "FSRenderProbeSHAdaptiveDering", false);
+    static LLCachedControl<bool> parallax_rough(gSavedSettings, "FSRenderProbeParallaxRoughness", false);
+    static LLCachedControl<F32> horizon_cone_strength(gSavedSettings, "FSRenderHorizonConeStrength", 1.f);
     if (LLGLSLShader* shader = LLGLSLShader::sCurBoundShaderPtr)
     {
         static LLStaticHashedString sSHDering("fs_probe_sh_dering");
+        static LLStaticHashedString sParallaxRough("fs_probe_parallax_rough");
+        static LLStaticHashedString sHorizonCone("fs_horizon_cone");
+        shader->uniform1f(sSHDering, sh_adaptive ? 0.f : llclamp((F32)sh_dering, 0.f, 1.f));
+        shader->uniform1f(sParallaxRough, parallax_rough ? 1.f : 0.f);
         // FSRenderProbeInteriorMask: the roof map and its uniforms (fsfoginterior.cpp)
         FSFogInterior::uploadProbeInteriorMask(*shader);
     }

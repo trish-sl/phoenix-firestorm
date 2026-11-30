@@ -496,6 +496,9 @@ void main()
         // returns radiance arriving through the geometry. The forward path tests against
         // vary_normal; here the geometric normal comes out of the GBuffer channel that used to
         // hold environment intensity.
+        //radiance *= horizonOcclusion(reflect(normalize(pos.xyz), gb.normal), gb.geoNormal);
+        radiance *= fsHorizonOcclusion(reflect(normalize(pos.xyz), gb.normal), gb.normal, gb.geoNormal, perceptualRoughness);
+        // </FS:Trish>
 
         // One ambient visibility for the whole shading model, rather than adjustIrradiance
         // multiplying the screen-space half into irradiance before the fact. The two terms
