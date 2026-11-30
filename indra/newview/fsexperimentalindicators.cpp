@@ -473,6 +473,7 @@ namespace
         { "FSRenderPhotoShadowsSnapshotFrames", CH, VM },
         { "FSRenderPhotoShadowsSoftness", CL, VM },
         { "FSRenderScreenSpaceShadows", CL, VM },
+        { "FSRenderScreenSpaceShadowsHalfRes", CS, VN },
         { "FSRenderScreenSpaceShadowsLength", CL, VM },
         { "FSRenderScreenSpaceShadowsThickness", CL, VN },
         { "FSRenderScreenSpaceShadowsStrength", CL, VM },

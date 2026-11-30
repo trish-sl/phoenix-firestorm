@@ -46,7 +46,10 @@ class LLVertexBuffer;
 // With OpenGL 4.3 it is a compute pass (fsScreenSpaceShadowsC.glsl) that walks the screen along the light's
 // screen-space lines and shares each line's depth reads between 64 pixels in shared memory, writing an R8 image
 // the size of the screen, which a fragment pass multiplies into the light map (fsScreenSpaceShadowsF.glsl).
-// Without it, that fragment pass marches each pixel's ray itself (FS_SSS_MARCH, 32 steps).
+// With FSRenderScreenSpaceShadowsHalfRes (the default) it runs on a half-size grid from a half-size depth (the
+// nearest of each 2x2 block, fsScreenSpaceShadowsDownC.glsl), and the fragment pass brings the result up to full
+// size matching each pixel's distance against the texels around it.
+// Without it, that fragment pass marches each pixel's ray itself (FS_SSS_MARCH, 32 steps, always full size).
 // No temporal filtering: each frame stands alone.
 namespace FSScreenSpaceShadows
 {

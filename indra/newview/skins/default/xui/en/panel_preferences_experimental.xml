@@ -7785,7 +7785,7 @@
              bottom="-1">
                 <panel
                  follows="left|top"
-                 height="2100"
+                 height="2128"
                  layout="topleft"
                  left="0"
                  name="experimental_shadows_settings"
@@ -9169,7 +9169,7 @@
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
-                         parameter="FSRenderScreenSpaceShadows,FSRenderScreenSpaceShadowsLength,FSRenderScreenSpaceShadowsThickness,FSRenderScreenSpaceShadowsStrength,FSRenderScreenSpaceShadowsBias" />
+                         parameter="FSRenderScreenSpaceShadows,FSRenderScreenSpaceShadowsHalfRes,FSRenderScreenSpaceShadowsLength,FSRenderScreenSpaceShadowsThickness,FSRenderScreenSpaceShadowsStrength,FSRenderScreenSpaceShadowsBias" />
                     </button>
                     <check_box
                      control_name="FSRenderScreenSpaceShadows"
@@ -9188,7 +9188,7 @@
                      layout="topleft"
                      left="35"
                      name="fs_fsrenderscreenspaceshadowslength_label"
-                     tool_tip="EXPERIMENTAL. How far each ray toward the sun is followed, in metres. The ray also stops after 64 pixels on screen, so long rays only reach their full length in the distance. Default 0.5."
+                     tool_tip="EXPERIMENTAL. How far each ray toward the sun is followed, in metres. The ray also stops after 64 pixels on screen (128 at half resolution), so long rays only reach their full length in the distance. Default 0.5."
                      top="1972"
                      width="285">
                         Ray length (metres)
@@ -9205,7 +9205,7 @@
                      max_val="10"
                      min_val="0.01"
                      name="fs_fsrenderscreenspaceshadowslength"
-                     tool_tip="EXPERIMENTAL. How far each ray toward the sun is followed, in metres. The ray also stops after 64 pixels on screen, so long rays only reach their full length in the distance. Default 0.5."
+                     tool_tip="EXPERIMENTAL. How far each ray toward the sun is followed, in metres. The ray also stops after 64 pixels on screen (128 at half resolution), so long rays only reach their full length in the distance. Default 0.5."
                      top="1970"
                      width="100" />
                     <text
@@ -9286,6 +9286,18 @@
                      tool_tip="EXPERIMENTAL. How far, in pixel sizes at the surface, each ray is lifted off its own surface, and how much nearer a surface must be than the ray to shadow it. Raise it if surfaces show speckles or stripes; lower it if contact shadows start away from where things touch. Default 1."
                      top="2054"
                      width="100" />
+                    <check_box
+                     control_name="FSRenderScreenSpaceShadowsHalfRes"
+                     enabled_control="FSRenderScreenSpaceShadows"
+                     follows="left|top"
+                     height="20"
+                     label="Half resolution (faster)"
+                     layout="topleft"
+                     left="35"
+                     name="fs_fsrenderscreenspaceshadowshalfres"
+                     tool_tip="EXPERIMENTAL. Trace the contact shadows at half the screen&apos;s width and height, from the nearest depth of each 2x2 block of pixels, and bring them back to full size matching each pixel&apos;s distance, so they don&apos;t spread across the edges of things. About a quarter of the cost; the shadows are a little softer and each ray reaches twice as far on screen. Only with OpenGL 4.3; the simpler march is always full size. Default on."
+                     top="2082"
+                     width="455" />
                     <!-- </FS:Trish> -->
                 </panel>
             </scroll_container>

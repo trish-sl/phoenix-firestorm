@@ -34,10 +34,17 @@
 // centre (keeping its direction), close enough for float precision in the shader and too far to bend a 64 pixel
 // ray by a measurable amount.
 //
-// The compute pass reads the depth through texture unit 47, outside what LLRender tracks, and only for the length
-// of its dispatches, as fswaterppr.cpp does for its own pass (the two never overlap); the image is written through
-// image unit 0, also bound for the dispatches only. The fragment pass binds the image through the program's own
-// texture channel.
+// FSRenderScreenSpaceShadowsHalfRes runs the compute pass on a grid of half the screen's width and height: a
+// first dispatch (fsScreenSpaceShadowsDownC.glsl) writes the nearest view distance of each 2x2 block into an R32F
+// image, the trace reads that in place of the depth buffer and writes a half-size R8 visibility, and the fragment
+// pass (fsScreenSpaceShadowsF.glsl, FS_SSS_UPSAMPLE) brings it back to full size matching distances, so shadow
+// edges don't bleed across silhouettes. A quarter of the pixels, each ray twice as long on the grid (the pixel
+// count per ray is the same), and the depth conversion done once per texel instead of once per line read.
+//
+// The compute passes read through texture unit 47, outside what LLRender tracks, and only for the length of
+// their dispatches, as fswaterppr.cpp does for its own pass (the two never overlap); the images are written
+// through image unit 0, also bound for the dispatches only. The fragment pass binds the images through the
+// program's own texture channels.
 
 #include "llviewerprecompiledheaders.h"
 
@@ -68,34 +75,65 @@ namespace
 {
     constexpr GLuint FS_SSS_UNIT_DEPTH = 47;    // during the dispatches only
     constexpr S32 FS_SSS_WAVE = 64;             // pixels per work group (fsScreenSpaceShadowsC.glsl)
+    constexpr S32 FS_SSS_BAND_VEC4 = 65;        // fs_sss_band_start's size (fsScreenSpaceShadowsC.glsl)
+    constexpr S32 FS_SSS_MAX_BANDS = FS_SSS_BAND_VEC4 * 4 - 1;  // the last entry is the total
+    constexpr U32 FS_SSS_DOWN_GROUP = 8;        // fsScreenSpaceShadowsDownC.glsl's work group, 8 x 8
+    constexpr U32 FS_SSS_MAX_GROUPS_X = 65535;  // the dispatch size every OpenGL 4.3 driver allows per axis
     constexpr F64 FS_SSS_MAX_REACH = 524288.0;  // the light's point is kept this close to the screen's centre (pixels)
 
-    // the compute pass
-    bool sComputeTried = false;
-    GLuint sComputeProgram = 0;
-    GLint sLocDepth = -1;
-    GLint sLocSize = -1;
-    GLint sLocProj = -1;
-    GLint sLocInvProj = -1;
-    GLint sLocLightDir = -1;
-    GLint sLocParams = -1;
-    GLint sLocPixelAngle = -1;
-    GLint sLocLight = -1;
-    GLint sLocAxis = -1;
-    GLint sLocBand0 = -1;
+    // A compute program and its uniforms (those a program doesn't use stay -1, which glUniform ignores)
+    struct ComputeProgram
+    {
+        bool mTried = false;
+        GLuint mProgram = 0;
+        GLint mLocDepth = -1;
+        GLint mLocSize = -1;
+        GLint mLocScreen = -1;
+        GLint mLocProj = -1;
+        GLint mLocInvProj = -1;
+        GLint mLocLightDir = -1;
+        GLint mLocParams = -1;
+        GLint mLocPixelAngle = -1;
+        GLint mLocLight = -1;
+        GLint mLocAxis = -1;
+        GLint mLocBand0 = -1;
+        GLint mLocBands = -1;
+        GLint mLocBandStart = -1;
+        GLint mLocHalfSize = -1;
+    };
 
-    // the image it writes
+    // the trace at full resolution from the depth buffer [0], and at half from the half-size distances [1]
+    ComputeProgram sTrace[2];
+    // the half-size distances from the depth buffer
+    ComputeProgram sDown;
+
+    // the trace's visibility (R8, the trace's grid size)
     GLuint sImage = 0;
     U32 sWidth = 0;
     U32 sHeight = 0;
+    // the half-size view distances (R32F), with FSRenderScreenSpaceShadowsHalfRes
+    GLuint sDist = 0;
+    U32 sDistWidth = 0;
+    U32 sDistHeight = 0;
 
-    // the fragment passes: the multiply over the light map, and the march without compute shaders
+    // the fragment passes: the multiply over the light map at full size, the same from half size, and the march
+    // without compute shaders
     LLGLSLShader sApplyProgram;
+    LLGLSLShader sUpsampleProgram;
     LLGLSLShader sMarchProgram;
     bool sApplyTried = false;
+    bool sUpsampleTried = false;
     bool sMarchTried = false;
 
+    enum FragmentKind
+    {
+        FRAGMENT_APPLY,
+        FRAGMENT_UPSAMPLE,
+        FRAGMENT_MARCH
+    };
+
     const LLStaticHashedString sSize("fs_sss_size");
+    const LLStaticHashedString sScreen("fs_sss_screen");
     const LLStaticHashedString sProj("fs_sss_proj");
     const LLStaticHashedString sInvProj("fs_sss_inv_proj");
     const LLStaticHashedString sLightDir("fs_sss_light_dir");
@@ -123,20 +161,20 @@ namespace
         return text.str();
     }
 
-    // Once per shader load (loadShaders starts over)
-    bool ensure_compute()
+    // Once per shader load (loadShaders starts over): fsScreenSpaceShadowsUtil.glsl, then body_file
+    bool ensure_compute(ComputeProgram& prog, const char* body_file, const char* defines)
     {
-        if (sComputeTried)
+        if (prog.mTried)
         {
-            return sComputeProgram != 0;
+            return prog.mProgram != 0;
         }
-        sComputeTried = true;
+        prog.mTried = true;
         if (!compute_supported())
         {
             return false;
         }
         const std::string util = read_shader("fsScreenSpaceShadowsUtil.glsl");
-        const std::string body = read_shader("fsScreenSpaceShadowsC.glsl");
+        const std::string body = read_shader(body_file);
         if (util.empty() || body.empty())
         {
             return false;
@@ -148,6 +186,7 @@ namespace
         {
             source += "#define REVERSE_Z 1\n";
         }
+        source += defines;
         source += util;
         source += "\n";
         source += body;
@@ -165,8 +204,8 @@ namespace
         {
             GLchar log[2048] = {};
             glGetShaderInfoLog(shader, sizeof(log) - 1, nullptr, log);
-            LL_WARNS("ShaderLoading") << "FSRenderScreenSpaceShadows: the compute pass failed to compile, the fragment march is used: "
-                                      << log << LL_ENDL;
+            LL_WARNS("ShaderLoading") << "FSRenderScreenSpaceShadows: " << body_file << " (" << defines
+                                      << ") failed to compile, the fragment march is used: " << log << LL_ENDL;
             glDeleteShader(shader);
             return false;
         }
@@ -179,41 +218,56 @@ namespace
         {
             GLchar log[2048] = {};
             glGetProgramInfoLog(program, sizeof(log) - 1, nullptr, log);
-            LL_WARNS("ShaderLoading") << "FSRenderScreenSpaceShadows: the compute pass failed to link, the fragment march is used: "
-                                      << log << LL_ENDL;
+            LL_WARNS("ShaderLoading") << "FSRenderScreenSpaceShadows: " << body_file << " (" << defines
+                                      << ") failed to link, the fragment march is used: " << log << LL_ENDL;
             glDeleteProgram(program);
             return false;
         }
-        sComputeProgram = program;
-        sLocDepth = glGetUniformLocation(program, "depthMap");
-        sLocSize = glGetUniformLocation(program, "fs_sss_size");
-        sLocProj = glGetUniformLocation(program, "fs_sss_proj");
-        sLocInvProj = glGetUniformLocation(program, "fs_sss_inv_proj");
-        sLocLightDir = glGetUniformLocation(program, "fs_sss_light_dir");
-        sLocParams = glGetUniformLocation(program, "fs_sss_params");
-        sLocPixelAngle = glGetUniformLocation(program, "fs_sss_pixel_angle");
-        sLocLight = glGetUniformLocation(program, "fs_sss_light");
-        sLocAxis = glGetUniformLocation(program, "fs_sss_axis");
-        sLocBand0 = glGetUniformLocation(program, "fs_sss_band0");
+        prog.mProgram = program;
+        prog.mLocDepth = glGetUniformLocation(program, "depthMap");
+        prog.mLocSize = glGetUniformLocation(program, "fs_sss_size");
+        prog.mLocScreen = glGetUniformLocation(program, "fs_sss_screen");
+        prog.mLocProj = glGetUniformLocation(program, "fs_sss_proj");
+        prog.mLocInvProj = glGetUniformLocation(program, "fs_sss_inv_proj");
+        prog.mLocLightDir = glGetUniformLocation(program, "fs_sss_light_dir");
+        prog.mLocParams = glGetUniformLocation(program, "fs_sss_params");
+        prog.mLocPixelAngle = glGetUniformLocation(program, "fs_sss_pixel_angle");
+        prog.mLocLight = glGetUniformLocation(program, "fs_sss_light");
+        prog.mLocAxis = glGetUniformLocation(program, "fs_sss_axis");
+        prog.mLocBand0 = glGetUniformLocation(program, "fs_sss_band0");
+        prog.mLocBands = glGetUniformLocation(program, "fs_sss_bands");
+        prog.mLocBandStart = glGetUniformLocation(program, "fs_sss_band_start");
+        prog.mLocHalfSize = glGetUniformLocation(program, "fs_sss_half_size");
         return true;
     }
 
+    void unload_compute(ComputeProgram& prog)
+    {
+        if (prog.mProgram)
+        {
+            glDeleteProgram(prog.mProgram);
+        }
+        prog = ComputeProgram();
+    }
+
     // Built on first use: the setting doesn't rebuild the shaders
-    bool ensure_fragment(LLGLSLShader& shader, bool& tried, bool march)
+    bool ensure_fragment(LLGLSLShader& shader, bool& tried, FragmentKind kind)
     {
         if (tried)
         {
             return shader.isComplete();
         }
         tried = true;
-        shader.mName = march ? "FS Screen Space Shadows March" : "FS Screen Space Shadows Apply";
+        shader.mName = kind == FRAGMENT_MARCH      ? "FS Screen Space Shadows March"
+                       : kind == FRAGMENT_UPSAMPLE ? "FS Screen Space Shadows Upsample"
+                                                   : "FS Screen Space Shadows Apply";
         shader.mShaderFiles.clear();
         shader.clearPermutations();
         shader.mShaderFiles.push_back(std::make_pair("deferred/postDeferredNoTCV.glsl", GL_VERTEX_SHADER));
         shader.mShaderFiles.push_back(std::make_pair("deferred/fsScreenSpaceShadowsF.glsl", GL_FRAGMENT_SHADER));
-        if (march)
+        if (kind != FRAGMENT_APPLY)
         {
-            shader.addPermutation("FS_SSS_MARCH", "1");
+            shader.addPermutation(kind == FRAGMENT_MARCH ? "FS_SSS_MARCH" : "FS_SSS_UPSAMPLE", "1");
             shader.mShaderFiles.push_back(std::make_pair("deferred/fsScreenSpaceShadowsUtil.glsl", GL_FRAGMENT_SHADER));
         }
         shader.mShaderLevel = LLViewerShaderMgr::instance()->getShaderLevel(LLViewerShaderMgr::SHADER_DEFERRED);
@@ -226,56 +280,92 @@ namespace
         return true;
     }
 
-    void release_image()
+    void release_texture(GLuint& tex, U32& width, U32& height)
     {
-        if (sImage)
+        if (tex)
         {
-            glDeleteTextures(1, &sImage);
+            glDeleteTextures(1, &tex);
         }
-        sImage = 0;
-        sWidth = sHeight = 0;
+        tex = 0;
+        width = height = 0;
     }
 
-    bool ensure_image(U32 width, U32 height)
+    void release_images()
     {
-        if (sImage && sWidth == width && sHeight == height)
+        release_texture(sImage, sWidth, sHeight);
+        release_texture(sDist, sDistWidth, sDistHeight);
+    }
+
+    bool ensure_texture(GLuint& tex, U32& cur_width, U32& cur_height, GLenum format, U32 width, U32 height)
+    {
+        if (tex && cur_width == width && cur_height == height)
         {
             return true;
         }
-        release_image();
-        glGenTextures(1, &sImage);
-        if (!sImage)
+        release_texture(tex, cur_width, cur_height);
+        glGenTextures(1, &tex);
+        if (!tex)
         {
             return false;
         }
         glActiveTexture(GL_TEXTURE0 + FS_SSS_UNIT_DEPTH);
-        glBindTexture(GL_TEXTURE_2D, sImage);
-        glTexStorage2D(GL_TEXTURE_2D, 1, GL_R8, (GLsizei)width, (GLsizei)height);
+        glBindTexture(GL_TEXTURE_2D, tex);
+        glTexStorage2D(GL_TEXTURE_2D, 1, format, (GLsizei)width, (GLsizei)height);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         glBindTexture(GL_TEXTURE_2D, 0);
         glActiveTexture(GL_TEXTURE0 + gGL.getCurrentTexUnitIndex());
-        sWidth = width;
-        sHeight = height;
+        cur_width = width;
+        cur_height = height;
+        return true;
+    }
+
+    // The visibility image. The dispatches write every texel each frame, so it isn't cleared per frame; it is
+    // cleared to lit once when made (OpenGL 4.4, where the driver has it), so a texel a float rounding slip
+    // might miss keeps a lit value or its own last one, never undefined memory.
+    bool ensure_image(U32 width, U32 height)
+    {
+        if (sImage && sWidth == width && sHeight == height)
+        {
+            return true;
+        }
+        if (!ensure_texture(sImage, sWidth, sHeight, GL_R8, width, height))
+        {
+            return false;
+        }
+        if (glClearTexImage)
+        {
+            const GLubyte lit = 255;
+            glClearTexImage(sImage, 0, GL_RED, GL_UNSIGNED_BYTE, &lit);
+        }
         return true;
     }
 
     // One sector of the screen around the light's point: the pixels whose offset from it is largest along the
-    // major axis (0 x, 1 y) in direction dir. See fsScreenSpaceShadowsC.glsl; the line count is worked out as the
-    // shader does, per band, and the largest taken (groups past a band's lines return at once).
+    // major axis (0 x, 1 y) in direction dir. See fsScreenSpaceShadowsC.glsl. The line count is worked out as the
+    // shader does, per band (one spare for the shader's float rounding), and the bands' first groups are kept as a
+    // running total, so the dispatch has only as many groups as the bands have lines.
     struct Sector
     {
         S32 mAxis = 0;
         S32 mDir = 1;
         F32 mFirstM = 0.f;  // the major offset of the first pixel on screen
         F32 mCount = 0.f;   // pixels along the major axis
-        U32 mLines = 0;     // the dispatch's x
-        U32 mBands = 0;     // and y
+        S32 mBands = 0;
+        U32 mGroups = 0;    // the lines of all the bands
+        GLint mStarts[FS_SSS_BAND_VEC4 * 4] = {};   // band b's first group; [mBands] is mGroups
     };
 
-    bool make_sector(S32 axis, S32 dir, F64 lx, F64 ly, U32 width, U32 height, Sector& out)
+    enum SectorResult
+    {
+        SECTOR_EMPTY,
+        SECTOR_OK,
+        SECTOR_TOO_LARGE
+    };
+
+    SectorResult make_sector(S32 axis, S32 dir, F64 lx, F64 ly, U32 width, U32 height, Sector& out)
     {
         const F64 l_major = axis == 0 ? lx : ly;
         const F64 l_minor = axis == 0 ? ly : lx;
@@ -287,7 +377,7 @@ namespace
         const F64 m_hi = dir > 0 ? size_major - 0.5 - l_major : l_major - 0.5;
         if (m_hi < 0.0)
         {
-            return false;
+            return SECTOR_EMPTY;
         }
         const F64 frac = dir > 0 ? 0.5 - l_major : l_major - 0.5;
         const F64 m_first = frac - floor(frac);
@@ -295,17 +385,22 @@ namespace
         const F64 u1 = floor(m_hi - m_first);
         if (u1 < u0)
         {
-            return false;
+            return SECTOR_EMPTY;
         }
         const F64 count = u1 - u0 + 1.0;
         const F64 first_m = m_first + u0;
-        const U32 bands = (U32)ceil(count / FS_SSS_WAVE);
+        const S32 bands = (S32)ceil(count / FS_SSS_WAVE);
+        if (bands > FS_SSS_MAX_BANDS)
+        {
+            return SECTOR_TOO_LARGE;
+        }
 
         const F64 n_lo = -l_minor;
         const F64 n_hi = size_minor - l_minor;
-        F64 lines = 0.0;
-        for (U32 b = 0; b < bands; ++b)
+        U32 groups = 0;
+        for (S32 b = 0; b < bands; ++b)
         {
+            out.mStarts[b] = (GLint)groups;
             const F64 lead = first_m + (F64)b * FS_SSS_WAVE;
             const F64 tail = lead + (FS_SSS_WAVE - 1);
             const F64 m_near = llmax(lead, 0.5);
@@ -313,40 +408,63 @@ namespace
             const F64 q_hi = llmin(n_hi > 0.0 ? n_hi / m_near : n_hi / tail, 1.0);
             if (q_lo > q_hi)
             {
-                continue;
+                continue;   // no lines: the band's first group is the next's
             }
             const F64 scale = llmax(tail, 1.0);
-            lines = llmax(lines, ceil(q_hi * scale) - floor(q_lo * scale) + 1.0);
+            groups += (U32)(ceil(q_hi * scale) - floor(q_lo * scale) + 1.0) + 1;
         }
-        if (lines <= 0.0)
+        if (!groups)
         {
-            return false;
+            return SECTOR_EMPTY;
+        }
+        for (S32 b = bands; b < FS_SSS_BAND_VEC4 * 4; ++b)
+        {
+            out.mStarts[b] = (GLint)groups;
         }
         out.mAxis = axis;
         out.mDir = dir;
         out.mFirstM = (F32)first_m;
         out.mCount = (F32)count;
-        out.mLines = (U32)lines + 1;    // one spare for the shader's float rounding
         out.mBands = bands;
-        return true;
+        out.mGroups = groups;
+        return SECTOR_OK;
     }
 
-    // The compute pass into sImage. False leaves the fragment march to do it.
-    bool run_compute(LLRenderTarget& gbuffer, U32 width, U32 height, const glm::mat4& proj, const glm::mat4& depth_proj,
-                     const glm::mat4& inv_depth_proj, const glm::vec3& light_dir, const F32 params[4], F32 pixel_angle)
+    // The compute passes into sImage (the trace's grid: the screen, or half of it). False leaves the fragment
+    // march to do it at full size.
+    bool run_compute(LLRenderTarget& gbuffer, U32 width, U32 height, bool half, const glm::mat4& proj,
+                     const glm::mat4& depth_proj, const glm::mat4& inv_depth_proj, const glm::vec3& light_dir,
+                     const F32 params[4])
     {
-        if (!ensure_compute())
+        ComputeProgram& trace = sTrace[half ? 1 : 0];
+        if (!ensure_compute(trace, "fsScreenSpaceShadowsC.glsl", half ? "#define FS_SSS_LINEAR 1\n" : ""))
         {
             return false;
         }
-        if (!ensure_image(width, height))
+        if (half && !ensure_compute(sDown, "fsScreenSpaceShadowsDownC.glsl", ""))
         {
-            LL_WARNS_ONCE("Rendering") << "FSRenderScreenSpaceShadows: could not allocate its image; the fragment march is used"
+            return false;
+        }
+
+        // The trace's grid, and the screen's size in its texels (half the full size, not rounded up)
+        const U32 grid_w = half ? (width + 1) / 2 : width;
+        const U32 grid_h = half ? (height + 1) / 2 : height;
+        const F64 screen_w = half ? 0.5 * width : (F64)width;
+        const F64 screen_h = half ? 0.5 * height : (F64)height;
+
+        if (!ensure_image(grid_w, grid_h) ||
+            (half && !ensure_texture(sDist, sDistWidth, sDistHeight, GL_R32F, grid_w, grid_h)))
+        {
+            LL_WARNS_ONCE("Rendering") << "FSRenderScreenSpaceShadows: could not allocate its images; the fragment march is used"
                                        << LL_ENDL;
             return false;
         }
+        if (!half && sDist)
+        {
+            release_texture(sDist, sDistWidth, sDistHeight);    // back to full size: give the memory back
+        }
 
-        // The light's point on the screen, in pixels
+        // The light's point on the screen, in the grid's texels
         const glm::vec4 clip = proj * glm::vec4(light_dir, 0.f);
         F64 w = clip.w;
         const bool toward = w > 0.0;
@@ -354,11 +472,11 @@ namespace
         {
             w = toward ? 1e-6 : -1e-6;
         }
-        F64 lx = ((F64)clip.x / w * 0.5 + 0.5) * width;
-        F64 ly = ((F64)clip.y / w * 0.5 + 0.5) * height;
+        F64 lx = ((F64)clip.x / w * 0.5 + 0.5) * screen_w;
+        F64 ly = ((F64)clip.y / w * 0.5 + 0.5) * screen_h;
         {
-            const F64 cx = 0.5 * width;
-            const F64 cy = 0.5 * height;
+            const F64 cx = 0.5 * screen_w;
+            const F64 cy = 0.5 * screen_h;
             const F64 dx = lx - cx;
             const F64 dy = ly - cy;
             const F64 reach = sqrt(dx * dx + dy * dy);
@@ -369,46 +487,76 @@ namespace
             }
         }
 
+        // Sectors without a pixel on screen are left out
         Sector sectors[4];
         S32 sector_count = 0;
         for (S32 axis = 0; axis < 2; ++axis)
         {
             for (S32 dir = -1; dir <= 1; dir += 2)
             {
-                if (make_sector(axis, dir, lx, ly, width, height, sectors[sector_count]))
+                const SectorResult result = make_sector(axis, dir, lx, ly, grid_w, grid_h, sectors[sector_count]);
+                if (result == SECTOR_TOO_LARGE)
+                {
+                    LL_WARNS_ONCE("Rendering") << "FSRenderScreenSpaceShadows: the screen is too large for the compute pass; the fragment march is used"
+                                               << LL_ENDL;
+                    return false;
+                }
+                if (result == SECTOR_OK)
                 {
                     ++sector_count;
                 }
             }
         }
 
-        glUseProgram(sComputeProgram);
+        // a pixel's size one metre away on the trace's grid, from the vertical field of view
+        const F32 pixel_angle = 2.f / (llmax(fabsf(proj[1][1]), 1e-4f) * (F32)screen_h);
+
         glActiveTexture(GL_TEXTURE0 + FS_SSS_UNIT_DEPTH);
         glBindTexture(GL_TEXTURE_2D, gbuffer.getDepth());
         glActiveTexture(GL_TEXTURE0 + gGL.getCurrentTexUnitIndex());
-        glUniform1i(sLocDepth, (GLint)FS_SSS_UNIT_DEPTH);
-        glUniform2i(sLocSize, (GLint)width, (GLint)height);
-        glUniformMatrix4fv(sLocProj, 1, GL_FALSE, glm::value_ptr(depth_proj));
-        glUniformMatrix4fv(sLocInvProj, 1, GL_FALSE, glm::value_ptr(inv_depth_proj));
-        glUniform3f(sLocLightDir, light_dir.x, light_dir.y, light_dir.z);
-        glUniform4fv(sLocParams, 1, params);
-        glUniform1f(sLocPixelAngle, pixel_angle);
-        glUniform3f(sLocLight, (GLfloat)lx, (GLfloat)ly, toward ? 1.f : -1.f);
 
-        // Every pixel is written by the dispatches; the clear (OpenGL 4.4, where the driver has it) only keeps a
-        // pixel a rounding slip might miss from showing an older frame
-        if (glClearTexImage)
+        if (half)
         {
-            const GLubyte lit = 255;
-            glClearTexImage(sImage, 0, GL_RED, GL_UNSIGNED_BYTE, &lit);
+            // The nearest view distance of each 2x2 block
+            glUseProgram(sDown.mProgram);
+            glUniform1i(sDown.mLocDepth, (GLint)FS_SSS_UNIT_DEPTH);
+            glUniform2i(sDown.mLocSize, (GLint)width, (GLint)height);
+            glUniform2i(sDown.mLocHalfSize, (GLint)grid_w, (GLint)grid_h);
+            glUniformMatrix4fv(sDown.mLocInvProj, 1, GL_FALSE, glm::value_ptr(inv_depth_proj));
+            glBindImageTexture(0, sDist, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32F);
+            glDispatchCompute((grid_w + FS_SSS_DOWN_GROUP - 1) / FS_SSS_DOWN_GROUP,
+                              (grid_h + FS_SSS_DOWN_GROUP - 1) / FS_SSS_DOWN_GROUP, 1);
+            glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
+
+            // the trace reads it in place of the depth buffer
+            glActiveTexture(GL_TEXTURE0 + FS_SSS_UNIT_DEPTH);
+            glBindTexture(GL_TEXTURE_2D, sDist);
+            glActiveTexture(GL_TEXTURE0 + gGL.getCurrentTexUnitIndex());
         }
+
+        glUseProgram(trace.mProgram);
+        glUniform1i(trace.mLocDepth, (GLint)FS_SSS_UNIT_DEPTH);
+        glUniform2i(trace.mLocSize, (GLint)grid_w, (GLint)grid_h);
+        glUniform2f(trace.mLocScreen, (GLfloat)screen_w, (GLfloat)screen_h);
+        glUniformMatrix4fv(trace.mLocProj, 1, GL_FALSE, glm::value_ptr(depth_proj));
+        glUniformMatrix4fv(trace.mLocInvProj, 1, GL_FALSE, glm::value_ptr(inv_depth_proj));
+        glUniform3f(trace.mLocLightDir, light_dir.x, light_dir.y, light_dir.z);
+        glUniform4fv(trace.mLocParams, 1, params);
+        glUniform1f(trace.mLocPixelAngle, pixel_angle);
+        glUniform3f(trace.mLocLight, (GLfloat)lx, (GLfloat)ly, toward ? 1.f : -1.f);
+
         glBindImageTexture(0, sImage, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R8);
         for (S32 i = 0; i < sector_count; ++i)
         {
             const Sector& sector = sectors[i];
-            glUniform2i(sLocAxis, sector.mAxis, sector.mDir);
-            glUniform2f(sLocBand0, sector.mFirstM, sector.mCount);
-            glDispatchCompute(sector.mLines, sector.mBands, 1);
+            glUniform2i(trace.mLocAxis, sector.mAxis, sector.mDir);
+            glUniform2f(trace.mLocBand0, sector.mFirstM, sector.mCount);
+            glUniform1i(trace.mLocBands, sector.mBands);
+            glUniform4iv(trace.mLocBandStart, (sector.mBands + 1 + 3) / 4, sector.mStarts);
+            // the groups as rows of at most FS_SSS_MAX_GROUPS_X, evened out so the last row is nearly full
+            const U32 rows = (sector.mGroups + FS_SSS_MAX_GROUPS_X - 1) / FS_SSS_MAX_GROUPS_X;
+            const U32 cols = (sector.mGroups + rows - 1) / rows;
+            glDispatchCompute(cols, rows, 1);
         }
         glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
 
@@ -427,6 +575,7 @@ namespace FSScreenSpaceShadows
                 const LLVector3& light_dir)
     {
         static LLCachedControl<bool> enabled(gSavedSettings, "FSRenderScreenSpaceShadows", false);
+        static LLCachedControl<bool> half_res(gSavedSettings, "FSRenderScreenSpaceShadowsHalfRes", true);
         static LLCachedControl<F32> length(gSavedSettings, "FSRenderScreenSpaceShadowsLength", 0.5f);
         static LLCachedControl<F32> thickness(gSavedSettings, "FSRenderScreenSpaceShadowsThickness", 0.25f);
         static LLCachedControl<F32> strength(gSavedSettings, "FSRenderScreenSpaceShadowsStrength", 1.f);
@@ -434,9 +583,9 @@ namespace FSScreenSpaceShadows
 
         if (!enabled)
         {
-            if (sImage)
+            if (sImage || sDist)
             {
-                release_image();    // switched off: give the memory back
+                release_images();   // switched off: give the memory back
             }
             return;
         }
@@ -467,17 +616,20 @@ namespace FSScreenSpaceShadows
         const glm::vec3 dir(light_dir.mV[VX] / dir_len, light_dir.mV[VY] / dir_len, light_dir.mV[VZ] / dir_len);
         const F32 params[4] = { llclamp((F32)length, 0.01f, 10.f), llclamp((F32)thickness, 0.01f, 10.f),
                                 llclamp((F32)strength, 0.f, 1.f), llclamp((F32)bias, 0.f, 8.f) };
-        // a pixel's size one metre away, from the vertical field of view
-        const F32 pixel_angle = 2.f / (llmax(fabsf(proj[1][1]), 1e-4f) * (F32)height);
 
-        // The compute pass only while its apply program builds; the fragment march otherwise
-        bool computed = compute_supported() && ensure_fragment(sApplyProgram, sApplyTried, false) &&
-                        run_compute(gbuffer, width, height, proj, depth_proj, inv_depth_proj, dir, params, pixel_angle);
-        if (!computed && !ensure_fragment(sMarchProgram, sMarchTried, true))
+        // The compute pass only while the program that applies it builds; the fragment march otherwise
+        const bool half = half_res;
+        LLGLSLShader& apply = half ? sUpsampleProgram : sApplyProgram;
+        bool& apply_tried = half ? sUpsampleTried : sApplyTried;
+        bool computed = compute_supported() &&
+                        ensure_fragment(apply, apply_tried, half ? FRAGMENT_UPSAMPLE : FRAGMENT_APPLY) &&
+                        run_compute(gbuffer, width, height, half, proj, depth_proj, inv_depth_proj, dir, params);
+        if (!computed && !ensure_fragment(sMarchProgram, sMarchTried, FRAGMENT_MARCH))
         {
             return;
         }
-        LLGLSLShader& shader = computed ? sApplyProgram : sMarchProgram;
+        LLGLSLShader& shader = computed ? apply : sMarchProgram;
+        const bool upsample = computed && half;
 
         LLGLDepthTest depth(GL_FALSE, GL_FALSE);
         LLGLDisable cull(GL_CULL_FACE);
@@ -485,31 +637,66 @@ namespace FSScreenSpaceShadows
         gGL.blendFunc(LLRender::BF_DEST_COLOR, LLRender::BF_ZERO);   // the light map times (visibility, 1, 1, 1)
 
         shader.bind();
-        S32 channel = -1;
+        bool ready = true;
         if (computed)
         {
-            channel = shader.enableTexture(LLShaderMgr::DEFERRED_DIFFUSE);
+            const S32 channel = shader.enableTexture(LLShaderMgr::DEFERRED_DIFFUSE);
             if (channel > -1)
             {
                 gGL.getTexUnit(channel)->bindManual(LLTexUnit::TT_TEXTURE, sImage);
             }
+            else
+            {
+                ready = false;
+            }
+            if (upsample)
+            {
+                const S32 dist_channel = shader.enableTexture(LLShaderMgr::DEFERRED_SPECULAR);
+                if (dist_channel > -1)
+                {
+                    gGL.getTexUnit(dist_channel)->bindManual(LLTexUnit::TT_TEXTURE, sDist);
+                }
+                else
+                {
+                    ready = false;
+                }
+                // the full-size depth, for each pixel's own distance
+                shader.bindTexture(LLShaderMgr::DEFERRED_DEPTH, &gbuffer, true, LLTexUnit::TFO_POINT);
+                shader.uniform2i(sSize, (GLint)width, (GLint)height);
+                shader.uniformMatrix4fv(sInvProj, 1, GL_FALSE, glm::value_ptr(inv_depth_proj));
+            }
         }
         else
         {
+            // a pixel's size one metre away, from the vertical field of view
+            const F32 pixel_angle = 2.f / (llmax(fabsf(proj[1][1]), 1e-4f) * (F32)height);
             shader.bindTexture(LLShaderMgr::DEFERRED_DEPTH, &gbuffer, true, LLTexUnit::TFO_POINT);
             shader.uniform2i(sSize, (GLint)width, (GLint)height);
+            shader.uniform2f(sScreen, (F32)width, (F32)height);
             shader.uniformMatrix4fv(sProj, 1, GL_FALSE, glm::value_ptr(depth_proj));
             shader.uniformMatrix4fv(sInvProj, 1, GL_FALSE, glm::value_ptr(inv_depth_proj));
             shader.uniform3f(sLightDir, dir.x, dir.y, dir.z);
             shader.uniform4f(sParams, params[0], params[1], params[2], params[3]);
             shader.uniform1f(sPixelAngle, pixel_angle);
         }
-        if (!computed || channel > -1)
+        if (ready)
         {
             screen_triangle->setBuffer();
             screen_triangle->drawArrays(LLRender::TRIANGLES, 0, 3);
         }
-        shader.disableTexture(computed ? LLShaderMgr::DEFERRED_DIFFUSE : LLShaderMgr::DEFERRED_DEPTH);
+        if (computed)
+        {
+            shader.disableTexture(LLShaderMgr::DEFERRED_DIFFUSE);
+            if (upsample)
+            {
+                shader.disableTexture(LLShaderMgr::DEFERRED_SPECULAR);
+                shader.disableTexture(LLShaderMgr::DEFERRED_DEPTH);
+            }
+        }
+        else
+        {
+            shader.disableTexture(LLShaderMgr::DEFERRED_DEPTH);
+        }
         shader.unbind();
         gGL.setSceneBlendType(LLRender::BT_ALPHA);
     }
@@ -517,20 +704,19 @@ namespace FSScreenSpaceShadows
     void loadShaders()
     {
         sApplyProgram.unload();
+        sUpsampleProgram.unload();
         sMarchProgram.unload();
         sApplyTried = false;
+        sUpsampleTried = false;
         sMarchTried = false;
-        if (sComputeProgram)
-        {
-            glDeleteProgram(sComputeProgram);
-        }
-        sComputeProgram = 0;
-        sComputeTried = false;
+        unload_compute(sTrace[0]);
+        unload_compute(sTrace[1]);
+        unload_compute(sDown);
     }
 
     void release()
     {
-        release_image();
+        release_images();
         loadShaders();
     }
 }

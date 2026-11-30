@@ -34,9 +34,14 @@
 // surface, lifted off it along its normal, toward the sun for fs_sss_params.x metres. Its depth is interpolated
 // as 1 / w, which is linear in screen space along the ray's projection, so any screen position along it gives the
 // ray's exact distance there.
+//
+// With FS_SSS_LINEAR (the half-resolution compute pass, FSRenderScreenSpaceShadowsHalfRes) depthMap holds view
+// distances already (fsScreenSpaceShadowsDownC.glsl), on a grid of half the screen's width and height, and
+// fs_sss_screen is the screen's size in that grid's texels (half the full size, not rounded up).
 
 uniform sampler2D depthMap;
-uniform ivec2 fs_sss_size;          // the depth buffer's (and the light map's) size
+uniform ivec2 fs_sss_size;          // the size of the grid depthMap is read on (the depth buffer's, or half of it)
+uniform vec2 fs_sss_screen;         // the screen's size in texels of that grid, for screen to clip space
 uniform mat4 fs_sss_proj;           // the projection the depth was written with (reversed under REVERSE_Z)
 uniform mat4 fs_sss_inv_proj;
 uniform vec3 fs_sss_light_dir;      // toward the sun (or the moon), view space, unit length
@@ -72,13 +77,17 @@ float fsSSSDistanceAt(ivec2 p)
     {
         return FS_SSS_NONE;
     }
+#ifdef FS_SSS_LINEAR
+    return texelFetch(depthMap, p, 0).r;
+#else
     return fsSSSDistance(texelFetch(depthMap, p, 0).r);
+#endif
 }
 
 // The view position at a screen position (pixels) and view distance
 vec3 fsSSSViewPos(vec2 frag, float dist)
 {
-    vec2 ndc_xy = frag / vec2(fs_sss_size) * 2.0 - 1.0;
+    vec2 ndc_xy = frag / fs_sss_screen * 2.0 - 1.0;
     vec4 p = fs_sss_inv_proj * vec4(ndc_xy, 0.5, 1.0);  // any point on the pixel's line of sight
     vec3 v = p.xyz / p.w;
     return v * (dist / max(-v.z, 1e-6));
