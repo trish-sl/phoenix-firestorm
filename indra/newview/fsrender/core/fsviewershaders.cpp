@@ -1334,6 +1334,8 @@ void fsLoadPostPrograms(LLViewerShaderMgr& mgr, bool success, bool use_wboit)
             { &gFSBloomUpProgram,          "FS Bloom Upsample",     "deferred/fsBloomUpF.glsl",          false },
             { &gFSBloomStreakProgram,      "FS Bloom Streak",       "deferred/fsBloomStreakF.glsl",      false }, // Anamorphic streaks
             // FSRenderDualFilterBlur: the bloom chain and the SSR mip chain
+            { &gFSDualFilterDownProgram,   "FS Dual Filter Downsample", "deferred/fsDualFilterDownF.glsl", false },
+            { &gFSDualFilterUpProgram,     "FS Dual Filter Upsample",   "deferred/fsDualFilterUpF.glsl",   false },
             { &gFSLensDirtProgram,         "FS Lens Dirt",          "deferred/fsLensDirtF.glsl",         false },
             { &gFSLensEffectsProgram,      "FS Lens Effects",       "deferred/fsLensEffectsF.glsl",      false },
             // FSRenderLensFlareHQ

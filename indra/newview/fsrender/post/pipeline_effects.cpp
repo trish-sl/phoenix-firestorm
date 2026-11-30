@@ -1247,6 +1247,14 @@ void LLPipeline::renderBloom()
     static LLCachedControl<F32> exposure(gSavedSettings, "RenderExposure", 1.f);
     // FSRenderBloomHQFilter, for the prefilter, down and up passes
     static LLCachedControl<bool> bloom_hq(gSavedSettings, "FSRenderBloomHQFilter", true);
+    static LLStaticHashedString s_bloom_hq("fs_bloom_hq");
+    // FSRenderDualFilterBlur: the down and up passes with the dual filter (Bjorge 2015), 5 and 8
+    // taps a level instead of 13 and 13. The prefilter (threshold and firefly weights) stays as above.
+    static LLCachedControl<bool> dual_filter(gSavedSettings, "FSRenderDualFilterBlur", false);
+    static LLStaticHashedString s_dual_offset("dual_offset");
+    const bool fs_dual = dual_filter && gFSDualFilterDownProgram.isComplete() && gFSDualFilterUpProgram.isComplete();
+    LLGLSLShader& fs_down_program = fs_dual ? gFSDualFilterDownProgram : gFSBloomDownProgram;
+    LLGLSLShader& fs_up_program = fs_dual ? gFSDualFilterUpProgram : gFSBloomUpProgram;
 
     mBloomLevelCount = 0;
     if (!enabled)
@@ -1357,11 +1365,23 @@ void LLPipeline::renderBloom()
         // FSRenderDualFilterBlur: either program
         fs_down_program.bind();
         // FSRenderBloomHQFilter: the 13 tap down and round 13 tap up kernels
+        if (fs_dual)
+        {
+            // FSRenderDualFilterBlur: the paper's offset, one source texel. Wider would leave gaps between the
+            // taps; the up pass makes up the blur the 13 tap kernel had over this one.
+            fs_down_program.uniform1f(s_dual_offset, 1.f);
+        }
+        else
+        {
+            fs_down_program.uniform1i(s_bloom_hq, bloom_hq ? 1 : 0);
+        }
         for (U32 i = 1; i < made; ++i)
         {
             LLRenderTarget& src = mBloomLevels[i - 1];
             mBloomLevels[i].bindTarget();
             // FSRenderDualFilterBlur
+            fs_down_program.bindTexture(LLShaderMgr::DEFERRED_DIFFUSE, &src, false, LLTexUnit::TFO_BILINEAR);
+            fs_down_program.uniform2f(s_src_texel, 1.f / (F32)src.getWidth(), 1.f / (F32)src.getHeight());
             fsDrawScreenTriangle(mScreenTriangleVB);
             mBloomLevels[i].flush();
         }
@@ -1419,11 +1439,26 @@ void LLPipeline::renderBloom()
         // FSRenderDualFilterBlur: either program
         fs_up_program.bind();
         // FSRenderBloomHQFilter
+        if (fs_dual)
+        {
+            // FSRenderDualFilterBlur: 1.09 times the 5 tap down's offset of one source texel (2.18 texels on the
+            // axes, 1.09 on the diagonals, about twice the paper's). Its variance per axis, 1.33 * 1.09^2 = 1.58
+            // source texels squared, is the round 13 tap up's 1.33 plus the 0.25 (in this level's texels) the
+            // 5 tap down falls short of the 13 tap one, so the summed bloom keeps the size it has with the
+            // smooth filter. Every level's up pass pairs with the down pass that made it.
+            fs_up_program.uniform1f(s_dual_offset, 1.09f);
+        }
+        else
+        {
+            fs_up_program.uniform1i(s_bloom_hq, bloom_hq ? 1 : 0);
+        }
         auto up_pass = [&](U32 i)
         {
             LLRenderTarget& src = mBloomLevels[i];
             mBloomLevels[i - 1].bindTarget();
             // FSRenderDualFilterBlur
+            fs_up_program.bindTexture(LLShaderMgr::DEFERRED_DIFFUSE, &src, false, LLTexUnit::TFO_BILINEAR);
+            fs_up_program.uniform2f(s_src_texel, 1.f / (F32)src.getWidth(), 1.f / (F32)src.getHeight());
             fsDrawScreenTriangle(mScreenTriangleVB);
             mBloomLevels[i - 1].flush();
         };
