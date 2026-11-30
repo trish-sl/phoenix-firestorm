@@ -56,13 +56,16 @@ class LLRenderTarget;
 // A stored face is used only when all of these still hold:
 //  - the same probe, the same camera (origin, direction, near and far plane, field of view) and render types,
 //    and the same G-buffer size and formats;
-//  - the scene the face can see is unchanged: no terrain, tree, grass or prim octree group within the probe's
-//    draw distance rebuilt, added, removed or waiting for a rebuild (this covers moved, added, removed and
-//    recoloured objects and LOD switches), no moving linkset (spatial bridge, attachments excepted) in reach
-//    moved or rebuilt, and the same regions;
-//  - it is younger than FSPerfProbeMaxStaleSeconds (at most 30 s while textures are still downloading), which
-//    catches what the checks can't see: textures streaming in, media and animated textures, grass and tree
-//    sway.
+//  - the scene near the probe is unchanged. "Near" is a sphere of FSPerfProbeRelightReach metres (at least twice
+//    the probe's radius, at most its far plane); within it: the same objects (trees, grass and prims, each by
+//    identity, transform and the simulator's update CRC, which changes with any edit of shape, texture,
+//    colour or material), the same moving linksets (spatial bridges other than avatars, attachments and
+//    animesh) with the same transforms and members, no terrain patch rebuilt, nothing waiting for a rebuild,
+//    and the same regions. Objects smaller than about one probe texel as seen from the probe are left out.
+//    Rebuilds that only follow the main camera (LOD switches, texture animation size thresholds, batching)
+//    no longer count as changes; changes further out than the reach, or that leave the CRC alone (textures
+//    streaming in, media, animated textures, material overrides, flexi and tree sway), are caught by age:
+//  - it is younger than FSPerfProbeMaxStaleSeconds (at most 30 s while textures are still downloading).
 // Never used for the default (sky) probe, dynamic and realtime probes, mirrors, wireframe, or while probe
 // captures include avatars (FSRenderProbeAvatars), which move without rebuilding anything.
 //
@@ -72,9 +75,16 @@ class LLRenderTarget;
 //
 // Storage: one 2D array texture of six layers per G-buffer attachment per probe, allocated when first used,
 // for as many probes as FSPerfProbeRelightBudgetMB holds (128 px probes capture at 512 x 512, so each probe
-// takes about 32 MB, about 44 MB with the emissive buffer; the log states the figure in use). When
-// full, the probe used longest ago gives up its storage. Needs glCopyImageSubData (OpenGL 4.3); without it, or
-// if a copy fails, every face is rendered as before. Counts are logged every 10 s under FSProbes.
+// takes about 32 MB, about 44 MB with the emissive buffer; the log states the figure in use). A probe being
+// refreshed always gets a slot for the length of its refresh (so its radiance half reuses its irradiance half),
+// taken from the probes that aren't kept, longest unused first. At the end of a refresh the probe is kept, at
+// most all slots but one, if it was refreshed twice within FSPerfProbeMaxStaleSeconds or has been relit from
+// storage recently, replacing the least valuable kept probe (value: recent relit faces and refreshes, weighted
+// by nearness to the camera) only when clearly worth more. A probe is never evicted during its own refresh.
+// When fewer than FSPerfProbeRelightMinHitRate of the eligible faces of the last 30 s were relit, the storage is
+// freed and storing pauses (60 s, doubling to 10 min while it stays useless). Needs glCopyImageSubData
+// (OpenGL 4.3); without it, or if a copy fails, every face is rendered as before. Counts are logged every 10 s
+// under FSProbes.
 class FSProbeRelight
 {
 public:

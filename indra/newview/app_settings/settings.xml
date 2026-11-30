@@ -27507,7 +27507,7 @@ Change of this parameter will affect the layout of buttons in notification toast
     <key>FSPerfProbeRelight</key>
     <map>
       <key>Comment</key>
-      <string>EXPERIMENTAL. Reflection probe faces keep their G-buffer (albedo, material, normal, emissive, depth). A later capture of a face whose scene has not changed (same probe position, no terrain, tree, grass or prim geometry within its draw distance rebuilt, added, removed or moved, same regions) copies it back and only relights it (sun with its probe shadow, sky, ambient, local lights, then alpha and water as before) instead of drawing the opaque scene again: after a sun or sky change, and for the radiance half of every refresh. A stored face older than FSPerfProbeMaxStaleSeconds (30 s while textures download) is rendered in full again. Not for the sky probe, dynamic or realtime probes, or while FSRenderProbeAvatars is on. Storage up to FSPerfProbeRelightBudgetMB. Logged every 10 s under FSProbes.</string>
+      <string>EXPERIMENTAL. Reflection probe faces keep their G-buffer (albedo, material, normal, emissive, depth). A later capture of a face whose scene has not changed (same probe position; within FSPerfProbeRelightReach of the probe no object added, removed, moved or edited, no moving linkset moved, no terrain patch rebuilt, same regions) copies it back and only relights it (sun with its probe shadow, sky, ambient, local lights, then alpha and water as before) instead of drawing the opaque scene again: after a sun or sky change, and for the radiance half of every refresh. A stored face older than FSPerfProbeMaxStaleSeconds (30 s while textures download) is rendered in full again. Not for the sky probe, dynamic or realtime probes, or while FSRenderProbeAvatars is on. Storage up to FSPerfProbeRelightBudgetMB. Logged every 10 s under FSProbes.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -27518,13 +27518,35 @@ Change of this parameter will affect the layout of buttons in notification toast
     <key>FSPerfProbeRelightBudgetMB</key>
     <map>
       <key>Comment</key>
-      <string>FSPerfProbeRelight: video memory in MB (64 to 2048) for stored probe G-buffers. Each probe takes 6 faces at four times the probe resolution (about 32 MB at 128 px probes, 44 MB with the emissive buffer); when full, the probe used longest ago gives up its storage.</string>
+      <string>FSPerfProbeRelight: video memory in MB (64 to 2048) for stored probe G-buffers. Each probe takes 6 faces at four times the probe resolution (about 32 MB at 128 px probes, 44 MB with the emissive buffer). One probe's worth always serves the refresh under way (its radiance half reuses its irradiance half); the rest keeps probes refreshed twice within FSPerfProbeMaxStaleSeconds or relit lately, the most valuable (relit often, near the camera) first.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
       <string>U32</string>
       <key>Value</key>
-      <integer>256</integer>
+      <integer>128</integer>
+    </map>
+    <key>FSPerfProbeRelightMinHitRate</key>
+    <map>
+      <key>Comment</key>
+      <string>FSPerfProbeRelight: when fewer than this fraction of the eligible probe faces of the last 30 s were relit from storage, the storage is freed and storing pauses for 60 s (doubling up to 10 minutes while it stays useless). 0 keeps the storage regardless.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>0.1</real>
+    </map>
+    <key>FSPerfProbeRelightReach</key>
+    <map>
+      <key>Comment</key>
+      <string>FSPerfProbeRelight: metres (8 to 1024) around a probe within which an added, removed, moved or edited object makes its stored faces unusable. At least twice the probe's radius, at most its draw distance. Changes further out reach the probe when its stored faces age out (FSPerfProbeMaxStaleSeconds).</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>64.0</real>
     </map>
     <key>FSPerfRebuildTimeBudget</key>
     <map>
