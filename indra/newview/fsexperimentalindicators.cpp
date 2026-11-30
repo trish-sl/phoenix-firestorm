@@ -124,6 +124,7 @@ namespace
         { "RenderScreenSpaceReflectionMaxDepth", CM, VL },
         { "RenderScreenSpaceReflectionsFilterScale", CL, VL },
         { "FSRenderSSRPrecise", CL, VM },
+        { "FSRenderDualFilterBlur", CS, VN },
 
         // Effects: sun rays and dust
         { "FSRenderSunRays", CL, VL },

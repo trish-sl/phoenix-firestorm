@@ -10996,6 +10996,100 @@ void LLPipeline::renderSSRWater()
     gGL.loadMatrix(gGLModelView);
 }
 
+// <FS:Trish> FSRenderDualFilterBlur: the SSR mip chain from the dual filter (Bjorge, "Bandwidth-Efficient
+// Rendering", SIGGRAPH 2015) instead of the separable Gaussian. The levels the lighting reads, 1 to last_mip,
+// keep their sizes; only how they are blurred changes.
+//
+// The Gaussian builds each mip from the blurred one before it with two passes, 9 taps each (18 reads per
+// texel of the mip). Here a sharp chain P is first built down the temps with the 5 tap downsample (P[k] in
+// temps[k - 1], at mip k's size), then each mip m is the 8 tap upsample of P[m + 1]: 5 + 8 = 13 reads per
+// texel of mip m, plus one more down pass at a quarter of the last level's size. The upsample from half
+// resolution is what blurs: at the default filter scale of 2 its offset is 0.52 texels of P[m + 1] (about the
+// paper's half texel), which gives a variance of about 2.8 texels of mip m squared per axis. The Gaussian's is
+// about 1.4 across and 5.4 down (its vertical pass steps twice as far, in the smaller target's texels), so this
+// matches their geometric mean: a round blur of about the same overall size. The filter scale scales both
+// offsets, and 0 leaves each mip a plain 2x2 box downsample, as the Gaussian's 0 does. A level with no
+// smaller P after it (only on a tiny buffer) is blurred from P[m] at its own size with twice the offset.
+//
+// Leaves the SSR buffer's texture with all its levels readable and its level 0 attached; the caller puts the
+// framebuffer that was bound back.
+static void fs_filter_ssr_dual(LLRenderTarget& ssr, std::vector<LLRenderTarget>& temps, U32 last_mip, F32 filter_scale,
+                               LLVertexBuffer* vb)
+{
+    static LLStaticHashedString s_src_texel("src_texel");
+    static LLStaticHashedString s_dual_offset("dual_offset");
+
+    const U32 mip_levels = ssr.getMipLevels();
+    last_mip = llmin(last_mip, (U32)temps.size());
+    const U32 chain = llmin(last_mip + 1, (U32)temps.size()); // P[1] to P[chain]
+    const F32 scale = llclamp(filter_scale, 0.f, 8.f);
+    const F32 down_offset = llmin(0.5f * scale, 1.f);   // 1 (the paper's) at the default scale of 2
+    const F32 up_offset = llmin(0.26f * scale, 1.5f);
+    const bool blur = up_offset > 0.f;
+
+    {
+        LL_PROFILE_GPU_ZONE("SSR dual down");
+        LLGLSLShader& down = gFSDualFilterDownProgram;
+        down.bind();
+        down.uniform1f(s_dual_offset, down_offset);
+        for (U32 k = 1; k <= chain; ++k)
+        {
+            if (k == 1)
+            {
+                // Level 0 of the SSR buffer alone, bilinear (the minification filter with every level but 0 cut off)
+                const S32 channel = down.enableTexture(LLShaderMgr::DEFERRED_DIFFUSE, LLTexUnit::TT_TEXTURE);
+                gGL.getTexUnit(channel)->bind(&ssr); // activates the unit for the parameters
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+                down.uniform2f(s_src_texel, 1.f / (F32)ssr.getWidth(), 1.f / (F32)ssr.getHeight());
+            }
+            else
+            {
+                LLRenderTarget& src = temps[k - 2];
+                down.bindTexture(LLShaderMgr::DEFERRED_DIFFUSE, &src, false, LLTexUnit::TFO_BILINEAR);
+                down.uniform2f(s_src_texel, 1.f / (F32)src.getWidth(), 1.f / (F32)src.getHeight());
+            }
+            LLRenderTarget& dst = temps[k - 1];
+            dst.bindTarget();
+            vb->setBuffer();
+            vb->drawArrays(LLRender::TRIANGLES, 0, 3);
+            dst.flush();
+        }
+        down.unbind();
+
+        // All the SSR buffer's levels readable again before the up passes write them (the Gaussian below writes
+        // a level outside the range it reads, which works but is not needed here)
+        gGL.getTexUnit(0)->bind(&ssr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, mip_levels - 1);
+        gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
+    }
+
+    {
+        LL_PROFILE_GPU_ZONE("SSR dual up");
+        LLGLSLShader& up = gFSDualFilterUpProgram;
+        up.bind();
+        for (U32 m = 1; m <= last_mip; ++m)
+        {
+            // P[m + 1] from half resolution; P[m] at the same size when there is none, or with no blur at all
+            const bool from_half = blur && m + 1 <= chain;
+            LLRenderTarget& src = from_half ? temps[m] : temps[m - 1];
+            up.bindTexture(LLShaderMgr::DEFERRED_DIFFUSE, &src, false, LLTexUnit::TFO_BILINEAR);
+            up.uniform2f(s_src_texel, 1.f / (F32)src.getWidth(), 1.f / (F32)src.getHeight());
+            up.uniform1f(s_dual_offset, from_half ? up_offset : 2.f * up_offset);
+            ssr.bindColorMipLevel(m);
+            vb->setBuffer();
+            vb->drawArrays(LLRender::TRIANGLES, 0, 3);
+        }
+        up.unbind();
+    }
+
+    ssr.resetColorMipLevel(); // its level 0 attached again
+}
+// </FS:Trish>
+
 void LLPipeline::filterSSRBuffer()
 {
     if (!RenderScreenSpaceReflections || gCubeSnapshot) return;
@@ -11029,6 +11123,25 @@ void LLPipeline::filterSSRBuffer()
     static LLCachedControl<F32> ssrFilterScale(gSavedSettings, "RenderScreenSpaceReflectionsFilterScale", 2.0f);
 
     const U32 fs_prev_fbo = LLRenderTarget::sCurFBO; // <FS:Trish/> bindColorMipLevel sets it
+
+    // <FS:Trish> FSRenderDualFilterBlur: the dual filter chain instead of the Gaussian below, for the same levels
+    static LLCachedControl<bool> fs_dual_filter(gSavedSettings, "FSRenderDualFilterBlur", false);
+    if (fs_dual_filter && gFSDualFilterDownProgram.isComplete() && gFSDualFilterUpProgram.isComplete())
+    {
+        const U32 fs_last_mip = llmin(mipLevels - 1, (U32)ceilf(0.7f * (F32)(mipLevels - 1)) + 1);
+        fs_filter_ssr_dual(mSSRBuffer, mSSRMipTemp, fs_last_mip, (F32)ssrFilterScale, mScreenTriangleVB);
+
+        LLRenderTarget::sCurFBO = fs_prev_fbo;
+        fsRestoreBoundTarget();
+
+        gGL.matrixMode(gGL.MM_PROJECTION);
+        gGL.popMatrix();
+
+        gGL.matrixMode(gGL.MM_MODELVIEW);
+        gGL.popMatrix();
+        return;
+    }
+    // </FS:Trish>
 
     gGaussianProgram.bind();
     S32 diffuseChannel = gGaussianProgram.enableTexture(LLShaderMgr::DEFERRED_DIFFUSE, LLTexUnit::TT_TEXTURE);
@@ -19573,6 +19686,14 @@ void LLPipeline::renderBloom()
     static LLCachedControl<bool> bloom_hq(gSavedSettings, "FSRenderBloomHQFilter", true);
     static LLStaticHashedString s_bloom_hq("fs_bloom_hq");
     // </FS:Trish>
+    // <FS:Trish> FSRenderDualFilterBlur: the down and up passes with the dual filter (Bjorge 2015), 5 and 8
+    // taps a level instead of 13 and 13. The prefilter (threshold and firefly weights) stays as above.
+    static LLCachedControl<bool> dual_filter(gSavedSettings, "FSRenderDualFilterBlur", false);
+    static LLStaticHashedString s_dual_offset("dual_offset");
+    const bool fs_dual = dual_filter && gFSDualFilterDownProgram.isComplete() && gFSDualFilterUpProgram.isComplete();
+    LLGLSLShader& fs_down_program = fs_dual ? gFSDualFilterDownProgram : gFSBloomDownProgram;
+    LLGLSLShader& fs_up_program = fs_dual ? gFSDualFilterUpProgram : gFSBloomUpProgram;
+    // </FS:Trish>
 
     mBloomLevelCount = 0;
     if (!enabled)
@@ -19646,20 +19767,40 @@ void LLPipeline::renderBloom()
         mBloomLevels[0].flush();
 
         // Down the chain
-        gFSBloomDownProgram.bind();
+        // <FS:Trish> FSRenderDualFilterBlur: either program
+        //gFSBloomDownProgram.bind();
+        fs_down_program.bind();
+        // </FS:Trish>
         // <FS:Trish> FSRenderBloomHQFilter: the 13 tap down and round 13 tap up kernels
-        gFSBloomDownProgram.uniform1i(s_bloom_hq, bloom_hq ? 1 : 0);
+        //gFSBloomDownProgram.uniform1i(s_bloom_hq, bloom_hq ? 1 : 0);
+        if (fs_dual)
+        {
+            // FSRenderDualFilterBlur: the paper's offset, one source texel. Wider would leave gaps between the
+            // taps; the up pass makes up the blur the 13 tap kernel had over this one.
+            fs_down_program.uniform1f(s_dual_offset, 1.f);
+        }
+        else
+        {
+            fs_down_program.uniform1i(s_bloom_hq, bloom_hq ? 1 : 0);
+        }
         // </FS:Trish>
         for (U32 i = 1; i < count; ++i)
         {
             LLRenderTarget& src = mBloomLevels[i - 1];
             mBloomLevels[i].bindTarget();
-            gFSBloomDownProgram.bindTexture(LLShaderMgr::DEFERRED_DIFFUSE, &src, false, LLTexUnit::TFO_BILINEAR);
-            gFSBloomDownProgram.uniform2f(s_src_texel, 1.f / (F32)src.getWidth(), 1.f / (F32)src.getHeight());
+            // <FS:Trish> FSRenderDualFilterBlur
+            //gFSBloomDownProgram.bindTexture(LLShaderMgr::DEFERRED_DIFFUSE, &src, false, LLTexUnit::TFO_BILINEAR);
+            //gFSBloomDownProgram.uniform2f(s_src_texel, 1.f / (F32)src.getWidth(), 1.f / (F32)src.getHeight());
+            fs_down_program.bindTexture(LLShaderMgr::DEFERRED_DIFFUSE, &src, false, LLTexUnit::TFO_BILINEAR);
+            fs_down_program.uniform2f(s_src_texel, 1.f / (F32)src.getWidth(), 1.f / (F32)src.getHeight());
+            // </FS:Trish>
             fs_draw_screen_triangle(mScreenTriangleVB);
             mBloomLevels[i].flush();
         }
-        gFSBloomDownProgram.unbind();
+        // <FS:Trish> FSRenderDualFilterBlur
+        //gFSBloomDownProgram.unbind();
+        fs_down_program.unbind();
+        // </FS:Trish>
     }
 
     // <FS:Trish> FSRenderLensFlareHQ: the brightest small lights, from the levels before the up pass adds into them
@@ -19710,20 +19851,43 @@ void LLPipeline::renderBloom()
     {
         LLGLEnable blend(GL_BLEND);
         gGL.setSceneBlendType(LLRender::BT_ADD);
-        gFSBloomUpProgram.bind();
+        // <FS:Trish> FSRenderDualFilterBlur: either program
+        //gFSBloomUpProgram.bind();
+        fs_up_program.bind();
+        // </FS:Trish>
         // <FS:Trish> FSRenderBloomHQFilter
-        gFSBloomUpProgram.uniform1i(s_bloom_hq, bloom_hq ? 1 : 0);
+        //gFSBloomUpProgram.uniform1i(s_bloom_hq, bloom_hq ? 1 : 0);
+        if (fs_dual)
+        {
+            // FSRenderDualFilterBlur: 1.09 times the 5 tap down's offset of one source texel (2.18 texels on the
+            // axes, 1.09 on the diagonals, about twice the paper's). Its variance per axis, 1.33 * 1.09^2 = 1.58
+            // source texels squared, is the round 13 tap up's 1.33 plus the 0.25 (in this level's texels) the
+            // 5 tap down falls short of the 13 tap one, so the summed bloom keeps the size it has with the
+            // smooth filter. Every level's up pass pairs with the down pass that made it.
+            fs_up_program.uniform1f(s_dual_offset, 1.09f);
+        }
+        else
+        {
+            fs_up_program.uniform1i(s_bloom_hq, bloom_hq ? 1 : 0);
+        }
         // </FS:Trish>
         for (S32 i = (S32)count - 1; i > 0; --i)
         {
             LLRenderTarget& src = mBloomLevels[i];
             mBloomLevels[i - 1].bindTarget();
-            gFSBloomUpProgram.bindTexture(LLShaderMgr::DEFERRED_DIFFUSE, &src, false, LLTexUnit::TFO_BILINEAR);
-            gFSBloomUpProgram.uniform2f(s_src_texel, 1.f / (F32)src.getWidth(), 1.f / (F32)src.getHeight());
+            // <FS:Trish> FSRenderDualFilterBlur
+            //gFSBloomUpProgram.bindTexture(LLShaderMgr::DEFERRED_DIFFUSE, &src, false, LLTexUnit::TFO_BILINEAR);
+            //gFSBloomUpProgram.uniform2f(s_src_texel, 1.f / (F32)src.getWidth(), 1.f / (F32)src.getHeight());
+            fs_up_program.bindTexture(LLShaderMgr::DEFERRED_DIFFUSE, &src, false, LLTexUnit::TFO_BILINEAR);
+            fs_up_program.uniform2f(s_src_texel, 1.f / (F32)src.getWidth(), 1.f / (F32)src.getHeight());
+            // </FS:Trish>
             fs_draw_screen_triangle(mScreenTriangleVB);
             mBloomLevels[i - 1].flush();
         }
-        gFSBloomUpProgram.unbind();
+        // <FS:Trish> FSRenderDualFilterBlur
+        //gFSBloomUpProgram.unbind();
+        fs_up_program.unbind();
+        // </FS:Trish>
 
         // The streaks, tinted the cool blue of an anamorphic flare, added into the summed bloom.
         // The tonemap pass divides the bloom by the level count, so the gain takes it back out.

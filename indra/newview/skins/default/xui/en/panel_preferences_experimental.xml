@@ -816,7 +816,7 @@
              bottom="-1">
                 <panel
                  follows="left|top"
-                 height="348"
+                 height="376"
                  layout="topleft"
                  left="0"
                  name="experimental_photo_settings"
@@ -845,7 +845,7 @@
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
-                         parameter="RenderResolutionMultiplier,FSSnapshotWaitForTextures,FSSnapshotTextureWaitTimeout,RenderScreenSpaceReflections,RenderScreenSpaceReflectionIterations,RenderScreenSpaceReflectionsResolutionMultiplier,RenderScreenSpaceReflectionMaxThickness,RenderScreenSpaceReflectionMaxRoughness,RenderScreenSpaceReflectionMaxDepth,RenderScreenSpaceReflectionsFilterScale,FSRenderSSRPrecise" />
+                         parameter="RenderResolutionMultiplier,FSSnapshotWaitForTextures,FSSnapshotTextureWaitTimeout,RenderScreenSpaceReflections,RenderScreenSpaceReflectionIterations,RenderScreenSpaceReflectionsResolutionMultiplier,RenderScreenSpaceReflectionMaxThickness,RenderScreenSpaceReflectionMaxRoughness,RenderScreenSpaceReflectionMaxDepth,RenderScreenSpaceReflectionsFilterScale,FSRenderSSRPrecise,FSRenderDualFilterBlur" />
                     </button>
                     <text
                      follows="left|top"
@@ -1088,6 +1088,19 @@
                      tool_tip="EXPERIMENTAL. The screen does not show what is behind your avatar, so its reflection had a hole beside it showing the duller reflection probes. With this on, a reflection ray that passes behind an avatar and comes out behind the wall or floor beyond it takes that surface's colour where it shows again beside the avatar."
                      top="306"
                      width="455" />
+                    <!-- <FS:Trish> -->
+                    <check_box
+                     control_name="FSRenderDualFilterBlur"
+                     follows="left|top"
+                     height="20"
+                     label="Faster blur for rough reflections and bloom (dual filter)"
+                     layout="topleft"
+                     left="35"
+                     name="fs_fsrenderdualfilterblur"
+                     tool_tip="EXPERIMENTAL. Blurs the rough surface reflections and the HDR bloom with the dual filter (5 texture reads down, 8 up) instead of the Gaussian and the smooth bloom filter. Fewer texture reads for about the same blur size. Reflections blur evenly in every direction (the Gaussian blurred more up and down than across); thin bright edges in the bloom can shimmer a little more than with the smooth bloom filter."
+                     top="334"
+                     width="455" />
+                    <!-- </FS:Trish> -->
                 </panel>
             </scroll_container>
         </panel>

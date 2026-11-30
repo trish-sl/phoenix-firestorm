@@ -244,6 +244,8 @@ LLGLSLShader            gFSBloomPrefilterProgram;
 LLGLSLShader            gFSBloomDownProgram;
 LLGLSLShader            gFSBloomUpProgram;
 LLGLSLShader            gFSBloomStreakProgram; // <FS:Trish/> Anamorphic streaks
+LLGLSLShader            gFSDualFilterDownProgram; // <FS:Trish/> FSRenderDualFilterBlur
+LLGLSLShader            gFSDualFilterUpProgram; // <FS:Trish/> FSRenderDualFilterBlur
 LLGLSLShader            gFSLensDirtProgram;
 LLGLSLShader            gFSLensEffectsProgram;
 LLGLSLShader            gFSAvatarMatteProgram;
@@ -2168,6 +2170,8 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         gFSBloomDownProgram.unload();
         gFSBloomUpProgram.unload();
         gFSBloomStreakProgram.unload(); // <FS:Trish/> Anamorphic streaks
+        gFSDualFilterDownProgram.unload(); // <FS:Trish/> FSRenderDualFilterBlur
+        gFSDualFilterUpProgram.unload(); // <FS:Trish/> FSRenderDualFilterBlur
         gFSLensDirtProgram.unload();
         gFSLensEffectsProgram.unload();
         // <FS:Trish> FSRenderLensFlareHQ
@@ -4212,6 +4216,10 @@ bool LLViewerShaderMgr::loadShadersDeferred()
             { &gFSBloomDownProgram,        "FS Bloom Downsample",   "deferred/fsBloomDownF.glsl",        false },
             { &gFSBloomUpProgram,          "FS Bloom Upsample",     "deferred/fsBloomUpF.glsl",          false },
             { &gFSBloomStreakProgram,      "FS Bloom Streak",       "deferred/fsBloomStreakF.glsl",      false }, // <FS:Trish/> Anamorphic streaks
+            // <FS:Trish> FSRenderDualFilterBlur: the bloom chain and the SSR mip chain
+            { &gFSDualFilterDownProgram,   "FS Dual Filter Downsample", "deferred/fsDualFilterDownF.glsl", false },
+            { &gFSDualFilterUpProgram,     "FS Dual Filter Upsample",   "deferred/fsDualFilterUpF.glsl",   false },
+            // </FS:Trish>
             { &gFSLensDirtProgram,         "FS Lens Dirt",          "deferred/fsLensDirtF.glsl",         false },
             { &gFSLensEffectsProgram,      "FS Lens Effects",       "deferred/fsLensEffectsF.glsl",      false },
             // <FS:Trish> FSRenderLensFlareHQ
