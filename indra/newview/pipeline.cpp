@@ -165,6 +165,7 @@
 #include "fsfoginterior.h" // <FS:Trish/> height fog kept out of interiors
 #include "fswindfield.h" // <FS:Trish/> FSRenderWindEffects
 #include "fssoftparticles.h" // <FS:Trish/> FSRenderSoftParticles
+#include "fslowresparticles.h" // <FS:Trish/> FSRenderLowResParticles
 #include "fsavatarocclusion.h" // <FS:Trish/> FSRenderAvatarOcclusion
 #include "fsparallelcull.h" // <FS:Trish/> FSPerfParallelShadowCull
 #include "fsshadowcasterculling.h" // <FS:Trish/> FSPerfShadowCasterCulling
@@ -1872,6 +1873,7 @@ void LLPipeline::releaseScreenBuffers()
     // </FS:Trish>
     mRlvSphereDepth.release();
     mFSTagDepth.release(); // <FS:Trish/>
+    FSLowResParticles::releaseTargets(); // <FS:Trish/> FSRenderLowResParticles
 
     mAuxillaryRT.screen.release();
     mAuxillaryRT.deferredScreen.release();

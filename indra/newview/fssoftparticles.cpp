@@ -46,6 +46,7 @@ namespace
     // the pass's values, from beginPass
     LLVector4 sParams;          // see fs_soft_particle in fsSoftParticlesF.glsl, x and w set per draw
     F32 sWaterInvDistance = 0.f;
+    U32 sDepthOverride = 0;     // FSRenderLowResParticles' layer depth while it draws, 0 otherwise
 
     const LLStaticHashedString& params_name()
     {
@@ -126,7 +127,19 @@ void FSSoftParticles::apply(LLGLSLShader& shader, bool particle, bool additive)
         return;
     }
     shader.uniform1i(s_depth, unit);
-    gGL.getTexUnit(unit)->bind(&gPipeline.mFSTagDepth, true);
+    if (sDepthOverride)
+    {
+        gGL.getTexUnit(unit)->bindManual(LLTexUnit::TT_TEXTURE, sDepthOverride);
+    }
+    else
+    {
+        gGL.getTexUnit(unit)->bind(&gPipeline.mFSTagDepth, true);
+    }
     shader.uniform4f(params_name(), sParams.mV[VX], sParams.mV[VY], sParams.mV[VZ], additive ? 1.f : 0.f);
     shader.uniform1f(s_water, sWaterInvDistance);
+}
+
+void FSSoftParticles::setDepthOverride(U32 texture)
+{
+    sDepthOverride = texture;
 }

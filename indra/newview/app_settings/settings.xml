@@ -28934,6 +28934,28 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>0.5</real>
     </map>
+    <key>FSRenderLowResParticles</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. Low resolution particles (after GPU Gems 3 ch. 23, off-screen particles): smoke, fire, fog and other in-world particles are drawn into a target at half or a quarter of the screen resolution (FSRenderLowResParticlesDivisor), glow included, and blended over the scene with a depth-aware upsample. Where the low resolution depth disagrees with the screen (the edges of objects in front of the particles) they are drawn again at full resolution, on those pixels only. Thick particle fog costs much less on the graphics card. Changes the picture: particles are drawn after the other transparent surfaces, so a particle behind a window shows in front of the glass instead of tinted by it (hair and other alpha that writes depth still hides them); very thin particles can look softer; glow behind additive particles is dimmed a little less. Main view only, HUD particles are not changed. Particles with a blend mode that reads the scene stay at full resolution. No shader rebuild.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSRenderLowResParticlesDivisor</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSRenderLowResParticles on: the particle target is the screen size divided by this on each axis, 2 (half, a quarter of the pixels) or 4 (a quarter, a sixteenth of the pixels). 4 is cheaper and blurrier, with more edge pixels drawn again at full resolution. Other values count as 2 below 4 and as 4 from 4 up.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>U32</string>
+      <key>Value</key>
+      <integer>2</integer>
+    </map>
     <key>FSRenderBicubicUpsample</key>
     <map>
       <key>Comment</key>

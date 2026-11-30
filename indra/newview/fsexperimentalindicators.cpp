@@ -560,6 +560,8 @@ namespace
         { "FSPerfAlphaGlowSkip", CS, VN },
         { "FSRenderOcclusionAfterOpaque", CS, VN },
         { "FSRenderCheapParticles", CS, VL },
+        { "FSRenderLowResParticles", CS, VM },
+        { "FSRenderLowResParticlesDivisor", CS, VM },
         { "FSRenderCheapAvatarAlpha", CS, VL },
         { "FSRenderCheapAvatarAlphaDistance", CS, VL },
         { "FSPerfLightRescanThrottle", CS, VN },

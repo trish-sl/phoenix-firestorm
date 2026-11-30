@@ -76,6 +76,7 @@ extern U32 gFrameCount; // <FS:Trish/> FSRenderCreaseAO: the noise offset while 
 #include "llviewercamera.h" // <FS:Trish/> height fog: far clip for the sky
 #include "fsshadowsinglepass.h" // <FS:Trish/>
 #include "fssoftparticles.h" // <FS:Trish/>
+#include "fslowresparticles.h" // <FS:Trish/> FSRenderLowResParticles
 #include "fsavatarocclusion.h" // <FS:Trish/>
 #include "fsgpudrivendraws.h" // <FS:Trish/> FSPerfGPUDrivenDraws
 #include "fsglstream.h" // <FS:Trish/> FSGLStream::DirectScope
@@ -2233,6 +2234,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         gFSAlphaVBOITShaders = false;
         FSVBOIT::clearSplatPrograms();
         // </FS:Trish>
+        FSLowResParticles::unloadShaders(); // <FS:Trish/> FSRenderLowResParticles
         unload_fs_colored_shadow_casters(); // <FS:Trish/>
         fsUnloadShadowSinglePassShaders(); // <FS:Trish/>
         fsGDDUnloadShaders(); // <FS:Trish/> FSPerfGPUDrivenDraws
@@ -4422,6 +4424,11 @@ bool LLViewerShaderMgr::loadShadersDeferred()
             gFSWBOITCompositeProgram.unload();
         }
     }
+    // </FS:Trish>
+
+    // <FS:Trish> FSRenderLowResParticles: its depth, mask and composite programs. Optional: without them
+    // particles stay at full resolution.
+    FSLowResParticles::loadShaders(success, mShaderLevel[SHADER_DEFERRED]);
     // </FS:Trish>
 
     // <FS:Trish> FSRenderAlphaGlassScattering: the composite that also tints, refracts and blurs the scene behind

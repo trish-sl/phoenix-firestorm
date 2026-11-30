@@ -143,6 +143,12 @@ private:
     bool mFSWriteDepth = false;
     // </FS:Trish>
 
+    // <FS:Trish> FSRenderLowResParticles (fslowresparticles.h): the FSLowResParticles::EMode of the passes, OFF
+    // (0) but in the main view's post-water pool. renderLowResParticles draws the particles its passes skipped.
+    S32 mFSLowRes = 0;
+    void renderLowResParticles();
+    // </FS:Trish>
+
     // our 'normal' alpha blend function for this pass
     LLRender::eBlendFactor mColorSFactor;
     LLRender::eBlendFactor mColorDFactor;

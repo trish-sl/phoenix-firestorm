@@ -195,6 +195,7 @@ set(viewer_SOURCE_FILES
     fslinknumbers.cpp
     fslinksetinventoryloader.cpp
     fslodfade.cpp
+    fslowresparticles.cpp
     fslslbridge.cpp
     fslslbridgerequest.cpp
     fslslpreproc.cpp
@@ -1173,6 +1174,7 @@ set(viewer_HEADER_FILES
     fslinknumbers.h
     fslinksetinventoryloader.h
     fslodfade.h
+    fslowresparticles.h
     fslslbridge.h
     fslslbridgerequest.h
     fslslpreproc.h

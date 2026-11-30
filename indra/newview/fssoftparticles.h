@@ -28,6 +28,8 @@
 #ifndef FS_SOFTPARTICLES_H
 #define FS_SOFTPARTICLES_H
 
+#include "stdtypes.h"
+
 class LLGLSLShader;
 
 // Particles fade out over a short distance in front of opaque surfaces and the water instead of
@@ -51,6 +53,11 @@ namespace FSSoftParticles
     // Before a draw in a pass beginPass accepted: the fade for a particle, none for anything else.
     // A no-op for programs without the permutation.
     void apply(LLGLSLShader& shader, bool particle, bool additive);
+
+    // FSRenderLowResParticles (fslowresparticles.h): while particles draw into its low resolution
+    // layer, the fade reads this texture (window depth in red, the layer's pixels) instead of the
+    // pre-alpha copy. 0: the copy again.
+    void setDepthOverride(U32 texture);
 }
 
 #endif // FS_SOFTPARTICLES_H
