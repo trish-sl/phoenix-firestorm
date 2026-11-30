@@ -31,6 +31,7 @@
 #include "fsreversez.h" // <FS:Trish/> FSRenderReverseZ
 #include "fstaa.h" // <FS:Trish/> FSRenderTAA
 #include "fsvboit.h" // <FS:Trish/> FSRenderAlphaVBOIT
+#include "fsvolumetricfog.h" // <FS:Trish/> FSRenderVolumetricFog
 #include "fsphotoshadows.h" // <FS:Trish/> FSRenderPhotoShadows
 #include "fslensflare.h" // <FS:Trish/> FSRenderLensFlareHQ
 extern U32 gFrameCount; // <FS:Trish/> FSRenderCreaseAO: the noise offset while TAA runs
@@ -873,6 +874,7 @@ void LLViewerShaderMgr::finalizeShaderList()
     mShaderList.push_back(&gDeferredSunProgram);
     mShaderList.push_back(&gDeferredSunProbeProgram);
     mShaderList.push_back(&gHazeProgram);
+    mShaderList.push_back(&gFSVolumetricFogInjectProgram); // <FS:Trish/> FSRenderVolumetricFog: lit like the haze
     mShaderList.push_back(&gHazeWaterProgram);
     mShaderList.push_back(&gDeferredSoftenProgram);
     mShaderList.push_back(&gDeferredAlphaProgram);
@@ -1611,6 +1613,15 @@ std::string LLViewerShaderMgr::loadBasicShaders()
     }
     // </FS:Trish>
 
+    // <FS:Trish> FSRenderVolumetricFog: near the main camera the height fog takes its colour from a froxel grid
+    // (fsHeightFogF.glsl, fsvolumetricfog.cpp). Needs OpenGL 4.3, from which the programs get GLSL 4.20 and with
+    // it the layout binding of the grid's sampler. Its values are uniforms.
+    if (fs_height_fog && FSVolumetricFog::wanted())
+    {
+        attribs["FS_VOLUMETRIC_FOG"] = "1";
+    }
+    // </FS:Trish>
+
     // <FS:Trish> Multiple-scattering energy compensation (deferredUtil.glsl pbrIbl and pbrPunctual): a
     // global define because the shared deferredUtil.glsl reads it
     static LLCachedControl<bool> fs_multiscatter(gSavedSettings, "FSRenderMultiscatter", false);
@@ -2074,6 +2085,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         gDeferredLightProgram.unload();
         gFSBatchedPointLightProgram.unload(); // <FS:Trish/>
         gFSClusteredLightProgram.unload(); // <FS:Trish/>
+        gFSVolumetricFogInjectProgram.unload(); // <FS:Trish/> FSRenderVolumetricFog
         gFSBatchedSpotLightProgram.unload(); // <FS:Trish/>
         for (U32 i = 0; i < LL_DEFERRED_MULTI_LIGHT_COUNT; ++i)
         {
@@ -3677,6 +3689,33 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         success = gHazeProgram.createShader();
         llassert(success);
     }
+
+    // <FS:Trish> FSRenderVolumetricFog: the froxel grid's inject pass (fsVolumetricFogInjectF.glsl), with the
+    // haze's atmospherics and height fog so the grid is lit by the same code. Optional: one that fails to build
+    // leaves the plain height fog.
+    gFSVolumetricFogInjectProgram.unload();
+    if (success && LLGLSLShader::sGlobalDefines.count("FS_VOLUMETRIC_FOG"))
+    {
+        gFSVolumetricFogInjectProgram.mName = "FS Volumetric Fog Inject";
+        gFSVolumetricFogInjectProgram.mShaderFiles.clear();
+        gFSVolumetricFogInjectProgram.mFeatures.hasSrgb                = true;
+        gFSVolumetricFogInjectProgram.mFeatures.calculatesAtmospherics = true;
+        gFSVolumetricFogInjectProgram.mFeatures.hasAtmospherics        = true;
+        gFSVolumetricFogInjectProgram.mFeatures.hasGamma               = true;
+        gFSVolumetricFogInjectProgram.mFeatures.isDeferred             = true;
+        gFSVolumetricFogInjectProgram.clearPermutations();
+        gFSVolumetricFogInjectProgram.mShaderFiles.push_back(make_pair("deferred/softenLightV.glsl", GL_VERTEX_SHADER));
+        gFSVolumetricFogInjectProgram.mShaderFiles.push_back(make_pair("deferred/fsVolumetricFogInjectF.glsl", GL_FRAGMENT_SHADER));
+        add_common_permutations(&gFSVolumetricFogInjectProgram);
+        gFSVolumetricFogInjectProgram.addPermutation("FS_HEIGHT_FOG", "1");
+        gFSVolumetricFogInjectProgram.mShaderLevel = mShaderLevel[SHADER_DEFERRED];
+        if (!gFSVolumetricFogInjectProgram.createShader())
+        {
+            LL_WARNS("ShaderLoading") << "FS Volumetric Fog Inject failed to build, the height fog stays plain" << LL_ENDL;
+            gFSVolumetricFogInjectProgram.unload();
+        }
+    }
+    // </FS:Trish>
 
 
     if (success)

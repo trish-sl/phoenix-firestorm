@@ -28,6 +28,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsfoginterior.h"
+#include "fsvolumetricfog.h"
 
 #include "lldrawable.h"
 #include "llenvironment.h"
@@ -475,6 +476,9 @@ void FSFogInterior::uploadUniforms(LLGLSLShader& shader)
     {
         return;
     }
+
+    // The volumetric fog's grid (FSRenderVolumetricFog) is the other per pass, main view only fog value
+    FSVolumetricFog::uploadUniforms(shader);
 
     static LLCachedControl<bool> enabled(gSavedSettings, "FSRenderHeightFogInteriors", false);
     if (!enabled || !rendering_main_view())

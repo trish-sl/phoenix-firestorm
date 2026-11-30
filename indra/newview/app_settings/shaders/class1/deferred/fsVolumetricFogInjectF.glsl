@@ -1,0 +1,380 @@
+/**
+ * @file class1/deferred/fsVolumetricFogInjectF.glsl
+ * @brief FSRenderVolumetricFog: lights the height fog in a froxel grid around the camera (fsvolumetricfog.cpp)
+ *
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * Phoenix Firestorm Viewer Source Code
+ * Copyright (C) 2026, The Phoenix Firestorm Project, Inc.
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation;
+ * version 2.1 of the License only.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ *
+ * The Phoenix Firestorm Project, Inc., 1831 Oakwood Drive, Fairmont, Minnesota 56031-3225 USA
+ * http://www.firestormviewer.org
+ * $/LicenseInfo$
+ */
+
+// Froxel volumetric fog after Wronski, "Volumetric Fog: Unified compute shader based solution to atmospheric
+// scattering" (SIGGRAPH 2014 Advances in Real-Time Rendering,
+// https://advances.realtimerendering.com/s2014/wronski/bwronski_volumetric_fog_siggraph2014.pdf).
+//
+// Drawn over a grid of fs_vfog_grid.x by fs_vfog_grid.y pixels, one fragment per froxel column. Each fragment
+// walks its column's depth slices front to back (inject and integrate in one loop) and stores per froxel, into
+// the RGBA16F 3D image fs_vfog_out:
+//  rgb: the light the fog scattered toward the camera between it and the far edge of the slice, divided by the
+//       fog's opacity over that stretch (Patry, "Real-Time Samurai Cinema: Lighting, Atmosphere, and Tonemapping
+//       in Ghost of Tsushima", SIGGRAPH 2021 Advances, slide 105,
+//       https://advances.realtimerendering.com/s2021/jpatry_advances2021.pdf). The fog's colour, not its amount:
+//       fsHeightFogF.glsl multiplies it back by the exact analytic opacity of each pixel, so the fog's density and
+//       its edges stay per pixel and only the lighting comes from this coarse grid;
+//  a:   that opacity (informational).
+//
+// The light at a froxel is the height fog's own (fsHeightFogLight and fsHeightFogColor of fsHeightFogF.glsl), so
+// with nothing in shadow, no local light and an even sky the result is the plain fog's colour exactly. On top:
+//  - the sun or moon light is multiplied by its shadow (the sun shadow cascades, 4 comparison taps spread over
+//    the froxel, each a hardware 2x2 PCF);
+//  - the ambient takes its direction from the sky probe: its SH convolved with the Henyey-Greenstein lobe of the
+//    fog's anisotropy (a zonal harmonic, band l scaled by g^l; Wronski slide 55), in the view direction, over
+//    the sky's average, so on average it is the plain fog's ambient (fs_vfog_inject.y blends it in);
+//  - air sheltered by a roof around the camera (fsfoginterior.cpp) gets less ambient and sun light, and the
+//    air of the room itself none (the fog starts at the room's radius), as in fsHeightFog;
+//  - local point lights and projectors whose range reaches the column add their light, unshadowed, through the
+//    same phase function.
+// Over the last part of the grid's range the light eases to the plain fog's, so the far end of the grid does
+// not show where the analytic fog takes over.
+//
+// The slices integrate with Hillaire's energy conserving step (Hillaire, "Physically Based and Unified
+// Volumetric Rendering in Frostbite", SIGGRAPH 2015 Advances in Real-Time Rendering): a slice of thickness d,
+// extinction sigma and in-scattered light S = sigma L adds T (S - S exp(-sigma d)) / sigma (S d for a tiny
+// sigma) and dims T by exp(-sigma d). Summing S d instead would make the brightness depend on the slices'
+// thickness, which grows with the distance here.
+
+/*[EXTRA_CODE_HERE]*/
+
+out vec4 frag_color;
+
+layout(binding = 6, rgba16f) uniform writeonly image3D fs_vfog_out;
+
+uniform sampler2DShadow shadowMap0;
+uniform sampler2DShadow shadowMap1;
+uniform sampler2DShadow shadowMap2;
+uniform sampler2DShadow shadowMap3;
+
+uniform mat4 shadow_matrix[6];
+uniform vec4 shadow_clip;
+uniform float shadow_bias;
+
+uniform sampler2D shCoeffs;     // the probes' SH, row 0 the default sky probe (reflectionProbeF.glsl)
+uniform mat3 env_mat;           // view space to the probes' space
+
+uniform vec4 waterPlane;
+uniform vec4 fs_height_fog;
+uniform vec2 fs_height_fog_scatter;
+uniform vec4 fs_height_fog_interior;
+
+uniform vec4 fs_vfog_grid;      // columns, rows, slices, 1 / slices
+uniform vec4 fs_vfog_proj;      // the main camera's projection: P[0][0], P[1][1], P[2][0], P[2][1]
+uniform vec4 fs_vfog_depth;     // view depth of the first slice boundary (m), range (m), log(range / near), unused
+// x: 1 to sample the sun shadow, y: share of the sky probe's direction in the ambient (0 the plain fog's even
+// ambient), z: where the ease to the plain fog's light starts (share of the range), w: local light strength
+uniform vec4 fs_vfog_inject;
+
+#define FS_VFOG_MAX_LIGHTS 32
+#define FS_VFOG_COLUMN_LIGHTS 16
+// Per light, view space: centre and size (the stock light volume's half size, the radius x 1.5), linear colour
+// and falloff, then the projector's axis and the cosine of its half angle (below -1 for a point light)
+uniform vec4 fs_vfog_lights[FS_VFOG_MAX_LIGHTS * 3];
+uniform int fs_vfog_light_count;
+
+// fsHeightFogF.glsl
+void fsHeightFogLight(vec3 view_dir, out vec3 blue_light, out vec3 haze_light, out vec3 cs, out vec3 amb, out float lobe);
+vec3 fsHeightFogColor(vec3 blue_light, vec3 haze_light, vec3 cs, vec3 amb, float lobe, float amb_scale, float sun_scale);
+float fsHeightFogPhase(float cos_theta, float g);
+
+// View depth of the slice boundary at s (0 to 1): exponential, most slices near the camera. 0 at s = 0.
+float fsVFogSliceDepth(float s)
+{
+    return s <= 0.0 ? 0.0 : fs_vfog_depth.x * exp(s * fs_vfog_depth.z);
+}
+
+// The view space point at view depth 1 through screen coordinate uv (0 to 1) of the main camera
+vec3 fsVFogRay(vec2 uv)
+{
+    vec2 ndc = uv * 2.0 - 1.0;
+    return vec3((ndc.x + fs_vfog_proj.z) / fs_vfog_proj.x, (ndc.y + fs_vfog_proj.w) / fs_vfog_proj.y, -1.0);
+}
+
+// Comparison tap in the nearest cascade that covers view depth dist, as fsSunRaysF.glsl. Beyond the last
+// cascade counts as lit.
+float fsVFogShadowTap(vec3 p, float dist)
+{
+    vec4 lpos;
+    if (dist < shadow_clip.x)
+    {
+        lpos = shadow_matrix[0] * vec4(p, 1.0);
+        return texture(shadowMap0, vec3(lpos.xy / lpos.w, lpos.z / lpos.w + shadow_bias));
+    }
+    if (dist < shadow_clip.y)
+    {
+        lpos = shadow_matrix[1] * vec4(p, 1.0);
+        return texture(shadowMap1, vec3(lpos.xy / lpos.w, lpos.z / lpos.w + shadow_bias));
+    }
+    if (dist < shadow_clip.z)
+    {
+        lpos = shadow_matrix[2] * vec4(p, 1.0);
+        return texture(shadowMap2, vec3(lpos.xy / lpos.w, lpos.z / lpos.w + shadow_bias));
+    }
+    if (dist < shadow_clip.w)
+    {
+        lpos = shadow_matrix[3] * vec4(p, 1.0);
+        return texture(shadowMap3, vec3(lpos.xy / lpos.w, lpos.z / lpos.w + shadow_bias));
+    }
+    return 1.0;
+}
+
+// The ambient's scale along view_dir from the sky probe: the probe's radiance convolved with the scattering
+// lobe (zonal harmonics of Henyey-Greenstein: band l times g^l), over the probe's average radiance (band 0).
+// Luminance only, so the plain fog's hue is kept. 1 for an even sky or with the probes off.
+float fsVFogSkyAmbient(vec3 view_dir, float g)
+{
+    if (fs_vfog_inject.y <= 0.0)
+    {
+        return 1.0;
+    }
+    const vec3 lum = vec3(0.2126, 0.7152, 0.0722);
+    float avg = 0.282095 * dot(texelFetch(shCoeffs, ivec2(0, 0), 0).rgb, lum);
+    if (avg <= 1e-6)
+    {
+        return 1.0;
+    }
+    vec3 n = normalize(env_mat * view_dir);
+    float c1 = dot(texelFetch(shCoeffs, ivec2(1, 0), 0).rgb, lum);
+    float c2 = dot(texelFetch(shCoeffs, ivec2(2, 0), 0).rgb, lum);
+    float c3 = dot(texelFetch(shCoeffs, ivec2(3, 0), 0).rgb, lum);
+    float c4 = dot(texelFetch(shCoeffs, ivec2(4, 0), 0).rgb, lum);
+    float c5 = dot(texelFetch(shCoeffs, ivec2(5, 0), 0).rgb, lum);
+    float c6 = dot(texelFetch(shCoeffs, ivec2(6, 0), 0).rgb, lum);
+    float c7 = dot(texelFetch(shCoeffs, ivec2(7, 0), 0).rgb, lum);
+    float c8 = dot(texelFetch(shCoeffs, ivec2(8, 0), 0).rgb, lum);
+    float e = avg
+            + g * 0.488603 * (n.y * c1 + n.z * c2 + n.x * c3)
+            + g * g * (1.092548 * (n.x * n.y * c4 + n.y * n.z * c5 + n.x * n.z * c7)
+                     + 0.315392 * (3.0 * n.z * n.z - 1.0) * c6
+                     + 0.546274 * (n.x * n.x - n.y * n.y) * c8);
+    float ratio = clamp(max(e, 0.0) / avg, 0.0, 3.0);
+    return mix(1.0, ratio, clamp(fs_vfog_inject.y, 0.0, 1.0));
+}
+
+// 1 - exp(-x) for x >= 0, without the cancellation of the subtraction for small x
+float fsVFogOneMinusExp(float x)
+{
+    return (x < 1e-3) ? x * (1.0 - 0.5 * x) : 1.0 - exp(-x);
+}
+
+// Stock legacy falloff of the local lights (calcLegacyDistanceAttenuation in deferredUtil.glsl)
+float fsVFogLightAtten(float dist, float falloff)
+{
+    float a = 1.0 - clamp((dist + falloff) / (1.0 + falloff), 0.0, 1.0);
+    return 2.0 * a * a;
+}
+
+void main()
+{
+    ivec2 col = ivec2(gl_FragCoord.xy);
+    frag_color = vec4(0.0);
+    if (any(greaterThanEqual(col, ivec2(fs_vfog_grid.xy))))
+    {
+        return;
+    }
+    int slices = int(fs_vfog_grid.z);
+
+    // The column's centre ray, and per meter of view depth the distance along it
+    vec2 uv = (vec2(col) + 0.5) / fs_vfog_grid.xy;
+    vec3 ray = fsVFogRay(uv);
+    float ray_len = length(ray);
+    vec3 view_dir = ray / ray_len;
+
+    // Under water the water fog takes over (fsHeightFog has no fog then)
+    float eye_height = waterPlane.w;
+    if (eye_height <= 0.0)
+    {
+        for (int z = 0; z < slices; ++z)
+        {
+            imageStore(fs_vfog_out, ivec3(col, z), vec4(0.0));
+        }
+        return;
+    }
+
+    // The fog's height above its base along the ray, as fsHeightFog measures it
+    float h0 = eye_height - fs_height_fog.z;
+    float rise = dot(view_dir, waterPlane.xyz);
+    float k = max(fs_height_fog.y, 0.0);
+    float g = clamp(fs_height_fog_scatter.x, 0.0, 0.95);
+
+    // The sky's light along this column, before shadows: the same terms as the plain fog
+    vec3 blue_light, haze_light, cs, amb;
+    float lobe;
+    fsHeightFogLight(view_dir, blue_light, haze_light, cs, amb, lobe);
+    // The plain fog's colour (the even ambient), which the far end of the grid eases to
+    vec3 amb_plain = amb;
+    vec3 plain_color = fsHeightFogColor(blue_light, haze_light, cs, amb_plain, lobe, 1.0, 1.0);
+    amb *= fsVFogSkyAmbient(view_dir, g);
+
+    // Shadow taps: four fixed points spread over the froxel (a rotated grid across the column's footprint and
+    // the slice's depth), the same in every frame, so a still view stays still
+    const vec3 tap_offset[4] = vec3[4](vec3(-0.375, -0.125, 0.125), vec3(0.125, -0.375, 0.375),
+                                       vec3(0.375, 0.125, 0.625), vec3(-0.125, 0.375, 0.875));
+    vec3 tap_ray[4];
+    for (int i = 0; i < 4; ++i)
+    {
+        tap_ray[i] = fsVFogRay(uv + tap_offset[i].xy / fs_vfog_grid.xy);
+    }
+    bool shadows = fs_vfog_inject.x > 0.5;
+
+    // The local lights whose range the column's ray crosses, with the stretch of the ray inside it. The ray
+    // stands for a column of a froxel's width, so the range is widened by that width at the light's distance.
+    int light_index[FS_VFOG_COLUMN_LIGHTS];
+    vec2 light_span[FS_VFOG_COLUMN_LIGHTS];
+    int light_count = 0;
+    float froxel_angle = 2.0 / (fs_vfog_grid.x * fs_vfog_proj.x);
+    float grid_end = fs_vfog_depth.y * ray_len;
+    if (fs_vfog_inject.w > 0.0)
+    {
+        int count = min(fs_vfog_light_count, FS_VFOG_MAX_LIGHTS);
+        for (int i = 0; i < count && light_count < FS_VFOG_COLUMN_LIGHTS; ++i)
+        {
+            vec4 lp = fs_vfog_lights[i * 3];
+            float tc = dot(lp.xyz, view_dir);
+            float reach = lp.w + max(tc, 0.0) * froxel_angle;
+            float h2 = dot(lp.xyz, lp.xyz) - tc * tc;
+            if (h2 < reach * reach)
+            {
+                float half_chord = sqrt(reach * reach - h2);
+                vec2 span = vec2(tc - half_chord, tc + half_chord);
+                if (span.y > 0.0 && span.x < grid_end)
+                {
+                    light_index[light_count] = i;
+                    light_span[light_count] = span;
+                    ++light_count;
+                }
+            }
+        }
+    }
+
+    float fade_start = fs_vfog_depth.y * clamp(fs_vfog_inject.z, 0.0, 0.99);
+    float room = fs_height_fog_interior.x;       // the fog starts here (0 outdoors)
+    float shelter = fs_height_fog_interior.y;    // the air under the roof ends here
+
+    float optical_sum = 0.0;    // the fog's optical depth in front of the slice
+    vec3 scattered = vec3(0.0);
+    float inv_slices = fs_vfog_grid.w;
+    float d_near = 0.0;
+    for (int z = 0; z < slices; ++z)
+    {
+        float d_far = fsVFogSliceDepth(float(z + 1) * inv_slices);
+        float d_mid = 0.5 * (d_near + d_far);
+        float t_near = d_near * ray_len;
+        float t_far = d_far * ray_len;
+        float t_mid = d_mid * ray_len;
+
+        // The part of the slice the fog fills: none of the room around the camera
+        float thickness = max(t_far - max(t_near, room), 0.0);
+
+        // The fog's extinction at the slice's middle, the height fog's density there
+        float h = h0 + rise * t_mid;
+        float sigma = fs_height_fog.x * exp(-k * max(h, 0.0));
+
+        vec3 light = plain_color;
+        if (thickness > 0.0 && sigma > 0.0)
+        {
+            // Sun or moon visibility over the froxel
+            float vis = 1.0;
+            if (shadows)
+            {
+                vis = 0.0;
+                for (int i = 0; i < 4; ++i)
+                {
+                    float d = mix(d_near, d_far, tap_offset[i].z);
+                    vis += fsVFogShadowTap(tap_ray[i] * d, d);
+                }
+                vis *= 0.25;
+            }
+
+            bool sheltered = t_mid < shelter;
+            float amb_scale = sheltered ? 1.0 - fs_height_fog_interior.z : 1.0;
+            float sun_scale = sheltered ? 1.0 - fs_height_fog_interior.w : 1.0;
+            light = fsHeightFogColor(blue_light, haze_light, cs, amb, lobe, amb_scale, sun_scale * vis);
+
+            // Ease to the plain fog's light (unshadowed, even ambient) toward the end of the range
+            float fade = smoothstep(fade_start, fs_vfog_depth.y, d_mid);
+            if (fade > 0.0)
+            {
+                vec3 unshadowed = sheltered ? fsHeightFogColor(blue_light, haze_light, cs, amb_plain, lobe, amb_scale, sun_scale)
+                                            : plain_color;
+                light = mix(light, unshadowed, fade);
+            }
+
+            // Local lights, through the same phase function, scaled like the stock surface falloff
+            if (light_count > 0)
+            {
+                vec3 p = view_dir * t_mid;
+                vec3 local_light = vec3(0.0);
+                for (int j = 0; j < light_count; ++j)
+                {
+                    if (t_mid < light_span[j].x || t_mid > light_span[j].y)
+                    {
+                        continue;
+                    }
+                    int i = light_index[j];
+                    vec4 lp = fs_vfog_lights[i * 3];
+                    vec4 lc = fs_vfog_lights[i * 3 + 1];
+                    vec4 ld = fs_vfog_lights[i * 3 + 2];
+                    vec3 lv = lp.xyz - p;
+                    float r = length(lv);
+                    if (r >= lp.w)
+                    {
+                        continue;
+                    }
+                    vec3 to_light = lv / max(r, 1e-4);
+                    float atten = fsVFogLightAtten(r / lp.w, lc.w);
+                    if (ld.w >= -1.0)
+                    {
+                        // Projector: its cone, softened over the outer sixth of its angle
+                        float c = dot(-to_light, ld.xyz);
+                        atten *= smoothstep(ld.w, mix(ld.w, 1.0, 0.15), c);
+                    }
+                    local_light += lc.rgb * (atten * fsHeightFogPhase(dot(view_dir, to_light), g));
+                }
+                light += local_light * (fs_vfog_inject.w * (1.0 - fade));
+            }
+        }
+
+        // Hillaire's step: the in-scattering S = sigma light over the slice, as seen through the fog in front,
+        // T (S - S exp(-sigma d)) / sigma, written S (1 - exp(-sigma d)) / sigma with the bracket taken so that it
+        // keeps its precision in thin air; S d where sigma is tiny
+        float optical = sigma * thickness;
+        vec3 S = sigma * light;
+        vec3 slice_light = (sigma > 1e-7) ? S * (fsVFogOneMinusExp(optical) / sigma) : S * thickness;
+        scattered += exp(-optical_sum) * slice_light;
+        optical_sum += optical;
+
+        // The scattered light over the fog's opacity so far: its colour. Where no fog lies in front yet, the
+        // colour of this slice's light, so the grid blends smoothly into the fog that follows.
+        float opacity = fsVFogOneMinusExp(optical_sum);
+        vec3 ratio = (opacity > 1e-9) ? scattered / opacity : light;
+        imageStore(fs_vfog_out, ivec3(col, z), vec4(ratio, opacity));
+
+        d_near = d_far;
+    }
+}

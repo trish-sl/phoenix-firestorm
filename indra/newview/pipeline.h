@@ -522,6 +522,9 @@ public:
     // </FS:Trish>
     LLRenderTarget* getSunShadowTarget(U32 i);
     LLRenderTarget* getSpotShadowTarget(U32 i);
+    // <FS:Trish> FSRenderVolumetricFog: the drawables of the local lights near the camera (mNearbyLights), nearest first
+    void fsGetNearbyLights(std::vector<LLDrawable*>& out) const;
+    // </FS:Trish>
 
     void renderHighlight(const LLViewerObject* obj, F32 fade);
 

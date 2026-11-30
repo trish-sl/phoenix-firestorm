@@ -224,6 +224,65 @@ vec3 fsHeightFogColor(vec3 blue_light, vec3 haze_light, vec3 cs, vec3 amb, float
     return fs_height_fog_color.rgb * dot(col, vec3(0.2126, 0.7152, 0.0722));
 }
 
+#ifdef FS_VOLUMETRIC_FOG
+// Volumetric fog (FSRenderVolumetricFog, fsvolumetricfog.cpp and fsVolumetricFogInjectF.glsl): near the main
+// camera the fog's colour comes from a froxel grid that knows the sun's shadows, the sky probe's direction and
+// the local lights. Each texel holds the light scattered between the camera and the far edge of its slice
+// divided by the fog's opacity there (Patry, Ghost of Tsushima, SIGGRAPH 2021 Advances, slide 105), so the
+// grid gives the colour and the exact analytic opacity of this file still gives the amount, per pixel.
+// Built for the main view only; fs_vfog.x is 0 in every other pass and the plain fog is drawn.
+#if __VERSION__ >= 420
+layout(binding = 43) uniform sampler3D fs_vfog_volume;
+#else
+uniform sampler3D fs_vfog_volume;
+#endif
+uniform vec4 fs_vfog;       // 1 while the grid applies, its range (view depth, m), the view depth of the first slice
+                            // boundary (m), 1 / log(range / that)
+uniform vec4 fs_vfog_grid;  // columns, rows, slices, 1 / slices
+uniform vec4 fs_vfog_proj;  // the main camera's projection: P[0][0], P[1][1], P[2][0], P[2][1]
+
+// The fog's colour along view_dir to dist meters: the grid's within its range, beyond it the analytic
+// far_color for the rest. start is where the fog starts (the room's radius indoors, else 0), h0 the camera's
+// height above the fog's base, rise the height gained per meter, wind the wind's density scale, total the
+// fog's opacity over the whole ray. far_color unchanged when the grid is off.
+vec3 fsVolumetricFogColor(vec3 view_dir, float dist, float start, float h0, float rise, float wind, vec3 far_color, float total)
+{
+    if (fs_vfog.x < 0.5 || total <= 0.0)
+    {
+        return far_color;
+    }
+    float vz = -view_dir.z;     // view depth per meter along the ray
+    if (vz <= 1e-3)
+    {
+        return far_color;
+    }
+
+    // Where the grid's column and slice are: the main camera's projection, the slices' exponential depths
+    vec2 uv = (fs_vfog_proj.xy * view_dir.xy / vz - fs_vfog_proj.zw) * 0.5 + 0.5;
+    float range = fs_vfog.y;
+    float depth = dist * vz;
+    float s = log(max(min(depth, range), fs_vfog.z) / fs_vfog.z) * fs_vfog.w;
+    // Texel z holds the value at the far edge of slice z, at s = (z + 1) / slices
+    vec3 tc = vec3(clamp(uv, vec2(0.0), vec2(1.0)), clamp(s - 0.5 * fs_vfog_grid.w, 0.0, 1.0));
+    vec3 near_color = textureLod(fs_vfog_volume, tc, 0.0).rgb;
+    if (depth <= range)
+    {
+        return near_color;
+    }
+
+    // Past the grid: its colour for the fog in front of its end, the analytic colour for the rest, by their
+    // shares of the opacity (premultiplied, so the two meet without a seam at the grid's end)
+    float t_end = range / vz;
+    float near_opacity = 0.0;
+    if (t_end > start)
+    {
+        near_opacity = fsHeightFogOpacity(h0 + rise * start, h0 + rise * t_end, t_end - start, wind);
+    }
+    near_opacity = min(near_opacity, total);
+    return (near_color * near_opacity + far_color * (total - near_opacity)) / total;
+}
+#endif
+
 // Fog toward a view space position: rgb is its colour, a its opacity. For the sky (sky true),
 // pos only gives the direction and the ray runs fs_height_fog_scatter.y meters. None while the
 // camera is under water, where the water fog takes over.
@@ -269,6 +328,13 @@ vec4 fsHeightFog(vec3 pos, bool sky)
         {
             return vec4(0.0);
         }
+#ifdef FS_VOLUMETRIC_FOG
+        // The grid lit the sheltered air itself, so past its range only the open air's colour is needed
+        if (fs_vfog.x >= 0.5)
+        {
+            return vec4(fsVolumetricFogColor(view_dir, dist, d0, h0, rise, wind, far_color, capped), capped);
+        }
+#endif
         return vec4(premul / total, capped);
     }
 
@@ -278,7 +344,11 @@ vec4 fsHeightFog(vec3 pos, bool sky)
     vec3 blue_light, haze_light, cs, amb;
     float lobe;
     fsHeightFogLight(view_dir, blue_light, haze_light, cs, amb, lobe);
-    return vec4(fsHeightFogColor(blue_light, haze_light, cs, amb, lobe, 1.0, 1.0), opacity);
+    vec3 color = fsHeightFogColor(blue_light, haze_light, cs, amb, lobe, 1.0, 1.0);
+#ifdef FS_VOLUMETRIC_FOG
+    color = fsVolumetricFogColor(view_dir, dist, 0.0, h0, rise, wind, color, opacity);
+#endif
+    return vec4(color, opacity);
 }
 
 // Forward rendered colour at view space position pos, seen through the fog

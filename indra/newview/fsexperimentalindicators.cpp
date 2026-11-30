@@ -263,6 +263,14 @@ namespace
         { "FSRenderHeightFogInteriors", CL, VM },
         { "FSRenderHeightFogInteriorRange", CL, VM },
         { "FSRenderHeightFogInteriorStrength", CL, VM },
+        { "FSRenderVolumetricFog", CM, VL },
+        { "FSRenderVolumetricFogResolution", CM, VN },
+        { "FSRenderVolumetricFogSlices", CM, VN },
+        { "FSRenderVolumetricFogRange", CL, VM },
+        { "FSRenderVolumetricFogShadows", CL, VL },
+        { "FSRenderVolumetricFogSkyAmbient", CL, VN },
+        { "FSRenderVolumetricFogLocalLights", CL, VM },
+        { "FSRenderVolumetricFogLocalLightStrength", CL, VM },
 
         // Effects: wind
         { "FSRenderWindEffects", CL, VM },

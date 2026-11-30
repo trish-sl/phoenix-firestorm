@@ -275,6 +275,7 @@ set(viewer_SOURCE_FILES
     fstoolmeasure.cpp
     fsvirtualtrackpad.cpp
     fsvolumeprebuild.cpp
+    fsvolumetricfog.cpp
     fsvboit.cpp
     fsvrs.cpp
     fswaterobstacles.cpp
@@ -1246,6 +1247,7 @@ set(viewer_HEADER_FILES
     fstoolmeasure.h
     fsvirtualtrackpad.h
     fsvolumeprebuild.h
+    fsvolumetricfog.h
     fsvboit.h
     fsvrs.h
     fswaterobstacles.h

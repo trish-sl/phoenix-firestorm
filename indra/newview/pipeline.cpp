@@ -28,6 +28,7 @@
 
 #include "pipeline.h"
 #include "fsvboit.h" // <FS:Trish/> FSRenderAlphaVBOIT
+#include "fsvolumetricfog.h" // <FS:Trish/> FSRenderVolumetricFog
 #include "fsreversez.h" // <FS:Trish/> FSRenderReverseZ
 
 // library includes
@@ -1787,6 +1788,7 @@ void LLPipeline::releaseGLBuffers()
     releaseLUTBuffers();
     FSVRS::releaseGL(); // <FS:Trish/> Variable rate shading
     FSVBOIT::releaseGL(); // <FS:Trish/> FSRenderAlphaVBOIT
+    FSVolumetricFog::releaseGL(); // <FS:Trish/> FSRenderVolumetricFog
 
     mWaterDis.release();
 
@@ -1875,6 +1877,7 @@ void LLPipeline::releaseScreenBuffers()
 
     releaseFSPostTargets(); // <FS:Trish/>
     releaseWBOITTarget(); // <FS:Trish/>
+    FSVolumetricFog::releaseTargets(); // <FS:Trish/> FSRenderVolumetricFog: its grid follows the screen
 }
 
 void LLPipeline::releaseSunShadowTarget(U32 index)
@@ -6098,6 +6101,11 @@ void LLPipeline::renderGeomPostDeferred(LLCamera& camera)
     calcNearbyLights(camera);
     setupHWLights();
 
+    // <FS:Trish> FSRenderVolumetricFog: the main view's froxel grid, from this frame's shadow maps and nearby
+    // lights, before the haze pass and the alpha that read it
+    FSVolumetricFog::render();
+    // </FS:Trish>
+
     gGL.setSceneBlendType(LLRender::BT_ALPHA);
     gGL.setColorMask(true, false);
 
@@ -6531,6 +6539,21 @@ void LLPipeline::releaseWBOITTarget()
 {
     mWBOITTarget.release();
     FSVBOIT::releaseTargets(); // FSRenderAlphaVBOIT: its grid follows the screen
+}
+// </FS:Trish>
+
+// <FS:Trish> FSRenderVolumetricFog
+void LLPipeline::fsGetNearbyLights(std::vector<LLDrawable*>& out) const
+{
+    out.clear();
+    out.reserve(mNearbyLights.size());
+    for (const Light& light : mNearbyLights)
+    {
+        if (light.drawable.notNull())
+        {
+            out.push_back(light.drawable.get());
+        }
+    }
 }
 // </FS:Trish>
 

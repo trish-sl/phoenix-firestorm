@@ -44,6 +44,7 @@ namespace FSFogInterior
     // Uploads fs_height_fog_interior to a program that has the height fog. While rendering the
     // main view this also runs the (rate limited) ray casts and the smoothing, once per frame.
     // No-op unless FSRenderHeightFog is on (the uniform does not exist otherwise).
+    // Also uploads the volumetric fog's per pass uniforms (FSVolumetricFog::uploadUniforms).
     void uploadUniforms(LLGLSLShader& shader);
 }
 

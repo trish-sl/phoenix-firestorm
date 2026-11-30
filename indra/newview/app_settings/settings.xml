@@ -30588,6 +30588,94 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>1.0</real>
     </map>
+    <key>FSRenderVolumetricFog</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. Volumetric height fog: near the camera the height fog (FSRenderHeightFog, which it needs) is lit in a 3D grid of froxels instead of with one colour per view ray, after Wronski, Volumetric Fog (SIGGRAPH 2014 Advances). The fog then shows the shadows of the sun or moon as shafts, the sky light from the sky probe and the local lights. The fog's density and edges stay exact per pixel (the colour over opacity trick of Patry, Ghost of Tsushima, SIGGRAPH 2021 Advances); the slices integrate as in Hillaire, Frostbite (SIGGRAPH 2015 Advances). No temporal accumulation. Main view only; needs OpenGL 4.3. Overlaps the sun rays (FSRenderSunRays), the point light glow (FSRenderPointLightScatter) and the projector cones (FSRenderSpotVolumetric), which stay separate options and add on top. Changing it rebuilds the shaders.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSRenderVolumetricFogResolution</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. Volumetric height fog (FSRenderVolumetricFog): screen pixels per froxel column, across and down, 4 to 16. 8 gives 240 x 135 columns at 1920 x 1080. Smaller is sharper and costs more.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>U32</string>
+      <key>Value</key>
+      <integer>8</integer>
+    </map>
+    <key>FSRenderVolumetricFogSlices</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. Volumetric height fog (FSRenderVolumetricFog): depth slices of the froxel grid, 32 to 256, spaced exponentially so most lie close to the camera.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>U32</string>
+      <key>Value</key>
+      <integer>128</integer>
+    </map>
+    <key>FSRenderVolumetricFogRange</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. Volumetric height fog (FSRenderVolumetricFog): how far the froxel grid reaches, in meters of view depth, 32 to 512. Beyond it the fog is lit as the plain height fog, blended smoothly. Longer spreads the slices thinner.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>128.0</real>
+    </map>
+    <key>FSRenderVolumetricFogShadows</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. Volumetric height fog (FSRenderVolumetricFog): the sun or moon light in the fog is shadowed by the sun shadow maps (four filtered taps per froxel), giving light shafts. Needs shadows on.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSRenderVolumetricFogSkyAmbient</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. Volumetric height fog (FSRenderVolumetricFog): how much the sky probe shapes the fog's ambient light, 0 to 1: brighter toward bright parts of the sky, convolved with the fog's scattering lobe (Wronski, slide 55). The average stays the plain fog's. 0 is the plain fog's even ambient. Needs reflection probes.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>1.0</real>
+    </map>
+    <key>FSRenderVolumetricFogLocalLights</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. Volumetric height fog (FSRenderVolumetricFog): nearby point lights and projectors whose range reaches the froxel grid light the fog (up to 32, nearest first, unshadowed), with the fog's own scattering lobe.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSRenderVolumetricFogLocalLightStrength</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. Volumetric height fog (FSRenderVolumetricFog): brightness of the local lights in the fog, 0 to 8. 1 lights the fog as the lights fall off on surfaces.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>1.0</real>
+    </map>
     <key>FSPerfParallelShadowCull</key>
     <map>
       <key>Comment</key>
