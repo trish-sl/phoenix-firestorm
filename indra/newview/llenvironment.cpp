@@ -69,6 +69,7 @@
 #include "fscommon.h"
 #include "llviewernetwork.h"
 #include "fsgpudrivenalpha.h" // <FS:Trish/> fsGDDAlphaMarkUniformsDirty
+#include "fstiledsoften.h" // <FS:Trish/> FSTiledSoften::markUniformsDirty
 
 //=========================================================================
 namespace
@@ -1809,6 +1810,7 @@ void LLEnvironment::update(const LLViewerCamera * cam)
         }
     }
     fsGDDAlphaMarkUniformsDirty(); // <FS:Trish/> FSPerfGPUDrivenAlpha: its copies of the alpha programs
+    FSTiledSoften::markUniformsDirty(); // <FS:Trish/> FSPerfTiledSoftenLight: its copies of the sun light program
     gFSDeferredSkinnedAlphaNoDiscardProgram.mUniformsDirty = true; // <FS:Trish/> FSRenderAlphaRiggedNoDiscard: nobody's rigged variant
 }
 

@@ -241,6 +241,7 @@ namespace
         }
         LL_INFOS("ShaderLoading") << "FSPerfTiledSoftenLight: the tile class programs are ready" << LL_ENDL;
         sProgramsReady = true;
+        FSTiledSoften::markUniformsDirty();    // the environment's uniforms on their first bind
         return true;
     }
 
@@ -610,6 +611,14 @@ namespace FSTiledSoften
         glActiveTexture(GL_TEXTURE0 + FS_TILE_UNIT);
         glBindTexture(GL_TEXTURE_BUFFER, 0);
         glActiveTexture(GL_TEXTURE0 + gGL.getCurrentTexUnitIndex());
+    }
+
+    void markUniformsDirty()
+    {
+        for (LLGLSLShader& built : sPrograms)
+        {
+            built.mUniformsDirty = true;
+        }
     }
 
     void loadShaders()

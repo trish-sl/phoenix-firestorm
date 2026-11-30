@@ -71,6 +71,10 @@ namespace FSTiledSoften
     // With program(tile_class) bound and set up as the full-screen pass would be: draws that class's tiles
     void draw(U32 tile_class);
 
+    // The environment's uniforms changed (LLEnvironment::updateShaders). These copies of the sun light program are
+    // not in the shader manager's list, so they are marked here and take them on their next bind as it does.
+    void markUniformsDirty();
+
     // Shaders reloaded: the programs are built again from the sun light program on first use
     void loadShaders();
     void releaseGL();
