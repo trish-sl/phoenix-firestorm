@@ -104,6 +104,7 @@ set(viewer_SOURCE_FILES
     fsprimfeedauth.cpp
     exogroupmutelist.cpp
     floatermedialists.cpp
+    fsaerialperspective.cpp
     fsanimationlod.cpp
     fsareasearch.cpp
     fsareasearchmenu.cpp
@@ -1073,6 +1074,7 @@ set(viewer_HEADER_FILES
     fsprimfeedauth.h
     exogroupmutelist.h
     floatermedialists.h
+    fsaerialperspective.h
     fsanimationlod.h
     fsareasearch.h
     fsareasearchmenu.h
@@ -1237,11 +1239,11 @@ set(viewer_HEADER_FILES
     fsslurlcommand.h
     fsshadowbias.h
     fsshadowcacheoffenders.h
+    fsshadowcasterculling.h
     fsshadowdepthfit.h
     fsshadowscreenfilter.h
     fsshadowsinglepass.h
     fsshoreswells.h
-    fsshadowcasterculling.h
     fsskinonce.h
     fsskinpalettebuffer.h
     fssoftparticles.h

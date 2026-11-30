@@ -125,6 +125,7 @@ vec3 linear_to_srgb(vec3 c);
 void calcAtmosphericVarsLinear(vec3 inPositionEye, vec3 norm, vec3 light_dir, out vec3 sunlit, out vec3 amblit, out vec3 additive, out vec3 atten);
 // </FS:Trish>
 vec4 applySkyAndWaterFog(vec3 pos, vec3 additive, vec3 atten, vec4 color);
+vec4 fsApplySkyAndWaterFog(vec3 pos, vec3 additive, vec3 atten, vec4 color); // <FS:Trish/> FSRenderAerialPerspectiveLUT (waterFogF.glsl)
 
 void calcHalfVectors(vec3 lv, vec3 n, vec3 v, out vec3 h, out vec3 l, out float nh, out float nl, out float nv, out float vh, out float lightDist);
 float calcLegacyDistanceAttenuation(float distance, float falloff);
@@ -420,7 +421,10 @@ void main()
 
     color.rgb += light.rgb;
 
-    color.rgb = applySkyAndWaterFog(pos.xyz, additive, atten, vec4(color, 1.0)).rgb;
+    // <FS:Trish> FSRenderAerialPerspectiveLUT: the haze from the main view's table where it applies
+    //color.rgb = applySkyAndWaterFog(pos.xyz, additive, atten, vec4(color, 1.0)).rgb;
+    color.rgb = fsApplySkyAndWaterFog(pos.xyz, additive, atten, vec4(color, 1.0)).rgb;
+    // </FS:Trish>
 
     float a = basecolor.a*vertex_color.a;
     float final_scale = 1;

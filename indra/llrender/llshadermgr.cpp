@@ -329,6 +329,14 @@ bool LLShaderMgr::attachShaderFeatures(LLGLSLShader * shader)
             return false;
         }
         // </FS:Trish>
+
+        // <FS:Trish> FSRenderAerialPerspectiveLUT: the haze from the main view's table, used by the haze pass and
+        // the forward alpha in place of applySkyAndWaterFog's haze (LLViewerShaderMgr::loadBasicShaders)
+        if (LLGLSLShader::sGlobalDefines.count("FS_AERIAL_LUT") && !shader->attachFragmentObject("deferred/fsAerialPerspectiveF.glsl"))
+        {
+            return false;
+        }
+        // </FS:Trish>
     }
 
     if (features->hasLighting)

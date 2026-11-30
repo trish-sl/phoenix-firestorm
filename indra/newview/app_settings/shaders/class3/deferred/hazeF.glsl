@@ -55,6 +55,11 @@ uniform float sky_hdr_scale;
 #ifdef FS_HEIGHT_FOG
 vec4 fsHeightFog(vec3 pos, bool sky); // fsHeightFogF.glsl
 #endif
+// <FS:Trish> FSRenderAerialPerspectiveLUT
+#ifdef FS_AERIAL_LUT
+bool fsAerialPerspective(vec3 pos, out vec3 haze, out float atten); // fsAerialPerspectiveF.glsl
+#endif
+// </FS:Trish>
 
 void main()
 {
@@ -114,16 +119,26 @@ void main()
     }
 
     // <FS:Trish> The sky returned above without these
-    calcAtmosphericVars(pos.xyz, light_dir, 1.0, sunlit, amblit, additive, atten);
+    // FSRenderAerialPerspectiveLUT: only where they are applied, below, and there from the main view's table
+    // where it has them
+    //calcAtmosphericVars(pos.xyz, light_dir, 1.0, sunlit, amblit, additive, atten);
     // </FS:Trish>
 
    float alpha = 0.0;
 
     if (do_atmospherics)
     {
+        // <FS:Trish> FSRenderAerialPerspectiveLUT (fsAerialPerspectiveF.glsl)
+#ifdef FS_AERIAL_LUT
+        if (!fsAerialPerspective(pos.xyz, color, alpha))
+#endif
+        {
+        calcAtmosphericVars(pos.xyz, light_dir, 1.0, sunlit, amblit, additive, atten);
+        // </FS:Trish>
         alpha = atten.r;
         color = srgb_to_linear(additive*2.0);
         color *= sky_hdr_scale;
+        } // <FS:Trish/>
     }
     else
     {

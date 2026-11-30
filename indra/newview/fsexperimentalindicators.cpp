@@ -609,6 +609,7 @@ namespace
         { "FSPerfGPUDrivenBuildCache", CS, VN },
         { "FSRenderGPUOcclusionCulling", CS, VN },
         { "FSRenderMergePostPasses", CS, VN },
+        { "FSRenderAerialPerspectiveLUT", CS, VN },
         { "FSRenderThread", CS, VN },
         { "FSPerfParallelShaderCompile", CS, VN },
         { "FSRenderUICap", CS, VN },

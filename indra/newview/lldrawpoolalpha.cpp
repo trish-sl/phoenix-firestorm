@@ -55,6 +55,7 @@
 
 #include "llenvironment.h"
 #include "fsfoginterior.h" // <FS:Trish/> height fog kept out of interiors
+#include "fsaerialperspective.h" // <FS:Trish/> FSRenderAerialPerspectiveLUT
 #include "fsgpudrivenalpha.h" // <FS:Trish/> FSPerfGPUDrivenAlpha
 #include "fsparticlerender.h" // <FS:Trish/> particle draws: cheap lighting, early-out, GPU timings
 #include "fsavataralpha.h" // <FS:Trish/> FSRenderCheapAvatarAlpha
@@ -142,6 +143,7 @@ static void prepare_alpha_shader(LLGLSLShader* shader, bool deferredEnvironment,
         shader->uniform4fv(LLShaderMgr::WATER_WATERPLANE, 1, LLDrawPoolAlpha::sWaterPlane.mV);
     }
     FSFogInterior::uploadUniforms(*shader); // <FS:Trish/> height fog kept out of the rooms around the main camera
+    FSAerialPerspective::uploadUniforms(*shader); // <FS:Trish/> FSRenderAerialPerspectiveLUT: the haze table, main view only
 
     if (LLPipeline::sImpostorRender)
     {

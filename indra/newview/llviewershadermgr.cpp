@@ -32,6 +32,7 @@
 #include "fstaa.h" // <FS:Trish/> FSRenderTAA
 #include "fsvboit.h" // <FS:Trish/> FSRenderAlphaVBOIT
 #include "fsvolumetricfog.h" // <FS:Trish/> FSRenderVolumetricFog
+#include "fsaerialperspective.h" // <FS:Trish/> FSRenderAerialPerspectiveLUT
 #include "fsphotoshadows.h" // <FS:Trish/> FSRenderPhotoShadows
 #include "fslensflare.h" // <FS:Trish/> FSRenderLensFlareHQ
 extern U32 gFrameCount; // <FS:Trish/> FSRenderCreaseAO: the noise offset while TAA runs
@@ -882,6 +883,7 @@ void LLViewerShaderMgr::finalizeShaderList()
     mShaderList.push_back(&gDeferredSunProbeProgram);
     mShaderList.push_back(&gHazeProgram);
     mShaderList.push_back(&gFSVolumetricFogInjectProgram); // <FS:Trish/> FSRenderVolumetricFog: lit like the haze
+    mShaderList.push_back(&gFSAerialPerspectiveBakeProgram); // <FS:Trish/> FSRenderAerialPerspectiveLUT: the haze's own values
     mShaderList.push_back(&gHazeWaterProgram);
     mShaderList.push_back(&gDeferredSoftenProgram);
     mShaderList.push_back(&gDeferredAlphaProgram);
@@ -1629,6 +1631,15 @@ std::string LLViewerShaderMgr::loadBasicShaders()
     }
     // </FS:Trish>
 
+    // <FS:Trish> FSRenderAerialPerspectiveLUT: the haze pass and the forward alpha read the sky's haze from a table
+    // baked once per frame (fsAerialPerspectiveF.glsl, fsaerialperspective.cpp). Needs OpenGL 4.3, from which the
+    // programs get GLSL 4.20 and with it the layout binding of the table's sampler.
+    if (FSAerialPerspective::wanted())
+    {
+        attribs["FS_AERIAL_LUT"] = "1";
+    }
+    // </FS:Trish>
+
     // <FS:Trish> Multiple-scattering energy compensation (deferredUtil.glsl pbrIbl and pbrPunctual): a
     // global define because the shared deferredUtil.glsl reads it
     static LLCachedControl<bool> fs_multiscatter(gSavedSettings, "FSRenderMultiscatter", false);
@@ -1722,6 +1733,12 @@ std::string LLViewerShaderMgr::loadBasicShaders()
     if (attribs.count("FS_HEIGHT_FOG"))
     {
         index_channels.push_back(-1);    shaders.push_back( make_pair( "deferred/fsHeightFogF.glsl",                1) );
+    }
+    // </FS:Trish>
+    // <FS:Trish> FSRenderAerialPerspectiveLUT, attached next to waterFogF.glsl (LLShaderMgr::attachShaderFeatures)
+    if (attribs.count("FS_AERIAL_LUT"))
+    {
+        index_channels.push_back(-1);    shaders.push_back( make_pair( "deferred/fsAerialPerspectiveF.glsl",        1) );
     }
     // </FS:Trish>
     index_channels.push_back(-1);    shaders.push_back( make_pair( "deferred/deferredUtil.glsl",                    1) );
@@ -2096,6 +2113,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         gFSBatchedPointLightProgram.unload(); // <FS:Trish/>
         gFSClusteredLightProgram.unload(); // <FS:Trish/>
         gFSVolumetricFogInjectProgram.unload(); // <FS:Trish/> FSRenderVolumetricFog
+        gFSAerialPerspectiveBakeProgram.unload(); // <FS:Trish/> FSRenderAerialPerspectiveLUT
         gFSBatchedSpotLightProgram.unload(); // <FS:Trish/>
         for (U32 i = 0; i < LL_DEFERRED_MULTI_LIGHT_COUNT; ++i)
         {
@@ -3700,6 +3718,12 @@ bool LLViewerShaderMgr::loadShadersDeferred()
             gHazeProgram.addPermutation("FS_HEIGHT_FOG", "1");
         }
         // </FS:Trish>
+        // <FS:Trish> FSRenderAerialPerspectiveLUT: the haze from the main view's table (fsAerialPerspectiveF.glsl)
+        if (LLGLSLShader::sGlobalDefines.count("FS_AERIAL_LUT"))
+        {
+            gHazeProgram.addPermutation("FS_AERIAL_LUT", "1");
+        }
+        // </FS:Trish>
 
         gHazeProgram.mShaderLevel = mShaderLevel[SHADER_DEFERRED];
 
@@ -3730,6 +3754,32 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         {
             LL_WARNS("ShaderLoading") << "FS Volumetric Fog Inject failed to build, the height fog stays plain" << LL_ENDL;
             gFSVolumetricFogInjectProgram.unload();
+        }
+    }
+    // </FS:Trish>
+
+    // <FS:Trish> FSRenderAerialPerspectiveLUT: the bake pass of the haze's table (fsAerialPerspectiveBakeF.glsl),
+    // with the haze's atmospherics so the table holds exactly what the haze pass computes. Optional: one that fails
+    // to build leaves the haze per pixel.
+    gFSAerialPerspectiveBakeProgram.unload();
+    if (success && LLGLSLShader::sGlobalDefines.count("FS_AERIAL_LUT"))
+    {
+        gFSAerialPerspectiveBakeProgram.mName = "FS Aerial Perspective Bake";
+        gFSAerialPerspectiveBakeProgram.mShaderFiles.clear();
+        gFSAerialPerspectiveBakeProgram.mFeatures.hasSrgb                = true;
+        gFSAerialPerspectiveBakeProgram.mFeatures.calculatesAtmospherics = true;
+        gFSAerialPerspectiveBakeProgram.mFeatures.hasAtmospherics        = true;
+        gFSAerialPerspectiveBakeProgram.mFeatures.hasGamma               = true;
+        gFSAerialPerspectiveBakeProgram.mFeatures.isDeferred             = true;
+        gFSAerialPerspectiveBakeProgram.clearPermutations();
+        gFSAerialPerspectiveBakeProgram.mShaderFiles.push_back(make_pair("deferred/softenLightV.glsl", GL_VERTEX_SHADER));
+        gFSAerialPerspectiveBakeProgram.mShaderFiles.push_back(make_pair("deferred/fsAerialPerspectiveBakeF.glsl", GL_FRAGMENT_SHADER));
+        add_common_permutations(&gFSAerialPerspectiveBakeProgram);
+        gFSAerialPerspectiveBakeProgram.mShaderLevel = mShaderLevel[SHADER_DEFERRED];
+        if (!gFSAerialPerspectiveBakeProgram.createShader())
+        {
+            LL_WARNS("ShaderLoading") << "FS Aerial Perspective Bake failed to build, the haze stays per pixel" << LL_ENDL;
+            gFSAerialPerspectiveBakeProgram.unload();
         }
     }
     // </FS:Trish>

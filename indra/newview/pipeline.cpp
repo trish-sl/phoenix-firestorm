@@ -30,6 +30,7 @@
 #include "fsvboit.h" // <FS:Trish/> FSRenderAlphaVBOIT
 #include "fswaterppr.h" // <FS:Trish/> FSRenderWaterPPR
 #include "fsvolumetricfog.h" // <FS:Trish/> FSRenderVolumetricFog
+#include "fsaerialperspective.h" // <FS:Trish/> FSRenderAerialPerspectiveLUT
 #include "fsscreenspaceshadows.h" // <FS:Trish/> FSRenderScreenSpaceShadows
 #include "fsreversez.h" // <FS:Trish/> FSRenderReverseZ
 
@@ -1793,6 +1794,7 @@ void LLPipeline::releaseGLBuffers()
     FSVBOIT::releaseGL(); // <FS:Trish/> FSRenderAlphaVBOIT
     FSWaterPPR::releaseGL(); // <FS:Trish/> FSRenderWaterPPR
     FSVolumetricFog::releaseGL(); // <FS:Trish/> FSRenderVolumetricFog
+    FSAerialPerspective::releaseGL(); // <FS:Trish/> FSRenderAerialPerspectiveLUT
 
     mWaterDis.release();
 
@@ -6109,6 +6111,10 @@ void LLPipeline::renderGeomPostDeferred(LLCamera& camera)
     // <FS:Trish> FSRenderVolumetricFog: the main view's froxel grid, from this frame's shadow maps and nearby
     // lights, before the haze pass and the alpha that read it
     FSVolumetricFog::render();
+    // </FS:Trish>
+    // <FS:Trish> FSRenderAerialPerspectiveLUT: the main view's haze table, before the haze pass and the alpha that
+    // read it
+    FSAerialPerspective::render();
     // </FS:Trish>
 
     gGL.setSceneBlendType(LLRender::BT_ALPHA);
@@ -14844,6 +14850,7 @@ void LLPipeline::doAtmospherics()
         haze_shader.uniform4fv(LLShaderMgr::WATER_WATERPLANE, 1, LLDrawPoolAlpha::sWaterPlane.mV);
         FSFogInterior::uploadUniforms(haze_shader); // <FS:Trish/> height fog kept out of the rooms around the main camera
         FSWindField::uploadHeightFogUniforms(haze_shader); // <FS:Trish/> height fog patches drifting with the wind (FSRenderWindEffects)
+        FSAerialPerspective::uploadUniforms(haze_shader); // <FS:Trish/> FSRenderAerialPerspectiveLUT
 
         LLGLDepthTest depth(GL_FALSE);
 

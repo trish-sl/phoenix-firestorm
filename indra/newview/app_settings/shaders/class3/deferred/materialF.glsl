@@ -60,6 +60,7 @@ uniform int sun_up_factor;
 uniform int classic_mode;
 
 vec4 applySkyAndWaterFog(vec3 pos, vec3 additive, vec3 atten, vec4 color);
+vec4 fsApplySkyAndWaterFog(vec3 pos, vec3 additive, vec3 atten, vec4 color); // <FS:Trish/> FSRenderAerialPerspectiveLUT (waterFogF.glsl)
 vec3 scaleSoftClipFragLinear(vec3 l);
 // <FS:Trish> The out parameters named in the definition's order (atmosphericsFuncs.glsl): the calls
 // pass them by position, and the swapped names would mislead the next caller
@@ -581,7 +582,10 @@ void main()
 
     color += light;
 
-    color.rgb = applySkyAndWaterFog(pos.xyz, additive, atten, vec4(color, 1.0)).rgb;
+    // <FS:Trish> FSRenderAerialPerspectiveLUT: the haze from the main view's table where it applies
+    //color.rgb = applySkyAndWaterFog(pos.xyz, additive, atten, vec4(color, 1.0)).rgb;
+    color.rgb = fsApplySkyAndWaterFog(pos.xyz, additive, atten, vec4(color, 1.0)).rgb;
+    // </FS:Trish>
 
     glare *= 1.0-emissive;
     glare = min(glare, 1.0);
