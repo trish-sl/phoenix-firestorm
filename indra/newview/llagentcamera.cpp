@@ -2554,23 +2554,26 @@ void LLAgentCamera::scrollCamera(F32 clicks)
         // </FS:Ansariel>
         else if (mFocusOnAvatar && (mCameraMode == CAMERA_MODE_THIRD_PERSON))
         {
-            // <FS:Zi> Camera focus and offset with CTRL/SHIFT + Scroll wheel
-            MASK mask = gKeyboard->currentMask(true);
-            if (mask & MASK_SHIFT)
-            {
-                LLVector3d offset = gSavedSettings.getVector3d("FocusOffsetRearView");
-                offset.mdV[VZ] += 0.1f * (F32)clicks;
-                gSavedSettings.setVector3d("FocusOffsetRearView", offset);
-                return;
-            }
-            else if (mask & MASK_CONTROL)
-            {
-                LLVector3 offset = gSavedSettings.getVector3("CameraOffsetRearView");
-                offset.mV[VZ] += 0.1f * (F32)clicks;
-                gSavedSettings.setVector3("CameraOffsetRearView", offset);
-                return;
-            }
-            // </FS:Zi>
+            // <FS:Trish> The Shift/Ctrl offset tweaks moved to handleScrollWheel() upstream, keeping them
+            // here as well made gamepad "Scroll" input change the camera offsets while Shift or Ctrl is held
+            //// <FS:Zi> Camera focus and offset with CTRL/SHIFT + Scroll wheel
+            //MASK mask = gKeyboard->currentMask(true);
+            //if (mask & MASK_SHIFT)
+            //{
+            //    LLVector3d offset = gSavedSettings.getVector3d("FocusOffsetRearView");
+            //    offset.mdV[VZ] += 0.1f * (F32)clicks;
+            //    gSavedSettings.setVector3d("FocusOffsetRearView", offset);
+            //    return;
+            //}
+            //else if (mask & MASK_CONTROL)
+            //{
+            //    LLVector3 offset = gSavedSettings.getVector3("CameraOffsetRearView");
+            //    offset.mV[VZ] += 0.1f * (F32)clicks;
+            //    gSavedSettings.setVector3("CameraOffsetRearView", offset);
+            //    return;
+            //}
+            //// </FS:Zi>
+            // </FS:Trish>
 
             F32 camera_offset_initial_mag = getCameraOffsetInitial().magVec();
 
@@ -3572,6 +3575,22 @@ void LLAgentCamera::updateFlycamAvatarVisibility()
         return;
     }
 
+    const LLViewerCamera* camera = LLViewerCamera::getInstance();
+
+    // Once the camera has left the head, the avatar can be shown like it would be in third person.
+    constexpr F32 FLYCAM_HEAD_CLEARANCE = 0.6f; // meters
+    if (gAgentAvatarp->mHeadp)
+    {
+        LLVector3 head = gAgentAvatarp->mHeadp->getWorldPosition();
+        F32 clearance = FLYCAM_HEAD_CLEARANCE + camera->getNear();
+        if (dist_vec_squared(camera->getOrigin(), head) > clearance * clearance)
+        {
+            mFlycamHidingAvatar = false;
+            gAgentAvatarp->updateAttachmentVisibility(getCameraMode());
+            return;
+        }
+    }
+
     // Bounding sphere of the avatar, including its attachments.
     LLVector3 center = gAgentAvatarp->getRenderPosition();
     F32 radius = 0.f;
@@ -3591,7 +3610,6 @@ void LLAgentCamera::updateFlycamAvatarVisibility()
     // Conservative test: the avatar is out of view if its bounding sphere lies
     // entirely outside the cone that encloses the view frustum (half-angle to
     // the frustum's corners).
-    const LLViewerCamera* camera = LLViewerCamera::getInstance();
     LLVector3 to_avatar = center - camera->getOrigin();
     F32 distance = to_avatar.normVec();
     if (distance <= radius)
