@@ -288,6 +288,27 @@ namespace
             mOut.push_back(group);
         }
 
+        // traverse(root) up to its children: the root's frustum check and visit. Returns the traversal state
+        // its first child is walked with, 0 when the root is out (and nothing below it is walked).
+        S32 visitRoot(const OctreeNode* root)
+        {
+            mRes = frustumCheck((LLViewerOctreeGroup*)root->getListener(0));
+            const S32 res = mRes;
+            if (res)
+            {
+                visit(root);
+            }
+            mRes = 0;
+            return res;
+        }
+
+        // traverse(node), arriving with the traversal state res as the serial walk would
+        void traverseFrom(const OctreeNode* node, S32 res)
+        {
+            mRes = res;
+            traverse(node);
+        }
+
     private:
         F32                             mMinCasterSize;
         std::vector<LLSpatialGroup*>&   mOut;
@@ -314,6 +335,10 @@ namespace
         LLSpatialPartition* mPartition = nullptr;
         bool                mByDrawable = false;
         std::vector<LLSpatialGroup*> mGroups;
+        // spot culls: the subtree to walk (the partition's root, or one of its children) and the traversal
+        // state it starts with; none for the root's own visit, done while preparing
+        const OctreeNode*   mNode = nullptr;
+        S32                 mStartRes = 0;
     };
 
     std::vector<FSDeferredCascade>  sDeferred;
@@ -669,7 +694,24 @@ bool LLPipeline::fsParallelSpotShadowCull(LLCamera& camera, LLCullResult& result
 
     // 1. main thread: rebounds and the job list, in the serial order
     U32 job_count = 0;
+    const F32 min_caster_size = sShadowMinCasterSize;
     {
+        auto add_job = [&job_count](LLSpatialPartition* part, const OctreeNode* node, S32 start_res) -> FSCullJob&
+        {
+            if (job_count >= sSpotJobs.size())
+            {
+                sSpotJobs.emplace_back();
+            }
+            FSCullJob& job = sSpotJobs[job_count++];
+            job.mDeferred = 0;
+            job.mPartition = part;
+            job.mByDrawable = !part->mRenderByGroup;
+            job.mGroups.clear();
+            job.mNode = node;
+            job.mStartRes = start_res;
+            return job;
+        };
+
         const LLWorld::region_list_t& regions = LLWorld::getInstance()->getRegionList();
         for (LLViewerRegion* region : regions)
         {
@@ -690,15 +732,37 @@ bool LLPipeline::fsParallelSpotShadowCull(LLCamera& camera, LLCullResult& result
                 }
                 // LLSpatialPartition::cull rebounds the root before walking
                 ((LLSpatialGroup*)part->mOctree->getListener(0))->rebound();
-                if (job_count >= sSpotJobs.size())
+
+                // The region's own object partition was most of the cull on one thread: split the big ones by the
+                // root's children. The root is checked and visited here, as traverse does first; each child is
+                // then walked from the state the serial walk reaches it with, and the jobs commit in child order,
+                // so the result is the serial one. That state is the root's for all children when the root is
+                // fully inside, else the root's for the first and none for the others, who check themselves; a
+                // child but the first flagged SKIP_FRUSTUM_CHECK (rebound flags only-children, so a stale flag)
+                // would inherit a state that depends on its siblings' walks, and keeps the partition whole.
+                const OctreeNode* root = part->mOctree;
+                const U32 children = root->getChildCount();
+                bool split = (i == LLViewerRegion::PARTITION_VOLUME || i == LLViewerRegion::PARTITION_BRIDGE) && children > 1;
+                for (U32 c = 1; split && c < children; ++c)
                 {
-                    sSpotJobs.emplace_back();
+                    split = !((LLViewerOctreeGroup*)root->getChild(c)->getListener(0))->hasState(LLViewerOctreeGroup::SKIP_FRUSTUM_CHECK);
                 }
-                FSCullJob& job = sSpotJobs[job_count++];
-                job.mDeferred = 0;
-                job.mPartition = part;
-                job.mByDrawable = !part->mRenderByGroup;
-                job.mGroups.clear();
+                if (!split)
+                {
+                    add_job(part, root, 0);
+                    continue;
+                }
+                FSCullJob& root_job = add_job(part, nullptr, 0);
+                FSOctreeCullShadowJob root_culler(&camera, min_caster_size, root_job.mGroups);
+                const S32 res = root_culler.visitRoot(root);
+                if (!res)
+                {
+                    continue;
+                }
+                for (U32 c = 0; c < children; ++c)
+                {
+                    add_job(part, root->getChild(c), (res == 2 || c == 0) ? res : 0);
+                }
             }
 
             // as updateCull: for a shadow camera this only rebounds the cache octree's root
@@ -709,13 +773,17 @@ bool LLPipeline::fsParallelSpotShadowCull(LLCamera& camera, LLCullResult& result
             }
         }
 
-        // the object partitions are the big walks: start them first
+        // the object partitions are the big walks: start them first; the root visits are done already
         sSpotJobOrder.clear();
         sSpotJobOrder.reserve(job_count);
         for (bool heavy : { true, false })
         {
             for (U32 i = 0; i < job_count; ++i)
             {
+                if (!sSpotJobs[i].mNode)
+                {
+                    continue;
+                }
                 const U32 type = sSpotJobs[i].mPartition->mPartitionType;
                 if ((type == LLViewerRegion::PARTITION_VOLUME || type == LLViewerRegion::PARTITION_BRIDGE) == heavy)
                 {
@@ -729,12 +797,11 @@ bool LLPipeline::fsParallelSpotShadowCull(LLCamera& camera, LLCullResult& result
     {
         LL_PROFILE_ZONE_NAMED_CATEGORY_PIPELINE("fs spot shadow cull parallel");
         LLCamera* cam = &camera;
-        const F32 min_caster_size = sShadowMinCasterSize;
-        FSParallelCull::run(job_count, [cam, min_caster_size](U32 index)
+        FSParallelCull::run((U32)sSpotJobOrder.size(), [cam, min_caster_size](U32 index)
         {
             FSCullJob& job = sSpotJobs[sSpotJobOrder[index]];
             FSOctreeCullShadowJob culler(cam, min_caster_size, job.mGroups);
-            culler.traverse(job.mPartition->mOctree);
+            culler.traverseFrom(job.mNode, job.mStartRes);
         });
     }
 

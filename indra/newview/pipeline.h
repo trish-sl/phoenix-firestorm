@@ -1152,6 +1152,7 @@ public:
     std::vector<LLVector4a> mFSMovedBounds;                 // agent space extents (min, max) moved since the last fsSpotCacheBeginFrame
     bool                    mFSMovedAll = false;            // ...too many to keep
     std::vector<LLVector4a> mFSMovedStaticBounds;           // <FS:Trish/> of those, drawables outside spatial bridges
+    bool                    mFSMovedStaticAll = false;      // <FS:Trish/> ...too many of those to keep
     std::vector<LLViewerTexture*> mFSSpotRecordTextures;    // scratch of fsSpotShadowRecord
     void                    fsSpotCacheBeginFrame();
     void                    fsSpotCacheNoteMoved(LLDrawable* drawable); // updateMovedList, before and after its move

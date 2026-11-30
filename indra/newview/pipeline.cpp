@@ -17414,6 +17414,7 @@ void LLPipeline::fsSpotCacheBeginFrame()
         mFSMovedBounds.clear();
         mFSMovedStaticBounds.clear(); // <FS:Trish/>
         mFSMovedAll = false;
+        mFSMovedStaticAll = false; // <FS:Trish/>
         return;
     }
     mFSSpotCacheInUse = true;
@@ -17445,6 +17446,7 @@ void LLPipeline::fsSpotCacheBeginFrame()
     mFSMovedBounds.clear();
     mFSMovedStaticBounds.clear(); // <FS:Trish/>
     mFSMovedAll = false;
+    mFSMovedStaticAll = false; // <FS:Trish/>
 }
 
 // A shadow map kept by its last render (a projector slot, a local light's cube face) is marked dirty
@@ -17468,15 +17470,17 @@ bool LLPipeline::fsShadowStateNoteChanges(SpotShadowState& state)
     {
         return false;
     }
+    // Too many moves to keep: of static drawables, mFSMovedStaticAll; mFSMovedAll alone (moving objects, a
+    // busy sim) only dirties the whole map, the static part stays
     if (!state.mStaticDirty &&
-        (mFSShadowDirtyAll || mFSMovedAll ||
+        (mFSShadowDirtyAll || mFSMovedStaticAll ||
          fs_boxes_in_clip(state.mClip, state.mClipMin, state.mClipMax, mFSShadowDirty) ||
          fs_boxes_in_clip(state.mClip, state.mClipMin, state.mClipMax, mFSMovedStaticBounds)))
     {
         state.mStaticDirty = true;
         state.mDirty = true;
     }
-    if (!state.mDirty && fs_boxes_in_clip(state.mClip, state.mClipMin, state.mClipMax, mFSMovedBounds))
+    if (!state.mDirty && (mFSMovedAll || fs_boxes_in_clip(state.mClip, state.mClipMin, state.mClipMax, mFSMovedBounds)))
     {
         state.mDirty = true;
     }
@@ -17496,7 +17500,8 @@ bool LLPipeline::fsBoxInClip(const glm::mat4& clip, const LLVector4a& lo, const 
 // are left to the avatar bounds of fsSpotShadowStill.
 void LLPipeline::fsSpotCacheNoteMoved(LLDrawable* drawable)
 {
-    if (!drawable || drawable->isDead() || mFSMovedAll)
+    //if (!drawable || drawable->isDead() || mFSMovedAll)
+    if (!drawable || drawable->isDead() || (mFSMovedAll && (mFSMovedStaticAll || drawable->isSpatialBridge()))) // <FS:Trish/>
     {
         return;
     }
@@ -17525,20 +17530,42 @@ void LLPipeline::fsSpotCacheNoteMoved(LLDrawable* drawable)
     {
         return;
     }
-    if (mFSMovedBounds.size() >= 8192)
+    // <FS:Trish> FSPerfSpotShadowSplit: each list has its own cap, so a flood of moving objects (bridges) doesn't
+    // mark the static parts dirty as if static geometry had moved everywhere
+    //if (mFSMovedBounds.size() >= 8192)
+    //{
+    //    mFSMovedAll = true;
+    //    mFSMovedBounds.clear();
+    //    return;
+    //}
+    //mFSMovedBounds.push_back(ext[0]);
+    //mFSMovedBounds.push_back(ext[1]);
+    if (!mFSMovedAll)
     {
-        mFSMovedAll = true;
-        mFSMovedBounds.clear();
-        mFSMovedStaticBounds.clear(); // <FS:Trish/>
-        return;
+        if (mFSMovedBounds.size() >= 8192)
+        {
+            mFSMovedAll = true;
+            mFSMovedBounds.clear();
+        }
+        else
+        {
+            mFSMovedBounds.push_back(ext[0]);
+            mFSMovedBounds.push_back(ext[1]);
+        }
     }
-    mFSMovedBounds.push_back(ext[0]);
-    mFSMovedBounds.push_back(ext[1]);
-    // <FS:Trish> FSPerfSpotShadowSplit: a drawable outside a bridge is static geometry that moved (an edit)
-    if (!drawable->isSpatialBridge())
+    // a drawable outside a bridge is static geometry that moved (an edit)
+    if (!drawable->isSpatialBridge() && !mFSMovedStaticAll)
     {
-        mFSMovedStaticBounds.push_back(ext[0]);
-        mFSMovedStaticBounds.push_back(ext[1]);
+        if (mFSMovedStaticBounds.size() >= 8192)
+        {
+            mFSMovedStaticAll = true;
+            mFSMovedStaticBounds.clear();
+        }
+        else
+        {
+            mFSMovedStaticBounds.push_back(ext[0]);
+            mFSMovedStaticBounds.push_back(ext[1]);
+        }
     }
     // </FS:Trish>
 }
@@ -17563,6 +17590,7 @@ void LLPipeline::fsSpotCacheForgetAll()
     mFSMovedBounds.clear();
     mFSMovedStaticBounds.clear(); // <FS:Trish/>
     mFSMovedAll = false;
+    mFSMovedStaticAll = false; // <FS:Trish/>
     mFSSpotRecordTextures.clear();
 }
 
@@ -23201,15 +23229,51 @@ bool LLPipeline::fsShadowSkipsAvatar(const LLVOAvatar* avatar)
         if (spot)
         {
             static LLCachedControl<F32> projector_avatar_distance(gSavedSettings, "FSRenderProjectorShadowAvatarDistance", 0.f);
-            F32 limit = spot->getLightRadius() + 2.f;
+            //F32 limit = spot->getLightRadius() + 2.f;
+            //LLVector3 fs_point_center; // a local light's shadow face sets RenderSpotLight too; it has its own setting
+            //if (projector_avatar_distance > 0.f && !gFSPointLightShadows.renderingLight(fs_point_center))
+            //{
+            //    limit = llmin(limit, (F32)projector_avatar_distance);
+            //}
+            //if (dist_vec_squared(avatar->getPositionAgent(), RenderSpotLight->getPositionAgent()) > limit * limit)
+            //{
+            //    return true;
+            //}
+            // The reach test by the avatar's bounds (attachments included), not its position and a fixed 2 m: a large
+            // avatar, or one with long attachments, still within the light lost its shadow. 2 m stays the least.
+            const LLVector3 light_pos = RenderSpotLight->getPositionAgent();
+            LLVector3 avatar_center = avatar->getPositionAgent();
+            F32 avatar_radius = 2.f;
+            const LLVector4a* ext = avatar->mDrawable.notNull() ? avatar->mDrawable->getSpatialExtents() : nullptr;
+            if (ext)
+            {
+                LLVector4a center;
+                LLVector4a half;
+                center.setAdd(ext[0], ext[1]);
+                center.mul(0.5f);
+                half.setSub(ext[1], ext[0]);
+                half.mul(0.5f);
+                const F32 radius = half.getLength3().getF32();
+                if (llfinite(radius) && llfinite(center.getF32ptr()[0]) && llfinite(center.getF32ptr()[1]) &&
+                    llfinite(center.getF32ptr()[2]))
+                {
+                    avatar_center.set(center.getF32ptr());
+                    avatar_radius = llmax(avatar_radius, radius);
+                }
+            }
+            const F32 reach = spot->getLightRadius() + avatar_radius;
+            if (dist_vec_squared(avatar_center, light_pos) > reach * reach)
+            {
+                return true;
+            }
             LLVector3 fs_point_center; // a local light's shadow face sets RenderSpotLight too; it has its own setting
             if (projector_avatar_distance > 0.f && !gFSPointLightShadows.renderingLight(fs_point_center))
             {
-                limit = llmin(limit, (F32)projector_avatar_distance);
-            }
-            if (dist_vec_squared(avatar->getPositionAgent(), RenderSpotLight->getPositionAgent()) > limit * limit)
-            {
-                return true;
+                const F32 limit = projector_avatar_distance;
+                if (dist_vec_squared(avatar->getPositionAgent(), light_pos) > limit * limit)
+                {
+                    return true;
+                }
             }
         }
     }
