@@ -314,6 +314,7 @@ namespace
     void unbind_scratch(GLenum target)
     {
         glBindTexture(target, 0);
+        glActiveTexture(GL_TEXTURE0 + gGL.getCurrentTexUnitIndex());
     }
 }
 

@@ -66,6 +66,7 @@ public:
         WBOIT_ACCUMULATE,   // source-over draws only, into the WBOIT targets, no glow, no depth writes
         WBOIT_RESIDUAL,     // custom blend draws only, sorted over the composite, plus every draw's glow
         WBOIT_DEPTH,        // depth only for the accumulated draws, where stock alpha writes depth
+        WBOIT_SPLAT,        // FSRenderAlphaVBOIT: the accumulated draws' extinction, colour off, no depth test
     };
     // </FS:Trish>
 

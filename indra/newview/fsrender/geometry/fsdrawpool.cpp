@@ -40,6 +40,7 @@
 #include "llframetimer.h"
 #include "llgl.h"
 #include "llglslshader.h"
+#include "llrender.h"
 #include "llspatialpartition.h" // LLDrawInfo
 #include "llviewercontrol.h"
 #include "llviewershadermgr.h"

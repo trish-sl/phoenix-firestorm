@@ -27,6 +27,12 @@ float peakOf(vec3 c)
     return max(c.r, max(c.g, c.b));
 }
 
+void fsBloomTexel(vec3 t, float scale, bool on_screen, out vec3 col, out float pk)
+{
+    t *= scale;
+    t = mix(t, vec3(0.0), fsIsNaN(t));
+}
+
 void main()
 {
     float scale = max(exposure * texture(exposureMap, vec2(0.5)).r, 1e-4);
@@ -45,7 +51,26 @@ void main()
         // LGPL 2.1). Texels off the screen are left out, of the average and as neighbours (a
         vec3 col[36];
         float pk[36];
+        // Read as nine 2x2 quads, three gathers each (red, green, blue) instead of 36 single reads; the reads
+        // were what this pass waited on. Texels off the screen (a clamped gather repeats the edge) are marked.
+        for (int q = 0; q < 9; ++q)
         {
+            ivec2 o = base + ivec2(q % 3, q / 3) * 2;
+            // the corner the quad's four texels share: gather returns them as (0,1) (1,1) (1,0) (0,0)
+            vec2 uv = vec2(o + 1) * inv_size;
+            vec4 r = textureGather(diffuseRect, uv, 0);
+            vec4 g = textureGather(diffuseRect, uv, 1);
+            vec4 b = textureGather(diffuseRect, uv, 2);
+            bvec2 lo = greaterThanEqual(o, ivec2(0));
+            bvec2 hi = lessThan(o + 1, size);
+            bvec2 lo1 = greaterThanEqual(o + 1, ivec2(0));
+            bvec2 hi0 = lessThan(o, size);
+            bool x0 = lo.x && hi0.x, x1 = lo1.x && hi.x, y0 = lo.y && hi0.y, y1 = lo1.y && hi.y;
+            int j = (q / 3) * 12 + (q % 3) * 2;
+            fsBloomTexel(vec3(r.w, g.w, b.w), scale, x0 && y0, col[j], pk[j]);
+            fsBloomTexel(vec3(r.z, g.z, b.z), scale, x1 && y0, col[j + 1], pk[j + 1]);
+            fsBloomTexel(vec3(r.x, g.x, b.x), scale, x0 && y1, col[j + 6], pk[j + 6]);
+            fsBloomTexel(vec3(r.y, g.y, b.y), scale, x1 && y1, col[j + 7], pk[j + 7]);
         }
         c = vec3(0.0);
         float n = 0.0;

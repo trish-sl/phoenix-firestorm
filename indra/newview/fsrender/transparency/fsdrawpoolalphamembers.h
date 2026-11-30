@@ -31,6 +31,10 @@
 
 private:
     // Switch the non-rigged alpha shaders between stock and WBOIT output (FSVBOIT::EOutput)
+    void setWBOITOutput(S32 output);
+    // One order-independent accumulation of the source-over draws: WBOIT, with FSRenderAlphaVBOIT the extinction
+    // splat and integration first. with_rigged: the rigged draws too (hybrid OIT). False without the targets.
+    bool renderOITAccumulation(bool with_rigged);
 
     // The hair split's passes (the hybrid OIT, the core prepasses). The values are the shaders' fs_hair_pass.
     enum EHairPass
@@ -43,6 +47,10 @@ private:
     };
     // FSRenderAlphaCorePrepass: the core's fully opaque fragments as depth first, so the layers they hide are
     // rejected before the core pass lights them
+    void renderCorePrepass(bool vboit_only = false);
+    // FSRenderAlphaPlainCorePrepass: the same for the plain sorted passes, rigged and not
+    void renderPlainCorePrepass();
+    void renderGLTFAlpha();             // FSRenderAlphaVBOIT on its own: the GLTF alpha the core pass drew
     void setHairUniforms(F32 threshold, bool reset);
     // FSPerfAlphaCorePrepassAtCut: the hair programs' prepass cut, the threshold (true) or fully opaque only (false)
     void setHairOpaqueAtCut(bool at_cut);

@@ -52,8 +52,10 @@ void fsGDDAlphaReleaseGL();
 // The programs built, for LLDrawPoolAlpha::renderPostDeferred to prepare as it prepares the stock ones
 // (prepare_alpha_shader).
 void fsGDDAlphaPrograms(std::vector<LLGLSLShader*>& programs);
+// FSRenderAlphaVBOIT: the copies of the splat programs (FSVBOIT::splatProgram) built, drawn only in its splat
 // pass; prepared as the others, set up by LLDrawPoolAlpha::setWBOITOutput for the splat. Both lists hold the
 // rigged copies too (LLDrawPoolAlpha::setHairUniforms and, in the hybrid OIT, setWBOITOutput set them up).
+void fsGDDAlphaSplatPrograms(std::vector<LLGLSLShader*>& programs);
 // Marks their environment uniforms dirty, with the stock programs' (LLEnvironment::update).
 void fsGDDAlphaMarkUniformsDirty();
 
@@ -88,6 +90,7 @@ bool fsGDDAlphaAccumulated(const LLDrawInfo& params);
 // what the pass sets on its programs.
 // no_discard: FSRenderAlphaRiggedNoDiscard, the rigged pass may draw the draws that could never fail the alpha test
 // with the program built without it (FSAvatarAlpha::noDiscardDraw), as the stock loop does.
+// color_s/color_d: the colour blend factors of every draw it takes (the WBOIT accumulation's ONE, ONE in the
 // accumulation and splat), plain source-over otherwise.
 // The splat (FS_GDD_ALPHA_PASS_SPLAT) is drawn with the copies of the stock programs' splat copies
 // (fsGDDAlphaSplatPrograms); a draw whose slot has none is left to the stock loop. The splat and the accumulation

@@ -1730,6 +1730,7 @@ void sampleReflectionProbesLegacyFS(inout vec3 ambenv, inout vec3 glossenv, inou
 
 
     glossenv = clamp(glossenv, vec3(0), vec3(10));
+    if (cube_snapshot != 1 && envIntensity > 0.0 && fs_ssr_none == 0) // fs_ssr_none: no SSR buffer this frame
     // <FS> 2026-12-20: The sharp lobe is unused without environment shine.
     //tapHeroProbe(legacyenv, pos, norm, 1.0);
     if (envIntensity > 0.0)

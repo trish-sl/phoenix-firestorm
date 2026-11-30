@@ -1560,7 +1560,9 @@ bool LLViewerShaderMgr::loadShadersDeferred()
                 fs_add_material_permutations(gDeferredMaterialProgram[i], alpha_mode, use_wboit); // <FS:Trish/> WBOIT, hybrid OIT (fsviewershaders.cpp)
             // <FS:Trish>
             }
+            // </FS:Trish>
 
+            FSVBOIT::noteSplatSource(gDeferredMaterialProgram[i]); // <FS:Trish/> FSRenderAlphaVBOIT: its splat copy, if it has FS_VBOIT
             success = gDeferredMaterialProgram[i].createShader();
             llassert(success);
         }
@@ -1707,8 +1709,10 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         if (use_wboit)
         {
             shader->addPermutation("FS_WBOIT", "1");
+            add_fs_vboit(*shader); // <FS:Trish/> FSRenderAlphaVBOIT
         }
         // </FS:Trish>
+        FSVBOIT::noteSplatSource(*shader); // <FS:Trish/> FSRenderAlphaVBOIT: its splat copy
         if (success)
         {
             success = shader->createShader();
@@ -2114,6 +2118,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
             if (fs_no_discard_program_failed(shader, no_discard)) { continue; }
             if (!no_discard)
             {
+            FSVBOIT::noteSplatSource(*shader); // FSRenderAlphaVBOIT: its splat copy, if it has FS_VBOIT
             // </FS:Trish>
             success = shader->createShader();
             llassert(success);
@@ -2321,9 +2326,11 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         if (use_wboit)
         {
             gDeferredFullbrightAlphaMaskAlphaProgram.addPermutation("FS_WBOIT", "1");
+            add_fs_vboit(gDeferredFullbrightAlphaMaskAlphaProgram); // <FS:Trish/> FSRenderAlphaVBOIT
         }
         // </FS:Trish>
         add_soft_particles(&gDeferredFullbrightAlphaMaskAlphaProgram); // <FS:Trish/>
+        FSVBOIT::noteSplatSource(gDeferredFullbrightAlphaMaskAlphaProgram); // <FS:Trish/> FSRenderAlphaVBOIT: its splat copy
         success = success && gDeferredFullbrightAlphaMaskAlphaProgram.createShader();
         llassert(success);
     }

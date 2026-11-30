@@ -43,6 +43,10 @@
 #include "llui.h"
 #include "llview.h"
 #include "llviewermedia.h"
+#include "llviewershadermgr.h"
+#include "llviewerwindow.h"
+#include "pipeline.h"
+
 extern bool gSnapshot;      // llviewerdisplay.cpp
 extern bool gCubeSnapshot;  // llviewerdisplay.cpp
 

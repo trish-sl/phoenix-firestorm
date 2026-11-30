@@ -1195,6 +1195,12 @@ LLRenderTarget* fs_render_indirect(LLRenderTarget* screen)
             shader.uniform1f(s_gtao_radius, llclamp((F32)gtao_radius, 0.05f, 10.f));
             shader.uniform1f(s_gtao_intensity, llclamp((F32)gtao_intensity, 0.1f, 8.f));
         }
+        // mat4 only (GLM_FORCE_DEFAULT_ALIGNED_GENTYPES).
+        static LLStaticHashedString s_ind_prev_clip("fs_ind_prev_clip");
+        // with last frame's jitter (0 when it had none): the scene map and the history were drawn with it, and their
+        // texels are looked up where it put each point
+        const glm::mat4 prev_clip = fs_prev_jitter * fs_prev_proj * gGLInverseDeltaModelView;
+        shader.uniformMatrix4fv(s_ind_prev_clip, 1, GL_FALSE, glm::value_ptr(prev_clip));
         // FSRenderSSGIDisocclusionSlices: last frame's blended result, on the unit past the program's own, so
         // pixels without a history take more slices
         static LLCachedControl<S32> boost_slices(gSavedSettings, "FSRenderSSGIDisocclusionSlices", 6);

@@ -262,6 +262,7 @@ void LLDrawPoolAlpha::renderPostDeferred(S32 pass)
     if (fs_sorted_only || !renderHybridOIT())
     {
     // </FS:Trish>
+    renderPlainCorePrepass(); // <FS:Trish/> FSRenderAlphaPlainCorePrepass: fully opaque blended fragments as depth first (fsdrawpoolalpha.cpp)
     if (!LLPipeline::sRenderingHUDs)
     {
         // first pass, render rigged objects only and render to depth buffer
@@ -276,8 +277,14 @@ void LLDrawPoolAlpha::renderPostDeferred(S32 pass)
     // HUDs and impostors take the stock path (canUseWBOIT).
     //// second pass, regular forward alpha rendering
     //forwardRender();
+    // FSRenderAlphaVBOIT: the accumulation weighed by the voxel transmittance (renderOITAccumulation)
+    //if (gPipeline.canUseWBOIT() && gPipeline.beginWBOIT())
     if (!fs_sorted_only && gPipeline.canUseWBOIT() && renderOITAccumulation(false))
     {
+        //setWBOITOutput(true);
+        //forwardRender(false, WBOIT_ACCUMULATE);
+        //setWBOITOutput(false);
+        //gPipeline.endWBOIT();
 
         forwardRender(false, WBOIT_RESIDUAL);
 
@@ -338,8 +345,15 @@ void LLDrawPoolAlpha::forwardRender(bool rigged, EWBOITPhase wboit_phase)
         || LLPipeline::sImpostorRenderAlphaDepthPass
         || getType() == LLDrawPoolAlpha::POOL_ALPHA_PRE_WATER; // needed for accurate water fog
 
+    fsPassDepthWrites(write_depth, wboit_phase); // <FS:Trish/> WBOIT phase and the hair split pass
 
-    LLGLDepthTest depth(GL_TRUE, write_depth ? GL_TRUE : GL_FALSE);
+    // <FS:Trish> FSRenderAlphaVBOIT splat: into the grid's target, which has no depth buffer; a layer hidden by
+    // the opaque scene only adds extinction behind what it could cover. Colour off, the shaders write images.
+    //LLGLDepthTest depth(GL_TRUE, write_depth ? GL_TRUE : GL_FALSE);
+    LLGLDepthTest depth(wboit_phase == WBOIT_SPLAT ? GL_FALSE : GL_TRUE, write_depth ? GL_TRUE : GL_FALSE);
+    if (wboit_phase == WBOIT_SPLAT)
+    {
+        gGL.setColorMask(false, false);
     }
     // </FS:Trish>
     mFSWriteDepth = write_depth; // <FS:Trish/>
@@ -351,6 +365,7 @@ void LLDrawPoolAlpha::forwardRender(bool rigged, EWBOITPhase wboit_phase)
     // <FS:Trish> WBOIT accumulation: the shaders write colour * alpha * weight to add up in the
     // first target's rgb and alpha * weight to add up in the second's red. The stock alpha
     // factors multiply the first target's alpha by (1 - alpha): the revealage.
+    if (wboit_phase == WBOIT_ACCUMULATE || wboit_phase == WBOIT_SPLAT) // <FS:Trish/> FSRenderAlphaVBOIT
     {
         mColorSFactor = LLRender::BF_ONE;
         mColorDFactor = LLRender::BF_ONE;
@@ -392,6 +407,7 @@ void LLDrawPoolAlpha::forwardRender(bool rigged, EWBOITPhase wboit_phase)
         // variables above are still in scope
         renderDebugAlpha();
         fsRenderDebugAlpha();
+        // </FS:Trish>
     }
 }
 
@@ -1040,6 +1056,7 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                     }
 
                     if (fsNoSplatProgram(wboit_phase, target_shader)) { continue; } // <FS:Trish/> FSRenderAlphaVBOIT: the program's splat copy (fsdrawpoolalpha.cpp)
+
                     // shader must be bound before LLGLTFMaterial::bind
                     if (current_shader != target_shader)
                     {
@@ -1112,6 +1129,7 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                     }
 
                     if (fsNoSplatProgram(wboit_phase, target_shader)) { continue; } // <FS:Trish/> FSRenderAlphaVBOIT: the program's splat copy (as above)
+
                     if (current_shader != target_shader)
                     {// If we need shaders, and we're not ALREADY using the proper shader, then bind it
                     // (this way we won't rebind shaders unnecessarily).
@@ -1220,6 +1238,7 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                 // If this alpha mesh has glow, then draw it a second time to add the destination-alpha (=glow).  Interleaving these state-changing calls is expensive, but glow must be drawn Z-sorted with alpha.
                 // <FS:Trish> WBOIT: no glow while accumulating, the residual phase adds it
                 //if (getType() != LLDrawPool::POOL_ALPHA_PRE_WATER &&
+                if (wboit_phase != WBOIT_ACCUMULATE && wboit_phase != WBOIT_SPLAT && getType() != LLDrawPool::POOL_ALPHA_PRE_WATER &&
                 // </FS:Trish>
                     // <FS:Trish> Two-pass rigged alpha: a split draw's glow goes with its fringe pass
                     (mHairPass == HAIR_OFF || hair_split == (mHairPass == HAIR_FRINGE)) &&
@@ -1274,6 +1293,7 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
             // <FS:Trish> WBOIT: not into the accumulation targets
             // FSRenderAlphaVBOIT: nor the splat's
             //if (!depth_only)
+            if (!depth_only && wboit_phase != WBOIT_ACCUMULATE && wboit_phase != WBOIT_SPLAT)
             // </FS:Trish>
             {
                 gPipeline.enableLightsDynamic();

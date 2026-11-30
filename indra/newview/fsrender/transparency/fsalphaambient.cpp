@@ -30,6 +30,17 @@
 #include "llframetimer.h"
 #include "llgl.h"
 #include "llglslshader.h"
+#include "llrender.h"
+#include "llrendertarget.h"
+
+    // Binds name on a unit LLRender doesn't track, leaving its own active unit as it was
+    void bind_untracked(GLuint unit, GLenum target, GLuint name)
+    {
+        glActiveTexture(GL_TEXTURE0 + unit);
+        glBindTexture(target, name);
+        glActiveTexture(GL_TEXTURE0 + gGL.getCurrentTexUnitIndex());
+    }
+
         desc.mFormat = GL_RGBA16F;
         desc.mUsage = FSGPU::TEXTURE_STORAGE | FSGPU::TEXTURE_SAMPLED;
         if (!sVolume.allocate(desc))

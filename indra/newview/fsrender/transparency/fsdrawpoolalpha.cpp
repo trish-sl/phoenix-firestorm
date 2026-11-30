@@ -136,6 +136,9 @@ static bool sFSGlassSplit = false;
 
 // The output of the non-rigged alpha programs (built with FS_WBOIT while the hybrid OIT or VBOIT is on), as
 // FSVBOIT::EOutput: stock colour, the WBOIT terms, the VBOIT splat (set on the splat programs, which hold its image
+// atomics) or the VBOIT-weighted accumulation. Rigged variants only in the hybrid OIT, which accumulates the rigged
+// fringe too. The GPU-driven alpha pass's copies get the same value.
+void LLDrawPoolAlpha::setWBOITOutput(S32 output)
 {
     static LLStaticHashedString fs_wboit("fs_wboit");
     const bool vboit = output == FSVBOIT::OUTPUT_SPLAT || output == FSVBOIT::OUTPUT_VBOIT;
@@ -150,11 +153,21 @@ static bool sFSGlassSplit = false;
         }
     }
     // FSRenderAlphaVBOIT: the splat draws with the splat programs (FSVBOIT::splatProgram), which take
+    // its uniforms instead; the programs above keep the output they have (stock, set after the last accumulation)
+    const bool splat = output == FSVBOIT::OUTPUT_SPLAT;
+    auto fs_target = [splat](LLGLSLShader* shader) { return splat ? FSVBOIT::splatProgram(shader) : shader; };
 
     // FSRenderAlphaVBOIT: the GPU-driven alpha pass's copies, of the splat programs for the splat (the rigged ones
     // only in the hybrid OIT, whose fringe they may draw, as the stock rigged variants above)
     static std::vector<LLGLSLShader*> gdd;
     gdd.clear();
+    if (splat)
+    {
+        fsGDDAlphaSplatPrograms(gdd);
+    }
+    else
+    {
+        fsGDDAlphaPrograms(gdd);
     }
 
     for (LLGLSLShader* stock : shaders)
@@ -164,6 +177,11 @@ static bool sFSGlassSplit = false;
         if (shader && shader->isComplete())
         {
             // FSRenderAlphaVBOIT: a splat program isn't in the shader list LLEnvironment marks dirty every
+            // frame; the bind takes the environment uniforms (the mirror clip among them) as its program's would
+            if (splat)
+            {
+                shader->mUniformsDirty = true;
+            }
             // set at the program's next bind, not by binding it now (LLGLSLShader::fsDeferUniform1i)
             shader->fsDeferUniform1i(fs_wboit, output);
             if (vboit)
@@ -172,6 +190,7 @@ static bool sFSGlassSplit = false;
             }
         }
         // the hybrid OIT accumulates the rigged fringe too, with the splat program in the splat
+        LLGLSLShader* rigged = stock && mFSHybridOIT && stock->mRiggedVariant != stock ? fs_target(stock->mRiggedVariant) : nullptr;
         if (rigged && rigged != shader && rigged->isComplete())
         {
             rigged->mUniformsDirty = rigged->mUniformsDirty || splat; // FSRenderAlphaVBOIT, as above
@@ -184,7 +203,10 @@ static bool sFSGlassSplit = false;
     }
 
     // FSRenderAlphaVBOIT: the multi-draw copies, non-rigged, and rigged in the hybrid OIT
+    for (LLGLSLShader* shader : gdd)
+    {
         if (shader && (!shader->mFeatures.mFSGDDSkinning || mFSHybridOIT) && shader->isComplete())
+        {
             shader->fsDeferUniform1i(fs_wboit, output);
             if (vboit)
             {
@@ -197,6 +219,39 @@ static bool sFSGlassSplit = false;
 }
 
 // FSRenderAlphaVBOIT (fsvboit.cpp): the splat and its integration ahead of the WBOIT accumulation, which
+// then weighs each fragment by the transmittance in front of it. Without it (setting off, no OpenGL 4.3, not
+// allocated), plain WBOIT. The splat binds its own low resolution target, so it goes before the WBOIT targets.
+bool LLDrawPoolAlpha::renderOITAccumulation(bool with_rigged)
+{
+    const bool vboit = FSVBOIT::beginSplat(with_rigged);
+    if (vboit)
+    {
+        LL_PROFILE_GPU_ZONE("vboit splat");
+        setWBOITOutput(FSVBOIT::OUTPUT_SPLAT);
+        if (with_rigged)
+        {
+            forwardRender(true, WBOIT_SPLAT);
+        }
+        forwardRender(false, WBOIT_SPLAT);
+        FSVBOIT::endSplat();
+    }
+
+    {
+        if (vboit)
+        {
+            setWBOITOutput(FSVBOIT::OUTPUT_STOCK);
+            FSVBOIT::endAccumulation();
+        }
+        return false;
+    }
+    setWBOITOutput(vboit ? FSVBOIT::OUTPUT_VBOIT : FSVBOIT::OUTPUT_WBOIT);
+    if (with_rigged)
+    {
+        // The rigged programs are never glass (HAS_SKIN): their zeros for the glass attachment blend to exactly what
+        // was there, yet every hair layer paid a third blended RGBA16F write for them. Left out of their pass (draw
+        // buffers are the framebuffer's: a target bound and flushed inside puts all three back, which is harmless).
+        const bool fs_two_buffers = glass && LLRenderTarget::getCurrentBoundTarget() == &gPipeline.mWBOITTarget;
+        if (fs_two_buffers)
         {
             static const GLenum two_buffers[] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1 };
             glDrawBuffers(2, two_buffers);
@@ -205,6 +260,15 @@ static bool sFSGlassSplit = false;
         if (fs_two_buffers && LLRenderTarget::getCurrentBoundTarget() == &gPipeline.mWBOITTarget)
         {
             static const GLenum three_buffers[] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2 };
+            glDrawBuffers(3, three_buffers);
+        }
+    }
+    forwardRender(false, WBOIT_ACCUMULATE);
+    setWBOITOutput(FSVBOIT::OUTPUT_STOCK);
+    FSVBOIT::endAccumulation();
+    gPipeline.endWBOIT();
+    return true;
+}
 // their splat programs and the GPU-driven alpha pass's copies of both. The rigged variants are never glass (HAS_SKIN).
     // kept between calls (cleared, not freed): these run several times per alpha pass
     static std::vector<LLGLSLShader*> shaders;
@@ -347,13 +411,36 @@ static bool fs_glass_face_in_view(LLSpatialGroup* group, LLCamera& camera)
             return true;
         }
 
+// FSRenderAlphaVBOIT on its own: the GLTF scene's alpha, as forwardRender draws it before the first rigged pass
+void LLDrawPoolAlpha::renderGLTFAlpha()
+{
+    gPipeline.enableLightsDynamic();
+    LLGLSPipelineAlpha gls_pipeline_alpha;
+    gGL.setColorMask(true, true);
+    LLGLDepthTest depth(GL_TRUE, GL_TRUE);
     gGL.blendFunc(LLRender::BF_SOURCE_ALPHA, LLRender::BF_ONE_MINUS_SOURCE_ALPHA, LLRender::BF_ZERO, LLRender::BF_ONE_MINUS_SOURCE_ALPHA);
+    LL::GLTFSceneManager::instance().render(false, false);
+    LL::GLTFSceneManager::instance().render(false, true);
+    LL::GLTFSceneManager::instance().render(false, false, true);
+    LL::GLTFSceneManager::instance().render(false, true, true);
+    gGL.setColorMask(true, false);
+}
+
+// FSRenderAlphaCorePrepass, in the hybrid OIT. The core pass draws back to front, blended, writing depth, so every
+// layer of a hair mesh (and every avatar behind another) is lit in full where its core is, even under a nearer core
+// that then covers it. A fully opaque fragment (coverage at least 0.998, and at least the threshold) hides whatever is
+// behind it, so its depth can go down first: here, depth only, the shaders stopping before the lighting
 // (fs_hair_pass 4). The core pass then rejects the layers behind it before shading them, and draws the opaque fragment
 // itself (same program, same inputs, the same depth, which the depth test passes). What it draws is what it drew
 // before: a layer it rejects now would have been covered by a fully opaque one. Rigged draws only (hair and clothing
 // layers, where the overdraw is); the core's own draws, the same split.
 // The depth goes down a little behind the surface (a polygon offset away from the camera): should a draw's vertices
 // come out a rounding step apart between the two passes, the core still passes over its own prepass depth; it then
+// writes its exact depth.
+// FSRenderAlphaVBOIT on its own (vboit_only): whatever the setting, and the non-rigged alpha too. Without the hybrid's
+// cores, a nearly opaque layer (animesh ears, a solid hair cap) and the layers just behind it in the same voxel slice
+// blended evenly, and it looked half see-through; its fully opaque fragments as depth first reject those behind them.
+void LLDrawPoolAlpha::renderCorePrepass(bool vboit_only)
 {
     static LLCachedControl<bool> prepass(gSavedSettings, "FSRenderAlphaCorePrepass", true);
     const bool rigged = gPipeline.beginRiggedAlphaGroups() != gPipeline.endRiggedAlphaGroups();
@@ -390,6 +477,41 @@ static bool fs_glass_face_in_view(LLSpatialGroup* group, LLCamera& camera)
     mHairPass = pass;
 }
 
+// FSRenderAlphaPlainCorePrepass: the core prepass for the plain sorted passes (neither the hybrid OIT nor VBOIT on its
+// own). Their non-rigged pass writes no depth, so a fully opaque blended fragment drawn first is painted over by a
+// layer behind it drawn later: another part of the same mesh, or a mesh the sort by object put after it. Here the
+// fully opaque fragments (coverage at least 0.998) of every plain source-over draw, rigged and not, go down as depth
+// first, a little behind the surface as in renderCorePrepass, so the passes after reject what they hide and still
+// draw the opaque fragment itself. Fragments below that coverage blend as before. Rigged layers already hide each
+// other (their pass writes depth): for them it only skips lighting the hidden layers. Draws whose program has no
+// fs_hair_pass (built without the setting) are skipped by fsHairSplit, so they put down no depth.
+void LLDrawPoolAlpha::renderPlainCorePrepass()
+{
+    static LLCachedControl<bool> plain(gSavedSettings, "FSRenderAlphaPlainCorePrepass", false);
+    if (!plain || LLPipeline::sImpostorRender || gCubeSnapshot || LLPipeline::sRenderingHUDs || LLPipeline::sShadowRender)
+    {
+        return;
+    }
+    const bool rigged = gPipeline.beginRiggedAlphaGroups() != gPipeline.endRiggedAlphaGroups();
+
+    LL_PROFILE_GPU_ZONE("alpha plain core prepass");
+    setHairUniforms(0.f, false); // the prepass's own cut, 0.998: the shaders take the larger of it and fs_hair_cut
+    {
+        LLGLEnable offset(GL_POLYGON_OFFSET_FILL);
+        FSReverseZ::polygonOffset(1.f, 2.f); // away from the camera under either depth convention
+        mHairPass = HAIR_OPAQUE;
+        if (rigged)
+        {
+            forwardRender(true);
+        }
+        forwardRender(false);
+        mHairPass = HAIR_OFF;
+    }
+    // fsHairSplit left the programs it drew with at the depth only pass: back to plain output for the passes after
+    setHairUniforms(0.f, true);
+}
+
+// Every program the hair split draws with: the alpha programs' rigged variants and the static ones (which have FS_HAIR in
 // the hybrid OIT), their splat programs (FSRenderAlphaVBOIT, which the hybrid OIT's fringe splat draws with), and
 // the GPU-driven alpha pass's copies of all of these. Only those built with the split (an fs_hair_pass uniform).
 void LLDrawPoolAlpha::fsHairPrograms(std::vector<LLGLSLShader*>& out)
@@ -411,6 +533,8 @@ void LLDrawPoolAlpha::fsHairPrograms(std::vector<LLGLSLShader*>& out)
     for (LLGLSLShader* shader : shaders)
     {
         LLGLSLShader* rigged = shader ? shader->mRiggedVariant : nullptr;
+        rigged = rigged != shader ? rigged : nullptr;
+        for (LLGLSLShader* variant : { rigged, shader, FSVBOIT::splatProgram(rigged), FSVBOIT::splatProgram(shader) })
         {
             all.push_back(variant);
         }
@@ -487,11 +611,18 @@ bool LLDrawPoolAlpha::renderHybridOIT()
     static LLCachedControl<bool> hybrid(gSavedSettings, "FSRenderAlphaHybridOIT", false);
     static LLCachedControl<F32> threshold_setting(gSavedSettings, "FSRenderHairAlphaThreshold", 0.9f);
 
+    // FSRenderAlphaVBOIT on its own: these passes without the solid cores. The transmittance orders the layers, so the
+    // fringe takes every fragment (a cut no alpha reaches): a splat and an accumulation of all alpha, rigged too,
+    // instead of about five draws of it. Without the voxel shaders (OpenGL under 4.3) the plain paths below.
+    const bool vboit_only = !hybrid && FSVBOIT::standalone() && gFSAlphaVBOITShaders;
+    if (!(hybrid || vboit_only) || !gFSAlphaHybridOITShaders || LLPipeline::sRenderingHUDs || !gPipeline.canUseWBOIT())
     {
         return false;
     }
 
     LL_PROFILE_ZONE_SCOPED_CATEGORY_DRAWPOOL;
+
+    const F32 threshold = vboit_only ? 2.f : llclamp((F32)threshold_setting, 0.05f, 1.f);
 
     // FSRenderAlphaHybridOITDistance: alpha groups farther than this are drawn first, once, as sorted alpha (the stock
     // path), and only the nearer ones take the passes below (about five draws of every surface). They lie behind the
@@ -507,6 +638,15 @@ bool LLDrawPoolAlpha::renderHybridOIT()
 
     if (vboit_only)
     {
+        // the fully opaque fragments as depth (the core prepass's own cut, 0.998: the shaders take the larger of it and
+        // fs_hair_cut, which goes back to the no-core cut after)
+        setHairUniforms(0.f, false);
+        renderCorePrepass(true);
+        setHairUniforms(threshold, false);
+    }
+    else
+    {
+        // FSRenderAlphaCorePrepass
 
     {
         LL_PROFILE_GPU_ZONE("alpha oit far");
@@ -519,17 +659,27 @@ bool LLDrawPoolAlpha::renderHybridOIT()
     // FSRenderGPUTimings: the two pools apart, the passes below are inside
     LL_PROFILE_GPU_ZONE(getType() == LLDrawPool::POOL_ALPHA_PRE_WATER ? "alpha oit pre water" : "alpha oit post water");
 
+    if (vboit_only)
+    {
+        // the core pass drew the GLTF scene's alpha before rigged alpha (forwardRender); without it, here
+        if (getType() == LLDrawPool::POOL_ALPHA_POST_WATER)
+        {
+            renderGLTFAlpha();
+        }
             LL_PROFILE_GPU_ZONE("alpha oit core");
             mHairPass = HAIR_CORE;
             forwardRender(true);
             forwardRender(false);
         }
+    }
 
     // 2. the soft rest, order independent. Without the targets it is blended in sorted order
     // instead, still tested against the cores.
     {
         LL_PROFILE_GPU_ZONE("alpha oit fringe");
         mHairPass = HAIR_FRINGE;
+        // FSRenderAlphaVBOIT: the fringe weighed by the voxel transmittance too (renderOITAccumulation)
+        if (!renderOITAccumulation(true))
         {
             forwardRender(true);
             forwardRender(false);
@@ -652,6 +802,7 @@ void LLDrawPoolAlpha::fsPassDepthWrites(bool& write_depth, EWBOITPhase wboit_pha
 {
     // WBOIT: overlapping accumulated layers must not reject each other, their depth
     // is laid down afterwards by the depth only phase
+    if (wboit_phase == WBOIT_ACCUMULATE || wboit_phase == WBOIT_SPLAT)
     {
         write_depth = false;
     }
@@ -867,6 +1018,7 @@ LLDrawPoolAlpha::FSGDDAlphaPassFlags LLDrawPoolAlpha::fsGDDAlphaPassFlags(bool d
         !mFSHybridOIT && !LLPipeline::sImpostorRender && !LLPipeline::sRenderingHUDs && simple_shader == &gDeferredAlphaProgram &&
         gFSDeferredSkinnedAlphaNoDiscardProgram.isComplete();
     // GPU-driven drawing: the VBOIT splat and accumulation of non-rigged draws too, the multi-draws blending as
+    // the accumulation does (the splat's colour is masked off). The splat draws with the copies of the splat programs.
     // The hybrid OIT's passes too, rigged and not: its core prepass and depth pass (depth only), its core, and its
     // fringe (the splat and accumulation, rigged ones too, or drawn sorted without the WBOIT targets); and its WBOIT
     // depth phase. A hair pass takes only the draws the loop below splits (their program has fs_hair_pass), and

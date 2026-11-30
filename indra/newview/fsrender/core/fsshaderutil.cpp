@@ -241,6 +241,12 @@ namespace FSShaderUtil
             glDeleteProgram(program);
             return 0;
         }
+        glDeleteShader(shader);     // goes with the program
+        glGetProgramiv(program, GL_LINK_STATUS, &ok);
+        if (ok != GL_TRUE)
+        {
+            GLchar log[2048] = {};
+            glGetProgramInfoLog(program, sizeof(log) - 1, nullptr, log);
             LL_WARNS("ShaderLoading") << feature << ": " << what << " failed to link"
                                       << (fallback ? std::string(", ") + fallback : std::string()) << ": " << log << LL_ENDL;
             glDeleteProgram(program);

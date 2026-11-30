@@ -587,5 +587,6 @@ void LLPipeline::releaseWBOITTarget()
     mWBOITTarget.release();
     mFSGlassLayout = false;
     mFSGlassActive = false;
+    // off (canUseWBOIT, FSVBOIT::beginSplat, FSWaterPPR::build) and in releaseGL
 }
 // </FS:Trish>

@@ -298,6 +298,12 @@ void add_soft_particles(LLGLSLShader* shader)
 }
 
 // FSRenderAlphaVBOIT (fsvboit.cpp): every program that gets FS_WBOIT gets FS_VBOIT and the transmittance
+// lookup (fsVBOITF.glsl) too, while loadShadersDeferred finds the setting on and the driver able. The file goes on
+// once: a static program can pass its files to its rigged variant and take FS_WBOIT again after. The splat itself
+// is only in the splat copies of these programs (FSVBOIT::noteSplatSource before each createShader).
+static bool sFSUseVBOIT = false;
+// The splat copies of those programs (FSVBOIT::splatProgram) were built: only they hold the splat's image atomics
+static bool sFSVBOITSplatReady = false;
 
 // Programs the deferred load can do without in some way, submitted to its parallel compile batch with the others:
 // what to do with each once it is known whether it built (fsFinishOptionalPrograms), false when the load failed for
@@ -332,6 +338,21 @@ bool fsFinishOptionalPrograms(LLShaderMgr& mgr, bool success)
     return success;
 }
 void add_fs_vboit(LLGLSLShader& shader)
+{
+    if (!sFSUseVBOIT)
+    {
+        return;
+    }
+    shader.addPermutation("FS_VBOIT", "1");
+    for (const auto& file : shader.mShaderFiles)
+    {
+        if (file.first == "deferred/fsVBOITF.glsl")
+        {
+            return;
+        }
+    }
+    shader.mShaderFiles.push_back(make_pair("deferred/fsVBOITF.glsl", GL_FRAGMENT_SHADER));
+}
 
 // FS_HAIR goes on the rigged world alpha shaders, and the static shader keeps it too (make_rigged_variant copies
 // the defines): every user of the split needs it on both.
@@ -760,9 +781,20 @@ void fs_add_water_features(LLGLSLShader& shader, bool underwater)
 bool fsBeginDeferredShaders(bool use_sun_shadow)
 {
     // WBOIT accumulation, for the hybrid OIT's fringe: the non-rigged world alpha shaders get a second,
+    // explicitly located output. Explicit fragment output locations need GLSL 3.30.
+    // FSRenderAlphaVBOIT on its own (FSVBOIT::standalone) takes the hybrid's shaders too: its passes without the cores
+    const bool fs_vboit_standalone = FSVBOIT::standalone();
+    const bool use_wboit = (gSavedSettings.getBOOL("FSRenderAlphaHybridOIT") || fs_vboit_standalone) &&
         (gGLManager.mGLSLVersionMajor > 3 || (gGLManager.mGLSLVersionMajor == 3 && gGLManager.mGLSLVersionMinor >= 30));
     gFSAlphaWBOITShaders = false;
     gFSAlphaHybridOITShaders = use_wboit;
+    // FSRenderAlphaVBOIT on top: the setting, OpenGL 4.3 (the image atomics need GLSL 4.20, which the loader asks
+    // for from OpenGL 4.2)
+    sFSUseVBOIT = use_wboit && FSVBOIT::wanted();
+    gFSAlphaVBOITShaders = false;
+    // its splat programs, noted below as their programs are built (FSVBOIT::noteSplatSource)
+    sFSVBOITSplatReady = false;
+    FSVBOIT::clearSplatPrograms();
     sFSOptionalPrograms.clear();
     // Coloured shadows, sun shadows only
     const bool use_colored_shadow = use_sun_shadow && gSavedSettings.getBOOL("FSRenderColoredShadows");
@@ -1257,6 +1289,12 @@ void fsLoadShadowCasterExtras(LLViewerShaderMgr& mgr, bool success, bool use_sun
     // Optional, a failure leaves the casters on the stock path.
     // fsGDDLoadShaders unloads first, so unload here only when it won't run
     // FSRenderAlphaVBOIT: the splat programs first, as the GPU-driven alpha pass makes copies of them too. Optional: a
+    // failure leaves the accumulation plain WBOIT (gFSAlphaVBOITShaders, set with the composite below).
+    sFSVBOITSplatReady = success && sFSUseVBOIT && FSVBOIT::buildSplatPrograms();
+    if (!sFSVBOITSplatReady)
+    {
+        FSVBOIT::clearSplatPrograms();
+    }
     if (success)
     {
         fsGDDLoadShaders(mgr.mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED], use_sun_shadow);

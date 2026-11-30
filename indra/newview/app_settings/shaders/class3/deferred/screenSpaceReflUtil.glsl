@@ -55,12 +55,25 @@ vec4 getPositionWithDepth(vec2 pos_screen, float depth);
 // A program never given them (the [2][3] term of a perspective matrix is never 0) keeps this frame's.
 uniform mat4 fs_ssr_prev_proj;
 uniform mat4 fs_ssr_prev_inv_proj;
+vec2 getScreenCoordinate(vec2 screenpos);
+float ndcZFromScreenDepth(float d);
+
+vec4 fsSSRProject(vec3 pos)
 {
-    return fract(sin(dot(uv, vec2(12.9898, 78.233))) * 43758.5453123); //simple random function
+    return fs_ssr_prev_proj[2][3] != 0.0 ? fs_ssr_prev_proj * vec4(pos, 1.0) : projection_matrix * vec4(pos, 1.0);
 }
 
-// Based off of https://github.com/RoundedGlint585/ScreenSpaceReflection/
-// A few tweaks here and there to suit our needs.
+// getPositionWithDepth for a point of the scene map. Its uv carries last frame's jitter, which the projection above
+// with ssrJitterOffset added put there (generateProjectedPosition): taken back out before the inverse, so a point
+// projected and unprojected comes back where it was, not up to a pixel off at every jitter step
+vec4 fsSSRScenePosition(vec2 tc, float depth)
+{
+    tc -= ssrJitterOffset;
+    if (fs_ssr_prev_proj[2][3] == 0.0)
+    {
+        return getPositionWithDepth(tc, depth);
+    }
+    vec4 p = fs_ssr_prev_inv_proj * vec4(getScreenCoordinate(tc), ndcZFromScreenDepth(depth), 1.0);
     return vec4(p.xyz / p.w, 1.0);
 }
 // </FS:Trish>

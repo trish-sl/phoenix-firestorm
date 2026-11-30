@@ -49,6 +49,17 @@ vec4 diffuseLookup(vec2 texcoord)
 layout(location = 0) out vec4 frag_color;
 layout(location = 1) out vec4 fs_wboit_weight;
 uniform int fs_wboit; // 1 while accumulating, 0 for the stock sorted output
+// <FS:Trish> FSRenderAlphaVBOIT (fsvboit.cpp): fs_wboit 3 accumulates weighed by the transmittance in front of
+// the fragment instead of its distance. The splat copies of these programs (FS_VBOIT_SPLAT, drawn only in the
+// splat pass) add the extinction instead; only they hold the image atomics, which turn early depth testing off.
+#ifdef FS_VBOIT
+float fsVBOITTransmittance();       // fsVBOITF.glsl
+float fsVBOITCheapBelow();          // fsVBOITF.glsl
+#endif
+#ifdef FS_VBOIT_SPLAT
+void fsVBOITSplat(float alpha);     // fsVBOITF.glsl
+#endif
+// </FS:Trish>
 layout(location = 0) out vec4 frag_color;
 #else
 out vec4 frag_color;
@@ -344,8 +355,20 @@ void main()
 #endif
 // </FS:Trish>
 
+#ifdef FS_VBOIT_SPLAT
+    // <FS:Trish> FSRenderAlphaVBOIT splat (fsVBOITF.glsl): a splat program, at the grid's resolution with the
+    // colour masked off. The alpha is known, nothing past here counts, so none of it is compiled in.
+    // A particle adds only what its soft fade leaves, as the colour pass draws it.
 #ifdef FS_SOFT_PARTICLES
     final_alpha *= fsSoftParticleFade(vary_position);
+#endif
+    fsVBOITSplat(final_alpha);
+    frag_color = vec4(0.0);
+    fs_wboit_weight = vec4(0.0);
+    return;
+    // </FS:Trish>
+#endif
+
     // <FS:Trish> Particle draws: the soft fade is taken here instead of at the end (the same value),
     // so a particle fragment it fades out can leave before the lighting. Uniform per draw: coherent.
 #ifdef FS_SOFT_PARTICLES
@@ -528,6 +551,15 @@ void main()
         float wboit_a = clamp(frag_color.a, 0.0, 1.0);
         float wboit_z = 1.0 / gl_FragCoord.w;
         float wboit_w = wboit_a * clamp(1.0 / (1e-5 + pow(wboit_z / 5.0, 2.0) + pow(wboit_z / 200.0, 6.0)), 1e-3, 300.0);
+#ifdef FS_VBOIT
+        // <FS:Trish> FSRenderAlphaVBOIT: the transmittance in front of it; the floor keeps a pixel whose every
+        // layer reads as hidden (the grid is coarser than the screen) an even blend instead of black
+        if (fs_wboit == 3)
+        {
+            wboit_w = fs_vboit_t + 1e-4; // read once, where the lighting picks its tier
+        }
+        // </FS:Trish>
+#endif
         frag_color = vec4(min(frag_color.rgb, vec3(64.0)) * wboit_a * wboit_w, wboit_a);
         fs_wboit_weight = vec4(wboit_a * wboit_w, 0.0, 0.0, 0.0);
     }

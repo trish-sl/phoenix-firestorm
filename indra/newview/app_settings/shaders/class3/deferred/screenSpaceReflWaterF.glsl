@@ -45,6 +45,13 @@ float tapScreenSpaceReflection(int totalSamples, vec2 tc, vec3 viewPos, vec3 n, 
 
 uniform sampler2D sceneMap;
 
+vec4 fsSSRScenePosition(vec2 tc, float depth);
+uniform vec2 ssrJitterOffset;       // screenSpaceReflUtil.glsl's: to where the staged scene's jitter put the point
+    {
+        return false;
+    }
+    uv = clip.xy / clip.w * 0.5 + 0.5 + ssrJitterOffset;
+    return true;
 // 2026-12-21: Hole filling and wave displacement can leave the original
 // caster. Apply the same water exclusion as fsWaterPPRC to the new hit.
 bool fsPPRSky(float depth)

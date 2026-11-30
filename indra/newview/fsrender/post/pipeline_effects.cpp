@@ -806,6 +806,12 @@ void LLPipeline::renderSpotVolumetrics()
     {
         const U32 frame = LLFrameTimer::getFrameCount();
         // not across a teleport, region crossing, camera cut or resize, nor into or out of a snapshot (FSFrameData)
+        const FSFrameData& fs_fd = FSFrameData::get();
+        // nor across a change of the composite's multiplier: the point glow is drawn divided by the projector
+        // strength and multiplied back after, so the history was in other units, and moving the slider flashed it
+        const F32 fs_vol_scale = fs_spots ? (F32)strength : 1.f;
+        bool history = mFSSpotVolumeHistoryFrame != 0 && mFSSpotVolumeHistoryFrame + 1 == frame && fs_fd.mActive &&
+                       fs_fd.mHistoryValid && mFSSpotVolumeHistoryScale == fs_vol_scale;
         for (LLRenderTarget& target : mFSSpotVolumeHistory)
         {
             if (!target.isComplete() || target.getWidth() != width || target.getHeight() != height)
@@ -848,6 +854,7 @@ void LLPipeline::renderSpotVolumetrics()
             next.flush();
 
             mFSSpotVolumeHistoryIndex = 1 - mFSSpotVolumeHistoryIndex;
+            mFSSpotVolumeHistoryScale = fs_vol_scale;
             fs_volume = &next;
         }
     }
