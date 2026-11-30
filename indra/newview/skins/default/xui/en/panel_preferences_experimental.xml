@@ -7785,7 +7785,7 @@
              bottom="-1">
                 <panel
                  follows="left|top"
-                 height="2014"
+                 height="2100"
                  layout="topleft"
                  left="0"
                  name="experimental_shadows_settings"
@@ -8512,7 +8512,7 @@
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
-                         parameter="FSPerfShadowMergedBatches,FSPerfShadowStaticCache,FSPerfShadowStaticCacheSunAngle,FSPerfShadowStaticCacheStable,FSPerfShadowStaticCacheFilter,FSPerfShadowStaticCacheDemote,FSPerfShadowSinglePass,FSPerfSpotShadowCache,FSPerfSpotShadowSplit" />
+                         parameter="FSPerfShadowMergedBatches,FSPerfShadowStaticCache,FSPerfShadowStaticCacheSunAngle,FSPerfShadowStaticCacheStable,FSPerfShadowStaticCacheFilter,FSPerfShadowStaticCacheDemote,FSPerfShadowSinglePass,FSPerfSpotShadowCache,FSPerfSpotShadowSplit,FSPerfProjectorShadowAvatarCull,FSRenderProjectorShadowAvatarInterval,FSRenderProjectorShadowAvatarNearCamera" />
                     </button>
                     <check_box
                      control_name="FSPerfShadowMergedBatches"
@@ -8637,6 +8637,71 @@
                      tool_tip="EXPERIMENTAL. Needs Keep still projector shadows. A projector with avatars or moving objects in its cone keeps the shadow of its static objects and terrain, and each frame only culls and draws the avatars, attachments, animesh, moving objects, trees and grass over it. Saves most of the main thread time of projectors lighting people. Uses one extra depth buffer per shadowed projector. Translucent parts of avatars stay grey in coloured projector shadows."
                      top="1172"
                      width="455" />
+                    <!-- <FS:Trish> FSPerfProjectorShadowAvatarCull, FSRenderProjectorShadowAvatarInterval -->
+                    <check_box
+                     control_name="FSPerfProjectorShadowAvatarCull"
+                     follows="left|top"
+                     height="20"
+                     label="Leave unseen avatars out of projector shadows"
+                     layout="topleft"
+                     left="15"
+                     name="fs_fsperfprojectorshadowavatarcull"
+                     tool_tip="EXPERIMENTAL. Other avatars, with their attachments and rigged meshes, are left out of a projector's shadow when they are too small in its shadow map to show, or when the shadow they cast from that light can't fall on anything in view. The shadow is drawn the same frame it is shown, so the picture doesn't change; saves the culling and drawing of avatars behind or beside the camera. Off while a mirror is in use. Your own avatar always casts."
+                     top="1202"
+                     width="475" />
+                    <text
+                     follows="left|top"
+                     height="18"
+                     layout="topleft"
+                     left="35"
+                     name="fs_fsrenderprojectorshadowavatarinterval_label"
+                     tool_tip="EXPERIMENTAL. Needs Keep projector shadows of static objects. While a projector's static shadow is kept, redraw the avatars and moving objects in it only every this many frames, the projectors taking turns; in between their last shadow is kept, so it lags by up to that many frames minus one. Projectors with an avatar near the camera that is large in their light still redraw every frame. 1 redraws every frame."
+                     top="1232"
+                     width="285">
+                        Redraw avatars in projector shadows every N frames
+                    </text>
+                    <spinner
+                     control_name="FSRenderProjectorShadowAvatarInterval"
+                     decimal_digits="0"
+                     enabled_control="FSPerfSpotShadowSplit"
+                     follows="left|top"
+                     height="20"
+                     increment="1"
+                     layout="topleft"
+                     left="330"
+                     max_val="8"
+                     min_val="1"
+                     name="fs_fsrenderprojectorshadowavatarinterval"
+                     tool_tip="EXPERIMENTAL. Needs Keep projector shadows of static objects. While a projector's static shadow is kept, redraw the avatars and moving objects in it only every this many frames, the projectors taking turns; in between their last shadow is kept, so it lags by up to that many frames minus one. Projectors with an avatar near the camera that is large in their light still redraw every frame. 1 redraws every frame."
+                     top="1230"
+                     width="100" />
+                    <text
+                     follows="left|top"
+                     height="18"
+                     layout="topleft"
+                     left="55"
+                     name="fs_fsrenderprojectorshadowavatarnearcamera_label"
+                     tool_tip="EXPERIMENTAL. With the interval above 1: a projector still redraws its avatars every frame while an avatar within this many metres of the camera, your own included, is in its light, large in its shadow map and casting a shadow into view. 0: every projector keeps to the interval."
+                     top="1260"
+                     width="265">
+                        Every frame for avatars this near (m)
+                    </text>
+                    <spinner
+                     control_name="FSRenderProjectorShadowAvatarNearCamera"
+                     decimal_digits="1"
+                     enabled_control="FSPerfSpotShadowSplit"
+                     follows="left|top"
+                     height="20"
+                     increment="1"
+                     layout="topleft"
+                     left="330"
+                     max_val="64"
+                     min_val="0"
+                     name="fs_fsrenderprojectorshadowavatarnearcamera"
+                     tool_tip="EXPERIMENTAL. With the interval above 1: a projector still redraws its avatars every frame while an avatar within this many metres of the camera, your own included, is in its light, large in its shadow map and casting a shadow into view. 0: every projector keeps to the interval."
+                     top="1258"
+                     width="100" />
+                    <!-- </FS:Trish> -->
                     <text
                      follows="left|top"
                      font="SansSerifBold"
@@ -8644,7 +8709,7 @@
                      layout="topleft"
                      left="15"
                      name="fs_heading_cloud_shadows"
-                     top="1214"
+                     top="1300"
                      width="340">
                         Cloud shadows
                     </text>
@@ -8656,7 +8721,7 @@
                      left="370"
                      name="reset_fs_heading_cloud_shadows"
                      tool_tip="Set every option in &quot;Cloud shadows&quot; back to its default value."
-                     top="1213"
+                     top="1299"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -8671,7 +8736,7 @@
                      left="15"
                      name="fs_fsrendercloudshadows"
                      tool_tip="EXPERIMENTAL. The sky's clouds cast moving shadows on the ground, objects and avatars. Needs sun shadows."
-                     top="1240"
+                     top="1326"
                      width="475" />
                     <text
                      follows="left|top"
@@ -8680,7 +8745,7 @@
                      left="35"
                      name="fs_fsrendercloudshadowstrength_label"
                      tool_tip="EXPERIMENTAL. How much light a full cloud takes away."
-                     top="1268"
+                     top="1354"
                      width="285">
                         Cloud shadow strength
                     </text>
@@ -8697,7 +8762,7 @@
                      min_val="0"
                      name="fs_fsrendercloudshadowstrength"
                      tool_tip="EXPERIMENTAL. How much light a full cloud takes away."
-                     top="1266"
+                     top="1352"
                      width="100" />
                     <text
                      follows="left|top"
@@ -8706,7 +8771,7 @@
                      left="35"
                      name="fs_fsrendercloudshadowsoftness_label"
                      tool_tip="EXPERIMENTAL. Softer cloud shadow edges."
-                     top="1296"
+                     top="1382"
                      width="285">
                         Cloud shadow softness
                     </text>
@@ -8723,7 +8788,7 @@
                      min_val="0"
                      name="fs_fsrendercloudshadowsoftness"
                      tool_tip="EXPERIMENTAL. Softer cloud shadow edges."
-                     top="1294"
+                     top="1380"
                      width="100" />
                     <text
                      follows="left|top"
@@ -8732,7 +8797,7 @@
                      layout="topleft"
                      left="15"
                      name="fs_heading_shadow_fade"
-                     top="1336"
+                     top="1422"
                      width="340">
                         Shadow fade
                     </text>
@@ -8744,7 +8809,7 @@
                      left="370"
                      name="reset_fs_heading_shadow_fade"
                      tool_tip="Set every option in &quot;Shadow fade&quot; back to its default value."
-                     top="1335"
+                     top="1421"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -8759,7 +8824,7 @@
                      left="15"
                      name="fs_fsrendershadowsmoothfade"
                      tool_tip="EXPERIMENTAL. Sun shadows fade out smoothly towards the shadow distance, and the change between shadow cascades is dithered so there is no visible line where shadow quality changes."
-                     top="1362"
+                     top="1448"
                      width="475" />
                     <text
                      follows="left|top"
@@ -8768,7 +8833,7 @@
                      left="35"
                      name="fs_fsrendershadowfadelength_label"
                      tool_tip="EXPERIMENTAL. Part of the shadow distance over which shadows fade out at its far end."
-                     top="1390"
+                     top="1476"
                      width="285">
                         Fade length (fraction of distance)
                     </text>
@@ -8785,7 +8850,7 @@
                      min_val="0.02"
                      name="fs_fsrendershadowfadelength"
                      tool_tip="EXPERIMENTAL. Part of the shadow distance over which shadows fade out at its far end."
-                     top="1388"
+                     top="1474"
                      width="100" />
                     <!-- <FS:Trish> FSRenderShadowCascadeBand -->
                     <text
@@ -8795,7 +8860,7 @@
                      left="35"
                      name="fs_fsrendershadowcascadeband_label"
                      tool_tip="EXPERIMENTAL. Where two sun shadow cascades meet, both are blended (or dithered with smooth shadow fade) over this fraction of the distance either side of the change. 0.25 is the standard width; 0.1 leaves a much narrower band of dither or double lookups and gives each cascade a little more detail. Wider hides the change in shadow sharpness better."
-                     top="1416"
+                     top="1502"
                      width="285">
                         Cascade blend width (fraction of distance)
                     </text>
@@ -8811,7 +8876,7 @@
                      min_val="0.05"
                      name="fs_fsrendershadowcascadeband"
                      tool_tip="EXPERIMENTAL. Where two sun shadow cascades meet, both are blended (or dithered with smooth shadow fade) over this fraction of the distance either side of the change. 0.25 is the standard width; 0.1 leaves a much narrower band of dither or double lookups and gives each cascade a little more detail. Wider hides the change in shadow sharpness better."
-                     top="1414"
+                     top="1500"
                      width="100" />
                     <!-- </FS:Trish> -->
                     <text
@@ -8821,7 +8886,7 @@
                      layout="topleft"
                      left="15"
                      name="fs_heading_coloured_shadows"
-                     top="1456"
+                     top="1542"
                      width="340">
                         Coloured shadows
                     </text>
@@ -8833,7 +8898,7 @@
                      left="370"
                      name="reset_fs_heading_coloured_shadows"
                      tool_tip="Set every option in &quot;Coloured shadows&quot; back to its default value."
-                     top="1455"
+                     top="1541"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -8849,7 +8914,7 @@
                      left="15"
                      name="fs_fsrendercoloredshadows"
                      tool_tip="EXPERIMENTAL. Sunlight passing through stained glass, tinted windows and other alpha-blended surfaces takes on their colour, in proportion to their opacity. Works up to the second sun shadow split (the nearest few tens of metres). Uses two extra textures the size of the shadow maps (about 8 MB each at 1920x1080 with shadow resolution 1) and redraws transparent objects into the two nearest shadow maps. Needs sun shadows."
-                     top="1482"
+                     top="1568"
                      width="475" />
                     <text
                      follows="left|top"
@@ -8858,7 +8923,7 @@
                      left="35"
                      name="fs_fsrendercoloredshadowabsorption_label"
                      tool_tip="EXPERIMENTAL. How much light an opaque-looking transparent surface also blocks. 0 only tints the light; 1 lets a fully opaque surface block it completely. Clear glass is unaffected either way."
-                     top="1510"
+                     top="1596"
                      width="285">
                         Absorption
                     </text>
@@ -8875,7 +8940,7 @@
                      min_val="0.0"
                      name="fs_fsrendercoloredshadowabsorption"
                      tool_tip="EXPERIMENTAL. How much light an opaque-looking transparent surface also blocks. 0 only tints the light; 1 lets a fully opaque surface block it completely. Clear glass is unaffected either way."
-                     top="1508"
+                     top="1594"
                      width="100" />
                     <check_box
                      control_name="FSRenderColoredShadowsProjectors"
@@ -8887,7 +8952,7 @@
                      left="35"
                      name="fs_fsrendercoloredshadowsprojectors"
                      tool_tip="EXPERIMENTAL. Light from shadowed projectors passing through stained glass, tinted windows and other alpha-blended surfaces takes on their colour too. Uses one extra texture per shadowed projector, the size of its shadow map (up to 16 MB each), and redraws transparent objects into each projector shadow map. Needs coloured shadows and projector shadows (Sun/Moon + Projectors)."
-                     top="1540"
+                     top="1626"
                      width="455" />
                     <text
                      follows="left|top"
@@ -8896,7 +8961,7 @@
                      layout="topleft"
                      left="15"
                      name="fs_heading_projector_shadows"
-                     top="1582"
+                     top="1668"
                      width="340">
                         Projector shadows
                     </text>
@@ -8908,7 +8973,7 @@
                      left="370"
                      name="reset_fs_heading_projector_shadows"
                      tool_tip="Set every option in &quot;Projector shadows&quot; back to its default value."
-                     top="1581"
+                     top="1667"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -8921,7 +8986,7 @@
                      left="35"
                      name="fs_fsrenderspotshadowcount_label"
                      tool_tip="EXPERIMENTAL. How many projectors cast shadows at once (2 is the standard viewer, up to 6). Each one past two renders another shadow map every update (see the projector shadow update interval) and uses about 16 MB of video memory at 2048 pixels. Needs projector shadows on."
-                     top="1610"
+                     top="1696"
                      width="285">
                         Shadowed projectors
                     </text>
@@ -8937,7 +9002,7 @@
                      min_val="2"
                      name="fs_fsrenderspotshadowcount"
                      tool_tip="EXPERIMENTAL. How many projectors cast shadows at once (2 is the standard viewer, up to 6). Each one past two renders another shadow map every update (see the projector shadow update interval) and uses about 16 MB of video memory at 2048 pixels. Needs projector shadows on."
-                     top="1608"
+                     top="1694"
                      width="100" />
                     <text
                      follows="left|top"
@@ -8946,7 +9011,7 @@
                      left="35"
                      name="fs_renderspotshadowmaxresolution_label"
                      tool_tip="Largest width and height, in pixels, of the projector shadow maps, which otherwise follow the screen width. Default 2048. 0: no limit, as standard."
-                     top="1638"
+                     top="1724"
                      width="285">
                         Projector shadow map size limit
                     </text>
@@ -8962,7 +9027,7 @@
                      min_val="0"
                      name="fs_renderspotshadowmaxresolution"
                      tool_tip="Largest width and height, in pixels, of the projector shadow maps, which otherwise follow the screen width. Default 2048. 0: no limit, as standard."
-                     top="1636"
+                     top="1722"
                      width="100" />
                     <!-- <FS:Trish> -->
                     <text
@@ -8972,7 +9037,7 @@
                      layout="topleft"
                      left="15"
                      name="fs_heading_photo_shadows"
-                     top="1678"
+                     top="1764"
                      width="340">
                         Photo shadows
                     </text>
@@ -8984,7 +9049,7 @@
                      left="370"
                      name="reset_fs_heading_photo_shadows"
                      tool_tip="Set every option in &quot;Photo shadows&quot; back to its default value."
-                     top="1677"
+                     top="1763"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -8999,7 +9064,7 @@
                      left="15"
                      name="fs_fsrenderphotoshadows"
                      tool_tip="EXPERIMENTAL. While the camera is still, and in snapshots, the sun shadows near the camera are drawn every frame with the light from another point of the sun&apos;s disc and blended over the frames. In a second or two they settle into the sun&apos;s real soft shadow: sharp where things touch, softer the further they fall, with no stair steps. Starts over when the camera moves. Costs nothing while moving; snapshots take longer (see below)."
-                     top="1704"
+                     top="1790"
                      width="475" />
                     <text
                      follows="left|top"
@@ -9008,7 +9073,7 @@
                      left="35"
                      name="fs_fsrenderphotoshadowsframes_label"
                      tool_tip="EXPERIMENTAL. How many frames photo shadows blend at most while the camera is still. More is smoother; fewer follows the sun and moving shadows sooner."
-                     top="1734"
+                     top="1820"
                      width="285">
                         Frames blended
                     </text>
@@ -9025,7 +9090,7 @@
                      min_val="4"
                      name="fs_fsrenderphotoshadowsframes"
                      tool_tip="EXPERIMENTAL. How many frames photo shadows blend at most while the camera is still. More is smoother; fewer follows the sun and moving shadows sooner."
-                     top="1732"
+                     top="1818"
                      width="100" />
                     <text
                      follows="left|top"
@@ -9034,7 +9099,7 @@
                      left="35"
                      name="fs_fsrenderphotoshadowssnapshotframes_label"
                      tool_tip="EXPERIMENTAL. Frames a snapshot draws before each part it reads, for photo shadows. Each one costs a frame of rendering at the snapshot&apos;s size, the snapshot preview included. 0 keeps the normal shadows in snapshots."
-                     top="1762"
+                     top="1848"
                      width="285">
                         Snapshot frames
                     </text>
@@ -9051,7 +9116,7 @@
                      min_val="0"
                      name="fs_fsrenderphotoshadowssnapshotframes"
                      tool_tip="EXPERIMENTAL. Frames a snapshot draws before each part it reads, for photo shadows. Each one costs a frame of rendering at the snapshot&apos;s size, the snapshot preview included. 0 keeps the normal shadows in snapshots."
-                     top="1760"
+                     top="1846"
                      width="100" />
                     <text
                      follows="left|top"
@@ -9060,7 +9125,7 @@
                      left="35"
                      name="fs_fsrenderphotoshadowssoftness_label"
                      tool_tip="EXPERIMENTAL. Size of the sun&apos;s disc for photo shadows, times the size the sky draws it with. 1 is the real sun; larger gives softer shadows."
-                     top="1790"
+                     top="1876"
                      width="285">
                         Sun disc size
                     </text>
@@ -9077,7 +9142,7 @@
                      min_val="0.0"
                      name="fs_fsrenderphotoshadowssoftness"
                      tool_tip="EXPERIMENTAL. Size of the sun&apos;s disc for photo shadows, times the size the sky draws it with. 1 is the real sun; larger gives softer shadows."
-                     top="1788"
+                     top="1874"
                      width="100" />
                     <!-- </FS:Trish> -->
                     <!-- <FS:Trish> FSRenderScreenSpaceShadows -->
@@ -9088,7 +9153,7 @@
                      layout="topleft"
                      left="15"
                      name="fs_heading_screen_space_shadows"
-                     top="1830"
+                     top="1916"
                      width="340">
                         Screen-space contact shadows
                     </text>
@@ -9100,7 +9165,7 @@
                      left="370"
                      name="reset_fs_heading_screen_space_shadows"
                      tool_tip="Set every option in &quot;Screen-space contact shadows&quot; back to its default value."
-                     top="1829"
+                     top="1915"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -9115,7 +9180,7 @@
                      left="15"
                      name="fs_fsrenderscreenspaceshadows"
                      tool_tip="EXPERIMENTAL. Follow each pixel&apos;s ray toward the sun a short way across the screen, and shadow it where something is in front of the ray. Adds the small, sharp shadows the shadow maps are too coarse for: under feet and furniture, in the gaps of fences and railings, along the folds of buildings. After Bend Studio&apos;s screen-space shadows; a compute pass with OpenGL 4.3, a simpler march per pixel otherwise. Darkens the sun (or moon) light only."
-                     top="1856"
+                     top="1942"
                      width="475" />
                     <text
                      follows="left|top"
@@ -9124,7 +9189,7 @@
                      left="35"
                      name="fs_fsrenderscreenspaceshadowslength_label"
                      tool_tip="EXPERIMENTAL. How far each ray toward the sun is followed, in metres. The ray also stops after 64 pixels on screen, so long rays only reach their full length in the distance. Default 0.5."
-                     top="1886"
+                     top="1972"
                      width="285">
                         Ray length (metres)
                     </text>
@@ -9141,7 +9206,7 @@
                      min_val="0.01"
                      name="fs_fsrenderscreenspaceshadowslength"
                      tool_tip="EXPERIMENTAL. How far each ray toward the sun is followed, in metres. The ray also stops after 64 pixels on screen, so long rays only reach their full length in the distance. Default 0.5."
-                     top="1884"
+                     top="1970"
                      width="100" />
                     <text
                      follows="left|top"
@@ -9150,7 +9215,7 @@
                      left="35"
                      name="fs_fsrenderscreenspaceshadowsthickness_label"
                      tool_tip="EXPERIMENTAL. How thick, in metres, whatever is seen in front of a ray is assumed to be. A ray that passes further behind a surface than this is not shadowed by it. Larger values close gaps behind thin things; smaller ones keep thin things from casting shadows they shouldn&apos;t. Default 0.25."
-                     top="1914"
+                     top="2000"
                      width="285">
                         Assumed thickness (metres)
                     </text>
@@ -9167,7 +9232,7 @@
                      min_val="0.01"
                      name="fs_fsrenderscreenspaceshadowsthickness"
                      tool_tip="EXPERIMENTAL. How thick, in metres, whatever is seen in front of a ray is assumed to be. A ray that passes further behind a surface than this is not shadowed by it. Larger values close gaps behind thin things; smaller ones keep thin things from casting shadows they shouldn&apos;t. Default 0.25."
-                     top="1912"
+                     top="1998"
                      width="100" />
                     <text
                      follows="left|top"
@@ -9176,7 +9241,7 @@
                      left="35"
                      name="fs_fsrenderscreenspaceshadowsstrength_label"
                      tool_tip="EXPERIMENTAL. How dark the contact shadows are. 1 is as dark as the shadow maps&apos; shadows. Default 1."
-                     top="1942"
+                     top="2028"
                      width="285">
                         Strength
                     </text>
@@ -9193,7 +9258,7 @@
                      min_val="0"
                      name="fs_fsrenderscreenspaceshadowsstrength"
                      tool_tip="EXPERIMENTAL. How dark the contact shadows are. 1 is as dark as the shadow maps&apos; shadows. Default 1."
-                     top="1940"
+                     top="2026"
                      width="100" />
                     <text
                      follows="left|top"
@@ -9202,7 +9267,7 @@
                      left="35"
                      name="fs_fsrenderscreenspaceshadowsbias_label"
                      tool_tip="EXPERIMENTAL. How far, in pixel sizes at the surface, each ray is lifted off its own surface, and how much nearer a surface must be than the ray to shadow it. Raise it if surfaces show speckles or stripes; lower it if contact shadows start away from where things touch. Default 1."
-                     top="1970"
+                     top="2056"
                      width="285">
                         Bias (pixels)
                     </text>
@@ -9219,7 +9284,7 @@
                      min_val="0"
                      name="fs_fsrenderscreenspaceshadowsbias"
                      tool_tip="EXPERIMENTAL. How far, in pixel sizes at the surface, each ray is lifted off its own surface, and how much nearer a surface must be than the ray to shadow it. Raise it if surfaces show speckles or stripes; lower it if contact shadows start away from where things touch. Default 1."
-                     top="1968"
+                     top="2054"
                      width="100" />
                     <!-- </FS:Trish> -->
                 </panel>

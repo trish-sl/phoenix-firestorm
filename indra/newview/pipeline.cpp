@@ -17615,7 +17615,9 @@ void LLPipeline::fsRenderExtraSpotShadows(LLCamera& camera, const glm::mat4& sav
         mSpotShadow[i].clear();
 
         RenderSpotLight = drawable;
+        fsBeginSpotAvatarPass(drawable, shadow_cam, proj, mSpotShadow[i].getHeight()); // FSPerfProjectorShadowAvatarCull
         renderShadow(view, proj, shadow_cam, result[i], false);
+        fsEndSpotAvatarPass();
         fsEndSpotColoredShadow();
         fsSpotShadowRecord(i, result[i], proj * view);
         RenderSpotLight = nullptr;
@@ -18237,6 +18239,13 @@ namespace
         U32 mLightMoved = 0;    // FSPerfSpotShadowSplit: drawn whole because the light itself moved
         F64 mDynamicMs = 0.0;   // all dynamic passes
         F64 mStaticMs = 0.0;    // static parts and whole renders
+        // <FS:Trish> FSRenderProjectorShadowAvatarInterval and FSPerfProjectorShadowAvatarCull
+        U32 mHeld = 0;          // dynamic passes held, the last one's casters kept
+        U32 mNearForced = 0;    // dynamic passes due to be held, drawn for an avatar near the camera
+        U32 mAvatarsTested = 0; // avatars decided in projector passes
+        U32 mAvatarsSmall = 0;  // ...left out as too small in the map
+        U32 mAvatarsUnseen = 0; // ...left out as their shadow can't reach the view
+        // </FS:Trish>
         LLTimer mLogTimer;
     };
     FSSpotShadowStats sFSSpotStats;
@@ -18254,7 +18263,8 @@ static void fs_log_spot_shadow_stats()
     {
         return;
     }
-    if (s.mStill + s.mKept + s.mStaticDrawn + s.mWhole + s.mSkipped)
+    //if (s.mStill + s.mKept + s.mStaticDrawn + s.mWhole + s.mSkipped)
+    if (s.mStill + s.mKept + s.mStaticDrawn + s.mWhole + s.mSkipped + s.mHeld) // <FS:Trish/> FSRenderProjectorShadowAvatarInterval
     {
         const F64 frames = (F64)llmax(s.mFrames, 1U);
         LL_INFOS("FSShadows") << llformat("Projector shadows over %u frames, per frame: kept whole %.2f, static part kept %.2f, "
@@ -18265,6 +18275,15 @@ static void fs_log_spot_shadow_stats()
                                           s.mWhole / frames, s.mColored / frames, s.mSkipped / frames, s.mDynamic / frames,
                                           s.mDynamicMs / frames, s.mStaticMs / frames, s.mLightMoved / frames)
                               << LL_ENDL;
+        // <FS:Trish> FSRenderProjectorShadowAvatarInterval and FSPerfProjectorShadowAvatarCull
+        LL_INFOS("FSShadows") << llformat("Projector moving casters over the same frames, per frame: dynamic passes held %.2f, "
+                                          "drawn when due to be held for an avatar near the camera %.2f; avatars tested %.2f, "
+                                          "left out as too small in the map %.2f, left out as their shadow can't reach the "
+                                          "view %.2f",
+                                          s.mHeld / frames, s.mNearForced / frames, s.mAvatarsTested / frames,
+                                          s.mAvatarsSmall / frames, s.mAvatarsUnseen / frames)
+                              << LL_ENDL;
+        // </FS:Trish>
         // <FS:Trish> FSPerfSpotShadowSplit: what kept a projector's static part from being kept
         LL_INFOS("FSShadows") << llformat("Projector static parts checked over the same frames: keepable %u; not keepable because of: "
                                           "a bridge %u, a partition %u (last type %u), a batch without a model matrix %u, an avatar batch %u, "
@@ -18286,6 +18305,7 @@ static void fs_log_spot_shadow_stats()
     // </FS:Trish>
     s.mFrames = s.mSkipped = s.mStill = s.mKept = s.mStaticDrawn = s.mWhole = s.mColored = s.mDynamic = 0;
     s.mLightMoved = 0; // <FS:Trish/>
+    s.mHeld = s.mNearForced = s.mAvatarsTested = s.mAvatarsSmall = s.mAvatarsUnseen = 0; // <FS:Trish/>
     s.mDynamicMs = s.mStaticMs = 0.0;
     s.mLogTimer.reset();
 }
@@ -18320,6 +18340,7 @@ bool LLPipeline::fsRenderSpotShadowSplit(U32 slot, LLDrawable* light, const glm:
             // fsSpotShadowRecord clears the change notes the kept static part was checked against
             state.mHasDynamic = false;
             state.mStaticCached = false;
+            state.mDynamicFrame = mShadowFrame; // <FS:Trish/> FSRenderProjectorShadowAvatarInterval: the whole render draws them
             if (!split && cache.getDepth())
             {
                 fsReleaseSpotStatic(slot);
@@ -18338,6 +18359,15 @@ bool LLPipeline::fsRenderSpotShadowSplit(U32 slot, LLDrawable* light, const glm:
                       gFrameTimeSeconds >= state.mRenderTime &&
                       gFrameTimeSeconds - state.mRenderTime <= FS_SPOT_CACHE_MAX_AGE &&
                       fsSpotMasksUnchanged(state);
+
+    // <FS:Trish> FSRenderProjectorShadowAvatarInterval: the static part is still valid and the map still holds it with
+    // the moving casters of a recent frame over it; nothing is drawn, the map stays as it is
+    if (kept && fsSpotDynamicHeld(slot, shadow_cam, proj))
+    {
+        ++sFSSpotStats.mHeld;
+        return true;
+    }
+    // </FS:Trish>
 
     RenderSpotLight = light;
     LLTimer fs_stat_timer; // <FS:Trish/> fs_log_spot_shadow_stats
@@ -18392,8 +18422,11 @@ bool LLPipeline::fsRenderSpotShadowSplit(U32 slot, LLDrawable* light, const glm:
 
     // the dynamic casters over the static depth
     mFSShadowParts = FS_SHADOW_PARTS_DYNAMIC;
+    fsBeginSpotAvatarPass(light, shadow_cam, proj, height); // <FS:Trish/> FSPerfProjectorShadowAvatarCull
     renderShadow(view, proj, shadow_cam, result, false);
+    fsEndSpotAvatarPass(); // <FS:Trish/>
     mFSShadowParts = FS_SHADOW_PARTS_ALL;
+    state.mDynamicFrame = mShadowFrame; // <FS:Trish/> FSRenderProjectorShadowAvatarInterval
     state.mHasDynamic = result.getVisibleGroupsSize() || result.getVisibleBridgeSize() || result.getVisibleListSize();
     // <FS:Trish> fs_log_spot_shadow_stats
     sFSSpotStats.mDynamicMs += fs_stat_timer.getElapsedTimeF64() * 1000.0;
@@ -18420,6 +18453,248 @@ void LLPipeline::fsReleaseSpotStatic(U32 slot)
         mFSSpotStatic[slot].release();
     }
 }
+
+// <FS:Trish> FSPerfProjectorShadowAvatarCull and FSRenderProjectorShadowAvatarInterval.
+// With avatars in a projector's cone, FSPerfSpotShadowSplit keeps the static part but culls, sorts and draws the
+// avatars over it every frame: every attachment bridge in the cone is culled and sorted (LLSpatialBridge::setVisible,
+// stateSort, postSort) and every rigged mesh skinned into the map, a few ms a frame per projector in a crowd. Two
+// ways to do less of that:
+//  - FSPerfProjectorShadowAvatarCull: an avatar is left out of a projector's map (fsShadowSkipsAvatar, so its body,
+//    its attachment bridges at cull time and its rigged meshes) when it is too small in the map for its shadow to
+//    show (FS_SPOT_AVATAR_MIN_TEXELS across), or when its shadow can't fall on anything in view: its box swept away
+//    from the light out to the shadow camera's far clip misses the main view's frustum. The map is drawn the same
+//    frame it is used, so a shadow out of view is never seen. While a mirror is in use the reach test is off, the
+//    mirror sees what the main view doesn't. Your own avatar always casts.
+//  - FSRenderProjectorShadowAvatarInterval: while the static part is kept (the light and the static casters
+//    unchanged), the moving casters are redrawn only every N frames, the projectors taking turns; in between the
+//    map is left as it is, static part and the last frame's moving casters together. An avatar near the camera
+//    (FSRenderProjectorShadowAvatarNearCamera) that is large in the map and whose shadow reaches the view has
+//    them redrawn every frame.
+
+static constexpr F32 FS_SPOT_AVATAR_MIN_TEXELS = 3.f;          // smallest avatar, across in map texels, still drawn
+static constexpr F32 FS_SPOT_AVATAR_LARGE_FRACTION = 1.f / 16.f; // of the map's height: large enough to redraw every frame
+
+namespace
+{
+    // Centre, half size and bounding radius of agent space extents; false when they aren't usable
+    bool fs_avatar_box(const LLVOAvatar* avatar, LLVector4a& center, LLVector4a& half, F32& radius)
+    {
+        const LLVector4a* ext = (avatar && avatar->mDrawable.notNull()) ? avatar->mDrawable->getSpatialExtents() : nullptr;
+        if (!ext)
+        {
+            return false;
+        }
+        center.setAdd(ext[0], ext[1]);
+        center.mul(0.5f);
+        half.setSub(ext[1], ext[0]);
+        half.mul(0.5f);
+        radius = half.getLength3().getF32();
+        const F32* c = center.getF32ptr();
+        return llfinite(radius) && llfinite(c[0]) && llfinite(c[1]) && llfinite(c[2]) && radius < 1000.f;
+    }
+
+    // Map texels across the box's bounding sphere, seen from eye with the given scale (proj[1][1] * height / 2)
+    F32 fs_texels_across(const LLVector3& eye, const LLVector4a& center, F32 radius, F32 texel_scale)
+    {
+        const F32 d = dist_vec(LLVector3(center.getF32ptr()), eye) - radius;
+        if (d <= 0.1f)
+        {
+            return F32_MAX;
+        }
+        return 2.f * radius * texel_scale / d;
+    }
+
+    // Whether the shadow the box casts from a light at eye, out to far_clip, can fall inside view's frustum.
+    // Conservative: the box of the caster's corners and their projections to far_clip, grown by how far the
+    // sphere cap at far_clip bulges past the projected corners.
+    bool fs_shadow_reaches_view(LLCamera& view, const LLVector3& eye, F32 far_clip, const LLVector4a& center,
+                                const LLVector4a& half, F32 radius)
+    {
+        const LLVector3 c(center.getF32ptr());
+        const F32 center_dist = dist_vec(c, eye);
+        if (center_dist <= radius * 1.5f || center_dist < 0.01f)
+        {
+            return true; // the light is in or close to the box: its shadow spreads every way
+        }
+        const LLVector3 h(half.getF32ptr());
+        LLVector3 mn(c - h);
+        LLVector3 mx(c + h);
+        for (U32 k = 0; k < 8; ++k)
+        {
+            const LLVector3 corner(c.mV[VX] + ((k & 1) ? h.mV[VX] : -h.mV[VX]),
+                                   c.mV[VY] + ((k & 2) ? h.mV[VY] : -h.mV[VY]),
+                                   c.mV[VZ] + ((k & 4) ? h.mV[VZ] : -h.mV[VZ]));
+            const LLVector3 dir = corner - eye;
+            const F32 len = dir.length();
+            if (len < 0.01f)
+            {
+                return true;
+            }
+            if (len < far_clip)
+            {
+                const LLVector3 p = eye + dir * (far_clip / len);
+                mn.set(llmin(mn.mV[VX], p.mV[VX]), llmin(mn.mV[VY], p.mV[VY]), llmin(mn.mV[VZ], p.mV[VZ]));
+                mx.set(llmax(mx.mV[VX], p.mV[VX]), llmax(mx.mV[VY], p.mV[VY]), llmax(mx.mV[VZ], p.mV[VZ]));
+            }
+        }
+        // the box subtends at most asin(radius / center_dist) (< 42 degrees here); the sphere cap at far_clip lies
+        // at most far_clip * (1 / cos - 1) of that past the hull of the corners' projections
+        const F32 sin_a = radius / center_dist;
+        const F32 cos_a = sqrtf(llmax(0.f, 1.f - sin_a * sin_a));
+        const F32 bulge = far_clip * (1.f / llmax(cos_a, 0.5f) - 1.f);
+        LLVector4a box_center;
+        LLVector4a box_half;
+        box_center.set((mn.mV[VX] + mx.mV[VX]) * 0.5f, (mn.mV[VY] + mx.mV[VY]) * 0.5f, (mn.mV[VZ] + mx.mV[VZ]) * 0.5f);
+        box_half.set((mx.mV[VX] - mn.mV[VX]) * 0.5f + bulge, (mx.mV[VY] - mn.mV[VY]) * 0.5f + bulge,
+                     (mx.mV[VZ] - mn.mV[VZ]) * 0.5f + bulge);
+        return view.AABBInFrustum(box_center, box_half) != 0;
+    }
+
+    // The main view for the reach test: the viewer camera, which the shadow passes don't change, without the
+    // water or mirror clip plane a cull may have given it
+    void fs_main_view(LLCamera& view)
+    {
+        view = *LLViewerCamera::getInstance();
+        view.disableUserClipPlane();
+    }
+}
+
+void LLPipeline::fsBeginSpotAvatarPass(LLDrawable* light, LLCamera& shadow_cam, const glm::mat4& proj, U32 height)
+{
+    static LLCachedControl<bool> avatar_cull(gSavedSettings, "FSPerfProjectorShadowAvatarCull", true);
+    FSSpotAvatarPass& pass = mFSSpotAvatarPass;
+    pass.mLight = nullptr;
+    pass.mDecided.clear();
+    if (!avatar_cull || gCubeSnapshot || !light || !height)
+    {
+        return;
+    }
+    pass.mLight = light;
+    pass.mEye = shadow_cam.getOrigin();
+    pass.mFar = shadow_cam.getFar();
+    pass.mTexelScale = proj[1][1] * (F32)height * 0.5f;
+    if (!llfinite(pass.mTexelScale) || pass.mTexelScale <= 0.f)
+    {
+        pass.mTexelScale = 0.f; // no size test
+    }
+    pass.mViewTest = !(RenderMirrors && mHeroProbeManager.mNearestHero.notNull());
+    if (pass.mViewTest)
+    {
+        fs_main_view(pass.mView);
+    }
+}
+
+void LLPipeline::fsEndSpotAvatarPass()
+{
+    mFSSpotAvatarPass.mLight = nullptr;
+    mFSSpotAvatarPass.mDecided.clear();
+}
+
+bool LLPipeline::fsSpotPassSkipsAvatar(const LLVOAvatar* avatar)
+{
+    FSSpotAvatarPass& pass = mFSSpotAvatarPass;
+    if (!pass.mLight || !avatar || avatar->isSelf())
+    {
+        return false;
+    }
+    // asked for every attachment bridge and rigged draw of the avatar: decided once a pass
+    for (const auto& decided : pass.mDecided)
+    {
+        if (decided.first == avatar)
+        {
+            return decided.second;
+        }
+    }
+    bool skip = false;
+    LLVector4a center;
+    LLVector4a half;
+    F32 radius = 0.f;
+    if (fs_avatar_box(avatar, center, half, radius))
+    {
+        ++sFSSpotStats.mAvatarsTested;
+        if (pass.mTexelScale > 0.f && fs_texels_across(pass.mEye, center, radius, pass.mTexelScale) < FS_SPOT_AVATAR_MIN_TEXELS)
+        {
+            skip = true;
+            ++sFSSpotStats.mAvatarsSmall;
+        }
+        else if (pass.mViewTest && !fs_shadow_reaches_view(pass.mView, pass.mEye, pass.mFar, center, half, radius))
+        {
+            skip = true;
+            ++sFSSpotStats.mAvatarsUnseen;
+        }
+    }
+    pass.mDecided.emplace_back(avatar, skip);
+    return skip;
+}
+
+bool LLPipeline::fsSpotDynamicHeld(U32 slot, LLCamera& shadow_cam, const glm::mat4& proj)
+{
+    static LLCachedControl<U32> avatar_interval(gSavedSettings, "FSRenderProjectorShadowAvatarInterval", 2);
+    static LLCachedControl<F32> near_camera(gSavedSettings, "FSRenderProjectorShadowAvatarNearCamera", 6.f);
+    const U32 interval = llclamp((U32)avatar_interval, 1U, 8U);
+    if (interval < 2 || gCubeSnapshot || slot >= FS_MAX_SPOT_SHADOWS)
+    {
+        return false;
+    }
+    const SpotShadowState& state = mSpotShadowState[slot];
+    // drawn at most interval frames ago, and not this projector's turn (the turns are staggered by slot)
+    if (mShadowFrame - state.mDynamicFrame >= interval || (mShadowFrame + slot) % interval == 0)
+    {
+        return false;
+    }
+    // an avatar near the camera, large in the map and casting into the view: redrawn every frame
+    const F32 near_dist = near_camera;
+    if (near_dist > 0.f)
+    {
+        const U32 height = mSpotShadow[slot].getHeight();
+        const F32 texel_scale = proj[1][1] * (F32)height * 0.5f;
+        const F32 large = (F32)height * FS_SPOT_AVATAR_LARGE_FRACTION;
+        const LLVector3 eye = shadow_cam.getOrigin();
+        const F32 far_clip = shadow_cam.getFar();
+        const bool view_test = !(RenderMirrors && mHeroProbeManager.mNearestHero.notNull());
+        LLCamera view;
+        fs_main_view(view);
+        const LLVector3 camera_pos = view.getOrigin();
+        for (LLCharacter* character : LLCharacter::sInstances)
+        {
+            LLVOAvatar* avatar = (LLVOAvatar*)character;
+            if (!avatar || avatar->isDead() || avatar->mDrawable.isNull())
+            {
+                continue;
+            }
+            // the ones that cast no shadow at all, as fsShadowDynamicBounds leaves them out
+            if (isBeyondAvatarShadowDistance(avatar) || avatar->isTooSlow() || avatar->isImpostor() ||
+                avatar->getOverallAppearance() == LLVOAvatar::AOA_INVISIBLE)
+            {
+                continue;
+            }
+            LLVector4a center;
+            LLVector4a half;
+            F32 radius = 0.f;
+            if (!fs_avatar_box(avatar, center, half, radius))
+            {
+                continue;
+            }
+            if (dist_vec(LLVector3(center.getF32ptr()), camera_pos) - radius > near_dist ||
+                !shadow_cam.AABBInFrustum(center, half))
+            {
+                continue;
+            }
+            if (llfinite(texel_scale) && texel_scale > 0.f && fs_texels_across(eye, center, radius, texel_scale) < large)
+            {
+                continue;
+            }
+            if (view_test && !fs_shadow_reaches_view(view, eye, far_clip, center, half, radius))
+            {
+                continue;
+            }
+            ++sFSSpotStats.mNearForced;
+            return false;
+        }
+    }
+    return true;
+}
+// </FS:Trish>
 
 // Whether a projector program can take fs_spot_shadow_map (and fs_spot_shadow_depth) on units
 // past its own, the same test fsBeginExtraSpotShadows makes at draw time.
@@ -22376,7 +22651,9 @@ void LLPipeline::generateSunShadow(LLCamera& camera)
 
                 RenderSpotLight = drawable;
 
+                fsBeginSpotAvatarPass(drawable, shadow_cam, proj[i + 4], mSpotShadow[i].getHeight()); // <FS:Trish/> FSPerfProjectorShadowAvatarCull
                 renderShadow(view[i + 4], proj[i + 4], shadow_cam, result[i], false);
+                fsEndSpotAvatarPass(); // <FS:Trish/>
                 fsEndSpotColoredShadow(); // <FS:Trish/>
                 fsSpotShadowRecord(i, result[i], proj[i + 4] * view[i + 4]); // <FS:Trish/> FSPerfSpotShadowCache
 
@@ -23683,6 +23960,11 @@ bool LLPipeline::fsShadowSkipsAvatar(const LLVOAvatar* avatar)
                 {
                     return true;
                 }
+            }
+            // FSPerfProjectorShadowAvatarCull: too small in the projector's map, or its shadow can't reach the view
+            if (gPipeline.mFSSpotAvatarPass.mLight == RenderSpotLight && gPipeline.fsSpotPassSkipsAvatar(avatar))
+            {
+                return true;
             }
         }
     }

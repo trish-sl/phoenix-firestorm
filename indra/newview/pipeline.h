@@ -1151,6 +1151,7 @@ public:
         U32                 mStaticTex = 0;                 // the slot's depth texture it was copied from
         bool                mHasDynamic = false;            // the slot's map holds dynamic casters drawn over it
         F32                 mSplitRetryTime = 0.f;          // static part wasn't cacheable: render whole until then
+        U32                 mDynamicFrame = 0;              // <FS:Trish/> mShadowFrame its casters were last drawn (FSRenderProjectorShadowAvatarInterval)
     } mSpotShadowState[FS_MAX_SPOT_SHADOWS];
     // FSPerfSpotShadowCache (pipeline.cpp): a projector's shadow is kept, not re-rendered, while nothing it
     // could show changed: the light, static geometry in its frustum, its alpha masks, and no avatar or
@@ -1192,6 +1193,25 @@ public:
                                                     LLCamera& shadow_cam, LLCullResult& result, bool light_unchanged);
     void                    fsReleaseSpotStatic(U32 slot);
     void                    fsUpdateShadowStaticMatrices();
+    // FSPerfProjectorShadowAvatarCull (pipeline.cpp): while a projector's casters are drawn, other avatars too small
+    // in its map to show, or whose shadow can't fall on anything in view, are left out (fsShadowSkipsAvatar)
+    struct FSSpotAvatarPass
+    {
+        const LLDrawable*   mLight = nullptr;               // the projector being drawn, nullptr outside its passes
+        LLVector3           mEye;                           // its shadow camera's eye
+        F32                 mFar = 0.f;                     // ...and far clip
+        F32                 mTexelScale = 0.f;              // map texels across per metre at one metre from the eye, halved
+        bool                mViewTest = false;              // the reach into the view is tested (no mirror in use)
+        LLCamera            mView;                          // the main view, without a user clip plane
+        std::vector<std::pair<const LLVOAvatar*, bool>> mDecided; // avatars decided this pass, true: left out
+    };
+    FSSpotAvatarPass        mFSSpotAvatarPass;
+    void                    fsBeginSpotAvatarPass(LLDrawable* light, LLCamera& shadow_cam, const glm::mat4& proj, U32 height);
+    void                    fsEndSpotAvatarPass();
+    bool                    fsSpotPassSkipsAvatar(const LLVOAvatar* avatar); // in a pass begun above
+    // FSRenderProjectorShadowAvatarInterval: a projector whose static part is kept redraws its moving casters only
+    // every N frames, staggered between projectors, unless an avatar near the camera is large in its map
+    bool                    fsSpotDynamicHeld(U32 slot, LLCamera& shadow_cam, const glm::mat4& proj);
     // </FS:Trish>
 
     // <FS:Trish> Projector shadow slots past the first two. Slots 0 and 1 keep the stock path
