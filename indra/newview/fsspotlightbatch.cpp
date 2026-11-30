@@ -43,6 +43,7 @@
 #include "m4math.h"
 #include "pipeline.h"
 
+#include "glm/gtc/matrix_inverse.hpp" // <FS:Trish/> glm::affineInverse
 #include "glm/gtc/matrix_transform.hpp"
 #include "glm/gtc/type_ptr.hpp"
 
@@ -121,6 +122,12 @@ bool FSSpotLightBatch::begin()
                                     << (usable ? "" : ", batched spotlights unavailable") << LL_ENDL;
     }
 
+    // <FS:Trish> Once a pass: every light's screen to light matrix needs the view's inverse
+    if (mUBOAlignment > 0)
+    {
+        mInvView = glm::inverse(get_current_modelview());
+    }
+    // </FS:Trish>
     return mUBOAlignment > 0;
 }
 
@@ -160,7 +167,11 @@ void FSSpotLightBatch::add(LLDrawable* drawablep, bool inside, const LLColor3& l
     glm::mat4 light_to_agent(glm::make_mat4((F32*)light_mat.mMatrix));
     glm::mat4 light_to_screen = get_current_modelview() * light_to_agent;
 
-    glm::mat4 screen_to_light = glm::inverse(light_to_screen);
+    // <FS:Trish> The light's matrix is a rotation and a translation, the view's inverse is taken once a pass in
+    // begin(): an affine inverse and a product instead of a general 4x4 inverse for each of a few hundred lights
+    //glm::mat4 screen_to_light = glm::inverse(light_to_screen);
+    glm::mat4 screen_to_light = glm::affineInverse(light_to_agent) * mInvView;
+    // </FS:Trish>
 
     F32 s = volume->getLightRadius() * 1.5f;
     F32 near_clip = dist;
@@ -263,9 +274,15 @@ void FSSpotLightBatch::flush(LLCamera* camera)
 
             // Draw order: outside lights first, then inside, each sorted by texture. Lights add,
             // so the order changes nothing on screen.
-            std::vector<U32> order(count);
+            // <FS:Trish> Reused, and sorted with the index as the last key: stable_sort's order without its
+            // temporary buffer, and no new vector every frame
+            //std::vector<U32> order(count);
+            //std::iota(order.begin(), order.end(), 0);
+            //std::stable_sort(order.begin(), order.end(), [this](U32 a, U32 b)
+            std::vector<U32>& order = mOrder;
+            order.resize(count);
             std::iota(order.begin(), order.end(), 0);
-            std::stable_sort(order.begin(), order.end(), [this](U32 a, U32 b)
+            std::sort(order.begin(), order.end(), [this](U32 a, U32 b)
             {
                 const Light& la = mLights[a];
                 const Light& lb = mLights[b];
@@ -273,8 +290,14 @@ void FSSpotLightBatch::flush(LLCamera* camera)
                 {
                     return !la.mInside;
                 }
-                return la.mTexture.get() < lb.mTexture.get();
+                //return la.mTexture.get() < lb.mTexture.get();
+                if (la.mTexture.get() != lb.mTexture.get())
+                {
+                    return la.mTexture.get() < lb.mTexture.get();
+                }
+                return a < b;
             });
+            // </FS:Trish>
 
             // One upload, plus a block's worth of padding so the last draw's 16 KB range is backed.
             mData.assign((size_t)count * FS_VEC4_PER_LIGHT + FS_BLOCK_VEC4, LLVector4(0.f, 0.f, 0.f, 0.f));

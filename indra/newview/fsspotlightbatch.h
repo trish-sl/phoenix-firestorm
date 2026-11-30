@@ -32,6 +32,8 @@
 #include "v3color.h"
 #include "v4math.h"
 
+#include "glm/mat4x4.hpp" // <FS:Trish/> mInvView
+
 #include <vector>
 
 class LLCamera;
@@ -103,6 +105,8 @@ private:
     std::vector<Light>        mLights;
     std::vector<LLVector4>    mStaging;         // FS_VEC4_PER_LIGHT per light, in add() order
     std::vector<LLVector4>    mData;            // the upload, in draw order
+    std::vector<U32>          mOrder;           // <FS:Trish/> draw order of mLights, reused every flush
+    glm::mat4                 mInvView;         // <FS:Trish/> inverse of the modelview at begin(), for add()
     LLPointer<LLVertexBuffer> mBoxVB;           // 6 faces x 2 triangles, unindexed, [-1, 1] cube
     U32                       mUBO = 0;
     S32                       mUBOAlignment = -1; // GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, queried once

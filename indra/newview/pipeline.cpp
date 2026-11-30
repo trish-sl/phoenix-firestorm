@@ -14163,7 +14163,8 @@ void LLPipeline::renderDeferredLighting()
                     // turning the camera doesn't hand the maps from one light to another
                     if (!volume->isLightSpotlight())
                     {
-                        gFSPointLightShadows.rank(drawablep, drawablep->getPositionAgent(), s, col);
+                        //gFSPointLightShadows.rank(drawablep, drawablep->getPositionAgent(), s, col);
+                        gFSPointLightShadows.rank(drawablep, LLVector3(c), s, col); // the position just taken above
                     }
                     // </FS:Trish>
                     LLVector4a sa;
