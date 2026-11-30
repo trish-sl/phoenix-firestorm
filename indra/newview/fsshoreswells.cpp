@@ -571,6 +571,11 @@ S32 FSShoreSwells::bind(LLGLSLShader& shader, S32 unit)
     // keeps its own gaps, so wrapping on a whole 256 keeps every band's identity)
     const F64 travel = fmod(LLFrameTimer::getElapsedSeconds() * (F64)llclamp((F32)speed, 0.f, 10.f) / (F64)length, 256.0);
     shader.uniform4f(s_params, llclamp((F32)strength, 0.f, 1.f), 1.f / length, (F32)travel, llclamp((F32)reach, 10.f, 200.f));
+
+    // Light through the thin water at the crests (waterF.glsl)
+    static LLStaticHashedString s_translucency("fs_swell_translucency");
+    static LLCachedControl<F32> translucency(gSavedSettings, "FSRenderShoreSwellsTranslucency", 0.5f);
+    shader.uniform1f(s_translucency, llclamp((F32)translucency, 0.f, 1.f));
     return unit;
 }
 

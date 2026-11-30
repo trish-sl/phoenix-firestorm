@@ -27977,6 +27977,17 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>60.0</real>
     </map>
+    <key>FSRenderShoreSwellsTranslucency</key>
+    <map>
+      <key>Comment</key>
+      <string>How much light shines through the thin water at the shore swells' crests, strongest looking toward the sun, tinted by the water's colour (0 to 1). Only with shore swells on.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>0.5</real>
+    </map>
     <key>FSRenderWaterCausticsStrength</key>
     <map>
       <key>Comment</key>

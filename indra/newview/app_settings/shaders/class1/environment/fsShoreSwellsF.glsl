@@ -11,6 +11,11 @@
 // No vertex displacement: the water is a flat plane. The bands tilt the normal, like the ripples,
 // so they move the reflection, refraction, specular and glints. They add no foam.
 // Everything is prefiltered by the pixel's footprint, so it holds still without TAA.
+//
+// They also give a soft mask of where the water is thin: the upper front face and the crest.
+// waterF.glsl lets light through there (FSRenderShoreSwellsTranslucency), after Rare, "The
+// Technical Art of Sea of Thieves", SIGGRAPH 2018 Talks: a sub-surface colour shows on the wave
+// peaks, strongest when looking toward the sun through them.
 
 uniform sampler2D fs_swell_map; // r signed distance to the waterline (m, + over water), g water depth (m), ba gradient of r (seaward, under 1 long where shores compete)
 uniform vec4 fs_swell_grid;     // xy agent space corner of the field, z 1 / its size (m), w 1 / texels across
@@ -20,6 +25,7 @@ uniform vec3 eyeVec;            // camera position, agent space
 // (FS_SWELL_NOISE_PERIOD cells; fsshoreswells.cpp NOISE_PERIOD): xy for the wavefronts' wander (0.021 cells per
 // metre), zw for the gaps along each wave (1/28). Keeps the noise on the world, not on the agent's region.
 uniform vec4 fs_swell_noise;
+uniform float fs_swell_translucency; // FSRenderShoreSwellsTranslucency, 0 to 1
 
 #define FS_SWELL_NOISE_PERIOD 256.0
 
@@ -49,10 +55,12 @@ float fsSwellNoise(vec2 p)
 // view_offset agent space offset of the fragment from the camera (waterV.glsl's view.xy)
 // footprint   size of the pixel on the water in metres (fwidth of view_offset), taken by the
 //             caller before any branch
-// foam        always 0 (kept for the caller)
-vec2 fsShoreSwells(vec2 view_offset, float footprint, out float foam)
+// crest       how thin and lit through the water is here, 0 to 1, soft and prefiltered like the
+//             slope: high on the upper front face and the crest of a tall, shoaling wave, 0 out of
+//             the swells, on settled (broken) water and when the translucency is off
+vec2 fsShoreSwells(vec2 view_offset, float footprint, out float crest)
 {
-    foam = 0.0;
+    crest = 0.0;
     float strength = fs_swell_params.x;
     if (strength <= 0.0)
     {
@@ -119,17 +127,25 @@ vec2 fsShoreSwells(vec2 view_offset, float footprint, out float foam)
     float h_slope;         // dh/dt, profile height 0 to 1
     float face = 0.0;      // up the front face, 0 to 1
     float behind = 1.0;    // along the back, 0 at the crest
+    // The thin water: rising over the upper front face to the crest, falling off a short way
+    // down the back. Both ramps are at least two pixels wide (pw, the pixel in wavelengths), and
+    // the mask is 0 at both feet, where one wave hands over to the next.
+    float pw = fp * inv_len;
+    float thin;
     if (t < 0.0)
     {
         float x = (t + front) / front;
         h_slope = 6.0 * x * (1.0 - x) / front;
         face = x;
+        float ramp = min(max(0.7 * front, 2.0 * pw), front);
+        thin = smoothstep(-ramp, 0.0, t);
     }
     else
     {
         float y = t / (1.0 - front);
         h_slope = -6.0 * y * (1.0 - y) / (1.0 - front);
         behind = y;
+        thin = 1.0 - smoothstep(0.0, max(0.15, 2.0 * pw), t);
     }
 
     // The variation (the talk's variation texture): sets of bigger and smaller waves, and gaps
@@ -146,6 +162,17 @@ vec2 fsShoreSwells(vec2 view_offset, float footprint, out float foam)
     float height = strength * 0.35 * set * mix(1.0, 1.8, shoal) * mix(1.0, 0.4, breaking) * mix(0.35, 1.0, gap);
     vec2 slope = seaward * (h_slope * inv_len * height * fade);
 
-    // No whitewater: the swells only raise the surface (the foam stays 0)
+    // The thin water, as the pixels grow toward the distance fade, eases to its mean across the
+    // wave (half of each ramp), so the crests don't flicker before they fade. Tall, shoaling
+    // waves are thinnest at the top; settled water after the break is not.
+    if (fs_swell_translucency > 0.0)
+    {
+        float thin_mean = 0.5 * (min(max(0.7 * front, 2.0 * pw), front) + max(0.15, 2.0 * pw));
+        thin = mix(thin, thin_mean, smoothstep(0.04, 0.12, pw));
+        crest = thin * smoothstep(0.0, 0.45, height) * mix(0.5, 1.0, shoal) * (1.0 - 0.7 * breaking)
+              * fade * fs_swell_translucency;
+    }
+
+    // No whitewater: the swells only raise the surface
     return slope;
 }
