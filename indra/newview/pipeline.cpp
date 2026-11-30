@@ -23126,6 +23126,29 @@ bool LLPipeline::fsShadowSkipsAvatar(const LLVOAvatar* avatar)
             }
         }
     }
+    // <FS:Trish> Projector and local light maps: an avatar beyond the light's reach (its radius, with 2 m for the avatar's size) can only
+    // shadow ground the light doesn't light, yet every avatar in the cone (it reaches half as far again) was culled,
+    // sorted and skinned into the map. FSRenderProjectorShadowAvatarDistance limits it further, as
+    // FSRenderLocalLightShadowAvatarDistance does for the local light maps.
+    if (sShadowRender && avatar && !avatar->isSelf() && RenderSpotLight && !gCubeSnapshot)
+    {
+        const LLVOVolume* spot = RenderSpotLight->getVOVolume();
+        if (spot)
+        {
+            static LLCachedControl<F32> projector_avatar_distance(gSavedSettings, "FSRenderProjectorShadowAvatarDistance", 0.f);
+            F32 limit = spot->getLightRadius() + 2.f;
+            LLVector3 fs_point_center; // a local light's shadow face sets RenderSpotLight too; it has its own setting
+            if (projector_avatar_distance > 0.f && !gFSPointLightShadows.renderingLight(fs_point_center))
+            {
+                limit = llmin(limit, (F32)projector_avatar_distance);
+            }
+            if (dist_vec_squared(avatar->getPositionAgent(), RenderSpotLight->getPositionAgent()) > limit * limit)
+            {
+                return true;
+            }
+        }
+    }
+    // </FS:Trish>
     if (!sShadowRender || gCubeSnapshot || !avatar || gPipeline.mFSSunShadowCascade < 0 || avatar->isSelf())
     {
         return false;

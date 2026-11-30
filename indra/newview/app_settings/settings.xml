@@ -28824,6 +28824,17 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>32.0</real>
     </map>
+    <key>FSRenderProjectorShadowAvatarDistance</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. 0 is off. Otherwise other avatars (with their attachments and rigged meshes) farther than this many metres from a projector cast no shadow into its shadow map; your own avatar always casts. Avatars beyond the light's own reach are always left out, as their shadow could only fall where the light doesn't reach. Changes the picture: a far avatar inside the light casts no shadow from it.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>0.0</real>
+    </map>
     <key>FSRenderLocalLightShadowAvatarDistance</key>
     <map>
       <key>Comment</key>
