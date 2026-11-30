@@ -3479,7 +3479,7 @@
                      layout="topleft"
                      left="15"
                      name="fs_fsrenderwaterppr"
-                     tool_tip="EXPERIMENTAL. Water reflections on screen are found by mirroring the scene across the water once instead of searching for them from every water pixel. Objects touching the water and thin things like poles and railings reflect exactly, usually for less GPU time. Waves bend the reflection approximately. Needs screen-space reflections on."
+                     tool_tip="Water reflections on screen are found by mirroring the scene across the water once instead of searching for them from every water pixel. Objects touching the water and thin things like poles and railings reflect exactly, usually for less GPU time. Waves bend the reflection approximately. Needs screen-space reflections on."
                      top="3000"
                      width="475" />
                     <!-- </FS:Trish> -->

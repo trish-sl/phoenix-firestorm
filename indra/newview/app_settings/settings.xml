@@ -27914,13 +27914,13 @@ Change of this parameter will affect the layout of buttons in notification toast
     <key>FSRenderWaterPPR</key>
     <map>
       <key>Comment</key>
-      <string>EXPERIMENTAL. Water screen-space reflections by pixel projection (Cichocki, "Optimized pixel-projected reflections for planar reflectors", SIGGRAPH 2017 Advances): every pixel of the scene is mirrored across the water plane once, instead of marching a ray from every water pixel. Contacts with the water and thin objects such as poles and railings reflect exactly, usually for less GPU time. Waves bend the reflection approximately. Where it finds nothing (off screen, the sky, a neighbouring region's water at another height) the usual march and the probes take over. Needs screen-space reflections and OpenGL 4.3. No shader rebuild.</string>
+      <string>Water screen-space reflections by pixel projection (Cichocki, "Optimized pixel-projected reflections for planar reflectors", SIGGRAPH 2017 Advances): every pixel of the scene is mirrored across the water plane once, instead of marching a ray from every water pixel. Contacts with the water and thin objects such as poles and railings reflect exactly, usually for less GPU time. Waves bend the reflection approximately. Where it finds nothing (off screen, the sky, a neighbouring region's water at another height) the usual march and the probes take over. Needs screen-space reflections and OpenGL 4.3. No shader rebuild.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
       <string>Boolean</string>
       <key>Value</key>
-      <integer>0</integer>
+      <integer>1</integer>
     </map>
     <key>FSRenderShoreSwells</key>
     <map>
