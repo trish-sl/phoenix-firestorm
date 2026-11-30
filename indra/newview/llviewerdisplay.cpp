@@ -1479,7 +1479,9 @@ void display_cube_face()
     LLViewerCamera::sCurCameraID = LLViewerCamera::CAMERA_WORLD;
 
     // <FS:Trish> FSPerfProbeRelight: a probe face whose scene hasn't changed reuses its stored G-buffer
+    //gPipeline.renderGeomDeferred(*LLViewerCamera::getInstance());
     FSViewerDisplay::renderCubeFaceGeom();
+    // </FS:Trish>
 
     gPipeline.mRT->deferredScreen.flush();
 

@@ -1170,6 +1170,7 @@ void LLReflectionMapManager::fsForgetRealtimeProbe(LLReflectionMap* probe)
         mRealtimeProbe = nullptr;
         mRealtimeFace = 0;
     }
+    FSProbeRelight::forget(probe); // FSPerfProbeRelight: and its stored G-buffers
 }
 
 // The irradiance pass of mUpdatingProbe is done (doProbeUpdate())
@@ -1247,6 +1248,7 @@ void LLReflectionMapManager::fsCleanup()
     mRealtimeProbe = nullptr;
     mRealtimeFace = 0;
     FSProbeBlend::release(); // FSRenderProbeRefreshBlend: its programs, target and the probes it holds
+    FSProbeRelight::release(); // FSPerfProbeRelight: its stored G-buffers and program
 }
 
 // Each probe in LLReflectionMapManager::shift()

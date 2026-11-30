@@ -126,6 +126,19 @@ void FSViewerDisplay::renderSSR()
 // G-buffer and draws only the sky into it; a fully rendered one keeps its G-buffer for next time
 void FSViewerDisplay::renderCubeFaceGeom()
 {
+    if (FSProbeRelight::restoreGBuffer(gPipeline.mRT->deferredScreen))
+    {
+        gPipeline.pushRenderTypeMask();
+        gPipeline.andRenderTypeMask(LLPipeline::RENDER_TYPE_SKY, LLPipeline::RENDER_TYPE_WL_SKY, LLPipeline::RENDER_TYPE_CLOUDS,
+                                    LLPipeline::END_RENDER_TYPES);
+        gPipeline.renderGeomDeferred(*LLViewerCamera::getInstance());
+        gPipeline.popRenderTypeMask();
+    }
+    else
+    {
+        gPipeline.renderGeomDeferred(*LLViewerCamera::getInstance());
+        FSProbeRelight::storeGBuffer(gPipeline.mRT->deferredScreen);
+    }
 }
 
 void FSViewerDisplay::afterSwap()

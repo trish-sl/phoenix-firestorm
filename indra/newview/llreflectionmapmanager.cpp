@@ -380,6 +380,7 @@ void LLReflectionMapManager::update()
     }
 
     FSProbeBlend::step(*this); // <FS:Trish/> FSRenderProbeRefreshBlend: running refresh blends
+    FSProbeRelight::frameUpdate(); // <FS:Trish/> FSPerfProbeRelight: storage budget and log
 
     llassert(mProbes[0] == mDefaultProbe);
 
@@ -1060,6 +1061,8 @@ void LLReflectionMapManager::updateProbeFace(LLReflectionMap* probe, U32 face)
     // <FS:Trish> Capture radiance with the new irradiance, while preserving
     // the old-to-new blend displayed by the main view.
     const bool fs_capture_new_irradiance = isRadiancePass() && FSProbeBlend::beginRadianceCapture(*this, probe);
+    // FSPerfProbeRelight: the face display_cube_face is about to capture (regular updates of local probes only)
+    FSProbeRelight::beginFace(probe, face, probe != mDefaultProbe && probe == mUpdatingProbe && !mRealtimeUpdating);
     // </FS:Trish>
     if (probe == mDefaultProbe)
     {
