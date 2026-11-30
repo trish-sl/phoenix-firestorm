@@ -63,6 +63,7 @@
 #include "llviewercamera.h"
 #include "llviewercontrol.h"
 #include "llviewershadermgr.h"
+#include "llviewerwindow.h"
 #include "llvovolume.h"
 #include "pipeline.h"
 
@@ -89,7 +90,7 @@ namespace
     U32 sWidth = 0;
     U32 sHeight = 0;
     U32 sSlices = 0;
-    LLRenderTarget sTarget;     // the grid's size, for the fragments; its colour is not used
+    LLRenderTarget sTarget;     // the grid's size, for the fragments; its colour is masked off and never written
 
     // this frame's grid
     U32 sBuiltFrame = U32_MAX;
@@ -282,6 +283,18 @@ namespace FSVolumetricFog
             return;
         }
 
+        // The grid's columns are in the camera's uv space, so its size need not follow the bound screen's: it is
+        // sized from the world view's logical size (before dynamic resolution, the resolution multiplier or
+        // divisor), and neither dynamic resolution steps nor snapshots reallocate it. The bound screen's size if
+        // the window has none.
+        U32 view_width = gViewerWindow ? (U32)llmax(gViewerWindow->getWorldViewWidthRaw(), 0) : 0;
+        U32 view_height = gViewerWindow ? (U32)llmax(gViewerWindow->getWorldViewHeightRaw(), 0) : 0;
+        if (view_width == 0 || view_height == 0)
+        {
+            view_width = screen->getWidth();
+            view_height = screen->getHeight();
+        }
+
         static LLCachedControl<U32> resolution(gSavedSettings, "FSRenderVolumetricFogResolution", 8);
         static LLCachedControl<U32> slices_setting(gSavedSettings, "FSRenderVolumetricFogSlices", 128);
         static LLCachedControl<F32> range_setting(gSavedSettings, "FSRenderVolumetricFogRange", 128.f);
@@ -296,8 +309,8 @@ namespace FSVolumetricFog
         U32 height = 0;
         do
         {
-            width = (screen->getWidth() + divisor - 1) / divisor;
-            height = (screen->getHeight() + divisor - 1) / divisor;
+            width = (view_width + divisor - 1) / divisor;
+            height = (view_height + divisor - 1) / divisor;
         } while ((U64)width * height * slices > FS_VFOG_MAX_TEXELS && ++divisor <= 64u);
         if (!ensure_textures(width, height, slices))
         {
@@ -354,7 +367,9 @@ namespace FSVolumetricFog
 
             shader.uniform4f(s_grid, (F32)width, (F32)height, (F32)slices, 1.f / (F32)slices);
             shader.uniform4f(s_proj, sProj[0], sProj[1], sProj[2], sProj[3]);
-            shader.uniform4f(s_depth, FS_VFOG_NEAR, sRange, logf(sRange / FS_VFOG_NEAR), 0.f);
+            // w: the ratio of a slice boundary's depth to the one before, for the shader's running product
+            const F64 log_range = std::log((F64)sRange / (F64)FS_VFOG_NEAR);
+            shader.uniform4f(s_depth, FS_VFOG_NEAR, sRange, (F32)log_range, (F32)std::exp(log_range / (F64)slices));
             const bool shadowed = shadows && LLPipeline::RenderShadowDetail > 0;
             const F32 sky = LLPipeline::sReflectionProbesEnabled ? llclamp((F32)sky_ambient, 0.f, 1.f) : 0.f;
             shader.uniform4f(s_inject, shadowed ? 1.f : 0.f, sky, FS_VFOG_FADE_START, light_strength);
@@ -364,8 +379,11 @@ namespace FSVolumetricFog
                 shader.uniform4fv(s_lights, light_count * 3, sLightData.data());
             }
 
+            // the fragments only store into the image: no colour writes into the grid sized target
+            gGL.setColorMask(false, false);
             gPipeline.mScreenTriangleVB->setBuffer();
             gPipeline.mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
+            gGL.setColorMask(true, true);
             gPipeline.unbindDeferredShader(shader);
         }
         sTarget.flush();    // back to the screen

@@ -64,7 +64,7 @@ namespace FSVolumetricFog
     // (FSFogInterior::uploadUniforms).
     void uploadUniforms(LLGLSLShader& shader);
 
-    void releaseTargets();      // the grid (the screen resized)
+    void releaseTargets();      // the grid (sized from the logical view, so kept when the screen is reallocated)
     void releaseGL();           // the same (the GL context goes)
 }
 

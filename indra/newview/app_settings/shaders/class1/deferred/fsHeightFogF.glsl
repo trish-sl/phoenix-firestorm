@@ -241,30 +241,55 @@ uniform vec4 fs_vfog;       // 1 while the grid applies, its range (view depth, 
 uniform vec4 fs_vfog_grid;  // columns, rows, slices, 1 / slices
 uniform vec4 fs_vfog_proj;  // the main camera's projection: P[0][0], P[1][1], P[2][0], P[2][1]
 
+// Whether the grid applies along view_dir (it is on, there is fog and the ray goes forward); if so, near_color
+// is its colour at dist meters (at the grid's end past it) and depth the view depth at dist
+bool fsVolumetricFogLookup(vec3 view_dir, float dist, float total, out vec3 near_color, out float depth)
+{
+    near_color = vec3(0.0);
+    depth = 0.0;
+    if (fs_vfog.x < 0.5 || total <= 0.0)
+    {
+        return false;
+    }
+    float vz = -view_dir.z;     // view depth per meter along the ray
+    if (vz <= 1e-3)
+    {
+        return false;
+    }
+
+    // Where the grid's column and slice are: the main camera's projection, the slices' exponential depths
+    vec2 uv = (fs_vfog_proj.xy * view_dir.xy / vz - fs_vfog_proj.zw) * 0.5 + 0.5;
+    float range = fs_vfog.y;
+    depth = dist * vz;
+    float s = log(max(min(depth, range), fs_vfog.z) / fs_vfog.z) * fs_vfog.w;
+    // Texel z holds the value at the far edge of slice z, at s = (z + 1) / slices
+    vec3 tc = vec3(clamp(uv, vec2(0.0), vec2(1.0)), clamp(s - 0.5 * fs_vfog_grid.w, 0.0, 1.0));
+    near_color = textureLod(fs_vfog_volume, tc, 0.0).rgb;
+    return true;
+}
+
+// Whether the fog along view_dir to dist meters (total its opacity) lies wholly within the grid; if so, color
+// is its colour from the grid and the analytic colour is not needed
+bool fsVolumetricFogWithin(vec3 view_dir, float dist, float total, out vec3 color)
+{
+    float depth;
+    return fsVolumetricFogLookup(view_dir, dist, total, color, depth) && depth <= fs_vfog.y;
+}
+
 // The fog's colour along view_dir to dist meters: the grid's within its range, beyond it the analytic
 // far_color for the rest. start is where the fog starts (the room's radius indoors, else 0), h0 the camera's
 // height above the fog's base, rise the height gained per meter, wind the wind's density scale, total the
 // fog's opacity over the whole ray. far_color unchanged when the grid is off.
 vec3 fsVolumetricFogColor(vec3 view_dir, float dist, float start, float h0, float rise, float wind, vec3 far_color, float total)
 {
-    if (fs_vfog.x < 0.5 || total <= 0.0)
+    vec3 near_color;
+    float depth;
+    if (!fsVolumetricFogLookup(view_dir, dist, total, near_color, depth))
     {
         return far_color;
     }
-    float vz = -view_dir.z;     // view depth per meter along the ray
-    if (vz <= 1e-3)
-    {
-        return far_color;
-    }
-
-    // Where the grid's column and slice are: the main camera's projection, the slices' exponential depths
-    vec2 uv = (fs_vfog_proj.xy * view_dir.xy / vz - fs_vfog_proj.zw) * 0.5 + 0.5;
     float range = fs_vfog.y;
-    float depth = dist * vz;
-    float s = log(max(min(depth, range), fs_vfog.z) / fs_vfog.z) * fs_vfog.w;
-    // Texel z holds the value at the far edge of slice z, at s = (z + 1) / slices
-    vec3 tc = vec3(clamp(uv, vec2(0.0), vec2(1.0)), clamp(s - 0.5 * fs_vfog_grid.w, 0.0, 1.0));
-    vec3 near_color = textureLod(fs_vfog_volume, tc, 0.0).rgb;
+    float vz = -view_dir.z;
     if (depth <= range)
     {
         return near_color;
@@ -314,14 +339,7 @@ vec4 fsHeightFog(vec3 pos, bool sky)
         float near_opacity = fsHeightFogOpacity(ha, hb, d1 - d0, wind);
         float far_opacity = fsHeightFogOpacity(hb, h0 + rise * dist, dist - d1, wind);
 
-        vec3 blue_light, haze_light, cs, amb;
-        float lobe;
-        fsHeightFogLight(view_dir, blue_light, haze_light, cs, amb, lobe);
-        vec3 near_color = fsHeightFogColor(blue_light, haze_light, cs, amb, lobe, 1.0 - fs_height_fog_interior.z, 1.0 - fs_height_fog_interior.w);
-        vec3 far_color = fsHeightFogColor(blue_light, haze_light, cs, amb, lobe, 1.0, 1.0);
-
-        // Near stretch over the far one, premultiplied, then held to the maximum opacity
-        vec3 premul = near_color * near_opacity + far_color * far_opacity * (1.0 - near_opacity);
+        // Near stretch over the far one, then held to the maximum opacity
         float total = 1.0 - (1.0 - near_opacity) * (1.0 - far_opacity);
         float capped = min(total, fs_height_fog.w);
         if (capped <= 0.0)
@@ -329,17 +347,42 @@ vec4 fsHeightFog(vec3 pos, bool sky)
             return vec4(0.0);
         }
 #ifdef FS_VOLUMETRIC_FOG
+        // Within the grid's range its colour is all there is: the analytic light is not evaluated
+        vec3 grid_color;
+        if (fsVolumetricFogWithin(view_dir, dist, capped, grid_color))
+        {
+            return vec4(grid_color, capped);
+        }
+#endif
+
+        vec3 blue_light, haze_light, cs, amb;
+        float lobe;
+        fsHeightFogLight(view_dir, blue_light, haze_light, cs, amb, lobe);
+        vec3 far_color = fsHeightFogColor(blue_light, haze_light, cs, amb, lobe, 1.0, 1.0);
+#ifdef FS_VOLUMETRIC_FOG
         // The grid lit the sheltered air itself, so past its range only the open air's colour is needed
         if (fs_vfog.x >= 0.5)
         {
             return vec4(fsVolumetricFogColor(view_dir, dist, d0, h0, rise, wind, far_color, capped), capped);
         }
 #endif
+        vec3 near_color = fsHeightFogColor(blue_light, haze_light, cs, amb, lobe, 1.0 - fs_height_fog_interior.z, 1.0 - fs_height_fog_interior.w);
+
+        // premultiplied
+        vec3 premul = near_color * near_opacity + far_color * far_opacity * (1.0 - near_opacity);
         return vec4(premul / total, capped);
     }
 
     float h1 = h0 + rise * dist;
     float opacity = fsHeightFogOpacity(h0, h1, dist, wind);
+#ifdef FS_VOLUMETRIC_FOG
+    // Within the grid's range its colour is all there is: the analytic light is not evaluated
+    vec3 grid_color;
+    if (fsVolumetricFogWithin(view_dir, dist, opacity, grid_color))
+    {
+        return vec4(grid_color, opacity);
+    }
+#endif
 
     vec3 blue_light, haze_light, cs, amb;
     float lobe;

@@ -59,6 +59,12 @@
 // extinction sigma and in-scattered light S = sigma L adds T (S - S exp(-sigma d)) / sigma (S d for a tiny
 // sigma) and dims T by exp(-sigma d). Summing S d instead would make the brightness depend on the slices'
 // thickness, which grows with the distance here.
+//
+// Per slice the loop takes at most two exponentials: the density at the slice's middle and the slice's own
+// transmittance (none for that when the slice is thin, where a series is exact to float precision). Each slice
+// boundary is the one before times a constant ratio (fs_vfog_depth.w), the transmittance in front is the running
+// product of the slices' own, and a shadow tap's light-space position is its view depth times a per tap direction
+// plus the cascade's translation, the direction rebuilt only when the tap crosses into the next cascade.
 
 /*[EXTRA_CODE_HERE]*/
 
@@ -85,7 +91,8 @@ uniform vec4 fs_height_fog_interior;
 
 uniform vec4 fs_vfog_grid;      // columns, rows, slices, 1 / slices
 uniform vec4 fs_vfog_proj;      // the main camera's projection: P[0][0], P[1][1], P[2][0], P[2][1]
-uniform vec4 fs_vfog_depth;     // view depth of the first slice boundary (m), range (m), log(range / near), unused
+uniform vec4 fs_vfog_depth;     // view depth of the first slice boundary (m), range (m), log(range / near),
+                                // ratio of a slice boundary's view depth to the one before, exp(log(range / near) / slices)
 // x: 1 to sample the sun shadow, y: share of the sky probe's direction in the ambient (0 the plain fog's even
 // ambient), z: where the ease to the plain fog's light starts (share of the range), w: local light strength
 uniform vec4 fs_vfog_inject;
@@ -102,12 +109,6 @@ void fsHeightFogLight(vec3 view_dir, out vec3 blue_light, out vec3 haze_light, o
 vec3 fsHeightFogColor(vec3 blue_light, vec3 haze_light, vec3 cs, vec3 amb, float lobe, float amb_scale, float sun_scale);
 float fsHeightFogPhase(float cos_theta, float g);
 
-// View depth of the slice boundary at s (0 to 1): exponential, most slices near the camera. 0 at s = 0.
-float fsVFogSliceDepth(float s)
-{
-    return s <= 0.0 ? 0.0 : fs_vfog_depth.x * exp(s * fs_vfog_depth.z);
-}
-
 // The view space point at view depth 1 through screen coordinate uv (0 to 1) of the main camera
 vec3 fsVFogRay(vec2 uv)
 {
@@ -115,30 +116,32 @@ vec3 fsVFogRay(vec2 uv)
     return vec3((ndc.x + fs_vfog_proj.z) / fs_vfog_proj.x, (ndc.y + fs_vfog_proj.w) / fs_vfog_proj.y, -1.0);
 }
 
-// Comparison tap in the nearest cascade that covers view depth dist, as fsSunRaysF.glsl. Beyond the last
-// cascade counts as lit.
-float fsVFogShadowTap(vec3 p, float dist)
+// The nearest cascade that covers view depth dist, as fsSunRaysF.glsl picks it; 4 beyond the last
+int fsVFogCascade(float dist)
 {
-    vec4 lpos;
-    if (dist < shadow_clip.x)
+    return (dist < shadow_clip.x) ? 0 : (dist < shadow_clip.y) ? 1 : (dist < shadow_clip.z) ? 2 : (dist < shadow_clip.w) ? 3 : 4;
+}
+
+// Comparison tap at lpos (shadow_matrix[cascade] times the view space point) in that cascade. Beyond the last
+// cascade counts as lit. The divide stays: a cascade may have a perspective projection (generateSunShadow).
+float fsVFogShadowSample(int cascade, vec4 lpos)
+{
+    vec3 tc = vec3(lpos.xy / lpos.w, lpos.z / lpos.w + shadow_bias);
+    if (cascade == 0)
     {
-        lpos = shadow_matrix[0] * vec4(p, 1.0);
-        return texture(shadowMap0, vec3(lpos.xy / lpos.w, lpos.z / lpos.w + shadow_bias));
+        return texture(shadowMap0, tc);
     }
-    if (dist < shadow_clip.y)
+    if (cascade == 1)
     {
-        lpos = shadow_matrix[1] * vec4(p, 1.0);
-        return texture(shadowMap1, vec3(lpos.xy / lpos.w, lpos.z / lpos.w + shadow_bias));
+        return texture(shadowMap1, tc);
     }
-    if (dist < shadow_clip.z)
+    if (cascade == 2)
     {
-        lpos = shadow_matrix[2] * vec4(p, 1.0);
-        return texture(shadowMap2, vec3(lpos.xy / lpos.w, lpos.z / lpos.w + shadow_bias));
+        return texture(shadowMap2, tc);
     }
-    if (dist < shadow_clip.w)
+    if (cascade == 3)
     {
-        lpos = shadow_matrix[3] * vec4(p, 1.0);
-        return texture(shadowMap3, vec3(lpos.xy / lpos.w, lpos.z / lpos.w + shadow_bias));
+        return texture(shadowMap3, tc);
     }
     return 1.0;
 }
@@ -174,12 +177,6 @@ float fsVFogSkyAmbient(vec3 view_dir, float g)
                      + 0.546274 * (n.x * n.x - n.y * n.y) * c8);
     float ratio = clamp(max(e, 0.0) / avg, 0.0, 3.0);
     return mix(1.0, ratio, clamp(fs_vfog_inject.y, 0.0, 1.0));
-}
-
-// 1 - exp(-x) for x >= 0, without the cancellation of the subtraction for small x
-float fsVFogOneMinusExp(float x)
-{
-    return (x < 1e-3) ? x * (1.0 - 0.5 * x) : 1.0 - exp(-x);
 }
 
 // Stock legacy falloff of the local lights (calcLegacyDistanceAttenuation in deferredUtil.glsl)
@@ -236,11 +233,22 @@ void main()
     const vec3 tap_offset[4] = vec3[4](vec3(-0.375, -0.125, 0.125), vec3(0.125, -0.375, 0.375),
                                        vec3(0.375, 0.125, 0.625), vec3(-0.125, 0.375, 0.875));
     vec3 tap_ray[4];
+    // Per tap, its cascade so far and shadow_matrix[that] * vec4(tap_ray, 0): the tap at view depth d is at
+    // d * tap_dir + the matrix's translation, as shadow_matrix * vec4(tap_ray * d, 1) has it
+    vec4 tap_dir[4];
+    int tap_cascade[4];
     for (int i = 0; i < 4; ++i)
     {
         tap_ray[i] = fsVFogRay(uv + tap_offset[i].xy / fs_vfog_grid.xy);
+        tap_dir[i] = vec4(0.0);
+        tap_cascade[i] = -1;
     }
     bool shadows = fs_vfog_inject.x > 0.5;
+
+    // The open air's colour fully lit and fully in shadow, for the froxels that are either (most of them), so
+    // that fsHeightFogColor runs per froxel only for partial shadow and the sheltered air. The values it would give.
+    vec3 lit_color = fsHeightFogColor(blue_light, haze_light, cs, amb, lobe, 1.0, 1.0);
+    vec3 shadowed_color = shadows ? fsHeightFogColor(blue_light, haze_light, cs, amb, lobe, 1.0, 0.0) : lit_color;
 
     // The local lights whose range the column's ray crosses, with the stretch of the ray inside it. The ray
     // stands for a column of a froxel's width, so the range is widened by that width at the light's distance.
@@ -277,12 +285,18 @@ void main()
     float shelter = fs_height_fog_interior.y;    // the air under the roof ends here
 
     float optical_sum = 0.0;    // the fog's optical depth in front of the slice
+    float transmittance = 1.0;  // exp(-optical_sum), as the running product of the slices' own
     vec3 scattered = vec3(0.0);
-    float inv_slices = fs_vfog_grid.w;
+    // Slice boundaries, exponential in view depth (most slices near the camera): the first slice starts at the
+    // camera, boundary z + 1 is near * exp((z + 1) / slices * log(range / near)), each the one before times the
+    // ratio, and the last exactly the range
+    float boundary = fs_vfog_depth.x;
+    float slice_ratio = fs_vfog_depth.w;
     float d_near = 0.0;
     for (int z = 0; z < slices; ++z)
     {
-        float d_far = fsVFogSliceDepth(float(z + 1) * inv_slices);
+        boundary *= slice_ratio;
+        float d_far = (z == slices - 1) ? fs_vfog_depth.y : boundary;
         float d_mid = 0.5 * (d_near + d_far);
         float t_near = d_near * ray_len;
         float t_far = d_far * ray_len;
@@ -306,7 +320,18 @@ void main()
                 for (int i = 0; i < 4; ++i)
                 {
                     float d = mix(d_near, d_far, tap_offset[i].z);
-                    vis += fsVFogShadowTap(tap_ray[i] * d, d);
+                    int cascade = fsVFogCascade(d);
+                    if (cascade > 3)
+                    {
+                        vis += 1.0;     // beyond the last cascade: lit
+                        continue;
+                    }
+                    if (cascade != tap_cascade[i])
+                    {
+                        tap_cascade[i] = cascade;
+                        tap_dir[i] = shadow_matrix[cascade] * vec4(tap_ray[i], 0.0);
+                    }
+                    vis += fsVFogShadowSample(cascade, d * tap_dir[i] + shadow_matrix[cascade][3]);
                 }
                 vis *= 0.25;
             }
@@ -314,7 +339,18 @@ void main()
             bool sheltered = t_mid < shelter;
             float amb_scale = sheltered ? 1.0 - fs_height_fog_interior.z : 1.0;
             float sun_scale = sheltered ? 1.0 - fs_height_fog_interior.w : 1.0;
-            light = fsHeightFogColor(blue_light, haze_light, cs, amb, lobe, amb_scale, sun_scale * vis);
+            if (!sheltered && vis >= 1.0)
+            {
+                light = lit_color;
+            }
+            else if (!sheltered && vis <= 0.0)
+            {
+                light = shadowed_color;
+            }
+            else
+            {
+                light = fsHeightFogColor(blue_light, haze_light, cs, amb, lobe, amb_scale, sun_scale * vis);
+            }
 
             // Ease to the plain fog's light (unshadowed, even ambient) toward the end of the range
             float fade = smoothstep(fade_start, fs_vfog_depth.y, d_mid);
@@ -362,16 +398,31 @@ void main()
 
         // Hillaire's step: the in-scattering S = sigma light over the slice, as seen through the fog in front,
         // T (S - S exp(-sigma d)) / sigma, written S (1 - exp(-sigma d)) / sigma with the bracket taken so that it
-        // keeps its precision in thin air; S d where sigma is tiny
+        // keeps its precision in thin air; S d where sigma is tiny. The slice's own transmittance exp(-sigma d)
+        // once, from the same series in thin air.
         float optical = sigma * thickness;
+        float slice_opacity;
+        float slice_transmittance;
+        if (optical < 1e-3)
+        {
+            slice_opacity = optical * (1.0 - 0.5 * optical);
+            slice_transmittance = 1.0 - slice_opacity;
+        }
+        else
+        {
+            slice_transmittance = exp(-optical);
+            slice_opacity = 1.0 - slice_transmittance;
+        }
         vec3 S = sigma * light;
-        vec3 slice_light = (sigma > 1e-7) ? S * (fsVFogOneMinusExp(optical) / sigma) : S * thickness;
-        scattered += exp(-optical_sum) * slice_light;
+        vec3 slice_light = (sigma > 1e-7) ? S * (slice_opacity / sigma) : S * thickness;
+        scattered += transmittance * slice_light;
+        transmittance *= slice_transmittance;
         optical_sum += optical;
 
         // The scattered light over the fog's opacity so far: its colour. Where no fog lies in front yet, the
-        // colour of this slice's light, so the grid blends smoothly into the fog that follows.
-        float opacity = fsVFogOneMinusExp(optical_sum);
+        // colour of this slice's light, so the grid blends smoothly into the fog that follows. The series while
+        // the fog in front is thin, for its precision.
+        float opacity = (optical_sum < 1e-3) ? optical_sum * (1.0 - 0.5 * optical_sum) : 1.0 - transmittance;
         vec3 ratio = (opacity > 1e-9) ? scattered / opacity : light;
         imageStore(fs_vfog_out, ivec3(col, z), vec4(ratio, opacity));
 
