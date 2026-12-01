@@ -31,6 +31,7 @@
 #include <list>
 #include <map>
 #include <array>
+#include <memory> // <FS:Trish/> FSPerfDiskThread
 
 #include "v3math.h"
 #include "v3dmath.h"
@@ -193,6 +194,12 @@ public:
     // Asset callback when we're retrieved a sound from the asset server.
     void startNextTransfer();
     void setTransferScanPending() { mTransferScanPending = true; } // <FS:Trish/> Something may need fetching
+    // <FS:Trish> FSPerfDiskThread: whether a new sound's files are on disk, asked on the disk thread.
+    // False when the disk thread took no work: the caller asks the disk itself.
+    bool fsPostLocalCheck(const LLUUID& uuid);
+    // As LLAudioData::onWAVLoadFailed(), with the existence check on the disk thread
+    bool fsPostWAVMissingCheck(const LLUUID& uuid, const std::string& wav_path);
+    // </FS:Trish>
     static void assetCallback(const LLUUID &uuid, LLAssetType::EType type, void *user_data, S32 result_code, LLExtStat ext_status);
 
     // <FS:Ansariel> Output device selection
@@ -250,6 +257,7 @@ protected:
     LLUUID mCurrentTransfer; // Audio file currently being transferred by the system
     LLFrameTimer mCurrentTransferTimer;
     bool mTransferScanPending = true; // <FS:Trish/> startNextTransfer() from idle only scans when set
+    std::shared_ptr<bool> mFSAlive{ std::make_shared<bool>(true) }; // <FS:Trish/> Expires at shutdown: disk thread follow ups then do nothing
 
     // A list of all audio sources that are known to the viewer at this time.
     // This is most likely a superset of the ones that we actually have audio
@@ -439,6 +447,10 @@ class LLAudioData
     bool hasDecodeFailed() const { return mHasDecodeFailed; }
     bool hasWAVLoadFailed() const { return mHasWAVLoadFailed; }
     bool isPinned() const { return mPinned; }
+    // <FS:Trish> FSPerfDiskThread: whether the files are on disk isn't known yet. Not fetched,
+    // decoded or played until it is; LLAudioEngine::fsPostLocalCheck() sets the flags then.
+    bool isFSCheckingLocal() const { return mFSCheckingLocal; }
+    // </FS:Trish>
 
     void setHasLocalData(const bool hld) { mHasLocalData = hld; }
     void setHasDecodedData(const bool hdd) { mHasDecodedData = hdd; }
@@ -455,6 +467,7 @@ class LLAudioData
     void onWAVLoadFailed(const std::string& wav_path);
     LLAudioBuffer *mLoadingBufferp{ nullptr }; // loadWAV() started, not ready to play yet. Pinned so it isn't recycled meanwhile.
     std::string    mLoadingPath;
+    bool           mFSCheckingLocal{ false }; // FSPerfDiskThread: see isFSCheckingLocal()
     // </FS:Trish>
 
     LLUUID         mID;

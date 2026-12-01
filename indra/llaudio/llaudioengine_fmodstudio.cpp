@@ -41,6 +41,7 @@
 #include "fmodstudio/fmod_errors.h"
 #include "lldir.h"
 #include "llapr.h"
+#include "fsdiskthread.h" // <FS:Trish/> FSPerfDiskThread
 
 #include "sound_ids.h"
 
@@ -909,7 +910,12 @@ bool LLAudioBufferFMODSTUDIO::loadWAV(const std::string& filename)
         return false;
     }
 
-    if (!gDirUtilp->fileExists(filename))
+    // <FS:Trish> FSPerfDiskThread: no disk access on the main thread. FMOD_NONBLOCKING opens the file
+    // on FMOD's loader thread, and a missing file then fails in getLoadState() as a corrupt one does,
+    // which LLAudioData handles the same way (it checks for the file and decodes it again).
+    //if (!gDirUtilp->fileExists(filename))
+    if (!FSDiskThread::isEnabled() && !gDirUtilp->fileExists(filename))
+    // </FS:Trish>
     {
         // File not found, abort.
         return false;
@@ -946,7 +952,13 @@ bool LLAudioBufferFMODSTUDIO::loadWAV(const std::string& filename)
         // to rethink this!
         //
         // file is probably corrupt - remove it.
-        LLFile::remove(filename);
+        // <FS:Trish> FSPerfDiskThread: on the disk thread, ahead of LLAudioData's check for it
+        //LLFile::remove(filename);
+        if (!FSDiskThread::post([filename]() { LLFile::remove(filename); }))
+        {
+            LLFile::remove(filename);
+        }
+        // </FS:Trish>
         return false;
     }
 
@@ -983,7 +995,11 @@ LLAudioBuffer::ELoadState LLAudioBufferFMODSTUDIO::getLoadState()
     LL_WARNS() << "Could not load data '" << mLoadingFilename << "': " << FMOD_ErrorString(result) << LL_ENDL;
     Check_FMOD_Error(mSoundp->release(), "FMOD::Sound::release");
     mSoundp = NULL;
-    LLFile::remove(mLoadingFilename);
+    // FSPerfDiskThread: on the disk thread, ahead of LLAudioData's check for it
+    if (!FSDiskThread::post([filename = mLoadingFilename]() { LLFile::remove(filename); }))
+    {
+        LLFile::remove(mLoadingFilename);
+    }
     mLoadingFilename.clear();
     return LOAD_FAILED;
 }

@@ -45,6 +45,10 @@ public:
     void processQueue();
     bool addDecodeRequest(const LLUUID &uuid);
     void addAudioRequest(const LLUUID &uuid);
+    // <FS:Trish> FSPerfDiskThread: queues a decode for a sound just found in the cache without a
+    // decoded file, without asking the disk again
+    void fsQueueDecode(const LLUUID &uuid);
+    // </FS:Trish>
 
 protected:
     class Impl;

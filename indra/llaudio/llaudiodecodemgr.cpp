@@ -44,6 +44,16 @@
 #include "vorbis/vorbisfile.h"
 #include <iterator>
 #include <deque>
+// <FS:Trish> FSPerfDiskThread
+#include "fsdiskthread.h"
+#include <memory>
+#include <set>
+#include <utility>
+
+// llaudioengine.cpp
+extern bool fs_decoded_sound_known(const LLUUID& id, bool& decoded);
+extern void fs_check_sound_files(const LLUUID& id, const std::string& dsf_path, bool& decoded, bool& local);
+// </FS:Trish>
 
 extern LLAudioEngine *gAudiop;
 
@@ -555,9 +565,19 @@ class LLAudioDecodeMgr::Impl
     void enqueueFinishAudio(const LLUUID &decode_id, LLPointer<LLVorbisDecodeState>& decode_state);
     void checkDecodesFinished();
 
+    // <FS:Trish> FSPerfDiskThread
+    bool fsAddDecodeRequest(const LLUUID &uuid, bool &handled);
+    void fsQueueDecode(const LLUUID &uuid);
+    bool fsIsQueuedOrDecoding(const LLUUID &uuid) const;
+    // </FS:Trish>
+
   protected:
     std::deque<LLUUID> mDecodeQueue;
     std::map<LLUUID, LLPointer<LLVorbisDecodeState>> mDecodes;
+    // <FS:Trish> FSPerfDiskThread
+    std::set<LLUUID> mFSChecking;   // addDecodeRequest() asked the disk thread, no answer yet
+    std::shared_ptr<bool> mFSAlive{ std::make_shared<bool>(true) }; // expires with this
+    // </FS:Trish>
 };
 
 LLAudioDecodeMgr::Impl::Impl()
@@ -613,10 +633,26 @@ void LLAudioDecodeMgr::Impl::startMoreDecodes()
         {
             continue;
         }
-        if (gAudiop->hasDecodedFile(decode_id))
+        // <FS:Trish> FSPerfDiskThread: with the disk thread, what is queued was found without a
+        // decoded file there just before, so only the decoded list is asked here (no disk access).
+        // At worst a file decoded meanwhile is written again.
+        //if (gAudiop->hasDecodedFile(decode_id))
+        //{
+        //    continue;
+        //}
+        if (FSDiskThread::isEnabled())
+        {
+            bool decoded = false;
+            if (fs_decoded_sound_known(decode_id, decoded) && decoded)
+            {
+                continue;
+            }
+        }
+        else if (gAudiop->hasDecodedFile(decode_id))
         {
             continue;
         }
+        // </FS:Trish>
 
         // Kick off a decode
         mDecodes[decode_id] = LLPointer<LLVorbisDecodeState>(NULL);
@@ -813,6 +849,17 @@ bool LLAudioDecodeMgr::addDecodeRequest(const LLUUID &uuid)
         return false;
     // </FS:ND>
 
+    // <FS:Trish> FSPerfDiskThread: the disk asked on the disk thread, the decode queued once it answers
+    {
+        bool handled = false;
+        const bool result = mImpl->fsAddDecodeRequest(uuid, handled);
+        if (handled)
+        {
+            return result;
+        }
+    }
+    // </FS:Trish>
+
     if (gAudiop && gAudiop->hasDecodedFile(uuid))
     {
         // Already have a decoded version, don't need to decode it.
@@ -834,3 +881,102 @@ bool LLAudioDecodeMgr::addDecodeRequest(const LLUUID &uuid)
     LL_DEBUGS("AudioEngine") << "addDecodeRequest for " << uuid << " no file available" << LL_ENDL;
     return false;
 }
+
+// <FS:Trish> FSPerfDiskThread
+void LLAudioDecodeMgr::fsQueueDecode(const LLUUID &uuid)
+{
+    if (gAudiop && gAudiop->isCorruptSound(uuid))
+    {
+        return;
+    }
+    mImpl->fsQueueDecode(uuid);
+}
+
+bool LLAudioDecodeMgr::Impl::fsIsQueuedOrDecoding(const LLUUID &uuid) const
+{
+    return mDecodes.find(uuid) != mDecodes.end()
+        || std::find(mDecodeQueue.begin(), mDecodeQueue.end(), uuid) != mDecodeQueue.end();
+}
+
+void LLAudioDecodeMgr::Impl::fsQueueDecode(const LLUUID &uuid)
+{
+    // As addDecodeRequest() with the asset in the cache. One being decoded already isn't queued
+    // again; startMoreDecodes() would skip it anyway.
+    if (!fsIsQueuedOrDecoding(uuid))
+    {
+        mDecodeQueue.emplace_back(uuid);
+    }
+}
+
+// addDecodeRequest() asked the disk on the main thread each time, and play() calls it every frame
+// for a sound in the cache that isn't decoded yet. Here the decoded list answers when it can, a
+// sound already queued or being decoded needs no answer, and otherwise the disk thread is asked
+// (once per sound at a time) and the decode queued when it answers. True meanwhile, as the decode
+// may follow; the callers only use the result to know whether something is under way.
+// handled is false when the disk thread is off or took no work: the caller asks the disk itself.
+bool LLAudioDecodeMgr::Impl::fsAddDecodeRequest(const LLUUID &uuid, bool &handled)
+{
+    handled = false;
+    if (!FSDiskThread::isEnabled())
+    {
+        return false;
+    }
+
+    bool decoded = false;
+    if (fs_decoded_sound_known(uuid, decoded) && decoded)
+    {
+        // Already have a decoded version, don't need to decode it.
+        handled = true;
+        return true;
+    }
+    if (fsIsQueuedOrDecoding(uuid) || mFSChecking.count(uuid) != 0)
+    {
+        handled = true;
+        return true;
+    }
+
+    const std::string dsf_path = gDirUtilp->getExpandedFilename(LL_PATH_FS_SOUND_CACHE, uuid.asString()) + ".dsf";
+    // Written on the disk thread, read on the main thread after the hand over
+    std::shared_ptr<std::pair<bool, bool>> result = std::make_shared<std::pair<bool, bool>>(false, false);
+    std::weak_ptr<bool> alive = mFSAlive;
+    const bool posted = FSDiskThread::post(
+        [uuid, dsf_path, result]()
+        {
+            fs_check_sound_files(uuid, dsf_path, result->first, result->second);
+        },
+        [this, alive, uuid, result]()
+        {
+            // this lives as long as alive
+            if (alive.expired())
+            {
+                return;
+            }
+            mFSChecking.erase(uuid);
+            if (!gAudiop || gAudiop->isCorruptSound(uuid))
+            {
+                return;
+            }
+            if (result->first)
+            {
+                LL_DEBUGS("AudioEngine") << "addDecodeRequest for " << uuid << " has decoded file already" << LL_ENDL;
+            }
+            else if (result->second)
+            {
+                LL_DEBUGS("AudioEngine") << "addDecodeRequest for " << uuid << " has local asset file already" << LL_ENDL;
+                fsQueueDecode(uuid);
+            }
+            else
+            {
+                LL_DEBUGS("AudioEngine") << "addDecodeRequest for " << uuid << " no file available" << LL_ENDL;
+                gAudiop->setTransferScanPending();
+            }
+        });
+    if (!posted)
+    {
+        return false;
+    }
+    mFSChecking.insert(uuid);
+    handled = true;
+    return true;
+}
+// </FS:Trish>

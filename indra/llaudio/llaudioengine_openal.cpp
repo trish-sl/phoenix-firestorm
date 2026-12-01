@@ -37,6 +37,7 @@
 
 // <FS:Trish>
 #include "workqueue.h"
+#include "fsdiskthread.h" // FSPerfDiskThread
 #include <mutex>
 // <FS:Trish> FSPerfAudioThread
 #include <condition_variable>
@@ -1054,6 +1055,23 @@ LLAudioBuffer::ELoadState LLAudioBufferOpenAL::getLoadState()
 
     if (!data)
     {
+        // FSPerfDiskThread: which message to log needs the disk, ask it there
+        const std::string error_string = alutGetErrorString(load_error);
+        if (FSDiskThread::post([filename = mLoadingFilename, error_string]()
+            {
+                if (gDirUtilp->fileExists(filename))
+                {
+                    LL_WARNS() << "LLAudioBufferOpenAL::loadWAV() Error loading " << filename << " " << error_string << LL_ENDL;
+                }
+                else
+                {
+                    // It's common for the file to not actually exist.
+                    LL_DEBUGS() << "LLAudioBufferOpenAL::loadWAV() Error loading " << filename << " " << error_string << LL_ENDL;
+                }
+            }))
+        {
+            return LOAD_FAILED;
+        }
         if (gDirUtilp->fileExists(mLoadingFilename))
         {
             LL_WARNS() << "LLAudioBufferOpenAL::loadWAV() Error loading " << mLoadingFilename

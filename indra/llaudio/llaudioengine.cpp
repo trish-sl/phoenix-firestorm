@@ -70,6 +70,7 @@ LLAudioEngine::LLAudioEngine()
 
 LLAudioEngine::~LLAudioEngine()
 {
+    mFSAlive.reset(); // <FS:Trish/> FSPerfDiskThread
 }
 
 LLStreamingAudioInterface* LLAudioEngine::getStreamingAudioImpl()
@@ -133,6 +134,8 @@ bool LLAudioEngine::init(void* userdata, const std::string &app_title)
 
 void LLAudioEngine::shutdown()
 {
+    mFSAlive.reset(); // <FS:Trish/> FSPerfDiskThread: disk thread follow ups find nothing from here on
+
     // <FS> FMOD fixes
     // Clean up streaming audio
     delete mStreamingAudioImpl;
@@ -1054,6 +1057,118 @@ void fs_forget_decoded_sound(const LLUUID& id)
     sFSDecoded.erase(id);
 }
 
+// Whether the list is ready, and then in decoded whether the sound has a decoded file. No disk
+// access, any thread.
+bool fs_decoded_sound_known(const LLUUID& id, bool& decoded)
+{
+    if (!sFSDecodedReady.load())
+    {
+        return false;
+    }
+    std::lock_guard<std::mutex> lock(sFSDecodedMutex);
+    decoded = sFSDecoded.count(id) != 0;
+    return true;
+}
+
+// Disk thread: whether the sound has a decoded file and whether its asset is in the cache, as the
+// LLAudioData constructor and LLAudioDecodeMgr::addDecodeRequest() asked on the main thread.
+// The asset is only looked for when there is no decoded file.
+void fs_check_sound_files(const LLUUID& id, const std::string& dsf_path, bool& decoded, bool& local)
+{
+    decoded = false;
+    if (!fs_decoded_sound_known(id, decoded))
+    {
+        decoded = gDirUtilp->fileExists(dsf_path);
+    }
+    local = decoded || LLFileSystem::getExists(id, LLAssetType::AT_SOUND);
+}
+
+bool LLAudioEngine::fsPostLocalCheck(const LLUUID& uuid)
+{
+    if (!FSDiskThread::isEnabled())
+    {
+        return false;
+    }
+    const std::string dsf_path = gDirUtilp->getExpandedFilename(LL_PATH_FS_SOUND_CACHE, uuid.asString()) + ".dsf";
+    // Written on the disk thread, read on the main thread after the hand over
+    std::shared_ptr<std::pair<bool, bool>> result = std::make_shared<std::pair<bool, bool>>(false, false);
+    std::weak_ptr<bool> alive = mFSAlive;
+    return FSDiskThread::post(
+        [uuid, dsf_path, result]()
+        {
+            fs_check_sound_files(uuid, dsf_path, result->first, result->second);
+        },
+        [this, alive, uuid, result]()
+        {
+            // The engine may be gone, and the data removed (asset blacklist) or replaced since: look
+            // it up again rather than keep a pointer
+            if (alive.expired())
+            {
+                return;
+            }
+            data_map::iterator iter = mAllData.find(uuid);
+            if (iter == mAllData.end() || !iter->second || !iter->second->mFSCheckingLocal)
+            {
+                return;
+            }
+            LLAudioData* adp = iter->second;
+            adp->mFSCheckingLocal = false;
+            if (result->first)
+            {
+                // Already have a decoded version, don't need to decode it.
+                adp->setHasLocalData(true);
+                adp->setHasDecodedData(true);
+                adp->setHasCompletedDecode(true);
+            }
+            else if (result->second)
+            {
+                adp->setHasLocalData(true);
+                // play() asked for the decode when it found no data; this one is known not decoded
+                LLAudioDecodeMgr::getInstance()->fsQueueDecode(uuid);
+            }
+            // Otherwise it is fetched like any sound not in the cache
+            mTransferScanPending = true;
+        });
+}
+
+bool LLAudioEngine::fsPostWAVMissingCheck(const LLUUID& uuid, const std::string& wav_path)
+{
+    if (!FSDiskThread::isEnabled())
+    {
+        return false;
+    }
+    std::shared_ptr<bool> exists = std::make_shared<bool>(true);
+    std::weak_ptr<bool> alive = mFSAlive;
+    return FSDiskThread::post(
+        [wav_path, exists]()
+        {
+            *exists = gDirUtilp->fileExists(wav_path);
+        },
+        [this, alive, uuid, exists]()
+        {
+            if (alive.expired() || *exists)
+            {
+                return;
+            }
+            data_map::iterator iter = mAllData.find(uuid);
+            if (iter == mAllData.end() || !iter->second)
+            {
+                return;
+            }
+            LLAudioData* adp = iter->second;
+            // The decoded list must not say it is there any more, or it would never be decoded again
+            fs_forget_decoded_sound(uuid);
+            adp->mHasLocalData = false;
+            adp->mHasDecodedData = false;
+            adp->mHasCompletedDecode = false;
+            adp->mHasDecodeFailed = false;
+            adp->mHasWAVLoadFailed = false;
+            // The main thread version does this twice (FIRE-480), the second time without changing
+            // the pin, which adds nothing
+            preloadSound(uuid, adp->mPinned);
+        });
+}
+
 void fs_index_decoded_sounds()
 {
     if (!FSDiskThread::isEnabled())
@@ -1202,7 +1317,7 @@ void LLAudioEngine::startNextTransfer()
             continue;
         }
 
-        if (!adp->hasLocalData() && !adp->hasDecodeFailed())
+        if (!adp->hasLocalData() && !adp->hasDecodeFailed() && !adp->isFSCheckingLocal()) // <FS:Trish/> Not while the disk is being asked
         {
             asset_id = adp->getID();
             max_pri = asp->getPriority();
@@ -1238,7 +1353,7 @@ void LLAudioEngine::startNextTransfer()
                 continue;
             }
 
-            if (!adp->hasLocalData() && !adp->hasDecodeFailed())
+            if (!adp->hasLocalData() && !adp->hasDecodeFailed() && !adp->isFSCheckingLocal()) // <FS:Trish/> Not while the disk is being asked
             {
                 asset_id = adp->getID();
                 max_pri = asp->getPriority();
@@ -1278,7 +1393,7 @@ void LLAudioEngine::startNextTransfer()
                     continue;
                 }
 
-                if (!adp->hasLocalData() && !adp->hasDecodeFailed())
+                if (!adp->hasLocalData() && !adp->hasDecodeFailed() && !adp->isFSCheckingLocal()) // <FS:Trish/> Not while the disk is being asked
                 {
                     asset_id = adp->getID();
                     max_pri = asp->getPriority();
@@ -1306,7 +1421,7 @@ void LLAudioEngine::startNextTransfer()
             }
 
             adp = asp->getCurrentData();
-            if (adp && !adp->hasLocalData() && !adp->hasDecodeFailed())
+            if (adp && !adp->hasLocalData() && !adp->hasDecodeFailed() && !adp->isFSCheckingLocal()) // <FS:Trish/> Not while the disk is being asked
             {
                 asset_id = adp->getID();
                 max_pri = asp->getPriority();
@@ -1314,7 +1429,7 @@ void LLAudioEngine::startNextTransfer()
             }
 
             adp = asp->getQueuedData();
-            if (adp && !adp->hasLocalData() && !adp->hasDecodeFailed())
+            if (adp && !adp->hasLocalData() && !adp->hasDecodeFailed() && !adp->isFSCheckingLocal()) // <FS:Trish/> Not while the disk is being asked
             {
                 asset_id = adp->getID();
                 max_pri = asp->getPriority();
@@ -1329,7 +1444,7 @@ void LLAudioEngine::startNextTransfer()
                     continue;
                 }
 
-                if (!adp->hasLocalData() && !adp->hasDecodeFailed())
+                if (!adp->hasLocalData() && !adp->hasDecodeFailed() && !adp->isFSCheckingLocal()) // <FS:Trish/> Not while the disk is being asked
                 {
                     asset_id = adp->getID();
                     max_pri = asp->getPriority();
@@ -2052,6 +2167,32 @@ LLAudioData::LLAudioData(const LLUUID &uuid) :
         return;
     }
 
+    // <FS:Trish> FSPerfDiskThread: no disk access here. This runs for every new sound in object
+    // updates, and asking the disk whether the files exist stalled the main thread for hundreds of
+    // milliseconds with a busy disk. The decoded list answers at once when it knows the sound is
+    // decoded; otherwise the disk thread is asked, and until it answers the sound is neither
+    // fetched nor played (see isFSCheckingLocal()). A sound played meanwhile starts once it is
+    // known, as one still being fetched does.
+    if (FSDiskThread::isEnabled())
+    {
+        bool decoded = false;
+        if (fs_decoded_sound_known(uuid, decoded) && decoded)
+        {
+            // Already have a decoded version, don't need to decode it.
+            setHasLocalData(true);
+            setHasDecodedData(true);
+            setHasCompletedDecode(true);
+            return;
+        }
+        if (gAudiop->fsPostLocalCheck(uuid))
+        {
+            mFSCheckingLocal = true;
+            return;
+        }
+        // The disk thread took no work: ask the disk here, as before
+    }
+    // </FS:Trish>
+
     if (gAudiop->hasDecodedFile(uuid))
     {
         // Already have a decoded version, don't need to decode it.
@@ -2174,9 +2315,15 @@ void LLAudioData::onWAVLoadFailed(const std::string& wav_path)
     if (gAudiop)
     {
         gAudiop->setTransferScanPending(); // <FS:Trish/> This data may need fetching again
+        // FSPerfDiskThread: the checks below on the disk thread
+        if (gAudiop->fsPostWAVMissingCheck(mID, wav_path))
+        {
+            return;
+        }
     }
     if (!gDirUtilp->fileExists(wav_path))
     {
+        fs_forget_decoded_sound(mID); // FSPerfDiskThread: or it would never be decoded again
         mHasLocalData = false;
         mHasDecodedData = false;
         mHasCompletedDecode = false;
