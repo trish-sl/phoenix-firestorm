@@ -11795,7 +11795,7 @@
                              width="120">
                                 <button.commit_callback
                                  function="FSExperimental.ResetSection"
-                                 parameter="FSPerfShadowMergedBatches,FSPerfShadowSinglePass,FSPerfShadowStaticCache,FSPerfShadowStaticCacheSunAngle,FSPerfShadowStaticCacheStable,FSPerfShadowStaticCacheFilter,FSPerfShadowStaticCacheDemote" />
+                                 parameter="FSPerfShadowMergedBatches,FSPerfShadowSinglePass,FSPerfShadowSinglePassAlpha,FSPerfShadowStaticCache,FSPerfShadowStaticCacheSunAngle,FSPerfShadowStaticCacheStable,FSPerfShadowStaticCacheFilter,FSPerfShadowStaticCacheDemote" />
                             </button>
                             <check_box
                              control_name="FSPerfShadowMergedBatches"
@@ -11821,6 +11821,18 @@
                              tool_tip="EXPERIMENTAL. Sends buildings, objects, rigged mesh and alpha masked surfaces to the sun shadow maps once instead of once per shadow cascade; the graphics card copies each to every cascade it reaches. Shadows look the same; saves CPU time in busy scenes. Needs a graphics card and driver that can pick the viewport in the vertex shader (most NVIDIA and AMD cards with current drivers); otherwise nothing changes. Uses one extra depth buffer the size of the four sun shadow maps."
                              top="292"
                              width="475" />
+                            <check_box
+                             control_name="FSPerfShadowSinglePassAlpha"
+                             enabled_control="FSPerfShadowSinglePass"
+                             follows="left|top"
+                             height="20"
+                             label="Also grass and GLTF alpha masked casters"
+                             layout="topleft"
+                             left="35"
+                             name="fs_fsperfshadowsinglepassalpha"
+                             tool_tip="EXPERIMENTAL. With sun shadow cascades in one pass: grass and GLTF alpha masked surfaces (rigged or not) are also sent to the sun shadow maps once instead of once per cascade. Shadows look the same; saves graphics card and CPU time where there is a lot of grass or GLTF foliage."
+                             top="318"
+                             width="455" />
                             <check_box
                              control_name="FSPerfShadowStaticCache"
                              enabled_control="FSRenderShadowTexelSnap"

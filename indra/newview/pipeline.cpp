@@ -16019,7 +16019,11 @@ void LLPipeline::renderShadow(const glm::mat4& view, const glm::mat4& proj, LLCa
                 {
                     // <FS:Trish> FSPerfGPUDrivenShadowAlpha: the program's minimum alpha for every batch
                     //renderObjects(LLRenderPass::PASS_GRASS, true);
-                    if (gdd_alpha)
+                    if (fsShadowSinglePassRecord(FS_SHADOW_SP_GRASS, false))
+                    {
+                        // FSPerfShadowSinglePassAlpha: recorded, drawn once for all cascades by fsShadowSinglePassFinish
+                    }
+                    else if (gdd_alpha)
                     {
                         fsRenderShadowAlphaBatches(FS_GDD_SA_TREE, LLRenderPass::PASS_GRASS, ALPHA_BLEND_CUTOFF);
                     }
@@ -16060,6 +16064,12 @@ void LLPipeline::renderShadow(const glm::mat4& view, const glm::mat4& proj, LLCa
         for (int i = 0; i < 2; ++i)
         {
             bool rigged = i == 1;
+            // <FS:Trish> FSPerfShadowSinglePassAlpha: recorded, drawn once for all cascades by fsShadowSinglePassFinish
+            if (fsShadowSinglePassRecord(FS_SHADOW_SP_GLTF_MASK, rigged))
+            {
+                continue;
+            }
+            // </FS:Trish>
             gDeferredShadowGLTFAlphaMaskProgram.bind(rigged);
             LLGLSLShader::sCurBoundShaderPtr->uniform1i(LLShaderMgr::SUN_UP_FACTOR, sun_up);
             LLGLSLShader::sCurBoundShaderPtr->uniform1f(LLShaderMgr::DEFERRED_SHADOW_TARGET_WIDTH, (float)target_width);

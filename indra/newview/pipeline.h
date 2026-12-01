@@ -357,9 +357,12 @@ public:
     // cell is merged into its shadow map.
     // FS_SHADOW_SP_GLTF records the opaque GLTF casters, those with double sided materials go to
     // FS_SHADOW_SP_GLTF_DOUBLE_SIDED (drawn without face culling).
+    // With FSPerfShadowSinglePassAlpha the grass (FS_SHADOW_SP_GRASS) and the GLTF alpha masked casters
+    // (FS_SHADOW_SP_GLTF_MASK) are recorded too.
     enum EFSShadowSPKind { FS_SHADOW_SP_OPAQUE = 0, FS_SHADOW_SP_GLTF, FS_SHADOW_SP_GLTF_DOUBLE_SIDED,
                            FS_SHADOW_SP_ALPHA_MASK, FS_SHADOW_SP_FULLBRIGHT_MASK,
-                           FS_SHADOW_SP_MATERIAL_MASK, FS_SHADOW_SP_KINDS };
+                           FS_SHADOW_SP_MATERIAL_MASK, FS_SHADOW_SP_GRASS, FS_SHADOW_SP_GLTF_MASK,
+                           FS_SHADOW_SP_KINDS };
     struct FSShadowSPEntry
     {
         LLDrawInfo* mParams;

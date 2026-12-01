@@ -568,7 +568,7 @@ void fsGDDShadowAlphaCollect(U32 kind, std::vector<LLDrawInfo*>& batches, F32 fi
     batches.resize(out);
 }
 
-void fsGDDShadowAlphaCollectSP(U32 kind, std::vector<LLPipeline::FSShadowSPEntry>& list)
+void fsGDDShadowAlphaCollectSP(U32 kind, std::vector<LLPipeline::FSShadowSPEntry>& list, F32 fixed_cutoff)
 {
     if (!sActive || kind >= FS_GDD_SA_KINDS)
     {
@@ -601,7 +601,7 @@ void fsGDDShadowAlphaCollectSP(U32 kind, std::vector<LLPipeline::FSShadowSPEntry
                 sArena.prefetchEntry(vb);
             }
         }
-        if (!collect(kind, list[i].mParams, list[i].mMask, -1.f))
+        if (!collect(kind, list[i].mParams, list[i].mMask, fixed_cutoff))
         {
             list[out++] = list[i];
         }
@@ -805,7 +805,8 @@ namespace
             case FS_GDD_SA_ALPHA_MASK:      return single_pass ? &gFSShadowSPAlphaMaskProgram : &gDeferredShadowAlphaMaskProgram;
             case FS_GDD_SA_FULLBRIGHT_MASK: return single_pass ? &gFSShadowSPFullbrightAlphaMaskProgram : &gDeferredShadowFullbrightAlphaMaskProgram;
             case FS_GDD_SA_TREE:            return single_pass ? &gFSShadowSPTreeProgram : &gDeferredTreeShadowProgram;
-            default:                        return single_pass ? nullptr : &gDeferredShadowGLTFAlphaMaskProgram;
+            default:                        return single_pass ? (gFSShadowSPGLTFAlphaMaskProgram.isComplete() ? &gFSShadowSPGLTFAlphaMaskProgram : nullptr) :
+                                                   &gDeferredShadowGLTFAlphaMaskProgram;
         }
     }
 

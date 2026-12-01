@@ -39,9 +39,12 @@ class LLGLSLShader;
 extern LLGLSLShader gFSShadowSPProgram;                     // opaque, shadowV / shadowSkinnedV
 extern LLGLSLShader gFSShadowSPAlphaMaskProgram;            // shadowAlphaMaskV
 extern LLGLSLShader gFSShadowSPFullbrightAlphaMaskProgram;  // shadowAlphaMaskV, IS_FULLBRIGHT
-extern LLGLSLShader gFSShadowSPTreeProgram;                 // treeShadowV / treeShadowSkinnedV, material alpha masks
+extern LLGLSLShader gFSShadowSPTreeProgram;                 // treeShadowV / treeShadowSkinnedV, material alpha masks, grass
 extern LLGLSLShader gFSShadowSPMergeProgram;
 extern bool gFSShadowSinglePassShaders;                     // all of the above are built
+// pbrShadowAlphaMaskV, GLTF alpha masked casters (FSPerfShadowSinglePassAlpha). Optional: when it fails to
+// build, those casters keep their per cascade passes and the rest of the single pass still runs.
+extern LLGLSLShader gFSShadowSPGLTFAlphaMaskProgram;
 
 bool fsLoadShadowSinglePassShaders(S32 shader_level, bool use_sun_shadow);
 void fsUnloadShadowSinglePassShaders();

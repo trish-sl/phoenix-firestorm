@@ -46,7 +46,16 @@
 // Coloured shadows test translucent casters against the cascade's finished depth, so for those
 // cascades that pass runs after the merge. Opaque GLTF casters are recorded too (those with double sided
 // materials in a list drawn without face culling), as they use the same depth only program. GLTF alpha
-// masked, alpha blended, grass, avatar, terrain and tree casters keep their per cascade passes. Probe captures and projector shadows are untouched.
+// masked (unless FSPerfShadowSinglePassAlpha), alpha blended, grass (likewise), avatar, terrain and tree casters keep their
+// per cascade passes. Probe captures and projector shadows are untouched.
+// With FSPerfShadowSinglePassAlpha the last per cascade alpha tested casters are recorded too: grass (the tree
+// program, with the minimum alpha the grass pass gives it rather than each batch's cutoff) and GLTF alpha
+// masked materials, rigged or not (a single pass copy of gDeferredShadowGLTFAlphaMaskProgram; the material's
+// bind sets the cutoff, the base colour texture and its transform for each batch, as pushGLTFBatch does).
+// renderShadow only records them inside its FSRenderShadowAlphaCascades test, so they keep the cascades
+// they were drawn into, and rigged ones are tested against FSRenderAvatarShadowCascades per cascade as they
+// are recorded, as the other rigged kinds are. Neither is ever static cached: the cache holds only opaque
+// non-rigged casters, so every recording cascade, cached or not, draws all of them.
 // With FSPerfGPUDrivenDraws the recorded opaque non-rigged casters go out as multi-draws, and with
 // FSPerfGPUDrivenShadowAlpha the recorded alpha masked non-rigged ones (fsgpudrivenshadowalpha.cpp).
 //
@@ -88,6 +97,8 @@ LLGLSLShader gFSShadowSPSkinnedFullbrightAlphaMaskProgram;
 LLGLSLShader gFSShadowSPTreeProgram;
 LLGLSLShader gFSShadowSPSkinnedTreeProgram;
 LLGLSLShader gFSShadowSPMergeProgram;
+LLGLSLShader gFSShadowSPGLTFAlphaMaskProgram;
+LLGLSLShader gFSShadowSPSkinnedGLTFAlphaMaskProgram;
 bool gFSShadowSinglePassShaders = false;
 
 namespace
@@ -131,6 +142,12 @@ namespace
     const LLStaticHashedString sCell("fs_shadow_cell");
 
     const F32 FS_ALPHA_BLEND_CUTOFF = 0.598f;   // pipeline.cpp's ALPHA_BLEND_CUTOFF
+
+    // cascades in a four bit cascade mask
+    U32 fs_popcount4(U32 mask)
+    {
+        return (mask & 1u) + ((mask >> 1) & 1u) + ((mask >> 2) & 1u) + ((mask >> 3) & 1u);
+    }
 }
 
 void fsUnloadShadowSinglePassShaders()
@@ -144,6 +161,8 @@ void fsUnloadShadowSinglePassShaders()
     gFSShadowSPTreeProgram.unload();
     gFSShadowSPSkinnedTreeProgram.unload();
     gFSShadowSPMergeProgram.unload();
+    gFSShadowSPGLTFAlphaMaskProgram.unload();
+    gFSShadowSPSkinnedGLTFAlphaMaskProgram.unload();
     gFSShadowSinglePassShaders = false;
 }
 
@@ -251,6 +270,23 @@ bool fsLoadShadowSinglePassShaders(S32 shader_level, bool use_sun_shadow)
         return false;
     }
     gFSShadowSinglePassShaders = true;
+
+    // gDeferredShadowGLTFAlphaMaskProgram (FSPerfShadowSinglePassAlpha). Built whenever the others are, so the
+    // setting takes effect without a shader reload; a failure only keeps those casters on their own passes.
+    begin_program(gFSShadowSPGLTFAlphaMaskProgram, "FS Single Pass GLTF Shadow Alpha Mask Shader", shader_level);
+    gFSShadowSPGLTFAlphaMaskProgram.mShaderFiles.push_back(std::make_pair("deferred/pbrShadowAlphaMaskV.glsl", GL_VERTEX_SHADER));
+    gFSShadowSPGLTFAlphaMaskProgram.mShaderFiles.push_back(std::make_pair("deferred/pbrShadowAlphaMaskF.glsl", GL_FRAGMENT_SHADER));
+    add_common_permutations(gFSShadowSPGLTFAlphaMaskProgram);
+    gFSShadowSPGLTFAlphaMaskProgram.addPermutation("FS_SHADOW_SINGLE_PASS", define);
+    bool gltf_success = make_rigged_variant(gFSShadowSPGLTFAlphaMaskProgram, gFSShadowSPSkinnedGLTFAlphaMaskProgram);
+    gltf_success = gltf_success && gFSShadowSPGLTFAlphaMaskProgram.createShader();
+    if (!gltf_success)
+    {
+        LL_WARNS("ShaderLoading") << "FSPerfShadowSinglePassAlpha: the single pass GLTF alpha mask shadow program failed to build, "
+                                  << "GLTF alpha masked casters keep their per cascade passes" << LL_ENDL;
+        gFSShadowSPGLTFAlphaMaskProgram.unload();
+        gFSShadowSPSkinnedGLTFAlphaMaskProgram.unload();
+    }
     return true;
 }
 
@@ -459,6 +495,8 @@ bool LLPipeline::fsShadowSinglePassRecord(U32 kind, bool rigged, const U32* type
     static const U32 alpha_mask[] = { LLRenderPass::PASS_ALPHA_MASK };
     static const U32 fullbright_mask[] = { LLRenderPass::PASS_FULLBRIGHT_ALPHA_MASK };
     static const U32 gltf[] = { LLRenderPass::PASS_GLTF_PBR };
+    static const U32 grass[] = { LLRenderPass::PASS_GRASS };
+    static const U32 gltf_mask[] = { LLRenderPass::PASS_GLTF_PBR_ALPHA_MASK };
     // the order renderShadow draws them in
     static const U32 material_mask[] = { LLRenderPass::PASS_NORMSPEC_MASK, LLRenderPass::PASS_MATERIAL_ALPHA_MASK,
                                          LLRenderPass::PASS_SPECMAP_MASK, LLRenderPass::PASS_NORMMAP_MASK };
@@ -470,7 +508,18 @@ bool LLPipeline::fsShadowSinglePassRecord(U32 kind, bool rigged, const U32* type
             case FS_SHADOW_SP_FULLBRIGHT_MASK:  types = fullbright_mask; type_count = LL_ARRAY_SIZE(fullbright_mask); break;
             case FS_SHADOW_SP_MATERIAL_MASK:    types = material_mask;   type_count = LL_ARRAY_SIZE(material_mask);   break;
             case FS_SHADOW_SP_GLTF:             types = gltf;            type_count = LL_ARRAY_SIZE(gltf);            break;
+            case FS_SHADOW_SP_GRASS:            types = grass;           type_count = LL_ARRAY_SIZE(grass);           break;
+            case FS_SHADOW_SP_GLTF_MASK:        types = gltf_mask;       type_count = LL_ARRAY_SIZE(gltf_mask);       break;
             default:                            return false;
+        }
+    }
+    if (kind == FS_SHADOW_SP_GRASS || kind == FS_SHADOW_SP_GLTF_MASK)
+    {   // FSPerfShadowSinglePassAlpha: otherwise drawn per cascade. Grass has no rigged pass.
+        static LLCachedControl<bool> single_pass_alpha(gSavedSettings, "FSPerfShadowSinglePassAlpha", false);
+        if (!single_pass_alpha || (kind == FS_SHADOW_SP_GRASS && rigged) ||
+            (kind == FS_SHADOW_SP_GLTF_MASK && !gFSShadowSPGLTFAlphaMaskProgram.isComplete()))
+        {
+            return false;
         }
     }
 
@@ -546,6 +595,12 @@ void LLPipeline::fsShadowSinglePassFinish()
     static LLCachedControl<bool> batch_stats(gSavedSettings, "FSPerfShadowBatchStats", false);
     U32 recorded_batches = 0;
     U32 draws = 0;
+    // for the stats line: cascade batches (one per cascade bit, as the per cascade passes would draw them) of the
+    // rigged kinds, and of the alpha tested kinds with grass and GLTF alpha masked apart
+    U32 rigged_batches = 0;
+    U32 alpha_batches = 0;
+    U32 grass_batches = 0;
+    U32 gltf_mask_batches = 0;
 
     // one entry per batch, with the bits of every cascade that recorded it
     for (U32 kind = 0; kind < FS_SHADOW_SP_KINDS; ++kind)
@@ -554,6 +609,18 @@ void LLPipeline::fsShadowSinglePassFinish()
         {
             std::vector<FSShadowSPEntry>& list = mFSShadowSPEntries[kind][r];
             recorded_batches += (U32)list.size();
+            if (batch_stats && !list.empty())
+            {
+                U32 cascade_batches = 0;
+                for (const FSShadowSPEntry& entry : list)
+                {
+                    cascade_batches += fs_popcount4(entry.mMask);
+                }
+                rigged_batches += r == 1 ? cascade_batches : 0;
+                alpha_batches += kind > FS_SHADOW_SP_GLTF_DOUBLE_SIDED ? cascade_batches : 0;
+                grass_batches += kind == FS_SHADOW_SP_GRASS ? cascade_batches : 0;
+                gltf_mask_batches += kind == FS_SHADOW_SP_GLTF_MASK ? cascade_batches : 0;
+            }
             if (list.empty())
             {
                 continue;
@@ -571,7 +638,9 @@ void LLPipeline::fsShadowSinglePassFinish()
                 item.mMask = list[i].mMask;
                 item.mKeys[0] = rigged ? (uintptr_t)params->mAvatar.get() : 0;
                 item.mKeys[1] = rigged ? (uintptr_t)params->mSkinInfo.get() : 0;
-                item.mKeys[2] = opaque ? 0 : (uintptr_t)params->mTexture.get();
+                // GLTF alpha masked: the material, whose bind sets the texture, transform and cutoff
+                item.mKeys[2] = opaque ? 0 : kind == FS_SHADOW_SP_GLTF_MASK ? (uintptr_t)params->mGLTFMaterial.get() :
+                                (uintptr_t)params->mTexture.get();
                 item.mKeys[3] = (uintptr_t)params->mModelMatrix;
                 item.mKeys[4] = (uintptr_t)params->mVertexBuffer.get();
                 item.mOffset = params->mOffset;
@@ -687,18 +756,21 @@ void LLPipeline::fsShadowSinglePassFinish()
                     }
                 }
                 else if (gdd_alpha && !rigged)
-                {
+                {   // grass with the minimum alpha the grass pass sets, the rest with each batch's (GLTF: its material's)
                     fsGDDShadowAlphaCollectSP(kind == FS_SHADOW_SP_ALPHA_MASK ? FS_GDD_SA_ALPHA_MASK :
-                                              kind == FS_SHADOW_SP_FULLBRIGHT_MASK ? FS_GDD_SA_FULLBRIGHT_MASK : FS_GDD_SA_TREE,
-                                              list);
+                                              kind == FS_SHADOW_SP_FULLBRIGHT_MASK ? FS_GDD_SA_FULLBRIGHT_MASK :
+                                              kind == FS_SHADOW_SP_GLTF_MASK ? FS_GDD_SA_GLTF_MASK : FS_GDD_SA_TREE,
+                                              list, kind == FS_SHADOW_SP_GRASS ? FS_ALPHA_BLEND_CUTOFF : -1.f);
                     if (list.empty())
                     {
                         continue;
                     }
                 }
+                const bool gltf_mask = kind == FS_SHADOW_SP_GLTF_MASK;
                 LLGLSLShader& program = opaque ? gFSShadowSPProgram :
                                         kind == FS_SHADOW_SP_ALPHA_MASK ? gFSShadowSPAlphaMaskProgram :
                                         kind == FS_SHADOW_SP_FULLBRIGHT_MASK ? gFSShadowSPFullbrightAlphaMaskProgram :
+                                        gltf_mask ? gFSShadowSPGLTFAlphaMaskProgram :
                                         gFSShadowSPTreeProgram;
                 // the stock code binds indexed texture batches for these two, the tree program samples one
                 const bool batch_textures = kind == FS_SHADOW_SP_ALPHA_MASK || kind == FS_SHADOW_SP_FULLBRIGHT_MASK;
@@ -725,6 +797,8 @@ void LLPipeline::fsShadowSinglePassFinish()
                 const LLVOAvatar* last_avatar = nullptr;
                 U64 last_mesh_id = 0;
                 bool skip_last_skin = false;
+                LLFetchedGLTFMaterial* last_mat = nullptr;  // GLTF alpha masked, as pushGLTFBatches
+                LLViewerTexture* last_tex = nullptr;
                 U32 mask = 0;
                 const size_t count = list.size();
                 size_t i = 0;
@@ -791,9 +865,17 @@ void LLPipeline::fsShadowSinglePassFinish()
                     {
                         mSimplePool->pushUntexturedBatch(params);
                     }
+                    else if (gltf_mask)
+                    {   // the material's bind sets the cutoff, the base colour texture and its transform; double
+                        // sided materials without face culling
+                        LLRenderPass::pushGLTFBatch(params, last_mat, last_tex);
+                    }
                     else
                     {
-                        shader->setMinimumAlpha(params.mAlphaMaskCutoff);
+                        if (kind != FS_SHADOW_SP_GRASS)
+                        {   // grass keeps the program's minimum alpha, as renderObjects(PASS_GRASS) draws it
+                            shader->setMinimumAlpha(params.mAlphaMaskCutoff);
+                        }
                         mSimplePool->pushBatch(params, true, batch_textures);
                     }
                     ++draws;
@@ -897,18 +979,32 @@ void LLPipeline::fsShadowSinglePassFinish()
     {   // recorded counts each cascade a batch went to, as the per cascade passes would draw it
         static U64 total_recorded = 0;
         static U64 total_draws = 0;
+        static U64 total_rigged = 0;
+        static U64 total_alpha = 0;
+        static U64 total_grass = 0;
+        static U64 total_gltf_mask = 0;
         static U32 updates = 0;
         static LLFrameTimer timer;
         total_recorded += recorded_batches;
         total_draws += draws;
+        total_rigged += rigged_batches;
+        total_alpha += alpha_batches;
+        total_grass += grass_batches;
+        total_gltf_mask += gltf_mask_batches;
         ++updates;
         if (timer.getElapsedTimeF32() >= 10.f)
         {
             LL_INFOS("FSShadowBatches") << "Single pass sun shadows: " << total_recorded << " cascade batches in "
                                         << total_draws << " instanced draw calls over " << updates << " updates ("
-                                        << (updates ? total_draws / updates : 0) << " draws per update)" << LL_ENDL;
+                                        << (updates ? total_draws / updates : 0) << " draws per update); per cascade batches taken: "
+                                        << total_rigged << " rigged, " << total_alpha << " alpha tested (" << total_grass
+                                        << " grass, " << total_gltf_mask << " GLTF alpha masked)" << LL_ENDL;
             total_recorded = 0;
             total_draws = 0;
+            total_rigged = 0;
+            total_alpha = 0;
+            total_grass = 0;
+            total_gltf_mask = 0;
             updates = 0;
             timer.reset();
         }

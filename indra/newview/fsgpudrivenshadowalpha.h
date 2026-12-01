@@ -66,8 +66,9 @@ bool fsGDDShadowAlphaBegin(bool single_pass);
 // loop. fixed_cutoff < 0: each batch's mAlphaMaskCutoff, as pushMaskBatches sets it; otherwise the minimum
 // alpha the caller gave the stock program (pushBatches). GLTF batches use their material's cutoff.
 void fsGDDShadowAlphaCollect(U32 kind, std::vector<LLDrawInfo*>& batches, F32 fixed_cutoff);
-// The same for a single pass list (entries with their cascade masks), each batch's own cutoff.
-void fsGDDShadowAlphaCollectSP(U32 kind, std::vector<LLPipeline::FSShadowSPEntry>& list);
+// The same for a single pass list (entries with their cascade masks), each batch's own cutoff unless
+// fixed_cutoff is given (grass, FSPerfShadowSinglePassAlpha).
+void fsGDDShadowAlphaCollectSP(U32 kind, std::vector<LLPipeline::FSShadowSPEntry>& list, F32 fixed_cutoff = -1.f);
 
 // Draws the pending casters with the pass's projection and view loaded, target_width as the stock alpha mask
 // programs get it (LLRenderTarget::sCurResX). The program bound on entry is bound again on return.
