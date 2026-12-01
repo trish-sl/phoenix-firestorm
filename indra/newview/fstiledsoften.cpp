@@ -154,7 +154,7 @@ namespace
     // Render thread (or main thread, not recording), in stream order: the sample, copied a few frames ago
     void read_sample(U64 name)
     {
-        if (glGetNamedBufferSubData && name)
+        if (gGLManager.mHasDSA && glGetNamedBufferSubData && name) // buffer DSA, as its other DSA users check
         {
             glGetNamedBufferSubData((GLuint)name, 0, sizeof(sSampleValues), sSampleValues);
         }

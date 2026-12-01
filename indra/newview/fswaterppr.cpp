@@ -275,6 +275,9 @@ namespace FSWaterPPR
 
         glUseProgram(sProgram);
         bind_untracked(FS_PPR_UNIT_DEPTH, depth_tex);
+        // Point sampling with compare mode off, whatever the depth texture's own state: on AMD a texelFetch through
+        // a depth texture whose state isn't complete for it returns 0, and every pixel would read as sky
+        glBindSampler(FS_PPR_UNIT_DEPTH, gGL.getDepthFetchSampler());
         glUniform1i(sDepthLoc, (GLint)FS_PPR_UNIT_DEPTH);
         glUniform2i(sSizeLoc, (GLint)width, (GLint)height);
         glUniform4fv(sPlaneLoc, 1, plane);
@@ -308,6 +311,7 @@ namespace FSWaterPPR
 
         glBindImageTexture(0, 0, 0, GL_FALSE, 0, GL_READ_WRITE, GL_R32UI);
         glBindImageTexture(1, 0, 0, GL_FALSE, 0, GL_READ_WRITE, GL_R32UI);
+        glBindSampler(FS_PPR_UNIT_DEPTH, 0);
         bind_untracked(FS_PPR_UNIT_DEPTH, 0);
         glUseProgram(LLGLSLShader::sCurBoundShader);
         sBuilt = true;
