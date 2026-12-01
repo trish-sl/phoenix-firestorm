@@ -32,6 +32,7 @@
 #include "fsglstream.h" // <FS:Trish/> FSRenderThread
 #include "fsreversez.h" // <FS:Trish/> FSRenderReverseZ
 #include <atomic> // <FS:Trish/>
+#include <chrono> // <FS:Trish/>
 
 LLRenderTarget* LLRenderTarget::sBoundTarget = NULL;
 U32 LLRenderTarget::sBytesAllocated = 0;
@@ -56,12 +57,26 @@ void check_framebuffer_status()
 // <FS:Trish> FSRenderThread: glGetError makes the main thread wait for the render thread to work
 // through everything queued, once per attachment (impostors as avatars switch, resizes, dynamic
 // resolution). While it records, the check runs on the render thread in stream order and only logs.
-// Once one such check has found a failure, video memory is short and more are likely: from then on
-// the check waits for its answer, so the callers see the failure and take their fallbacks.
+// Once one such check has found a failure, video memory is short and more are likely: for the next 30 s
+// the check waits for its answer, so the callers see the failure and take their fallbacks. Each failure
+// found starts the 30 s again; after that the checks go back to the render thread (they stayed synchronous
+// for the rest of the session, a wait for every impostor and resolution change).
 // A failure found after the fact marks its target (LLRenderTarget::mFSAllocFailed): isComplete()
 // is false from then on and allocate() makes it again, instead of the owner drawing into and
 // sampling a texture without storage.
-static std::atomic<bool> sFSAllocFailedSeen{ false };
+static std::atomic<S64> sFSAllocFailedAtMs{ 0 }; // steady clock, 0 for never
+static constexpr S64 FS_ALLOC_FAILED_SYNC_MS = 30000;
+
+static S64 fs_alloc_now_ms()
+{
+    return (S64)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count() + 1;
+}
+
+static bool fs_alloc_failed_recently()
+{
+    const S64 at = sFSAllocFailedAtMs.load(std::memory_order_relaxed);
+    return at != 0 && fs_alloc_now_ms() - at < FS_ALLOC_FAILED_SYNC_MS;
+}
 
 // What the render thread checks: the target's flag (shared, so it outlives the target) and which buffer
 struct FSAllocCheck
@@ -84,7 +99,7 @@ static void fs_check_alloc_error(U64 value)
         {
             check->mFailed->store(true, std::memory_order_release);
         }
-        sFSAllocFailedSeen.store(true, std::memory_order_relaxed);
+        sFSAllocFailedAtMs.store(fs_alloc_now_ms(), std::memory_order_relaxed);
     }
     delete check;
 }
@@ -93,12 +108,17 @@ static void fs_check_alloc_error(U64 value)
 // once; a failure found later sets flag)
 static bool fs_alloc_failed(bool depth, const std::shared_ptr<std::atomic<bool>>& flag)
 {
-    if (FSGLStream::isRecording() && !sFSAllocFailedSeen.load(std::memory_order_relaxed))
+    if (FSGLStream::isRecording() && !fs_alloc_failed_recently())
     {
         FSGLStream::recordCall(&fs_check_alloc_error, reinterpret_cast<U64>(new FSAllocCheck{ flag, depth }));
         return false;
     }
-    return glGetError() != GL_NO_ERROR;
+    const bool failed = glGetError() != GL_NO_ERROR;
+    if (failed)
+    {
+        sFSAllocFailedAtMs.store(fs_alloc_now_ms(), std::memory_order_relaxed);
+    }
+    return failed;
 }
 
 // This allocation's flag, made with its first buffer

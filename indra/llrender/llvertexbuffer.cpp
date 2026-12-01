@@ -29,6 +29,9 @@
 #include "llfasttimer.h"
 #include "llsys.h"
 #include "llvertexbuffer.h"
+#include "fsglstream.h" // <FS:Trish/> FSRenderThread
+#include "workqueue.h" // <FS:Trish/> pool frees on a worker thread
+#include <memory> // <FS:Trish/>
 #include <atomic> // <FS:Trish/>
 #include <mutex> // <FS:Trish/>
 #include "llthread.h" // <FS:Trish/> on_main_thread
@@ -271,6 +274,23 @@ static GLuint gen_buffer()
     GLuint ret = 0;
     constexpr U32 pool_size = 4096;
 
+    // <FS:Trish> FSRenderThread: the stream serves names from its own pools, refilled ahead without waiting, in
+    // batches of up to 256. A batch of 4096 here could never come from them: every refill of this pool waited
+    // for the render thread to replay everything queued (and the AMD path below drained its pool about 8 times).
+    if (FSGLStream::isRecording())
+    {
+        if (gGLManager.mHasDSA)
+        {
+            glCreateBuffers(1, &ret);
+        }
+        else
+        {
+            glGenBuffers(1, &ret);
+        }
+        return ret;
+    }
+    // </FS:Trish>
+
     thread_local static GLuint sNamePool[pool_size];
     thread_local static U32 sIndex = 0;
 
@@ -431,6 +451,40 @@ public:
 };
 
 // VBO Pool for GPUs that benefit from VBO pooling
+// <FS:Trish> CPU copies the pool lets go of are freed on a worker thread. A pool entry's copy can be megabytes:
+// its free goes back to the OS through the process heap, whose lock the decode and mesh threads share, and
+// with the viewer's memory paged out the free touched cold pages (a 390 ms stall in LLDefaultVBOPool::clean).
+// Collected while the pool walks its lists, posted at the end of the walk; freed here when no worker can.
+namespace
+{
+    struct FSFreeLater
+    {
+        std::vector<U8*> mBlocks;
+        ~FSFreeLater()
+        {
+            if (mBlocks.empty())
+            {
+                return;
+            }
+            LL::WorkQueue::ptr_t queue = LL::WorkQueue::getInstance("General");
+            if (queue)
+            {
+                auto owned = std::make_shared<std::vector<U8*>>(std::move(mBlocks));
+                if (queue->post([owned]() { for (U8* block : *owned) { ll_aligned_free_16(block); } }))
+                {
+                    return;
+                }
+                mBlocks = std::move(*owned);
+            }
+            for (U8* block : mBlocks)
+            {
+                ll_aligned_free_16(block);
+            }
+        }
+    };
+}
+// </FS:Trish>
+
 class LLDefaultVBOPool final : public LLVBOPool
 {
 public:
@@ -498,6 +552,7 @@ public:
         const Time cutoff = now - std::chrono::duration_cast<std::chrono::steady_clock::duration>(
                                       std::chrono::duration<F32>(llmax(keep_seconds, 0.f)));
         const Time budget_end = now + std::chrono::microseconds(500);
+        FSFreeLater free_later; // freed on a worker thread once this returns
         Pool* pools[] = { &mVBOPool, &mIBOPool };
         for (Pool* pool : pools)
         {
@@ -511,7 +566,7 @@ public:
                         return freed;
                     }
                     Entry& entry = entries.back();
-                    ll_aligned_free_16(entry.mData);
+                    free_later.mBlocks.push_back(entry.mData);
                     delete_buffers(1, &entry.mGLName);
                     llassert(mReserved >= iter->first);
                     mReserved -= iter->first;
@@ -666,6 +721,7 @@ public:
         using namespace std::chrono_literals;
 
         Time cutoff = std::chrono::steady_clock::now() - 5s;
+        FSFreeLater free_later; // <FS:Trish/> freed on a worker thread once this returns
 
         // <FS:Trish> At most 0.5 ms per clean: objects leaving in a burst age out thousands of buffers
         // together, and freeing all of them (GL name and CPU copy each) in one frame took a few hundred
@@ -698,7 +754,10 @@ public:
                     // </FS:Trish>
                     LL_PROFILE_ZONE_NAMED_CATEGORY_VERTEX("vbo cache timeout");
                     auto& entry = entries.back();
-                    ll_aligned_free_16(entry.mData);
+                    // <FS:Trish>
+                    //ll_aligned_free_16(entry.mData);
+                    free_later.mBlocks.push_back(entry.mData);
+                    // </FS:Trish>
                     delete_buffers(1, &entry.mGLName);
                     llassert(mReserved >= iter->first);
                     mReserved -= iter->first;

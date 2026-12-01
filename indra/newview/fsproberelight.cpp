@@ -28,6 +28,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsproberelight.h"
+#include "fsreversez.h"
 
 #include "llappviewer.h"
 #include "lldrawable.h"
@@ -987,7 +988,9 @@ namespace
         GLfloat clear_color[4] = { 1.f, 0.f, 1.f, 1.f };
         GLfloat clear_depth = 1.f;
         glGetFloatv(GL_COLOR_CLEAR_VALUE, clear_color);
-        glGetFloatv(GL_DEPTH_CLEAR_VALUE, &clear_depth);
+        // Not glGetFloatv(GL_DEPTH_CLEAR_VALUE): the stream doesn't track it, so the read waited for the render
+        // thread to replay everything queued, once per face restored. FSReverseZ is the only code that sets it.
+        clear_depth = FSReverseZ::active() ? 0.f : 1.f;
 
         sSkyResetProgram.bind();
         static LLStaticHashedString sNorm("fs_relight_norm");

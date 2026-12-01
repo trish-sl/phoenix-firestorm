@@ -36,9 +36,11 @@
 #include "llviewercontrol.h"
 #include "llwindow.h"
 #include "llworldmapview.h"
+#include "fsglstream.h"
 
 #include <windowsx.h>
 #include <algorithm>
+#include <atomic>
 #include <memory>
 #include <map>
 #include <set>
@@ -105,6 +107,45 @@ public:
     void draw() override { LLView::draw(); }
 };
 
+// With the render thread on, the pop-out's pixels go into a pack buffer and the render thread copies them out in
+// stream order, so the main thread never waits: a glReadPixels into client memory waited for the render thread
+// to replay everything queued, ten times a second per pop-out. The window shows the frame one read late.
+struct PopoutReadback
+{
+    enum { IDLE = 0, PENDING, READY };
+    std::atomic<int> mState{ IDLE };
+    GLuint mPBO = 0;            // main thread
+    size_t mPBOBytes = 0;       // main thread
+    S32 mWidth = 0;             // set before the read is queued, read by the render thread after
+    S32 mHeight = 0;
+    std::vector<U8> mPixels;    // render thread fills it before READY, the main thread takes it after
+};
+// Reads still queued, kept alive here even when their pop-out closes first (main thread)
+std::vector<std::shared_ptr<PopoutReadback>> sReadbacksInFlight;
+
+// Render thread, in stream order after the copy into the pack buffer. The binding is put back as found: the
+// main thread's stream tracks it.
+void gl_read_popout(U64 ptr)
+{
+    PopoutReadback* readback = reinterpret_cast<PopoutReadback*>(static_cast<uintptr_t>(ptr));
+    readback->mPixels.resize(static_cast<size_t>(readback->mWidth) * readback->mHeight * 4);
+    GLint prev = 0;
+    glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &prev);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, readback->mPBO);
+    glGetBufferSubData(GL_PIXEL_PACK_BUFFER, 0, static_cast<GLsizeiptr>(readback->mPixels.size()), readback->mPixels.data());
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, static_cast<GLuint>(prev));
+    readback->mState.store(PopoutReadback::READY, std::memory_order_release);
+}
+
+void prune_readbacks()
+{
+    sReadbacksInFlight.erase(std::remove_if(sReadbacksInFlight.begin(), sReadbacksInFlight.end(),
+        [](const std::shared_ptr<PopoutReadback>& readback)
+        {
+            return readback->mState.load(std::memory_order_acquire) != PopoutReadback::PENDING;
+        }), sReadbacksInFlight.end());
+}
+
 class NativePopout
 {
 public:
@@ -124,7 +165,18 @@ public:
     void requestReturn() { mCloseRequested = true; mFocusOnReturn = true; }
     bool wasNativeClose() const { return mCloseFloater; }
     void closeFromNativeWindow();
-    void releaseGL() { mTarget.release(); }
+    void releaseGL() { mTarget.release(); releaseReadback(); }
+    // The pack buffer goes in stream order, after any read still queued for it
+    void releaseReadback()
+    {
+        if (mReadback && mReadback->mPBO)
+        {
+            glDeleteBuffers(1, &mReadback->mPBO);
+            mReadback->mPBO = 0;
+            mReadback->mPBOBytes = 0;
+        }
+        mReadback.reset();
+    }
 
 private:
     // Floaters keep their registry identity. Only their parent changes. Limit
@@ -224,6 +276,7 @@ private:
     std::vector<U8> mPixels;
     S32 mPixelWidth = 0;
     S32 mPixelHeight = 0;
+    std::shared_ptr<PopoutReadback> mReadback;
 };
 
 std::vector<std::unique_ptr<NativePopout>> sWindows;
@@ -367,6 +420,7 @@ bool NativePopout::open()
 
 NativePopout::~NativePopout()
 {
+    releaseReadback();
     if (mReady && mDesktopRect.right > mDesktopRect.left)
     {
         sDesktopPositions[mFloater] = mDesktopRect;
@@ -998,6 +1052,16 @@ void NativePopout::paint()
 
 void NativePopout::draw()
 {
+    // A read the render thread finished: show it
+    if (mReadback && mReadback->mState.load(std::memory_order_acquire) == PopoutReadback::READY)
+    {
+        mPixels.swap(mReadback->mPixels);
+        mPixelWidth = mReadback->mWidth;
+        mPixelHeight = mReadback->mHeight;
+        mReadback->mState.store(PopoutReadback::IDLE, std::memory_order_release);
+        InvalidateRect(mWindow, nullptr, FALSE);
+    }
+    prune_readbacks();
     LLFloater* floater = mFloater.get();
     if (!floater || floater->isDead() || mCloseRequested || floater->getParent() != mFloaterView.get() || !floater->getVisible()
         || IsIconic(mWindow) || mFrameTimer.getElapsedTimeF32() < FRAME_INTERVAL)
@@ -1070,10 +1134,41 @@ void NativePopout::draw()
         glPixelStorei(GL_PACK_ROW_LENGTH, 0);
         glPixelStorei(GL_PACK_SKIP_ROWS, 0);
         glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
-        mPixels.resize(static_cast<size_t>(width) * height * 4);
-        glReadPixels(0, 0, width, height, GL_BGRA, GL_UNSIGNED_BYTE, mPixels.data());
-        mPixelWidth = width;
-        mPixelHeight = height;
+        if (FSGLStream::isRecording())
+        {
+            if (!mReadback)
+            {
+                mReadback = std::make_shared<PopoutReadback>();
+            }
+            // One read at a time: while one is on its way this frame isn't read
+            if (mReadback->mState.load(std::memory_order_acquire) == PopoutReadback::IDLE)
+            {
+                const size_t bytes = static_cast<size_t>(width) * height * 4;
+                if (!mReadback->mPBO)
+                {
+                    glGenBuffers(1, &mReadback->mPBO);
+                }
+                glBindBuffer(GL_PIXEL_PACK_BUFFER, mReadback->mPBO);
+                if (bytes != mReadback->mPBOBytes)
+                {
+                    glBufferData(GL_PIXEL_PACK_BUFFER, static_cast<GLsizeiptr>(bytes), nullptr, GL_STREAM_READ);
+                    mReadback->mPBOBytes = bytes;
+                }
+                glReadPixels(0, 0, width, height, GL_BGRA, GL_UNSIGNED_BYTE, nullptr);
+                mReadback->mWidth = width;
+                mReadback->mHeight = height;
+                mReadback->mState.store(PopoutReadback::PENDING, std::memory_order_release);
+                FSGLStream::recordCall(&gl_read_popout, static_cast<U64>(reinterpret_cast<uintptr_t>(mReadback.get())));
+                sReadbacksInFlight.push_back(mReadback);
+            }
+        }
+        else
+        {
+            mPixels.resize(static_cast<size_t>(width) * height * 4);
+            glReadPixels(0, 0, width, height, GL_BGRA, GL_UNSIGNED_BYTE, mPixels.data());
+            mPixelWidth = width;
+            mPixelHeight = height;
+        }
         glBindBuffer(GL_PIXEL_PACK_BUFFER, pack_buffer);
         glPixelStorei(GL_PACK_ALIGNMENT, pack_alignment);
         glPixelStorei(GL_PACK_ROW_LENGTH, pack_row_length);

@@ -348,7 +348,23 @@ bool FSLowResParticles::beginEdge()
     sEdge.bindTarget();
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, screen.getTexture(0), 0);
     glDrawBuffer(GL_COLOR_ATTACHMENT0);
-    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+    // Checked once per set of attachments, not every frame: with the render thread on, the check waited for it
+    // to replay everything queued so far, mid-frame. The attachments are the screen's colour and the edge
+    // target's depth at this size; a reallocation of either gives new texture names.
+    static U32 s_checked_colour = 0;
+    static U32 s_checked_depth = 0;
+    static U32 s_checked_width = 0;
+    static U32 s_checked_height = 0;
+    const bool checked = s_checked_colour == screen.getTexture(0) && s_checked_depth == sEdge.getDepth() &&
+                         s_checked_width == sEdge.getWidth() && s_checked_height == sEdge.getHeight();
+    if (!checked && glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE)
+    {
+        s_checked_colour = screen.getTexture(0);
+        s_checked_depth = sEdge.getDepth();
+        s_checked_width = sEdge.getWidth();
+        s_checked_height = sEdge.getHeight();
+    }
+    else if (!checked)
     {
         LL_WARNS_ONCE("Rendering") << "FSRenderLowResParticles: the edge target is incomplete, particles stay at full resolution" << LL_ENDL;
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
