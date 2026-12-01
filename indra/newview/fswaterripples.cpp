@@ -649,14 +649,24 @@ namespace
         for (S32 i = 0; i < count; ++i)
         {
             const Source& source = sources[i];
-            seg[i * 4 + 0] = (GLfloat)(source.mFrom.mdV[VX] / sCell - corner_x);
-            seg[i * 4 + 1] = (GLfloat)(source.mFrom.mdV[VY] / sCell - corner_y);
-            seg[i * 4 + 2] = (GLfloat)(source.mTo.mdV[VX] / sCell - corner_x);
-            seg[i * 4 + 3] = (GLfloat)(source.mTo.mdV[VY] / sCell - corner_y);
-            src[i * 4 + 0] = (GLfloat)llmax((F64)source.mRadius / sCell, 1.5);
+            // The capsule's start and its axis to the end, both as the 32 bit floats the shader had
+            // when it took the difference itself
+            const GLfloat from_x = (GLfloat)(source.mFrom.mdV[VX] / sCell - corner_x);
+            const GLfloat from_y = (GLfloat)(source.mFrom.mdV[VY] / sCell - corner_y);
+            const GLfloat axis_x = (GLfloat)(source.mTo.mdV[VX] / sCell - corner_x) - from_x;
+            const GLfloat axis_y = (GLfloat)(source.mTo.mdV[VY] / sCell - corner_y) - from_y;
+            const GLfloat radius = (GLfloat)llmax((F64)source.mRadius / sCell, 1.5);
+            seg[i * 4 + 0] = from_x;
+            seg[i * 4 + 1] = from_y;
+            seg[i * 4 + 2] = axis_x;
+            seg[i * 4 + 3] = axis_y;
+            src[i * 4 + 0] = radius;
             src[i * 4 + 1] = (GLfloat)llclamp(source.mAmount, -0.5f, 0.5f);
-            src[i * 4 + 2] = 0.f;
-            src[i * 4 + 3] = 0.f;
+            // What every cell would work out again from them: one over the axis's squared length
+            // (with the shader's old floor for a point source) and one over the squared radius,
+            // whose floor of a cell the 1.5 above already passes
+            src[i * 4 + 2] = 1.f / llmax(axis_x * axis_x + axis_y * axis_y, 1e-4f);
+            src[i * 4 + 3] = 1.f / (llmax(radius, 1.f) * llmax(radius, 1.f));
         }
 
         // Obstacles: where this grid's cells fall in the mask (whole cells, plus the fraction the

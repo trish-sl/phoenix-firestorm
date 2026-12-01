@@ -17,6 +17,15 @@ uniform vec3 streak_gain;       // tint times strength
 void main()
 {
     vec2 tc = vary_fragcoord.xy;
+
+    // The final add (step 0): the nine taps below would all read this one place, and their
+    // normalised sum is that one sample. A uniform branch, the same for every pixel.
+    if (streak_step <= 0.0)
+    {
+        frag_color = vec4(texture(diffuseRect, tc).rgb * streak_gain, 1.0);
+        return;
+    }
+
     vec2 step_tc = vec2(streak_step * src_texel.x, 0.0);
 
     // Nine taps, falling off exponentially from the centre; normalised, so each run only spreads

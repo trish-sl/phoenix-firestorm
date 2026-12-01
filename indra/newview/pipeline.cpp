@@ -20976,6 +20976,9 @@ bool LLPipeline::renderLensEffects(LLRenderTarget* src, LLRenderTarget* dst)
     LLGLDepthTest depth(GL_FALSE, GL_FALSE);
     LLGLDisable blend(GL_BLEND);
 
+    // FSRenderLensFlareHQ: the lights' places and strengths once for the frame, not in every pixel
+    FSLensFlare::prepareLights(flare_hq && flare > 0.f, dst->getWidth(), dst->getHeight(), mExposureMap, mScreenTriangleVB);
+
     dst->bindTarget();
     LLGLSLShader& shader = gFSLensEffectsProgram;
     shader.bind();
@@ -20995,7 +20998,7 @@ bool LLPipeline::renderLensEffects(LLRenderTarget* src, LLRenderTarget* dst)
     shader.uniform3fv(s_flare_color, 1, flare_color.mV);
     shader.uniform3fv(s_sun_screen, 1, sun_screen.mV);
     shader.uniform1f(s_flare_ghosts, flare_ghosts);
-    FSLensFlare::setupLensPass(shader, flare_hq && flare > 0.f, src, mExposureMap); // <FS:Trish/> FSRenderLensFlareHQ
+    FSLensFlare::setupLensPass(shader, flare_hq && flare > 0.f, src); // <FS:Trish/> FSRenderLensFlareHQ
 
     shader.uniform1f(s_grain_strength, grain * 0.25f);
     // grain size is set in screen pixels, the shader works in target pixels

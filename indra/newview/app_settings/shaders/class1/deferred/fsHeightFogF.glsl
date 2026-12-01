@@ -268,23 +268,15 @@ bool fsVolumetricFogLookup(vec3 view_dir, float dist, float total, out vec3 near
     return true;
 }
 
-// Whether the fog along view_dir to dist meters (total its opacity) lies wholly within the grid; if so, color
-// is its colour from the grid and the analytic colour is not needed
-bool fsVolumetricFogWithin(vec3 view_dir, float dist, float total, out vec3 color)
+// The fog's colour along view_dir: the grid's within its range, beyond it the analytic far_color for the rest.
+// grid, near_color and depth are what fsVolumetricFogLookup gave for the ray, which fsHeightFog takes once,
+// first to see whether the ray lies wholly within the grid and then here. start is where the fog starts (the
+// room's radius indoors, else 0), h0 the camera's height above the fog's base, rise the height gained per
+// meter, wind the wind's density scale, total the fog's opacity over the whole ray. far_color unchanged when
+// the grid does not apply.
+vec3 fsVolumetricFogColor(bool grid, vec3 near_color, float depth, vec3 view_dir, float start, float h0, float rise, float wind, vec3 far_color, float total)
 {
-    float depth;
-    return fsVolumetricFogLookup(view_dir, dist, total, color, depth) && depth <= fs_vfog.y;
-}
-
-// The fog's colour along view_dir to dist meters: the grid's within its range, beyond it the analytic
-// far_color for the rest. start is where the fog starts (the room's radius indoors, else 0), h0 the camera's
-// height above the fog's base, rise the height gained per meter, wind the wind's density scale, total the
-// fog's opacity over the whole ray. far_color unchanged when the grid is off.
-vec3 fsVolumetricFogColor(vec3 view_dir, float dist, float start, float h0, float rise, float wind, vec3 far_color, float total)
-{
-    vec3 near_color;
-    float depth;
-    if (!fsVolumetricFogLookup(view_dir, dist, total, near_color, depth))
+    if (!grid)
     {
         return far_color;
     }
@@ -347,9 +339,12 @@ vec4 fsHeightFog(vec3 pos, bool sky)
             return vec4(0.0);
         }
 #ifdef FS_VOLUMETRIC_FOG
-        // Within the grid's range its colour is all there is: the analytic light is not evaluated
+        // Within the grid's range its colour is all there is: the analytic light is not evaluated.
+        // Past it the same lookup gives the near colour below.
         vec3 grid_color;
-        if (fsVolumetricFogWithin(view_dir, dist, capped, grid_color))
+        float grid_depth;
+        bool grid = fsVolumetricFogLookup(view_dir, dist, capped, grid_color, grid_depth);
+        if (grid && grid_depth <= fs_vfog.y)
         {
             return vec4(grid_color, capped);
         }
@@ -363,7 +358,7 @@ vec4 fsHeightFog(vec3 pos, bool sky)
         // The grid lit the sheltered air itself, so past its range only the open air's colour is needed
         if (fs_vfog.x >= 0.5)
         {
-            return vec4(fsVolumetricFogColor(view_dir, dist, d0, h0, rise, wind, far_color, capped), capped);
+            return vec4(fsVolumetricFogColor(grid, grid_color, grid_depth, view_dir, d0, h0, rise, wind, far_color, capped), capped);
         }
 #endif
         vec3 near_color = fsHeightFogColor(blue_light, haze_light, cs, amb, lobe, 1.0 - fs_height_fog_interior.z, 1.0 - fs_height_fog_interior.w);
@@ -376,9 +371,12 @@ vec4 fsHeightFog(vec3 pos, bool sky)
     float h1 = h0 + rise * dist;
     float opacity = fsHeightFogOpacity(h0, h1, dist, wind);
 #ifdef FS_VOLUMETRIC_FOG
-    // Within the grid's range its colour is all there is: the analytic light is not evaluated
+    // Within the grid's range its colour is all there is: the analytic light is not evaluated.
+    // Past it the same lookup gives the near colour below.
     vec3 grid_color;
-    if (fsVolumetricFogWithin(view_dir, dist, opacity, grid_color))
+    float grid_depth;
+    bool grid = fsVolumetricFogLookup(view_dir, dist, opacity, grid_color, grid_depth);
+    if (grid && grid_depth <= fs_vfog.y)
     {
         return vec4(grid_color, opacity);
     }
@@ -389,7 +387,7 @@ vec4 fsHeightFog(vec3 pos, bool sky)
     fsHeightFogLight(view_dir, blue_light, haze_light, cs, amb, lobe);
     vec3 color = fsHeightFogColor(blue_light, haze_light, cs, amb, lobe, 1.0, 1.0);
 #ifdef FS_VOLUMETRIC_FOG
-    color = fsVolumetricFogColor(view_dir, dist, 0.0, h0, rise, wind, color, opacity);
+    color = fsVolumetricFogColor(grid, grid_color, grid_depth, view_dir, 0.0, h0, rise, wind, color, opacity);
 #endif
     return vec4(color, opacity);
 }

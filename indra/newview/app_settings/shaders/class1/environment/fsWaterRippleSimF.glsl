@@ -50,8 +50,9 @@ uniform vec2 fs_ripple_shift;     // whole cells the grid moved since fs_ripple_
 uniform vec4 fs_ripple_sim;       // x (speed * step / cell)^2, y kept per step, z foam kept per step, w foam gain (0 = none)
 uniform vec2 fs_ripple_cell;      // x cell size in metres, y cells across
 uniform int fs_ripple_count;      // sources splatted in this step
-uniform vec4 fs_ripple_seg[FS_RIPPLE_MAX_SOURCES]; // capsule axis from xy to zw, in cells
-uniform vec4 fs_ripple_src[FS_RIPPLE_MAX_SOURCES]; // x radius in cells, y height added at the centre (m)
+uniform vec4 fs_ripple_seg[FS_RIPPLE_MAX_SOURCES]; // capsule axis: xy its start, zw from there to its end, in cells
+// x radius in cells, y height added at the centre (m), z 1 / the axis's squared length, w 1 / the squared radius
+uniform vec4 fs_ripple_src[FS_RIPPLE_MAX_SOURCES];
 uniform vec4 fs_ripple_wind;      // x wind push per step (m, 0 = no wind), y gusts (0 to 1), zw foam's extra drift (cells per step)
 uniform vec4 fs_ripple_wind_o1;   // noise coordinates at the grid's corner: xy fine layer 1, zw fine layer 2
 uniform vec4 fs_ripple_wind_o2;   // xy gust patch noise coordinates at the corner, z fine layer 1 weight, w fine layer 2 weight
@@ -298,12 +299,15 @@ void main()
     {
         vec4 seg = fs_ripple_seg[i];
         vec4 src = fs_ripple_src[i];
-        vec2 ab = seg.zw - seg.xy;
-        float t = clamp(dot(p - seg.xy, ab) / max(dot(ab, ab), 1e-4), 0.0, 1.0);
-        float d = length(p - seg.xy - ab * t) / max(src.x, 1.0);
-        if (d < 1.0)
+        // The axis and the reciprocals of its squared length and of the squared radius come per
+        // source from the CPU (fswaterripples.cpp); the distance stays squared, as the bump wants it
+        vec2 ap = p - seg.xy;
+        float t = clamp(dot(ap, seg.zw) * src.z, 0.0, 1.0);
+        vec2 off = ap - seg.zw * t;
+        float d2 = dot(off, off) * src.w;
+        if (d2 < 1.0)
         {
-            float w = 1.0 - d * d;
+            float w = 1.0 - d2;
             h += src.y * w * w;
         }
     }

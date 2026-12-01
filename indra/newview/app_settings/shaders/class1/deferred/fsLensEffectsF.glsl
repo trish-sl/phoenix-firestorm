@@ -36,15 +36,15 @@ uniform float flare_ghosts;     // 1 for the sun; the moon is mostly glow, too d
 
 // High quality lens flare (FSRenderLensFlareHQ), in place of the one above when flare_hq is set.
 // Its strength comes from the HDR scene: how bright the uncovered part of the sun's disc is after
-// exposure (fsLensFlareStateF), and the brightest small lights on screen (fsLensFlarePickF and
-// fsLensFlareSelectF). Ghosts are images of a polygonal aperture with coloured coatings, each
+// exposure (fsLensFlareStateF), and the brightest small lights on screen (fsLensFlarePickF,
+// fsLensFlareSelectF and fsLensFlarePrepareF). Ghosts are images of a polygonal aperture with coloured coatings, each
 // colour a slightly different size; a ring of dispersed colours lies around the sun; and the
 // starburst is the aperture's diffraction spikes with fine streaks between them.
 uniform int flare_hq;
 uniform sampler2D sceneMap;     // the sun's drive, 1 x 1 (r)
-uniform sampler2D bloomMap;     // the lights kept, 8 x 2: row 0 uv, strength; row 1 colour
-uniform sampler2D exposureMap;
-uniform float exposure;         // RenderExposure, as the tone mapper clamps it
+// The lights kept, prepared once per frame (fsLensFlarePrepareF), 8 x 2: row 0 xy place in screen
+// heights around the frame centre, z eased strength after exposure, w 1 for a light; row 1 colour
+uniform sampler2D bloomMap;
 uniform vec4 flare_hq_params;   // x starburst strength, y light flare strength (0 none this frame), z aperture blades (0 round), w sun disc radius (screen heights)
 uniform float flare_hq_sun;     // 1 when the sun's drive was measured this frame
 
@@ -290,19 +290,16 @@ vec3 fsLensFlareHQ(vec2 tc)
 
     if (flare_hq_params.y > 0.0)
     {
-        float scale = max(exposure * texture(exposureMap, vec2(0.5)).r, 1e-4);
+        // Place and strength come prepared (fsLensFlarePrepareF): the same for every pixel
         for (int k = 0; k < 8; ++k)
         {
             vec4 light = texelFetch(bloomMap, ivec2(k, 0), 0);
-            if (light.z <= 0.0)
+            if (light.w <= 0.0)
             {
                 continue;
             }
-            // Strength after exposure, eased so a huge neon sign is not a hundred times a lamp
-            float e = light.z * scale;
-            float a = e / (e + 2000.0);
             vec3 color = texelFetch(bloomMap, ivec2(k, 1), 0).rgb;
-            flare += fsLightFlareHQ(p, (light.xy - 0.5) * vec2(aspect, 1.0), a) * color * flare_hq_params.y;
+            flare += fsLightFlareHQ(p, light.xy, light.z) * color * flare_hq_params.y;
         }
     }
     return flare * flare_strength;

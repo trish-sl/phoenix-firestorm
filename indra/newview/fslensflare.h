@@ -36,6 +36,7 @@ class LLVertexBuffer;
 extern LLGLSLShader gFSLensFlareStateProgram;
 extern LLGLSLShader gFSLensFlarePickProgram;
 extern LLGLSLShader gFSLensFlareSelectProgram;
+extern LLGLSLShader gFSLensFlarePrepareProgram;
 
 // Nothing here reads back to the CPU: every pass writes a tiny target the next one samples.
 //
@@ -43,7 +44,9 @@ extern LLGLSLShader gFSLensFlareSelectProgram;
 //              the bloom's bright pass, then the strongest 8 of them (fsLensFlarePickF, fsLensFlareSelectF)
 // measureSun   from renderFinalize once the exposure is known, on the HDR scene after the TAA resolve:
 //              how much of the sun's disc is uncovered and how bright, filtered over time (fsLensFlareStateF)
-// setupLensPass from renderLensEffects: binds both results to the lens effects program, which draws the
+// prepareLights from renderLensEffects, before it binds its target: the picked lights' places and
+//              strengths after exposure, worked out once instead of in every pixel (fsLensFlarePrepareF)
+// setupLensPass from renderLensEffects: binds the results to the lens effects program, which draws the
 //              flare on the finished image
 //
 // Main view only: the probes and mirrors never run renderFinalize.
@@ -55,10 +58,14 @@ namespace FSLensFlare
     void pickLights(LLRenderTarget* levels, U32 count, LLRenderTarget& depth, LLVertexBuffer* tri);
     void measureSun(LLRenderTarget& screen, LLRenderTarget& depth, LLRenderTarget& exposure, LLVertexBuffer* tri);
 
-    // With the lens effects program bound: binds the sun's drive and the lights, and sets the high
-    // quality uniforms; with hq false, only turns the high quality path off in the program (the
+    // No program bound and no target of the caller's bound yet: with hq, and lights picked this frame,
+    // prepares them for a lens effects pass drawing into a target of width x height
+    void prepareLights(bool hq, U32 width, U32 height, LLRenderTarget& exposure, LLVertexBuffer* tri);
+
+    // With the lens effects program bound: binds the sun's drive and the prepared lights, and sets the
+    // high quality uniforms; with hq false, only turns the high quality path off in the program (the
     // samplers still get a texture, src). Returns whether the high quality path is on.
-    bool setupLensPass(LLGLSLShader& shader, bool hq, LLRenderTarget* src, LLRenderTarget& exposure);
+    bool setupLensPass(LLGLSLShader& shader, bool hq, LLRenderTarget* src);
 
     void release();
 }

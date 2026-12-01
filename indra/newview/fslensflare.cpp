@@ -51,6 +51,7 @@
 LLGLSLShader gFSLensFlareStateProgram;
 LLGLSLShader gFSLensFlarePickProgram;
 LLGLSLShader gFSLensFlareSelectProgram;
+LLGLSLShader gFSLensFlarePrepareProgram;
 
 extern bool gSnapshot;
 extern bool gSnapshotNoPost;
@@ -75,6 +76,10 @@ namespace
     LLRenderTarget* sPicks = nullptr;
     LLRenderTarget* sLights = nullptr;
     U32 sLightsFrame = 0;           // frame the lights were picked for
+    // The picked lights as the lens effects pass uses them (fsLensFlarePrepareF). 32 bit floats, so
+    // the places and strengths keep the precision the per pixel arithmetic had.
+    LLRenderTarget* sPrepared = nullptr;
+    U32 sPreparedFrame = 0;         // frame the lights were prepared for
 
     struct SunScreen
     {
@@ -128,7 +133,7 @@ namespace
 
     // A tiny float target, cleared once when made: some drivers (AMD) hand out new targets holding
     // whatever was there before, and the state is read back as its own history
-    bool ensure_target(LLRenderTarget*& target, U32 width, U32 height, bool& made)
+    bool ensure_target(LLRenderTarget*& target, U32 width, U32 height, bool& made, U32 format = GL_RGBA16F)
     {
         made = false;
         if (!target)
@@ -140,7 +145,7 @@ namespace
             return true;
         }
         target->release();
-        if (!target->allocate(width, height, GL_RGBA16F))
+        if (!target->allocate(width, height, format))
         {
             return false;
         }
@@ -194,6 +199,7 @@ void FSLensFlare::pickLights(LLRenderTarget* levels, U32 count, LLRenderTarget& 
     {
         free_target(sPicks);
         free_target(sLights);
+        free_target(sPrepared);
         return;
     }
 
@@ -322,14 +328,49 @@ void FSLensFlare::measureSun(LLRenderTarget& screen, LLRenderTarget& depth, LLRe
     sStateFrame = LLFrameTimer::getFrameCount();
 }
 
-bool FSLensFlare::setupLensPass(LLGLSLShader& shader, bool hq, LLRenderTarget* src, LLRenderTarget& exposure)
+void FSLensFlare::prepareLights(bool hq, U32 width, U32 height, LLRenderTarget& exposure, LLVertexBuffer* tri)
 {
     static LLCachedControl<F32> render_exposure(gSavedSettings, "RenderExposure", 1.f);
+
+    sPreparedFrame = 0;
+    const U32 frame = LLFrameTimer::getFrameCount();
+    if (!hq || sLightsFrame != frame || !sLights || !sLights->isComplete() || !tri ||
+        !gFSLensFlarePrepareProgram.isComplete())
+    {
+        return;
+    }
+
+    bool made = false;
+    if (!ensure_target(sPrepared, KEEP, 2, made, GL_RGBA32F))
+    {
+        return;
+    }
+
+    LL_PROFILE_GPU_ZONE("lens flare prepare");
+
+    LLGLDepthTest depth_test(GL_FALSE, GL_FALSE);
+    LLGLDisable blend(GL_BLEND);
+    LLGLDisable cull(GL_CULL_FACE);
+
+    sPrepared->bindTarget();
+    gFSLensFlarePrepareProgram.bind();
+    gFSLensFlarePrepareProgram.bindTexture(LLShaderMgr::DEFERRED_BLOOM, sLights, false, LLTexUnit::TFO_POINT);
+    gFSLensFlarePrepareProgram.bindTexture(LLShaderMgr::EXPOSURE_MAP, &exposure);
+    gFSLensFlarePrepareProgram.uniform1f(sExposure, llclamp((F32)render_exposure, 0.5f, 4.f)); // as tonemap() clamps it
+    gFSLensFlarePrepareProgram.uniform2f(LLShaderMgr::DEFERRED_SCREEN_RES, (F32)width, (F32)height);
+    draw_triangle(tri);
+    gFSLensFlarePrepareProgram.unbind();
+    sPrepared->flush();
+
+    sPreparedFrame = frame;
+}
+
+bool FSLensFlare::setupLensPass(LLGLSLShader& shader, bool hq, LLRenderTarget* src)
+{
     static LLCachedControl<F32> lights(gSavedSettings, "FSRenderLensFlareLights", 0.5f);
     static LLCachedControl<F32> starburst(gSavedSettings, "FSRenderLensFlareStarburst", 1.f);
     static LLCachedControl<S32> blades(gSavedSettings, "FSRenderLensFlareBlades", 6);
 
-    shader.bindTexture(LLShaderMgr::EXPOSURE_MAP, &exposure);
     if (!hq)
     {
         // Unused, but every sampler still gets a texture of its kind
@@ -342,13 +383,12 @@ bool FSLensFlare::setupLensPass(LLGLSLShader& shader, bool hq, LLRenderTarget* s
     const U32 frame = LLFrameTimer::getFrameCount();
     LLRenderTarget* state = sState[sStateIndex];
     const bool sun_ok = sStateValid && sStateFrame == frame && state && state->isComplete();
-    const bool lights_ok = sLightsFrame == frame && sLights && sLights->isComplete();
+    const bool lights_ok = sPreparedFrame == frame && sPrepared && sPrepared->isComplete();
 
     shader.uniform1i(sFlareHQ, 1);
     shader.bindTexture(LLShaderMgr::SCENE_MAP, sun_ok ? state : src, false, LLTexUnit::TFO_POINT);
-    shader.bindTexture(LLShaderMgr::DEFERRED_BLOOM, lights_ok ? sLights : src, false, LLTexUnit::TFO_POINT);
+    shader.bindTexture(LLShaderMgr::DEFERRED_BLOOM, lights_ok ? sPrepared : src, false, LLTexUnit::TFO_POINT);
     shader.uniform1f(sFlareHQSun, sun_ok ? 1.f : 0.f);
-    shader.uniform1f(sExposure, llclamp((F32)render_exposure, 0.5f, 4.f));
 
     const SunScreen sun = sun_screen();
     const S32 blade_count = (S32)blades < 3 ? 0 : llmin((S32)blades, 12);
@@ -363,7 +403,9 @@ void FSLensFlare::release()
     free_target(sState[1]);
     free_target(sPicks);
     free_target(sLights);
+    free_target(sPrepared);
     sStateValid = false;
     sStateFrame = 0;
     sLightsFrame = 0;
+    sPreparedFrame = 0;
 }

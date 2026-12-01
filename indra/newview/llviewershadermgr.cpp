@@ -2201,6 +2201,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         gFSLensFlareStateProgram.unload();
         gFSLensFlarePickProgram.unload();
         gFSLensFlareSelectProgram.unload();
+        gFSLensFlarePrepareProgram.unload();
         // </FS:Trish>
         gFSAvatarMatteProgram.unload();
         gFSPointShadowAtlasProgram.unload(); // <FS:Trish/> FSRenderLocalLightShadowDebug
@@ -4285,6 +4286,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
             { &gFSLensFlareStateProgram,   "FS Lens Flare State",   "deferred/fsLensFlareStateF.glsl",   false },
             { &gFSLensFlarePickProgram,    "FS Lens Flare Pick",    "deferred/fsLensFlarePickF.glsl",    false },
             { &gFSLensFlareSelectProgram,  "FS Lens Flare Select",  "deferred/fsLensFlareSelectF.glsl",  false },
+            { &gFSLensFlarePrepareProgram, "FS Lens Flare Prepare", "deferred/fsLensFlarePrepareF.glsl", false },
             // </FS:Trish>
             { &gFSAvatarMatteProgram,      "FS Avatar Matte",       "deferred/fsAvatarMatteF.glsl",      false },
             { &gFSPointShadowAtlasProgram, "FS Point Shadow Atlas", "deferred/fsPointShadowAtlasF.glsl", false }, // <FS:Trish/> FSRenderLocalLightShadowDebug

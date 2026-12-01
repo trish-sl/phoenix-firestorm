@@ -142,14 +142,21 @@ float ssrThickness(float viewZ)
 // crossed: the ray went behind a nearer surface in front of this one and came out behind this one,
 // so it passed through it where the screen cannot show (FSRenderSSRPrecise); no thickness test.
 // overshoot: how far behind the surface the ray went at the hit cell, in thickness allowances (GCP)
-float ssrHitConfidence(vec3 hit, vec3 viewRay, bool crossed, float overshoot)
+// hitDepth, hitInfo: for an accepted candidate (a result above zero), the hit pixel's stored depth and,
+// in xyz, the surface normal from its four neighbours' central differences and, in w, the fringe weight,
+// both as the filtering stage in tapScreenSpaceReflection uses them, so it does not fetch and reconstruct
+// the same five pixels again. Meaningless when the candidate is rejected.
+float ssrHitConfidence(vec3 hit, vec3 viewRay, bool crossed, float overshoot, out float hitDepth, out vec4 hitInfo)
 {
+    hitDepth = 1.0;
+    hitInfo = vec4(0.0);
     if (any(lessThan(hit.xy, vec2(0.0))) || any(greaterThanEqual(hit.xy, vec2(1.0))))
         return 0.0;
 
     ivec2 maxPixel = ivec2(screen_res) - 1;
     ivec2 px = clamp(ivec2(hit.xy * screen_res), ivec2(0), maxPixel);
     float depth = texelFetch(sceneDepth, px, 0).r;
+    hitDepth = depth;
     if (ssrStdDepth(depth) >= 1.0)
         return 0.0;
 
@@ -195,7 +202,22 @@ float ssrHitConfidence(vec3 hit, vec3 viewRay, bool crossed, float overshoot)
     vec3 dy = abs(posD.z - centre.z) < abs(centre.z - posU.z) ? posD - centre : centre - posU;
     vec3 normal = cross(dx, dy);
     if (normal.z < 0.0) normal = -normal;
-    return dot(viewRay, normal) < 0.0 ? confidence : 0.0;
+    //return dot(viewRay, normal) < 0.0 ? confidence : 0.0;
+    if (!(dot(viewRay, normal) < 0.0))
+        return 0.0;
+
+    // Accepted. The filtering stage's terms from the same reconstructions (its D and U neighbours are
+    // this function's U and D). The one-sided normal above stays separate: it takes the flatter side at
+    // silhouettes for the facing test, while the central one below feeds the skim and stretch fades.
+    // fringe: the second difference of 1/z is zero on any plane at any slope and rises where the pixel
+    // straddles an edge, whose colour is half the object and half what lies behind it
+    float edgeFraction = thicknessFraction > 0.0 ? thicknessFraction : 0.02;
+    float invC = 1.0 / max(-surface.z, 1e-4);
+    float bendX = abs(1.0 / max(-posL.z, 1e-4) + 1.0 / max(-posR.z, 1e-4) - 2.0 * invC);
+    float bendY = abs(1.0 / max(-posU.z, 1e-4) + 1.0 / max(-posD.z, 1e-4) - 2.0 * invC);
+    hitInfo.w = 1.0 - smoothstep(edgeFraction, 2.0 * edgeFraction, max(bendX, bendY) / invC);
+    hitInfo.xyz = normalize(cross(posR - posL, posD - posU));
+    return confidence;
 }
 // </FS:Trish>
 
@@ -224,8 +246,9 @@ float ssrHitConfidence(vec3 hit, vec3 viewRay, bool crossed, float overshoot)
 // Returns vec4(-1) on miss (ray exits screen or runs out of iterations).
 // Thickness-rejected surfaces are skipped (mip-0 march) but don't kill the trace.
 // <FS:Trish> viewRay: the reflection direction in the scene map's camera space
+// hitDepth, hitInfo: the returned hit's data from ssrHitConfidence (only meaningful on a hit)
 //vec4 hiZTrace(vec3 origin, vec3 dir, int maxIterations)
-vec4 hiZTrace(vec3 origin, vec3 dir, vec3 viewRay, int maxIterations)
+vec4 hiZTrace(vec3 origin, vec3 dir, vec3 viewRay, int maxIterations, out float hitDepth, out vec4 hitInfo)
 // </FS:Trish>
 {
     int maxLevel = hizMipCount - 1;
@@ -258,6 +281,8 @@ vec4 hiZTrace(vec3 origin, vec3 dir, vec3 viewRay, int maxIterations)
     // before a wall, say), and that surface's view depth at the last cell it covered
     bool occluded = false;
     float occluderZ = 0.0;
+    hitDepth = 1.0;
+    hitInfo = vec4(0.0);
     // </FS:Trish>
 
     // Compute t_max: parametric T to the screen edge where we stop tracing.
@@ -365,7 +390,9 @@ vec4 hiZTrace(vec3 origin, vec3 dir, vec3 viewRay, int maxIterations)
         if (curLevel == 0 && hit)
         {
             float candidateT = facingCamera ? t : max(t, depthT);
-            hitConfidence = ssrHitConfidence(origin + rayDir * candidateT, viewRay, crossed, overshoot);
+            // An accepted candidate ends the march (the level drops below 0 with t at candidateT), so the
+            // last call's hitDepth and hitInfo belong to the returned hit
+            hitConfidence = ssrHitConfidence(origin + rayDir * candidateT, viewRay, crossed, overshoot, hitDepth, hitInfo);
             if (hitConfidence <= 0.0)
             {
                 // The ray may pass behind a camera-visible foreground surface without
@@ -573,7 +600,9 @@ float tapScreenSpaceReflection(
 
         // <FS:Trish>
         //vec4 result = hiZTrace(ssOrigin, ssDir, iterationCount);
-        vec4 result = hiZTrace(ssOrigin, ssDir, transformedReflDir, iterationCount);
+        float hitSurfaceDepth;
+        vec4 hitInfo;
+        vec4 result = hiZTrace(ssOrigin, ssDir, transformedReflDir, iterationCount, hitSurfaceDepth, hitInfo);
         // </FS:Trish>
 
         if (result.x < 0.0)
@@ -581,13 +610,18 @@ float tapScreenSpaceReflection(
 
         vec2 hitTC = result.xy;
 
-        // Read actual surface depth at the hit pixel (mip 0, exact pixel).
-        ivec2 hitPixel = ivec2(hitTC * screen_res);
-        hitPixel = clamp(hitPixel, ivec2(0), ivec2(screen_res) - 1);
-        float hitSurfaceDepth = texelFetch(sceneDepth, hitPixel, 0).r;
-
-        // Reject sky / far-plane hits (forward-Z: 1.0 = far).
-        float hitDepth = -getPositionWithDepth(hitTC, hitSurfaceDepth).z;
+        // <FS:Trish> The trace's validation already fetched the hit pixel's depth (the same pixel: the
+        // returned position is the accepted candidate's)
+        //// Read actual surface depth at the hit pixel (mip 0, exact pixel).
+        //ivec2 hitPixel = ivec2(hitTC * screen_res);
+        //hitPixel = clamp(hitPixel, ivec2(0), ivec2(screen_res) - 1);
+        //float hitSurfaceDepth = texelFetch(sceneDepth, hitPixel, 0).r;
+        //
+        //// Reject sky / far-plane hits (forward-Z: 1.0 = far).
+        //float hitDepth = -getPositionWithDepth(hitTC, hitSurfaceDepth).z;
+        vec3 viewSpaceSurface = getPositionWithDepth(hitTC, hitSurfaceDepth).xyz;
+        float hitDepth = -viewSpaceSurface.z;
+        // </FS:Trish>
         if (hitDepth > maxZDepth)
             continue;
 
@@ -631,7 +665,7 @@ float tapScreenSpaceReflection(
         // </FS:Trish>
 
         // <FS:Trish> GCP hit tests, in the scene map's camera space
-        vec3 viewSpaceSurface = getPositionWithDepth(hitTC, hitSurfaceDepth).xyz;
+        //vec3 viewSpaceSurface = getPositionWithDepth(hitTC, hitSurfaceDepth).xyz; // computed above
 
         // self-hit: a hit lying in the origin surface's own plane is that surface finding itself (the ray no
         // longer starts away from it)
@@ -639,27 +673,30 @@ float tapScreenSpaceReflection(
         if (dot(viewSpaceSurface - transformedPos, originNormal) < max(0.005, -transformedPos.z * 0.002))
             continue;
 
-        // the hit pixel's four neighbours
-        ivec2 maxPixel = ivec2(screen_res) - 1;
-        ivec2 pxL = clamp(hitPixel - ivec2(1, 0), ivec2(0), maxPixel);
-        ivec2 pxR = clamp(hitPixel + ivec2(1, 0), ivec2(0), maxPixel);
-        ivec2 pxD = clamp(hitPixel - ivec2(0, 1), ivec2(0), maxPixel);
-        ivec2 pxU = clamp(hitPixel + ivec2(0, 1), ivec2(0), maxPixel);
-        vec3 nbL = getPositionWithDepth((vec2(pxL) + 0.5) / screen_res, texelFetch(sceneDepth, pxL, 0).r).xyz;
-        vec3 nbR = getPositionWithDepth((vec2(pxR) + 0.5) / screen_res, texelFetch(sceneDepth, pxR, 0).r).xyz;
-        vec3 nbD = getPositionWithDepth((vec2(pxD) + 0.5) / screen_res, texelFetch(sceneDepth, pxD, 0).r).xyz;
-        vec3 nbU = getPositionWithDepth((vec2(pxU) + 0.5) / screen_res, texelFetch(sceneDepth, pxU, 0).r).xyz;
+        // the hit pixel's four neighbours: the trace's validation of this hit (ssrHitConfidence) reconstructs
+        // the same pixels and hands back the fringe weight and the central difference normal from them
+        //ivec2 maxPixel = ivec2(screen_res) - 1;
+        //ivec2 pxL = clamp(hitPixel - ivec2(1, 0), ivec2(0), maxPixel);
+        //ivec2 pxR = clamp(hitPixel + ivec2(1, 0), ivec2(0), maxPixel);
+        //ivec2 pxD = clamp(hitPixel - ivec2(0, 1), ivec2(0), maxPixel);
+        //ivec2 pxU = clamp(hitPixel + ivec2(0, 1), ivec2(0), maxPixel);
+        //vec3 nbL = getPositionWithDepth((vec2(pxL) + 0.5) / screen_res, texelFetch(sceneDepth, pxL, 0).r).xyz;
+        //vec3 nbR = getPositionWithDepth((vec2(pxR) + 0.5) / screen_res, texelFetch(sceneDepth, pxR, 0).r).xyz;
+        //vec3 nbD = getPositionWithDepth((vec2(pxD) + 0.5) / screen_res, texelFetch(sceneDepth, pxD, 0).r).xyz;
+        //vec3 nbU = getPositionWithDepth((vec2(pxU) + 0.5) / screen_res, texelFetch(sceneDepth, pxU, 0).r).xyz;
 
         // fringe: the second difference of 1/z is zero on any plane at any slope and rises where the pixel
         // straddles an edge, whose colour is half the object and half what lies behind it
-        float edgeFraction = thicknessFraction > 0.0 ? thicknessFraction : 0.02;
-        float invC = 1.0 / max(-viewSpaceSurface.z, 1e-4);
-        float bendX = abs(1.0 / max(-nbL.z, 1e-4) + 1.0 / max(-nbR.z, 1e-4) - 2.0 * invC);
-        float bendY = abs(1.0 / max(-nbD.z, 1e-4) + 1.0 / max(-nbU.z, 1e-4) - 2.0 * invC);
-        float fringe = 1.0 - smoothstep(edgeFraction, 2.0 * edgeFraction, max(bendX, bendY) / invC);
+        //float edgeFraction = thicknessFraction > 0.0 ? thicknessFraction : 0.02;
+        //float invC = 1.0 / max(-viewSpaceSurface.z, 1e-4);
+        //float bendX = abs(1.0 / max(-nbL.z, 1e-4) + 1.0 / max(-nbR.z, 1e-4) - 2.0 * invC);
+        //float bendY = abs(1.0 / max(-nbD.z, 1e-4) + 1.0 / max(-nbU.z, 1e-4) - 2.0 * invC);
+        //float fringe = 1.0 - smoothstep(edgeFraction, 2.0 * edgeFraction, max(bendX, bendY) / invC);
+        float fringe = hitInfo.w;
 
         // skim: a ray meeting the surface near edge on reads a sliver of it
-        vec3 hitSurfaceNormal = normalize(cross(nbR - nbL, nbU - nbD));
+        //vec3 hitSurfaceNormal = normalize(cross(nbR - nbL, nbU - nbD));
+        vec3 hitSurfaceNormal = hitInfo.xyz;
         float skim = smoothstep(0.05, 0.2, abs(dot(transformedReflDir, hitSurfaceNormal)));
 
         // stretch: the captured texel's footprint over the reflected ray cone's at the hit (same pixel angle).

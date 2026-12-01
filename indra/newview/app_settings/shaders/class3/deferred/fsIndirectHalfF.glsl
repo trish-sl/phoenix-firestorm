@@ -211,6 +211,11 @@ void main()
         {
             float sgn = side == 0 ? 1.0 : -1.0;
             float h = h_side[side];
+#ifdef FS_SSGI
+            // the arc value at the current horizon, carried along with it, so each raise evaluates
+            // only the new horizon's
+            float arc_h = fsIndArc(h, n_ang, cos_n, sin_n);
+#endif
             for (int i = 0; i < FS_IND_STEPS; ++i)
             {
                 float s = (float(i) + step_noise) / float(FS_IND_STEPS);
@@ -245,33 +250,45 @@ void main()
                     continue;
                 }
 #ifdef FS_SSGI
-                // the share of the arc this sample now hides, and the light its surface sends
-                // back toward the pixel
-                float share = abs(fsIndArc(h, n_ang, cos_n, sin_n) - fsIndArc(sample_h, n_ang, cos_n, sin_n));
-                vec3 ldir = -delta / dist;
-                // fades out toward the edge of the radius, so the bounce has no hard edge there
-                float falloff = 1.0 - smoothstep(0.6 * radius, radius, dist);
-                // the sample is fetched where it was in the last frame's image: at its own place in
-                // this frame's, the colour bleed smeared behind the camera as it moved. One matrix
-                // (fs_ind_prev_clip, the product taken on the CPU), not two
-                vec4 prev = fs_ind_prev_clip * vec4(pos + delta, 1.0);
-                vec2 ptc = prev.w > 0.0 ? prev.xy / prev.w * 0.5 + 0.5 : vec2(-1.0);
-                // Off the last frame's image (behind its camera, or past its edge, as camera turns
-                // bring in every frame): no light from it. Reading this frame's position in last
-                // frame's image took whatever was there. It still hides the arc (h below).
+                // Every rejection below only skips the light: the sample still hides the arc, so
+                // the horizon (and its arc value) moves to it all the same (h below), and the bent
+                // normal depends on that.
+                float arc_s = fsIndArc(sample_h, n_ang, cos_n, sin_n);
                 // A sample that barely rises off this pixel's plane (under about 1 degree) is the
                 // same surface, within the depth buffer's precision: it sends no light this way,
-                // and its colour would only be this surface's own reflection read back
-                bool lifts = dot(delta, n) > 0.02 * dist;
-                if (lifts && all(greaterThanEqual(ptc, vec2(0.0))) && all(lessThanEqual(ptc, vec2(1.0))))
+                // and its colour would only be this surface's own reflection read back. Tested
+                // first, as it is the cheapest.
+                if (dot(delta, n) > 0.02 * dist)
                 {
-                    float facing = clamp(dot(getNorm(stc).xyz, ldir), 0.0, 1.0);
-                    vec3 light = textureLod(sceneMap, ptc, 0.0).rgb;
-                    // a single very bright sample (a lamp, the sun's glint) would speckle the result
-                    float lum = dot(light, vec3(0.2126, 0.7152, 0.0722));
-                    light *= min(1.0, 8.0 / max(lum, 1e-4));
-                    gi += light * (share * facing * falloff * proj_n_len);
+                    // the sample is fetched where it was in the last frame's image: at its own place in
+                    // this frame's, the colour bleed smeared behind the camera as it moved. One matrix
+                    // (fs_ind_prev_clip, the product taken on the CPU), not two
+                    vec4 prev = fs_ind_prev_clip * vec4(pos + delta, 1.0);
+                    vec2 ptc = prev.w > 0.0 ? prev.xy / prev.w * 0.5 + 0.5 : vec2(-1.0);
+                    // Off the last frame's image (behind its camera, or past its edge, as camera turns
+                    // bring in every frame): no light from it. Reading this frame's position in last
+                    // frame's image took whatever was there.
+                    if (all(greaterThanEqual(ptc, vec2(0.0))) && all(lessThanEqual(ptc, vec2(1.0))))
+                    {
+                        vec3 ldir = -delta / dist;
+                        float facing = clamp(dot(getNorm(stc).xyz, ldir), 0.0, 1.0);
+                        // a surface turned away sends nothing this way: no colour fetch for it
+                        if (facing > 0.0)
+                        {
+                            // the share of the arc this sample now hides, and the light its surface
+                            // sends back toward the pixel
+                            float share = abs(arc_h - arc_s);
+                            // fades out toward the edge of the radius, so the bounce has no hard edge there
+                            float falloff = 1.0 - smoothstep(0.6 * radius, radius, dist);
+                            vec3 light = textureLod(sceneMap, ptc, 0.0).rgb;
+                            // a single very bright sample (a lamp, the sun's glint) would speckle the result
+                            float lum = dot(light, vec3(0.2126, 0.7152, 0.0722));
+                            light *= min(1.0, 8.0 / max(lum, 1e-4));
+                            gi += light * (share * facing * falloff * proj_n_len);
+                        }
+                    }
                 }
+                arc_h = arc_s;
 #endif
                 h = sample_h;
             }
