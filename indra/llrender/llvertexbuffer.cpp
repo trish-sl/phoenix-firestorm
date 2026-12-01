@@ -1163,17 +1163,36 @@ void LLVertexBuffer::drawRange(U32 mode, U32 start, U32 end, U32 count, U32 indi
     llassert(validateRange(start, end, count, indices_offset));
     llassert(mGLBuffer == sGLRenderBuffer);
     llassert(mGLIndices == sGLRenderIndices);
+    // <FS:Trish> FSPerfGeometryStoreVerify
+    if (mFSStore.mChunk && FSGeometryStore::verify())
+    {
+        fsStoreCheckDraw(start, end, count, indices_offset, true);
+    }
+    // </FS:Trish>
     gGL.syncMatrices();
     STOP_GLERROR;
+    if (fsDrawRange(mode, start, end, count, indices_offset)) { return; } // <FS:Trish/> FSPerfShadowSinglePass (fsvertexbuffer.cpp)
+    // <FS:Trish> FSPerfGeometryStore: the slice's first index (0 for a stock buffer)
+    //glDrawRangeElements(sGLMode[mode], start, end, count, mIndicesType,
+    //    (GLvoid*) (indices_offset * (size_t) mIndicesStride));
     glDrawRangeElements(sGLMode[mode], start, end, count, mIndicesType,
-        (GLvoid*) (indices_offset * (size_t) mIndicesStride));
+        (GLvoid*) (indices_offset * (size_t) mIndicesStride + mFSIndexByteBase));
+    // </FS:Trish>
     STOP_GLERROR;
 }
 
 void LLVertexBuffer::drawRangeFast(U32 mode, U32 start, U32 end, U32 count, U32 indices_offset) const
 {
+    // <FS:Trish> FSPerfGeometryStore: the slice's first index (0 for a stock buffer)
+    //glDrawRangeElements(sGLMode[mode], start, end, count, mIndicesType,
+    //    (GLvoid*)(indices_offset * (size_t)mIndicesStride));
+    if (mFSStore.mChunk && FSGeometryStore::verify())
+    {
+        fsStoreCheckDraw(start, end, count, indices_offset, true);
+    }
     glDrawRangeElements(sGLMode[mode], start, end, count, mIndicesType,
-        (GLvoid*)(indices_offset * (size_t)mIndicesStride));
+        (GLvoid*)(indices_offset * (size_t)mIndicesStride + mFSIndexByteBase));
+    // </FS:Trish>
 }
 
 
@@ -1188,6 +1207,12 @@ void LLVertexBuffer::drawArrays(U32 mode, U32 first, U32 count) const
     llassert(first + count <= mNumVerts);
     llassert(mGLBuffer == sGLRenderBuffer);
     llassert(mGLIndices == sGLRenderIndices);
+    // <FS:Trish> FSPerfGeometryStoreVerify (the attribute pointers start at the slice's first vertex already)
+    if (mFSStore.mChunk && FSGeometryStore::verify())
+    {
+        fsStoreCheckDraw(first, 0, count, 0, false);
+    }
+    // </FS:Trish>
 
     gGL.syncMatrices();
     STOP_GLERROR;
@@ -1252,6 +1277,7 @@ void LLVertexBuffer::invalidateAttributeSetup()
 void LLVertexBuffer::cleanupClass()
 {
     unbind();
+    FSGeometryStore::finish(); // <FS:Trish/> FSPerfGeometryStore: its chunks go with the GL
 
     delete sVBOPool;
     sVBOPool = nullptr;
@@ -1277,6 +1303,7 @@ LLVertexBuffer::LLVertexBuffer(U32 typemask)
     // <FS:Beq> A recycled GL name is not a unique layout identity.
     // mTypeMask(typemask)
     mTypeMask(typemask),
+    mFSContentSerial(++sFSNextContentSerial), // <FS:Trish/>
     mAttributeLayoutID(nextAttributeLayoutID())
     // </FS:Beq>
 {
@@ -1354,6 +1381,7 @@ LLVertexBuffer::~LLVertexBuffer()
         unmapBuffer();
     }
 
+    fsStoreFree(); // <FS:Trish/> FSPerfGeometryStore: a store buffer has no pool storage to destroy below
     destroyGLBuffer();
     destroyGLIndices();
     fsReleaseVAOs(); // <FS:Trish/>
@@ -2129,6 +2157,14 @@ void LLVertexBuffer::setupVertexBuffer()
 
     U32 data_mask = LLGLSLShader::sCurBoundShaderPtr->mAttributeMask;
 
+    // <FS:Trish> FSPerfGeometryStore: each attribute from its chunk buffer, at the slice's first vertex
+    if (mFSStore.mChunk)
+    {
+        fsSetupStoreAttributes(data_mask);
+        return;
+    }
+    // </FS:Trish>
+
     if (data_mask & MAP_NORMAL)
     {
         AttributeType loc = TYPE_NORMAL;
@@ -2275,6 +2311,7 @@ void LLVertexBuffer::setIndexData(const U16* data)
 
 void LLVertexBuffer::setIndexData(const U32* data)
 {
+    fsStoreEvict(FSGeometryStore::STOCK_INDEX32); // <FS:Trish/> FSPerfGeometryStore: 16 bit indices only
     if (mIndicesType != GL_UNSIGNED_INT)
     { // HACK -- vertex buffers are initialized as 16-bit indices, but can be switched to 32-bit indices
         mIndicesType = GL_UNSIGNED_INT;
@@ -2331,6 +2368,7 @@ void LLVertexBuffer::setIndexData(const U16* data, U32 offset, U32 count)
 
 void LLVertexBuffer::setIndexData(const U32* data, U32 offset, U32 count)
 {
+    fsStoreEvict(FSGeometryStore::STOCK_INDEX32); // <FS:Trish/> FSPerfGeometryStore: 16 bit indices only
     if (mIndicesType != GL_UNSIGNED_INT)
     { // HACK -- vertex buffers are initialized as 16-bit indices, but can be switched to 32-bit indices
         mIndicesType = GL_UNSIGNED_INT;

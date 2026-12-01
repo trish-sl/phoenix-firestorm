@@ -35,6 +35,7 @@
 #include "llstrider.h"
 #include "llrender.h"
 #include "lltrace.h"
+#include "fsgeometrystore.h" // <FS:Trish/> FSPerfGeometryStore
 #include <set>
 #include <vector>
 #include <list>

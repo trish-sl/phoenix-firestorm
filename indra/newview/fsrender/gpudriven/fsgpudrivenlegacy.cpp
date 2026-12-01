@@ -155,6 +155,7 @@ namespace
         U32 mFirst;             // first command
         U32 mCount;             // commands
         LLDrawInfo* mParams;
+        U32 mSource = 0;        // FSPerfGeometryStore: where its commands' vertices are (FSGDDArenaEntry::mSource)
     };
 
     enum EPass
@@ -801,14 +802,17 @@ namespace
             sCommandParams.push_back(&params);
             if (cache)
             {
+                sArenaUses.push_back({ params.mVertexBuffer.get(), entry->mVertex, entry->mIndex, entry->mSource });
             }
 
             Op* last = sOps.empty() ? nullptr : &sOps.back();
+            if (last && !last->mStock && last->mSource == entry->mSource)
             {
                 ++last->mCount;
             }
             else
             {
+                sOps.push_back({ false, command, 1, nullptr, entry->mSource });
             }
             fsGDDLap(FS_GDD_STAGE_RECORDS);
         }
@@ -883,6 +887,10 @@ namespace
     // One multi-draw op
     void multi_draw(const Op& op)
     {
+        if (!sPassArena->useSource(op.mSource))
+        {   // FSPerfGeometryStore: its vertices can't be bound (not expected)
+            return;
+        }
         glMultiDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_SHORT, indirect_at((size_t)op.mFirst * sizeof(FSGDDDrawCommand)),
                                     (GLsizei)op.mCount, 0);
     }

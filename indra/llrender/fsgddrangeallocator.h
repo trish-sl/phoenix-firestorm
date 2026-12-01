@@ -1,3 +1,6 @@
+/**
+ * @file fsgddrangeallocator.h
+ * @brief Best fit range allocator shared by the GPU-driven arenas and the geometry store
  *
  * $LicenseInfo:firstyear=2026&license=fsviewerlgpl$
  * Phoenix Firestorm Viewer Source Code
@@ -22,6 +25,17 @@
  * $/LicenseInfo$
  */
 
+#ifndef FS_GDDRANGEALLOCATOR_H
+#define FS_GDDRANGEALLOCATOR_H
+
+#include "stdtypes.h"
+
+#include <map>
+#include <set>
+#include <utility>
+
+// Best fit over [0, capacity) with neighbouring free ranges joined. Used by the GPU-driven arenas
+// (newview/fsgddarena.cpp) and the geometry store's chunks (fsgeometrystore.cpp), which is why it lives here.
 class FSGDDRangeAllocator
 {
 public:
@@ -32,6 +46,7 @@ public:
     U32 capacity() const    { return mCapacity; }
     U32 used() const        { return mUsed; }
     U32 largestFree() const { return mFreeBySize.empty() ? 0 : mFreeBySize.rbegin()->first; }
+    U32 freeRanges() const  { return (U32)mFree.size(); }
 
 private:
     void insertFree(U32 offset, U32 size);
@@ -44,3 +59,4 @@ private:
     U32 mUsed = 0;
 };
 
+#endif // FS_GDDRANGEALLOCATOR_H

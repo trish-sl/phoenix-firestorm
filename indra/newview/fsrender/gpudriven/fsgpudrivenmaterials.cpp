@@ -178,6 +178,7 @@ namespace
         U32 mFirst;             // first command
         U32 mCount;             // commands
         LLDrawInfo* mParams;
+        U32 mSource = 0;        // FSPerfGeometryStore: where its commands' vertices are (FSGDDArenaEntry::mSource)
     };
 
     // why a batch went the stock way
@@ -228,6 +229,8 @@ namespace
     FSGDDMatrixTable sMatrices;
     std::vector<Material> sMaterials;
     std::vector<LLDrawInfo*> sCommandParams;    // per command: its batch (verify, and the stock fallback)
+    std::vector<U32> sCommandSources;           // FSPerfGeometryStore: per command, FSGDDArenaEntry::mSource
+    FSGDDArena* sDrawArena = nullptr;           // FSPerfGeometryStore: the arena setup_inputs bound, for multi_draw
     // rigged pass: per command its palette, and the palettes of the batches drawn the stock way
     std::vector<const LLVOAvatar::MatrixPaletteCache*> sCommandPalettes;
     std::vector<const LLVOAvatar::MatrixPaletteCache*> sStockPalettes;
@@ -620,6 +623,7 @@ namespace
         sRecords.clear();
         sMaterials.clear();
         sCommandParams.clear();
+        sCommandSources.clear();
         sCommandPalettes.clear();
         sStockPalettes.clear();
         fsGDDBeginTexturePass();
@@ -760,18 +764,32 @@ namespace
             sCommands.push_back({ params.mCount, 1, entry->mIndex + params.mOffset, (GLint)entry->mVertex, command });
             sRecords.push_back({ model_matrix, texture_matrix, material,
             sCommandParams.push_back(&params);
+            sCommandSources.push_back(entry->mSource);
             if (palette)
             {
                 sCommandPalettes.push_back(palette);
             }
             if (cache)
             {
+                sArenaUses.push_back({ params.mVertexBuffer.get(), entry->mVertex, entry->mIndex, entry->mSource });
             }
 
             fsGDDLap(FS_GDD_STAGE_RECORDS);
         }
         if (!sCommands.empty())
         {   // the commands first, as one run
+            // FSPerfGeometryStore: one run per source, the commands (and their records) put in order of it
+            fsGDDSortBySource(sCommandSources, sCommands, sRecords, sCommandParams, sCommandPalettes);
+            std::vector<Op> runs;
+            for (U32 c = 0; c < (U32)sCommands.size(); ++c)
+            {
+                if (runs.empty() || runs.back().mSource != sCommandSources[c])
+                {
+                    runs.push_back({ false, c, 0, nullptr, sCommandSources[c] });
+                }
+                ++runs.back().mCount;
+            }
+            sOps.insert(sOps.begin(), runs.begin(), runs.end());
         }
         sStatMaterials += sMaterials.size();
 
@@ -828,6 +846,7 @@ namespace
     {
         // the attributes go into the global vertex array object, never a buffer's own
         LLVertexBuffer::fsUseDefaultVAO();
+        sDrawArena = &arena_for(index); // FSPerfGeometryStore: multi_draw binds each op's source
         if (sRiggedPass)
         {   // the skinned branch of materialV.glsl projects with the projection_matrix uniform (the static one only
             // reads the records' matrices). Only gGL's sync sets it, which every stock draw goes through and a
@@ -876,6 +895,10 @@ namespace
     // One multi-draw op
     void multi_draw(const Op& op)
     {
+        if (!sDrawArena || !sDrawArena->useSource(op.mSource))
+        {   // FSPerfGeometryStore: its vertices can't be bound (not expected)
+            return;
+        }
         glMultiDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_SHORT, indirect_at((size_t)op.mFirst * sizeof(FSGDDDrawCommand)),
                                     (GLsizei)op.mCount, 0);
     }

@@ -198,6 +198,7 @@ namespace
         LLFetchedGLTFMaterial* mMat;    // OP_BOUND
         LLViewerTexture* mTex;          // OP_BOUND: media override
         LLDrawInfo* mParams;            // OP_STOCK
+        U32 mSource = 0;                // FSPerfGeometryStore: where its commands' vertices are (FSGDDArenaEntry::mSource)
     };
 
     // why a batch went the stock way, or (bindless on) with bound textures
@@ -1583,6 +1584,7 @@ namespace
         EOpKind mKind;
         bool mDoubleSided;
         U32 mSeq;                   // stock order, the last sort key (std::sort without stable_sort's buffer)
+        U32 mSource = 0;            // FSPerfGeometryStore: FSGDDArenaEntry::mSource; a run never spans two
     };
     std::vector<Pending> sPending;
     std::vector<LLDrawInfo*> sStockParams;
@@ -1659,6 +1661,7 @@ namespace
             }
             sOps.push_back({ first->mKind, first->mDoubleSided, start, (U32)(last - first),
                              first->mKind == OP_BOUND ? first->mMat : nullptr, first->mKind == OP_BOUND ? first->mTex : nullptr,
+                             nullptr, first->mSource });
         };
 
         const auto less = [](const Pending& a, const Pending& b)
@@ -1682,6 +1685,10 @@ namespace
             {
                 return a.mDoubleSided < b.mDoubleSided;
             }
+            if (a.mSource != b.mSource)
+            {   // FSPerfGeometryStore: one run per store chunk (0, the arena's own buffers, first)
+                return a.mSource < b.mSource;
+            }
             return a.mSeq < b.mSeq;
         };
         // Bindless batches often already share a culling state and are collected in stock order.
@@ -1694,6 +1701,7 @@ namespace
         auto first = sPending.cbegin();
         for (auto it = sPending.cbegin(); it != sPending.cend(); ++it)
         {
+            if (it->mKind != first->mKind || it->mDoubleSided != first->mDoubleSided || it->mSource != first->mSource ||
                 (it->mKind == OP_BOUND && (it->mMat != first->mMat || it->mTex != first->mTex)))
             {
                 emit_run(first, it);
@@ -2125,6 +2133,10 @@ namespace
     // One multi-draw op
     void multi_draw(const Op& op)
     {
+        if (!sPassArena->useSource(op.mSource))
+        {   // FSPerfGeometryStore: its vertices can't be bound (not expected)
+            return;
+        }
         glMultiDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_SHORT, indirect_at((size_t)op.mFirst * sizeof(FSGDDDrawCommand)),
                                     (GLsizei)op.mCount, 0);
     }

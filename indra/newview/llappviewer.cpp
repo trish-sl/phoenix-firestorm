@@ -1995,7 +1995,13 @@ bool LLAppViewer::doFrame()
         }
         static LLCachedControl<bool> vaos(gSavedSettings, "FSPerfVertexArrayObjects", false);
         LLVertexBuffer::fsSetVAOEnabled(vaos);
+        // FSPerfGeometryStore: its settings, then its fences and the slices they cleared
+        static LLCachedControl<bool> geometry_store(gSavedSettings, "FSPerfGeometryStore", false);
         const U32 geometry_store_mb = gGLManager.mVRAM >= 12288 ? 256 : gGLManager.mVRAM >= 8192 ? 128 : 64; // chunk size: smaller chunks leave less unused room on smaller cards
+        static LLCachedControl<bool> geometry_store_verify(gSavedSettings, "FSPerfGeometryStoreVerify", false);
+        static LLCachedControl<bool> geometry_store_drain(gSavedSettings, "FSPerfGeometryStoreDrain", true);
+        static LLCachedControl<bool> packed_normals(gSavedSettings, "FSPerfPackedNormals", false);
+        LLVertexBuffer::fsStoreFrame(geometry_store, geometry_store_mb, geometry_store_verify, geometry_store_drain, packed_normals);
         static LLCachedControl<bool> dsa_binds(gSavedSettings, "FSPerfDSATextureBinds", false);
         LLTexUnit::sFSDSABinds = dsa_binds && gGLManager.mHasDSA && glBindTextureUnit != nullptr;
     }

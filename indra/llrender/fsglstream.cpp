@@ -2706,6 +2706,8 @@ namespace
             FSGL_BLOB(glClearTexSubImage, 10)::record(bytes, tex, level, x, y, z, w, h, d, fmt, type, data);
         }
     FSGL_END
+
+    // Buffers cleared as they are (re)allocated: generic, the call waited for the render thread to replay
     // everything queued (300 to 400 ms with the GPU behind)
     FSGL_BEGIN(glClearBufferData)
         static void APIENTRY call(GLenum target, GLenum ifmt, GLenum fmt, GLenum type, const void* data)
@@ -2721,6 +2723,20 @@ namespace
         }
     FSGL_END
 
+    // FSPerfGeometryStoreVerify (fsgeometrystore.cpp) fills freed slices of the store's chunks with a pattern
+    FSGL_BEGIN(glClearBufferSubData)
+        static void APIENTRY call(GLenum target, GLenum ifmt, GLintptr offset, GLsizeiptr size, GLenum fmt, GLenum type, const void* data)
+        {
+            if (!tRecording) { P::passthrough(target, ifmt, offset, size, fmt, type, data); return; }
+            const size_t bytes = data ? clearTexelBytes(fmt, type) : 0;
+            if (bytes == SIZE_MAX)
+            {
+                P::sync(target, ifmt, offset, size, fmt, type, data);
+                return;
+            }
+            FSGL_BLOB(glClearBufferSubData, 6)::record(bytes, target, ifmt, offset, size, fmt, type, data);
+        }
+    FSGL_END
 
     FSGL_BEGIN(glCompressedTexImage2D)
         static void APIENTRY call(GLenum target, GLint level, GLenum ifmt, GLsizei w, GLsizei h, GLint border, GLsizei size, const void* data)

@@ -10,6 +10,7 @@ include(LLImage)
 include(LLWindow)
 
 set(llrender_SOURCE_FILES
+    fsgeometrystore.cpp # <FS:Trish/> FSPerfGeometryStore
     fsgl.cpp # <FS:Trish/> the fork's llgl.cpp code
     fsglslshader.cpp # <FS:Trish/> the fork's llglslshader.cpp code
     fsglretire.cpp # <FS:Trish/> bindless handles released behind GPU fences
@@ -49,6 +50,8 @@ set(llrender_SOURCE_FILES
     )
     
 set(llrender_HEADER_FILES
+    fsgddrangeallocator.h # <FS:Trish/> FSPerfGeometryStore, shared with the GPU-driven arenas
+    fsgeometrystore.h # <FS:Trish/> FSPerfGeometryStore
     fsgl.h # <FS:Trish/> the fork's llgl.cpp code
     fsglslshader.h # <FS:Trish/> the fork's llglslshader.cpp code
     fsglretire.h # <FS:Trish/> bindless handles released behind GPU fences
