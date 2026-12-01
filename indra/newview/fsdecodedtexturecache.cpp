@@ -1146,7 +1146,8 @@ private:
                        "indirect and shader storage buffers.";
             }
         }
-        if ((setting == "FSRenderVRS" || setting == "FSRenderVRSPeriphery" || setting == "FSRenderVRSQuality") &&
+        if ((setting == "FSRenderVRS" || setting == "FSRenderVRSPeriphery" || setting == "FSRenderVRSQuality" ||
+             setting == "FSRenderVRSRiggedAlpha") &&
             !gGLManager.mHasNVShadingRateImage)
         {
             return "Not available on this graphics card or driver: needs GL_NV_shading_rate_image (NVIDIA GPUs).";
@@ -1171,9 +1172,14 @@ private:
             return "Not available on this graphics card or driver: it doesn't report its free video memory.";
         }
 #if !LL_WINDOWS
-        if (setting == "FSRenderThread" || setting == "FSRenderThreadCheck")
+        if (setting == "FSRenderThread" || setting == "FSRenderThreadCheck" || setting == "FSRenderThreadFilter" ||
+            setting == "FSRenderThreadTextureThread")
         {
             return "Not available on this operating system: the render thread is Windows only.";
+        }
+        if (setting == "FSTextureUseDXGIVRAM")
+        {
+            return "Not available on this operating system: DXGI is Windows only.";
         }
 #endif
         return nullptr;
@@ -1338,11 +1344,11 @@ private:
     // Presets of the rendering tabs' settings.
     //
     // A preset file is an LLSD map { Version: 1, Settings: { name: value, ... } }. A preset covers
-    // every setting a control on the Photo, Effects, Rendering, Shadows and Performance tabs is
-    // bound to, found by walking those tabs whenever a preset is saved or loaded, so settings added
-    // to the tabs later are covered without listing them anywhere. Loading sets the settings in the
-    // file and resets every other covered setting to its default, so a preset fully defines the
-    // state. "Stock Firestorm" is the empty preset, all defaults. Built-in presets ship in
+    // every setting a control on the tabs in PRESET_TABS is bound to (every tab but General and
+    // Logging, sub tabs included), found by walking those tabs whenever a preset is saved or loaded,
+    // so settings added to the tabs later are covered without listing them anywhere. Loading sets the
+    // settings in the file and resets every other covered setting to its default, so a preset fully
+    // defines the state. "Stock Firestorm" is the empty preset, all defaults. Built-in presets ship in
     // app_settings/experimental_presets and are read-only; user presets are saved in
     // user_settings/experimental_presets, one file per preset named after the escaped name.
 
