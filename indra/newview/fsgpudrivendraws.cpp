@@ -283,6 +283,19 @@ namespace
 
     std::vector<Item> sItems;
 
+    // FSPerfParallelGDDBuild: what build_commands reads of an item's draw info, read on the workers
+    struct ShadowWalked
+    {
+        LLVertexBuffer* mVB;
+        const LLMatrix4* mModel;
+        const FSGDDArenaEntry* mFound;  // FSGDDArena::findRemembered
+        U32 mOffset;
+        U32 mCount;
+        U32 mEnd;
+        bool mAvatar;
+    };
+    std::vector<ShadowWalked> sShadowWalked;
+
     // FSPerfGeometryStore: the source an arena entry of vb will have, to sort by: its store chunk, 0 for a stock buffer
     U32 store_source(const LLVertexBuffer* vb)
     {
@@ -472,47 +485,105 @@ namespace
         }
 
         const size_t count = items.size();
+
+        // FSPerfParallelGDDBuild: what the walk reads of each item's draw info, read on the workers first; the walk
+        // below then goes through that in place of the scattered draw infos, buffers and arena entries. Raw
+        // pointers only, and the arena only through findRemembered: nothing changes while they read.
+        const bool parallel = fsGDDParallelBuild(count);
+        const ShadowWalked* walked = nullptr;
+        if (parallel)
+        {
+            sShadowWalked.resize(count);
+            ShadowWalked* out = sShadowWalked.data();
+            const Item* in = items.data();
+            const FSGDDArena* arena = &sArena;
+            fsGDDParallelFor(count, [out, in, arena](size_t from, size_t to)
+            {
+                for (size_t n = from; n < to; ++n)
+                {
+                    if (n + 8 < to)
+                    {
+                        _mm_prefetch((const char*)in[n + 8].mParams, _MM_HINT_T0);
+                    }
+                    if (n + 4 < to)
+                    {
+                        if (const LLVertexBuffer* ahead = in[n + 4].mParams->mVertexBuffer.get())
+                        {
+                            arena->prefetchBuffer(ahead);
+                        }
+                    }
+                    const LLDrawInfo* params = in[n].mParams;
+                    ShadowWalked& w = out[n];
+                    w.mVB = params->mVertexBuffer.get();
+                    w.mModel = params->mModelMatrix;
+                    w.mFound = arena->findRemembered(w.mVB);
+                    w.mOffset = params->mOffset;
+                    w.mCount = params->mCount;
+                    w.mEnd = params->mEnd;
+                    w.mAvatar = params->mAvatar.notNull();
+                }
+            });
+            walked = sShadowWalked.data();
+        }
+        const U32 epoch = sArena.epoch();
+        // An item's fields, from the parallel read or its draw info
+        auto vb_of = [&](size_t j) { return walked ? walked[j].mVB : items[j].mParams->mVertexBuffer.get(); };
+        auto model_of = [&](size_t j) { return walked ? walked[j].mModel : items[j].mParams->mModelMatrix; };
+        auto offset_of = [&](size_t j) { return walked ? walked[j].mOffset : items[j].mParams->mOffset; };
+        auto count_of = [&](size_t j) { return walked ? walked[j].mCount : items[j].mParams->mCount; };
+
         size_t i = 0;
         while (i < count)
         {
             // The draw infos, buffers and arena entries are all over the heap: start loading them a few
             // draws ahead (each step needs the one before it in cache), so the lookups don't wait on memory
-            if (i + 16 < count)
-            {
-                _mm_prefetch((const char*)items[i + 16].mParams, _MM_HINT_T0);
-            }
-            if (i + 8 < count)
-            {
-                if (const LLVertexBuffer* ahead = items[i + 8].mParams->mVertexBuffer.get())
+            if (walked)
+            {   // FSPerfParallelGDDBuild: what the workers read is one array, in order
+                if (i + 4 < count)
                 {
-                    sArena.prefetchBuffer(ahead);
+                    _mm_prefetch((const char*)&walked[i + 4], _MM_HINT_T0);
                 }
             }
-            if (i + 4 < count)
+            else
             {
-                if (const LLVertexBuffer* ahead = items[i + 4].mParams->mVertexBuffer.get())
+                if (i + 16 < count)
                 {
-                    sArena.prefetchEntry(ahead);
+                    _mm_prefetch((const char*)items[i + 16].mParams, _MM_HINT_T0);
+                }
+                if (i + 8 < count)
+                {
+                    if (const LLVertexBuffer* ahead = items[i + 8].mParams->mVertexBuffer.get())
+                    {
+                        sArena.prefetchBuffer(ahead);
+                    }
+                }
+                if (i + 4 < count)
+                {
+                    if (const LLVertexBuffer* ahead = items[i + 4].mParams->mVertexBuffer.get())
+                    {
+                        sArena.prefetchEntry(ahead);
+                    }
                 }
             }
             const Item& first = items[i];
-            LLVertexBuffer* vb = first.mParams->mVertexBuffer.get();
-            const LLMatrix4* model = first.mParams->mModelMatrix;
+            LLVertexBuffer* vb = vb_of(i);
+            const LLMatrix4* model = model_of(i);
             size_t group_end = i + 1;
             while (group_end < count && items[group_end].mMask == first.mMask &&
-                   items[group_end].mParams->mModelMatrix == model && items[group_end].mParams->mVertexBuffer.get() == vb)
+                   model_of(group_end) == model && vb_of(group_end) == vb)
             {
                 ++group_end;
             }
             fsGDDLap(FS_GDD_STAGE_WALK);
 
-            const FSGDDArenaEntry* entry = sArena.find(vb, frame);
+            // FSPerfParallelGDDBuild: findAgain is find() for an entry the workers found, in find()'s order
+            const FSGDDArenaEntry* entry = walked ? sArena.findAgain(vb, walked[i].mFound, epoch, frame) : sArena.find(vb, frame);
             bool in_range = entry != nullptr;
             for (size_t j = i; in_range && j < group_end; ++j)
             {   // always true for a valid batch; anything else is left to the stock path rather than read past the copy
-                const LLDrawInfo* params = items[j].mParams;
-                in_range = params->mOffset + params->mCount <= entry->mNumIndices && params->mEnd < entry->mNumVerts;
-                if (record && params->mAvatar.notNull())
+                const U32 last_vertex = walked ? walked[j].mEnd : items[j].mParams->mEnd;
+                in_range = offset_of(j) + count_of(j) <= entry->mNumIndices && last_vertex < entry->mNumVerts;
+                if (record && (walked ? walked[j].mAvatar : items[j].mParams->mAvatar.notNull()))
                 {   // FSPerfGPUDrivenBuildCache: a kept pass mustn't hold an avatar through its draw infos
                     sKeepable = false;
                 }
@@ -550,18 +621,20 @@ namespace
             }
 
             // a run of contiguous index ranges is one command; a range inside the one just added is dropped
-            U32 offset = first.mParams->mOffset;
-            U32 index_end = offset + first.mParams->mCount;
+            U32 offset = offset_of(i);
+            U32 index_end = offset + count_of(i);
             for (size_t j = i + 1; j <= group_end; ++j)
             {
-                const LLDrawInfo* params = j < group_end ? items[j].mParams : nullptr;
-                if (params && params->mOffset + params->mCount <= index_end)
+                const bool more = j < group_end;
+                const U32 j_offset = more ? offset_of(j) : 0;
+                const U32 j_count = more ? count_of(j) : 0;
+                if (more && j_offset + j_count <= index_end)
                 {
                     continue;
                 }
-                if (params && params->mOffset == index_end)
+                if (more && j_offset == index_end)
                 {
-                    index_end += params->mCount;
+                    index_end += j_count;
                     continue;
                 }
                 // base instance: this command's first record, one record per instance
@@ -571,10 +644,10 @@ namespace
                     sDraws.push_back({ matrix, cascades[n] });
                 }
                 ++sSegments.back().mCount;
-                if (params)
+                if (more)
                 {
-                    offset = params->mOffset;
-                    index_end = offset + params->mCount;
+                    offset = j_offset;
+                    index_end = offset + j_count;
                 }
             }
             if (verify)

@@ -1514,6 +1514,63 @@ namespace
     std::vector<Pending> sPending;
     std::vector<LLDrawInfo*> sStockParams;
 
+    // What build reads of a batch before it changes anything: the draw info's fields it goes on, the checks that
+    // need nothing else, and with an arena given the entry the buffer remembers (FSGDDArena::findRemembered).
+    // FSPerfParallelGDDBuild has the workers make these for a whole pass; the main thread's walk then reads them
+    // in place of the scattered draw infos, buffers and entries.
+    struct Walked
+    {
+        LLDrawInfo* mParams;
+        LLFetchedGLTFMaterial* mMat;
+        LLViewerTexture* mMedia;            // media override (mTexture)
+        LLVertexBuffer* mVB;
+        const LLMatrix4* mModelMatrix;
+        const LLMatrix4* mTexMatrix;
+        const FSGDDArenaEntry* mFound;      // nullptr: build asks find()
+        U32 mCount;
+        U32 mOffset;
+        U32 mEnd;
+        S32 mReason;                        // R_NO_MATERIAL, R_RIGGED or R_EMPTY; -1 when none of those
+        bool mMaybeFading;                  // fsFadeInHidden may not be 0: build asks it
+        bool mDoubleSided;
+    };
+    std::vector<Walked> sWalked;            // FSPerfParallelGDDBuild: one per batch of the pass
+
+    // Reads only (raw pointers, no LLPointer copies): safe on any thread while nothing changes the draw infos,
+    // their materials and buffers, or the arena. Not for a rigged pass (drawable() builds palettes).
+    void walk_batch(LLDrawInfo& params, const FSGDDArena* arena, Walked& w)
+    {
+        w.mParams = &params;
+        w.mMat = params.mGLTFMaterial.get();
+        w.mMedia = params.mTexture.get();
+        w.mVB = params.mVertexBuffer.get();
+        w.mModelMatrix = params.mModelMatrix;
+        w.mTexMatrix = params.mTextureMatrix.get();
+        w.mFound = nullptr;
+        w.mCount = params.mCount;
+        w.mOffset = params.mOffset;
+        w.mEnd = params.mEnd;
+        w.mMaybeFading = params.mFSFadeStart >= 0.f;   // fsFadeInHidden is 0 without a fade start
+        w.mDoubleSided = w.mMat && w.mMat->mDoubleSided;
+        w.mReason = -1;
+        if (!w.mMat)
+        {
+            w.mReason = R_NO_MATERIAL;
+        }
+        else if (!sRiggedPass && (params.mAvatar.notNull() || params.mSkinInfo.notNull()))
+        {
+            w.mReason = R_RIGGED;
+        }
+        else if (!params.mCount || !w.mVB)
+        {
+            w.mReason = R_EMPTY;
+        }
+        else if (arena)
+        {
+            w.mFound = arena->findRemembered(w.mVB);
+        }
+    }
+
     // Grouped order: all bindless batches as one multi-draw per face culling state, then the bound ones as
     // one run per material (and media override and culling state), then the stock fallbacks. Within a group
     // batches keep their stock order (the render map's material sort).
@@ -1743,37 +1800,19 @@ namespace
             sMatrices.record(&sMatrixUses);
         }
 
-        for (LLCullResult::drawinfo_iterator i = begin; i != end; )
+        // One batch, from what walk_batch read of it. Everything here changes shared state (the arena, handles,
+        // the matrix table, the ops), so it runs on the main thread in the batches' order. epoch: the arena's when
+        // walk_batch looked its entries up (FSGDDArena::findAgain).
+        auto handle = [&](const Walked& w, U32 epoch)
         {
-            arena.prefetchAhead(i, end - i);
-            LLDrawInfo& params = **i;
-            LLCullResult::increment_iterator(i, end);
-            ++sStatBatches;
-            ++batches;
-
-            // rigged: as pushRiggedGLTFBatch, which draws nothing (and binds nothing) for a batch without avatar,
-            // skin or palette yet
-            if (sRiggedPass && !FSSkinPaletteBuffer::drawable(params))
-            {
-                continue;
-            }
-
-            LLFetchedGLTFMaterial* mat = params.mGLTFMaterial.get();
-            S32 reason = -1;
+            LLDrawInfo& params = *w.mParams;
+            LLFetchedGLTFMaterial* mat = w.mMat;
+            S32 reason = w.mReason;
             const FSGDDArenaEntry* entry = nullptr;
-            if (!mat)
-            {
-                reason = R_NO_MATERIAL;
+            if (reason >= 0)
+            {   // no material, rigged or empty
             }
-            else if (!sRiggedPass && (params.mAvatar.notNull() || params.mSkinInfo.notNull()))
-            {
-                reason = R_RIGGED;
-            }
-            else if (!params.mCount || params.mVertexBuffer.isNull())
-            {
-                reason = R_EMPTY;
-            }
-            else if (LLRenderPass::fsFadeInHidden(params) != 0.f)
+            else if (w.mMaybeFading && LLRenderPass::fsFadeInHidden(params) != 0.f)
             {   // <FS:Trish/> fade-in, or out (FSRenderFadeLOD): its fs_fade_hide uniform is set per batch, the stock way
                 reason = R_FADING;
             }
@@ -1781,12 +1820,12 @@ namespace
             {
                 fsGDDLap(FS_GDD_STAGE_WALK);
                 U32 fail = 0;
-                entry = arena.find(params.mVertexBuffer.get(), frame, &fail);
+                entry = arena.findAgain(w.mVB, w.mFound, epoch, frame, &fail);
                 if (!entry)
                 {
                     reason = R_ARENA + fail;
                 }
-                else if (params.mOffset + params.mCount > entry->mNumIndices || params.mEnd >= entry->mNumVerts)
+                else if (w.mOffset + w.mCount > entry->mNumIndices || w.mEnd >= entry->mNumVerts)
                 {   // never for a valid batch; anything else is left to the stock path rather than read past the copy
                     reason = R_RANGE;
                 }
@@ -1812,12 +1851,12 @@ namespace
                 {
                     sOps.push_back({ OP_STOCK, false, 0, 0, nullptr, nullptr, &params });
                 }
-                continue;
+                return;
             }
 
             // the media override replaces the base colour and emissive textures (bind()), so such a batch binds
             // its textures even when its material has handles
-            LLViewerTexture* media = params.mTexture.get();
+            LLViewerTexture* media = w.mMedia;
             const MaterialInfo info = material_index(mat, bindless, frame);
             EOpKind kind = OP_BOUND;
             if (info.mBindless && !media)
@@ -1833,28 +1872,28 @@ namespace
                     count(media ? R_BOUND_MEDIA : R_BOUND_TEXTURE);
                 }
             }
-            const bool double_sided = mat->mDoubleSided;
+            const bool double_sided = w.mDoubleSided;   // mat->mDoubleSided
             fsGDDLap(FS_GDD_STAGE_TEXTURES);
-            const U32 model_matrix = sMatrices.modelIndex(params.mModelMatrix, proj, view);
+            const U32 model_matrix = sMatrices.modelIndex(w.mModelMatrix, proj, view);
             // skin SSS: the skin exclusion rides in the palette offset's top bit (assign_palettes keeps it)
             const U32 skin_exclude = sRiggedPass && LLRenderPass::fsSkinExcluded(params) ? FS_GDD_SKIN_EXCLUDE_BIT : 0;
-            const Record record = { model_matrix, sMatrices.textureIndex(params.mTextureMatrix.get()), info.mIndex, skin_exclude };
+            const Record record = { model_matrix, sMatrices.textureIndex(w.mTexMatrix), info.mIndex, skin_exclude };
             fsGDDLap(FS_GDD_STAGE_MATRICES);
             if (cache)
             {
-                sArenaUses.push_back({ params.mVertexBuffer.get(), entry->mVertex, entry->mIndex, entry->mSource });
+                sArenaUses.push_back({ w.mVB, entry->mVertex, entry->mIndex, entry->mSource });
             }
 
             if (group_runs)
             {
-                sPending.push_back({ &params, mat, media, params.mCount, entry->mIndex + params.mOffset, (GLint)entry->mVertex,
+                sPending.push_back({ &params, mat, media, w.mCount, entry->mIndex + w.mOffset, (GLint)entry->mVertex,
                                      record, kind, double_sided, (U32)sPending.size(), entry->mSource });
                 fsGDDLap(FS_GDD_STAGE_RECORDS);
-                continue;
+                return;
             }
 
             const U32 command = (U32)sCommands.size();
-            sCommands.push_back({ params.mCount, 1, entry->mIndex + params.mOffset, (GLint)entry->mVertex, command });
+            sCommands.push_back({ w.mCount, 1, entry->mIndex + w.mOffset, (GLint)entry->mVertex, command });
             sRecords.push_back(record);
             sCommandParams.push_back(&params);
 
@@ -1869,6 +1908,54 @@ namespace
                 sOps.push_back({ kind, double_sided, command, 1, mat, media, nullptr, entry->mSource });
             }
             fsGDDLap(FS_GDD_STAGE_RECORDS);
+        };
+
+        const size_t total = (size_t)(end - begin);
+        if (!sRiggedPass && fsGDDParallelBuild(total))
+        {   // FSPerfParallelGDDBuild: the reading on the workers, then the rest here in order, as the walk below does
+            sWalked.resize(total);
+            Walked* walked = sWalked.data();
+            const FSGDDArena* shared_arena = &arena;
+            const U32 epoch = arena.epoch();
+            fsGDDParallelFor(total, [begin, walked, shared_arena](size_t from, size_t to)
+            {
+                for (size_t n = from; n < to; ++n)
+                {
+                    shared_arena->prefetchAhead(begin + n, (ptrdiff_t)(to - n));
+                    walk_batch(*begin[n], shared_arena, walked[n]);
+                }
+            });
+            for (size_t n = 0; n < total; ++n)
+            {
+                if (n + 4 < total)
+                {
+                    _mm_prefetch((const char*)&walked[n + 4], _MM_HINT_T0);
+                }
+                ++sStatBatches;
+                ++batches;
+                handle(walked[n], epoch);
+            }
+        }
+        else
+        {
+            for (LLCullResult::drawinfo_iterator i = begin; i != end; )
+            {
+                arena.prefetchAhead(i, end - i);
+                LLDrawInfo& params = **i;
+                LLCullResult::increment_iterator(i, end);
+                ++sStatBatches;
+                ++batches;
+
+                // rigged: as pushRiggedGLTFBatch, which draws nothing (and binds nothing) for a batch without avatar,
+                // skin or palette yet
+                if (sRiggedPass && !FSSkinPaletteBuffer::drawable(params))
+                {
+                    continue;
+                }
+                Walked w;
+                walk_batch(params, nullptr, w); // no arena: handle asks find()
+                handle(w, 0);
+            }
         }
 
         if (group_runs)

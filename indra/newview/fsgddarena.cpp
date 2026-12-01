@@ -1252,6 +1252,52 @@ FSGDDArenaEntry* FSGDDArena::peek(const LLVertexBuffer* vb)
     return entry;
 }
 
+const FSGDDArenaEntry* FSGDDArena::findRemembered(const LLVertexBuffer* vb) const
+{
+    // find()'s tests, for the answers it gives without changing anything: its fast path for a copy, and
+    // findStore's for a store view that is still the buffer's slice
+    if (!vb || !vb->getFSGLBuffer() || !vb->getFSGLIndices() || !vb->getNumVerts() || !vb->getNumIndices() ||
+        vb->getFSIndicesType() != GL_UNSIGNED_SHORT || vb->isFSMapped() || (vb->getTypeMask() & mTypeMask) != mTypeMask)
+    {
+        return nullptr;
+    }
+    const FSGDDArenaEntry* entry = static_cast<const FSGDDArenaEntry*>(vb->getFSArenaEntry(mSlot, mEpoch));
+    if (!entry || entry->mSerial != vb->getFSContentSerial() || entry->mNumVerts != vb->getNumVerts() ||
+        entry->mNumIndices != vb->getNumIndices())
+    {
+        return nullptr;
+    }
+    if (vb->fsInStore())
+    {
+        const FSGeomSlice& slice = vb->fsStoreSlice();
+        if (!entry->mSource || entry->mSource != slice.mChunk->mId || entry->mVertex != slice.mVertex ||
+            entry->mIndex != slice.mIndex)
+        {
+            return nullptr;
+        }
+    }
+    return entry;
+}
+
+FSGDDArenaEntry* FSGDDArena::findAgain(LLVertexBuffer* vb, const FSGDDArenaEntry* found, U32 epoch, U32 frame, U32* reason)
+{
+    if (!found || epoch != mEpoch)
+    {
+        return find(vb, frame, reason);
+    }
+    // Nothing that drops an entry without moving the epoch on (find() letting go of a changed copy) can have
+    // happened to this one since: only a lookup of its own buffer does that, and that buffer hasn't changed.
+    FSGDDArenaEntry* entry = const_cast<FSGDDArenaEntry*>(found);
+    entry->mLastFrame = frame;
+    if (vb->fsInStore())
+    {   // what findStore does besides for a view that is still current
+        vb->setFSArenaEntry(mSlot, entry, mEpoch);
+        mStoreUsed = true;
+        ++mStoreHits;
+    }
+    return entry;
+}
+
 FSGDDArenaEntry* FSGDDArena::find(LLVertexBuffer* vb, U32 frame, U32* reason)
 {
     if (!vb || !vb->getFSGLBuffer() || !vb->getFSGLIndices() || !vb->getNumVerts() || !vb->getNumIndices())

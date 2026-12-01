@@ -89,6 +89,17 @@ public:
     FSGDDArenaEntry* find(LLVertexBuffer* vb, U32 frame, U32* reason = nullptr);
     // The entry of vb if it is there and current, without copying anything.
     FSGDDArenaEntry* peek(const LLVertexBuffer* vb);
+    // FSPerfParallelGDDBuild: what find() would answer for vb when that answer is the entry the buffer remembers,
+    // used as it is (nothing copied, dropped or looked up in the map); nullptr when find() would have to do more.
+    // Changes nothing, so the GPU-driven builders' workers may call it at once while the main thread waits for
+    // them and nothing else touches the arena or its buffers.
+    const FSGDDArenaEntry* findRemembered(const LLVertexBuffer* vb) const;
+    // Moves on whenever entries are dropped: an entry findRemembered gave is still there while it hasn't moved
+    U32 epoch() const           { return mEpoch; }
+    // FSPerfParallelGDDBuild, on the main thread: find() for a buffer findRemembered gave found for while the epoch
+    // was epoch. While it still is, the entry is marked used as find() would mark it, without the lookup again;
+    // otherwise (or for nullptr) this is find(). Called in the order find() would have been, it answers the same.
+    FSGDDArenaEntry* findAgain(LLVertexBuffer* vb, const FSGDDArenaEntry* found, U32 epoch, U32 frame, U32* reason = nullptr);
     // For walking long draw lists: starts loading what find() will read for vb into the cache. Call
     // prefetchBuffer some draws ahead, then prefetchEntry for a nearer one (whose buffer is loaded by then).
     void prefetchBuffer(const LLVertexBuffer* vb) const { vb->fsPrefetchArenaFields(mSlot); }

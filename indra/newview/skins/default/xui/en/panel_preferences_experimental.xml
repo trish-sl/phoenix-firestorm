@@ -14727,7 +14727,7 @@
                              width="120">
                                 <button.commit_callback
                                  function="FSExperimental.ResetSection"
-                                 parameter="FSPerfParallelShadowCull,FSPerfParallelShadowCullVerify,FSPerfParallelMainCull,FSPerfParallelMainCullVerify,FSPerfParallelGeometry,FSPerfParallelGeometryVerify,FSPerfParallelGeometryMinVerts,FSPerfParallelAvatarUpdate,FSPerfParallelAvatarUpdateVerify,FSPerfParallelPostSort,FSPerfParallelPostSortVerify,FSPerfParallelPostSortMinGroups,FSPerfParallelTexturePriority,FSPerfParallelTexturePriorityVerify,FSPerfThreadedObjectUpdates,FSPerfThreadedGeometry,FSPerfBackgroundVolumeFree,FSPerfDiskThread,FSPerfAudioThread" />
+                                 parameter="FSPerfParallelShadowCull,FSPerfParallelShadowCullVerify,FSPerfParallelMainCull,FSPerfParallelMainCullVerify,FSPerfParallelGeometry,FSPerfParallelGeometryVerify,FSPerfParallelGeometryMinVerts,FSPerfParallelAvatarUpdate,FSPerfParallelAvatarUpdateVerify,FSPerfParallelPostSort,FSPerfParallelPostSortVerify,FSPerfParallelPostSortMinGroups,FSPerfParallelGDDBuild,FSPerfParallelGDDBuildMinBatches,FSPerfParallelTexturePriority,FSPerfParallelTexturePriorityVerify,FSPerfThreadedObjectUpdates,FSPerfThreadedGeometry,FSPerfBackgroundVolumeFree,FSPerfDiskThread,FSPerfAudioThread" />
                             </button>
                             <check_box
                              control_name="FSPerfParallelShadowCull"
@@ -14896,6 +14896,43 @@
                              name="fs_fsperfparallelpostsortmingroups"
                              tool_tip="EXPERIMENTAL. Views with fewer visible groups than this build their render lists on the main thread, where the worker hand-off would cost more than it saves."
                              top="324"
+                             width="100" />
+                            <check_box
+                             control_name="FSPerfParallelGDDBuild"
+                             follows="left|top"
+                             height="20"
+                             label="Build GPU-driven draws on worker threads"
+                             layout="topleft"
+                             left="15"
+                             name="fs_fsperfparallelgddbuild"
+                             tool_tip="EXPERIMENTAL. The GPU-driven PBR and opaque shadow passes read their batches (draw lists, buffers, copies in the GPU-driven memory) on worker threads; the main thread then builds the draws from them in order, so they are the same as before. Saves main thread time in busy places."
+                             top="350"
+                             width="475" />
+                            <text
+                             follows="left|top"
+                             height="18"
+                             layout="topleft"
+                             left="35"
+                             name="fs_fsperfparallelgddbuildminbatches_label"
+                             tool_tip="EXPERIMENTAL. Passes with fewer batches than this are built on the main thread alone, where the worker hand-off would cost more than it saves."
+                             top="378"
+                             width="285">
+                                 Parallel GPU-driven build min batches
+                            </text>
+                            <spinner
+                             control_name="FSPerfParallelGDDBuildMinBatches"
+                             decimal_digits="0"
+                             enabled_control="FSPerfParallelGDDBuild"
+                             follows="left|top"
+                             height="20"
+                             increment="16"
+                             layout="topleft"
+                             left="330"
+                             max_val="8192"
+                             min_val="16"
+                             name="fs_fsperfparallelgddbuildminbatches"
+                             tool_tip="EXPERIMENTAL. Passes with fewer batches than this are built on the main thread alone, where the worker hand-off would cost more than it saves."
+                             top="376"
                              width="100" />
                             <check_box
                              control_name="FSPerfParallelTexturePriority"

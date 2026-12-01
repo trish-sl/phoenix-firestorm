@@ -41,6 +41,7 @@
 #include "glm/gtc/type_ptr.hpp"
 
 #include <algorithm> // FSPerfGeometryStore: fsGDDSortBySource
+#include <functional> // FSPerfParallelGDDBuild: fsGDDParallelFor
 #include <sstream>
 #include <string>
 #include <unordered_map>
@@ -433,6 +434,7 @@ enum EFSGDDStage : U32
     FS_GDD_STAGE_MATRICES,      // the matrix table: lookups and the matrices computed
     FS_GDD_STAGE_RECORDS,       // writing the commands, per draw records and ops
     FS_GDD_STAGE_CACHE,         // FSPerfGPUDrivenBuildCache: checking a kept pass, keeping one
+    FS_GDD_STAGE_PARALLEL,      // FSPerfParallelGDDBuild: the main thread waiting on (and helping) the workers' walk
     FS_GDD_STAGE_COUNT
 };
 
@@ -475,6 +477,21 @@ private:
     U32 mBatches = 0;
     bool mSplit = false;
 };
+
+// FSPerfParallelGDDBuild: a builder's walk over its batches in two parts. The part that only reads (the draw infos,
+// their materials, buffers and the arena entries they remember: FSGDDArena::findRemembered) runs on the
+// FSParallelCull workers into one slot per batch; then the main thread goes through the slots in order and does
+// all that changes shared state (arena lookups and copies, texture handles, the matrix table, the commands and
+// records) exactly as the serial walk would, so the pass comes out the same. Workers must not call GL, copy or
+// release an LLPointer (its count isn't atomic: they take raw pointers), or touch anything not thread safe.
+//
+// True when a pass of this many batches should walk that way: the setting is on and the pass is big enough
+// (FSPerfParallelGDDBuildMinBatches) for the workers' wake up to pay.
+bool fsGDDParallelBuild(size_t batches);
+// Runs job(begin, end) over [0, count) in chunks, on the workers and the calling thread, and returns when every
+// chunk is done. The jobs must follow the rules above. Counted for the statistics of the open FSGDDBuildScope:
+// the main thread's time in it (stage parallel), and the time the chunks took on all threads.
+void fsGDDParallelFor(size_t count, const std::function<void(size_t, size_t)>& job);
 
 inline void fsGDDDeleteQuery(GLuint& query)
 {

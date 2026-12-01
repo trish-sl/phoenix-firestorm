@@ -31204,6 +31204,28 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>128</integer>
     </map>
+    <key>FSPerfParallelGDDBuild</key>
+    <map>
+      <key>Comment</key>
+      <string>Build the GPU-driven PBR and opaque shadow passes' batch data with the read-only part of the walk (draw infos, buffers, arena entries) on worker threads; the main thread then does the rest in order, so the draws are identical.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSPerfParallelGDDBuildMinBatches</key>
+    <map>
+      <key>Comment</key>
+      <string>FSPerfParallelGDDBuild: the fewest batches a pass needs before its walk goes to the worker threads; smaller passes are built on the main thread alone.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>U32</string>
+      <key>Value</key>
+      <integer>256</integer>
+    </map>
     <key>FSPerfParallelTexturePriority</key>
     <map>
       <key>Comment</key>

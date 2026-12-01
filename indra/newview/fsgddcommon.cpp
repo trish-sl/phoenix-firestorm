@@ -31,6 +31,7 @@
 #include "fsgddcommon.h"
 
 #include "fsglstream.h"
+#include "fsparallelcull.h" // FSPerfParallelGDDBuild
 #include "llspatialpartition.h"
 #include "llviewercontrol.h"
 #include "llviewertexture.h"
@@ -72,6 +73,11 @@ namespace
         U64 mReusedPasses = 0;
         U64 mReusedBatches = 0;
         U32 mSplitCounter = 0;
+        // FSPerfParallelGDDBuild: the passes that walked on the workers, the main thread's time in their parallel
+        // walks, and the time the walks' chunks took on all threads together
+        U64 mParallelPasses = 0;
+        U64 mParallelTicks = 0;
+        U64 mParallelWorkTicks = 0;
     };
 
     // Every builder's cache (FSGDDBuildCache registers itself); never destroyed
@@ -85,6 +91,7 @@ namespace
     U64 sUploadTicks = 0;   // FSGDDBuffer writes, while the statistics are on
     bool sBuildStatsOn = false; // this frame's answer of build_stats_wanted
     bool sBuildStatsRestart = true; // just turned on: the next line starts counting from here
+    U32 sScopeBuilder = FS_GDD_BUILDER_COUNT;   // the builder of the open FSGDDBuildScope that counts, if any
 
     const char* builder_name(U32 builder)
     {
@@ -95,7 +102,7 @@ namespace
 
     const char* stage_name(U32 stage)
     {
-        static const char* names[FS_GDD_STAGE_COUNT] = { "walk", "arena", "textures", "matrices", "records", "cache" };
+        static const char* names[FS_GDD_STAGE_COUNT] = { "walk", "arena", "textures", "matrices", "records", "cache", "parallel" };
         return stage < FS_GDD_STAGE_COUNT ? names[stage] : "?";
     }
 
@@ -157,6 +164,13 @@ namespace
                 out.precision(3);
                 out << ", " << ((F64)s.mTicks * ms_per_tick * 1000.0 / (F64)s.mBatches) << " us a batch";
                 out.precision(2);
+            }
+            if (s.mParallelPasses)
+            {   // FSPerfParallelGDDBuild: the rest of the builder's time is the serial part, on the main thread
+                out << "; parallel walk in " << s.mParallelPasses << " of " << s.mPasses << " passes, "
+                    << ((F64)s.mParallelTicks * ms_per_tick / frames) << " ms a frame on the main thread, "
+                    << ((F64)(s.mTicks - llmin(s.mTicks, s.mParallelTicks)) * ms_per_tick / frames) << " serial, "
+                    << ((F64)s.mParallelWorkTicks * ms_per_tick / frames) << " of work on all threads";
             }
             if (s.mSplitTicks)
             {
@@ -239,6 +253,7 @@ FSGDDBuildScope::FSGDDBuildScope(EFSGDDBuilder builder)
         return;
     }
     mBuilder = builder;
+    sScopeBuilder = builder;
     BuilderStats& s = sBuilders[builder];
     mSplit = (++s.mSplitCounter & 7) == 0;
     mStart = LLTrace::BlockTimer::getCPUClockCount64();
@@ -256,6 +271,7 @@ FSGDDBuildScope::~FSGDDBuildScope()
         return;
     }
     const U64 end = LLTrace::BlockTimer::getCPUClockCount64();
+    sScopeBuilder = FS_GDD_BUILDER_COUNT;
     BuilderStats& s = sBuilders[mBuilder];
     s.mTicks += end - mStart;
     if (!mCheckOnly)
@@ -276,6 +292,54 @@ FSGDDBuildScope::~FSGDDBuildScope()
         gFSGDDStageTicks = nullptr;
     }
     log_build_stats();
+}
+
+//-----------------------------------------------------------------------------
+// FSPerfParallelGDDBuild
+
+bool fsGDDParallelBuild(size_t batches)
+{
+    static LLCachedControl<bool> parallel(gSavedSettings, "FSPerfParallelGDDBuild", false);
+    static LLCachedControl<U32> min_batches(gSavedSettings, "FSPerfParallelGDDBuildMinBatches", 256);
+    return parallel && batches >= (size_t)llmax((U32)min_batches, 2u);
+}
+
+void fsGDDParallelFor(size_t count, const std::function<void(size_t, size_t)>& job)
+{
+    if (!count)
+    {
+        return;
+    }
+    LL_PROFILE_ZONE_NAMED_CATEGORY_PIPELINE("fs gdd parallel walk");
+    fsGDDLap(FS_GDD_STAGE_WALK);
+    const bool counted = sScopeBuilder < FS_GDD_BUILDER_COUNT;
+    const U64 start = counted ? LLTrace::BlockTimer::getCPUClockCount64() : 0;
+
+    // a few chunks per thread, so a chunk of slow batches (cold memory) evens out; none smaller than 32 batches
+    const U32 workers = FSParallelCull::workerCount() ? FSParallelCull::workerCount() : 4U; // 0 before the first run
+    const U32 chunk_count = (U32)llclamp(count / 32, (size_t)1, (size_t)((workers + 1U) * 4U));
+    std::atomic<U64> work_ticks{ 0 };
+    FSParallelCull::run(chunk_count, [&job, &work_ticks, count, chunk_count, counted](U32 c)
+    {
+        LL_PROFILE_ZONE_NAMED_CATEGORY_PIPELINE("fs gdd parallel walk job");
+        const U64 job_start = counted ? LLTrace::BlockTimer::getCPUClockCount64() : 0;
+        const size_t begin = (size_t)((U64)count * c / chunk_count);
+        const size_t end = (size_t)((U64)count * (c + 1) / chunk_count);
+        job(begin, end);
+        if (counted)
+        {
+            work_ticks.fetch_add(LLTrace::BlockTimer::getCPUClockCount64() - job_start, std::memory_order_relaxed);
+        }
+    });
+
+    if (counted)
+    {
+        BuilderStats& s = sBuilders[sScopeBuilder];
+        ++s.mParallelPasses;
+        s.mParallelTicks += LLTrace::BlockTimer::getCPUClockCount64() - start;
+        s.mParallelWorkTicks += work_ticks.load(std::memory_order_relaxed);
+    }
+    fsGDDLap(FS_GDD_STAGE_PARALLEL);
 }
 
 //-----------------------------------------------------------------------------
