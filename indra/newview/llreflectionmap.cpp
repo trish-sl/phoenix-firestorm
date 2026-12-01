@@ -32,6 +32,7 @@
 #include "llviewerregion.h"
 #include "llworld.h"
 #include "llshadermgr.h"
+#include "fsglstream.h" // <FS:Trish/> FSRenderThread: query results without waiting
 
 extern F32SecondsImplicit gFrameTimeSeconds;
 
@@ -488,12 +489,57 @@ void LLReflectionMap::doOcclusion(const LLVector4a& eye, bool in_frustum) // <FS
         // if previous query is available
         LL_PROFILE_ZONE_NAMED_CATEGORY_PIPELINE("rmdo - glGetQueryObject");
         GLuint result = 0;
-        glGetQueryObjectuiv(mOcclusionQuery, GL_QUERY_RESULT_AVAILABLE, &result);
+        // <FS:Trish> FSRenderThread: read the result the render thread collected, never with a read that waits for it
+        // (each one waited for everything queued: up to hundreds a minute after login, single stalls of 300 ms). A
+        // pending result is "not available yet", as before. A query the stream no longer tracks (issued before a
+        // shader reload or another pause, which forget every query) is not asked of the driver: the probe shows and a
+        // new query goes out, as the world occlusion does (LLOcclusionCullingGroup::checkOcclusion).
+        //glGetQueryObjectuiv(mOcclusionQuery, GL_QUERY_RESULT_AVAILABLE, &result);
+        bool fs_ready = false;
+        GLuint fs_result = 0;
+        if (FSGLStream::isRecording())
+        {
+            U64 value = 0;
+            const FSGLStream::EQueryState state = FSGLStream::peekQueryState(mOcclusionQuery, value);
+            if (state == FSGLStream::QUERY_UNTRACKED)
+            {
+                mOccluded = false;
+                mOccludedResults = 0;
+                mOcclusionPendingFrames = 0;
+                mDiscardOcclusionResult = false;
+                do_query = true;
+            }
+            else if (state == FSGLStream::QUERY_READY)
+            {
+                fs_ready = true;
+                fs_result = value ? 1 : 0;
+                result = 1;
+            }
+        }
+        else
+        {
+            glGetQueryObjectuiv(mOcclusionQuery, GL_QUERY_RESULT_AVAILABLE, &result);
+        }
+        // </FS:Trish>
 
-        if (result > 0)
+        if (do_query)
+        {
+            // <FS:Trish/> untracked query: a new one goes out below, nothing to read
+        }
+        else if (result > 0)
         {
             do_query = true;
-            glGetQueryObjectuiv(mOcclusionQuery, GL_QUERY_RESULT, &result);
+            // <FS:Trish> as read above while recording
+            //glGetQueryObjectuiv(mOcclusionQuery, GL_QUERY_RESULT, &result);
+            if (fs_ready)
+            {
+                result = fs_result;
+            }
+            else
+            {
+                glGetQueryObjectuiv(mOcclusionQuery, GL_QUERY_RESULT, &result);
+            }
+            // </FS:Trish>
             // <FS:Trish> Cull only once every result for a while has said occluded, and show again on the
             // first visible one. Results arrive frames late, so while walking a probe dropped on the
             // second occluded result kept popping out and back (several times a second at the edge of
