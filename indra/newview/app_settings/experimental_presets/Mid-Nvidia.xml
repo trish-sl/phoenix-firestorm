@@ -1,5 +1,5 @@
 <?xml version="1.0" ?>
-<!-- Built-in Experimental preset: Ultra-Nvidia without the heaviest effects (screen space reflections and global illumination, volumetric spotlights, local light shadow maps, planar mirrors, coloured projector shadows, dust motes, underwater rays), with one sun shadow split less, the far sun shadow maps at half resolution and medium quality sun rays. Settings not listed here are set to their defaults when it is loaded. -->
+<!-- Built-in Experimental preset: Ultra-Nvidia without the heaviest effects (screen space global illumination, volumetric spotlights, local light shadow maps, planar mirrors, coloured projector shadows, dust motes, underwater rays), with one sun shadow split less, the far sun shadow maps at half resolution and medium quality sun rays. Settings not listed here are set to their defaults when it is loaded. -->
 <llsd>
 <map>
   <key>Version</key>
@@ -80,6 +80,10 @@
     <boolean>1</boolean>
     <key>FSPerfGDDArenaSmoothGrowth</key>
     <boolean>1</boolean>
+    <key>FSPerfGeometryStore</key>
+    <boolean>1</boolean>
+    <key>FSPerfGeometryStoreChunkMB</key>
+    <integer>256</integer>
     <key>FSPerfGPUDrivenAlpha</key>
     <boolean>1</boolean>
     <key>FSPerfGPUDrivenBuildCache</key>
@@ -226,6 +230,8 @@
     <boolean>1</boolean>
     <key>FSPerfThreadedObjectUpdates</key>
     <boolean>1</boolean>
+    <key>FSPerfTiledSoftenLight</key>
+    <boolean>1</boolean>
     <key>FSPerfVertexArrayObjects</key>
     <boolean>1</boolean>
     <key>FSPrioritizeTextureDecodes</key>
@@ -245,7 +251,7 @@
     <key>FSRenderAOFullRange</key>
     <real>0.05</real>
     <key>FSRenderAsyncOcclusionReadback</key>
-    <boolean>0</boolean>
+    <boolean>1</boolean>
     <key>FSRenderAvatarShadowCascades</key>
     <integer>1</integer>
     <key>FSRenderAvatarShadowDistance</key>
@@ -275,7 +281,7 @@
     <key>FSRenderCheapAvatarAlpha</key>
     <boolean>1</boolean>
     <key>FSRenderCheapAvatarAlphaDistance</key>
-    <real>12.0</real>
+    <real>2.0</real>
     <key>FSRenderCheapParticles</key>
     <boolean>1</boolean>
     <key>FSRenderChromaticAberration</key>
@@ -385,7 +391,7 @@
     <key>FSRenderLensFlareMoon</key>
     <real>0.15</real>
     <key>FSRenderLighterWhileMoving</key>
-    <boolean>0</boolean>
+    <boolean>1</boolean>
     <key>FSRenderMergePostPasses</key>
     <boolean>1</boolean>
     <key>FSRenderMicroShadows</key>
@@ -690,6 +696,8 @@
     <boolean>0</boolean>
     <key>RenderAMDDisableTextureThreading</key>
     <boolean>1</boolean>
+    <key>RenderDeferredSSAO</key>
+    <boolean>1</boolean>
     <key>RenderGLMultiThreadedTexturesNVIDIA</key>
     <boolean>1</boolean>
     <key>RenderHiddenAvatarUpdatePeriod</key>
@@ -707,6 +715,8 @@
     <key>RenderRiggedLocalOrigin</key>
     <boolean>1</boolean>
     <key>RenderRiggedPreciseMath</key>
+    <boolean>1</boolean>
+    <key>RenderScreenSpaceReflections</key>
     <boolean>1</boolean>
     <key>RenderShadowCullMode</key>
     <integer>1</integer>

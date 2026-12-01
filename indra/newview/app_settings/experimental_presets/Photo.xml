@@ -94,10 +94,14 @@
     <boolean>1</boolean>
     <key>RenderAlphaBlendShadows</key>
     <boolean>1</boolean>
+    <key>RenderDeferredSSAO</key>
+    <boolean>1</boolean>
     <key>RenderScreenSpaceReflectionGlossySamples</key>
     <integer>2</integer>
     <key>RenderScreenSpaceReflections</key>
     <boolean>1</boolean>
+    <key>RenderShadowDetail</key>
+    <integer>2</integer>
     <key>RenderShadowMinCasterTexels</key>
     <real>0.0</real>
     <key>RenderShadowPCSS</key>

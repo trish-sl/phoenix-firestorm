@@ -1,5 +1,5 @@
 <?xml version="1.0" ?>
-<!-- Built-in Experimental preset: only the options that save time; every effect at its default (off), and no sun or projector shadows. Settings not listed here are set to their defaults when it is loaded. -->
+<!-- Built-in Experimental preset: only the options that save time; every effect at its default (off), no sun or projector shadows, no ambient occlusion and no screen space reflections. Settings not listed here are set to their defaults when it is loaded. -->
 <llsd>
 <map>
   <key>Version</key>
@@ -48,6 +48,10 @@
     <boolean>1</boolean>
     <key>FSPerfGDDArenaSmoothGrowth</key>
     <boolean>1</boolean>
+    <key>FSPerfGeometryStore</key>
+    <boolean>1</boolean>
+    <key>FSPerfGeometryStoreChunkMB</key>
+    <integer>256</integer>
     <key>FSPerfGPUDrivenAlpha</key>
     <boolean>1</boolean>
     <key>FSPerfGPUDrivenBuildCache</key>
@@ -190,11 +194,15 @@
     <boolean>1</boolean>
     <key>FSPerfThreadedObjectUpdates</key>
     <boolean>1</boolean>
+    <key>FSPerfTiledSoftenLight</key>
+    <boolean>1</boolean>
     <key>FSPerfVertexArrayObjects</key>
     <boolean>1</boolean>
     <key>FSPrioritizeTextureDecodes</key>
     <boolean>1</boolean>
     <key>FSRenderAerialPerspectiveLUT</key>
+    <boolean>1</boolean>
+    <key>FSRenderAsyncOcclusionReadback</key>
     <boolean>1</boolean>
     <key>FSRenderAvatarShadowCascades</key>
     <integer>1</integer>
@@ -203,7 +211,7 @@
     <key>FSRenderCheapAvatarAlpha</key>
     <boolean>1</boolean>
     <key>FSRenderCheapAvatarAlphaDistance</key>
-    <real>6.0</real>
+    <real>2.0</real>
     <key>FSRenderCheapParticles</key>
     <boolean>1</boolean>
     <key>FSRenderClusteredLights</key>
@@ -218,7 +226,11 @@
     <real>60.0</real>
     <key>FSRenderGPUOcclusionCulling</key>
     <boolean>1</boolean>
+    <key>FSRenderGTAO</key>
+    <boolean>0</boolean>
     <key>FSRenderGTAOHalfRes</key>
+    <boolean>1</boolean>
+    <key>FSRenderLighterWhileMoving</key>
     <boolean>1</boolean>
     <key>FSRenderLowResParticles</key>
     <boolean>1</boolean>
@@ -274,6 +286,8 @@
     <boolean>1</boolean>
     <key>RenderAMDDisableTextureThreading</key>
     <boolean>1</boolean>
+    <key>RenderDeferredSSAO</key>
+    <boolean>0</boolean>
     <key>RenderGLMultiThreadedTexturesNVIDIA</key>
     <boolean>1</boolean>
     <key>RenderHiddenAvatarUpdatePeriod</key>
@@ -290,6 +304,8 @@
     <boolean>1</boolean>
     <key>RenderRiggedPreciseMath</key>
     <boolean>1</boolean>
+    <key>RenderScreenSpaceReflections</key>
+    <boolean>0</boolean>
     <key>RenderShadowCullMode</key>
     <integer>1</integer>
     <key>RenderShadowDetail</key>

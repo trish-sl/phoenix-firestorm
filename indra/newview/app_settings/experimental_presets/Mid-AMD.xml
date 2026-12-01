@@ -226,6 +226,8 @@
     <boolean>1</boolean>
     <key>FSPerfThreadedObjectUpdates</key>
     <boolean>1</boolean>
+    <key>FSPerfTiledSoftenLight</key>
+    <boolean>1</boolean>
     <key>FSPerfVertexArrayObjects</key>
     <boolean>1</boolean>
     <key>FSPrioritizeTextureDecodes</key>
@@ -245,7 +247,7 @@
     <key>FSRenderAOFullRange</key>
     <real>0.05</real>
     <key>FSRenderAsyncOcclusionReadback</key>
-    <boolean>0</boolean>
+    <boolean>1</boolean>
     <key>FSRenderAvatarShadowCascades</key>
     <integer>1</integer>
     <key>FSRenderAvatarShadowDistance</key>
@@ -275,7 +277,7 @@
     <key>FSRenderCheapAvatarAlpha</key>
     <boolean>1</boolean>
     <key>FSRenderCheapAvatarAlphaDistance</key>
-    <real>12.0</real>
+    <real>2.0</real>
     <key>FSRenderCheapParticles</key>
     <boolean>1</boolean>
     <key>FSRenderChromaticAberration</key>
@@ -385,7 +387,7 @@
     <key>FSRenderLensFlareMoon</key>
     <real>0.15</real>
     <key>FSRenderLighterWhileMoving</key>
-    <boolean>0</boolean>
+    <boolean>1</boolean>
     <key>FSRenderMergePostPasses</key>
     <boolean>1</boolean>
     <key>FSRenderMicroShadows</key>
@@ -688,6 +690,8 @@
     <boolean>0</boolean>
     <key>RenderAMDDisableTextureThreading</key>
     <boolean>1</boolean>
+    <key>RenderDeferredSSAO</key>
+    <boolean>1</boolean>
     <key>RenderHiddenAvatarUpdatePeriod</key>
     <integer>4</integer>
     <key>RenderReflectionProbeMinRefresh</key>
@@ -703,6 +707,8 @@
     <key>RenderRiggedLocalOrigin</key>
     <boolean>1</boolean>
     <key>RenderRiggedPreciseMath</key>
+    <boolean>1</boolean>
+    <key>RenderScreenSpaceReflections</key>
     <boolean>1</boolean>
     <key>RenderShadowCullMode</key>
     <integer>1</integer>

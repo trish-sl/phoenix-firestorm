@@ -38,9 +38,13 @@
     <boolean>1</boolean>
     <key>FSPerfSinglePassDownsample</key>
     <boolean>1</boolean>
+    <key>FSPerfTiledSoftenLight</key>
+    <boolean>1</boolean>
     <key>FSPrioritizeTextureDecodes</key>
     <boolean>1</boolean>
     <key>FSRenderAerialPerspectiveLUT</key>
+    <boolean>1</boolean>
+    <key>FSRenderAsyncOcclusionReadback</key>
     <boolean>1</boolean>
     <key>FSRenderBloom</key>
     <boolean>1</boolean>
@@ -48,6 +52,8 @@
     <real>0.12</real>
     <key>FSRenderBloomThreshold</key>
     <real>1.0</real>
+    <key>FSRenderCheapAvatarAlphaDistance</key>
+    <real>2.0</real>
     <key>FSRenderCloudShadows</key>
     <boolean>1</boolean>
     <key>FSRenderCloudShadowStrength</key>
@@ -55,6 +61,8 @@
     <key>FSRenderCreaseAO</key>
     <boolean>1</boolean>
     <key>FSRenderDualFilterBlur</key>
+    <boolean>1</boolean>
+    <key>FSRenderLighterWhileMoving</key>
     <boolean>1</boolean>
     <key>FSRenderMultiscatter</key>
     <boolean>1</boolean>
@@ -88,6 +96,12 @@
     <integer>24</integer>
     <key>FSTextureFetchSelfHeal</key>
     <boolean>1</boolean>
+    <key>RenderDeferredSSAO</key>
+    <boolean>1</boolean>
+    <key>RenderScreenSpaceReflections</key>
+    <boolean>1</boolean>
+    <key>RenderShadowDetail</key>
+    <integer>2</integer>
   </map>
 </map>
 </llsd>

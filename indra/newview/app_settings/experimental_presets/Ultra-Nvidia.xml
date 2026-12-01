@@ -84,6 +84,10 @@
     <boolean>1</boolean>
     <key>FSPerfGDDArenaSmoothGrowth</key>
     <boolean>1</boolean>
+    <key>FSPerfGeometryStore</key>
+    <boolean>1</boolean>
+    <key>FSPerfGeometryStoreChunkMB</key>
+    <integer>256</integer>
     <key>FSPerfGPUDrivenAlpha</key>
     <boolean>1</boolean>
     <key>FSPerfGPUDrivenBuildCache</key>
@@ -228,6 +232,8 @@
     <boolean>1</boolean>
     <key>FSPerfThreadedObjectUpdates</key>
     <boolean>1</boolean>
+    <key>FSPerfTiledSoftenLight</key>
+    <boolean>1</boolean>
     <key>FSPerfVertexArrayObjects</key>
     <boolean>1</boolean>
     <key>FSPrioritizeTextureDecodes</key>
@@ -247,7 +253,7 @@
     <key>FSRenderAOFullRange</key>
     <real>0.05</real>
     <key>FSRenderAsyncOcclusionReadback</key>
-    <boolean>0</boolean>
+    <boolean>1</boolean>
     <key>FSRenderAvatarOcclusion</key>
     <boolean>0</boolean>
     <key>FSRenderAvatarOcclusionDistance</key>
@@ -287,7 +293,7 @@
     <key>FSRenderCheapAvatarAlpha</key>
     <boolean>1</boolean>
     <key>FSRenderCheapAvatarAlphaDistance</key>
-    <real>10.0</real>
+    <real>2.0</real>
     <key>FSRenderCheapParticles</key>
     <boolean>1</boolean>
     <key>FSRenderChromaticAberration</key>
@@ -427,7 +433,7 @@
     <key>FSRenderLensFlareStarburst</key>
     <real>1.0</real>
     <key>FSRenderLighterWhileMoving</key>
-    <boolean>0</boolean>
+    <boolean>1</boolean>
     <key>FSRenderLocalLightShadowDistance</key>
     <real>32.0</real>
     <key>FSRenderLocalLightShadowFacesPerFrame</key>
@@ -827,6 +833,8 @@
     <key>RenderAlphaBlendShadows</key>
     <boolean>0</boolean>
     <key>RenderAMDDisableTextureThreading</key>
+    <boolean>1</boolean>
+    <key>RenderDeferredSSAO</key>
     <boolean>1</boolean>
     <key>RenderGLMultiThreadedTexturesNVIDIA</key>
     <boolean>1</boolean>

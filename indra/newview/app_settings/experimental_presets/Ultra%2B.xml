@@ -12,6 +12,10 @@
     <boolean>1</boolean>
     <key>FSAvatarRetryEmptyAppearance</key>
     <boolean>1</boolean>
+    <key>FSBuildClientUndo</key>
+    <boolean>1</boolean>
+    <key>FSChatHistoryLinesShown</key>
+    <integer>50</integer>
     <key>FSColorGrade</key>
     <integer>0</integer>
     <key>FSColorGradeContrast</key>
@@ -46,6 +50,8 @@
     <boolean>1</boolean>
     <key>FSFastSelfRez</key>
     <boolean>1</boolean>
+    <key>FSFetchOfflineIMsWhileOnline</key>
+    <boolean>1</boolean>
     <key>FSImpostorMinInterval</key>
     <real>2.0</real>
     <key>FSImpostorUpdateBudget</key>
@@ -54,6 +60,8 @@
     <boolean>1</boolean>
     <key>FSMeshLODRebuild</key>
     <boolean>1</boolean>
+    <key>FSMeshLODRebuildCacheMB</key>
+    <integer>2000</integer>
     <key>FSMeshLODRebuildMinRatio</key>
     <real>0.3</real>
     <key>FSPerfAlphaGlowSkip</key>
@@ -88,6 +96,10 @@
     <integer>1</integer>
     <key>FSPerfGDDArenaSmoothGrowth</key>
     <integer>1</integer>
+    <key>FSPerfGeometryStore</key>
+    <boolean>1</boolean>
+    <key>FSPerfGeometryStoreChunkMB</key>
+    <integer>256</integer>
     <key>FSPerfGPUDrivenAlpha</key>
     <boolean>1</boolean>
     <key>FSPerfGPUDrivenBuildCache</key>
@@ -168,6 +180,8 @@
     <integer>6</integer>
     <key>FSPerfProbeRelight</key>
     <boolean>1</boolean>
+    <key>FSPerfProbeRelightBudgetMB</key>
+    <integer>256</integer>
     <key>FSPerfProbeReuseIrradiance</key>
     <integer>1</integer>
     <key>FSPerfProbeSkipUnchanged</key>
@@ -232,6 +246,8 @@
     <integer>1</integer>
     <key>FSPerfThreadedObjectUpdates</key>
     <integer>1</integer>
+    <key>FSPerfTiledSoftenLight</key>
+    <boolean>1</boolean>
     <key>FSPerfVertexArrayObjects</key>
     <integer>1</integer>
     <key>FSPrioritizeTextureDecodes</key>
@@ -818,6 +834,8 @@
     <real>1.0</real>
     <key>FSRenderVolumetricFogSlices</key>
     <integer>128</integer>
+    <key>FSRenderVRSQuality</key>
+    <real>0.9</real>
     <key>FSRenderWaterCaustics</key>
     <boolean>1</boolean>
     <key>FSRenderWaterCausticsScale</key>
@@ -882,6 +900,8 @@
     <boolean>1</boolean>
     <key>FSRenderWindEffectsStrength</key>
     <real>0.15</real>
+    <key>FSSnapshotTextureWaitTimeout</key>
+    <real>2.0</real>
     <key>FSSnapshotWaitForTextures</key>
     <integer>0</integer>
     <key>FSTextureAvatarSmallParts</key>
@@ -917,6 +937,8 @@
     <key>RenderAlphaBlendShadows</key>
     <integer>0</integer>
     <key>RenderAMDDisableTextureThreading</key>
+    <boolean>1</boolean>
+    <key>RenderDeferredSSAO</key>
     <boolean>1</boolean>
     <key>RenderGLMultiThreadedTexturesNVIDIA</key>
     <boolean>1</boolean>
