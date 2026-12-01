@@ -65,8 +65,17 @@ namespace FSTiledSoften
     // full-screen pass.
     bool classify(LLRenderTarget& gbuffer, LLRenderTarget& screen);
 
-    // The build of the sun light program for a class of tile, valid after classify returned true
-    LLGLSLShader* program(U32 tile_class);
+    // The build of the sun light program for a class of tile, valid after classify returned true. clustered: the
+    // build that also lights the clustered point lights (FS_TILED_CLUSTERED), valid after clusteredReady() returned
+    // true as well.
+    LLGLSLShader* program(U32 tile_class, bool clustered = false);
+
+    // FSPerfTiledClusteredLights: after classify returned true, builds (on first use) the class builds that also
+    // light the clustered point lights (fsClusteredLightUtilF.glsl, bound by FSClusteredLights::bindMerged) and
+    // returns true when all of them are ready, with room for the light buffers' texture units. The sky class takes
+    // them too: a pixel with a sky flag short of the far plane is lit by the separate pass, and the far plane test
+    // skips the rest.
+    bool clusteredReady();
 
     // With program(tile_class) bound and set up as the full-screen pass would be: draws that class's tiles
     void draw(U32 tile_class);

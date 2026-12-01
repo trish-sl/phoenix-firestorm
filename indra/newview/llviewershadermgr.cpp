@@ -2896,6 +2896,8 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         gFSClusteredLightProgram.mShaderFiles.clear();
         gFSClusteredLightProgram.mShaderFiles.push_back(make_pair("deferred/multiPointLightV.glsl", GL_VERTEX_SHADER));
         gFSClusteredLightProgram.mShaderFiles.push_back(make_pair("deferred/fsClusteredLightF.glsl", GL_FRAGMENT_SHADER));
+        // the light loop, shared with the tiled sun light pass (FSPerfTiledClusteredLights)
+        gFSClusteredLightProgram.mShaderFiles.push_back(make_pair("deferred/fsClusteredLightUtilF.glsl", GL_FRAGMENT_SHADER));
         gFSClusteredLightProgram.mShaderLevel = mShaderLevel[SHADER_DEFERRED];
 
         add_common_permutations(&gFSClusteredLightProgram);

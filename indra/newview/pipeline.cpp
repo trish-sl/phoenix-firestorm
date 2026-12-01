@@ -14391,6 +14391,11 @@ void LLPipeline::renderDeferredLighting()
         }
         // </FS:Trish>
 
+        // <FS:Trish> FSPerfTiledClusteredLights: the main view's clustered point lights were collected before the
+        // tiled sun pass (and lit by it when there were any); the local light loop below then leaves them alone
+        bool fs_cl_collected = false;
+        // </FS:Trish>
+
         if (RenderDeferredAtmospheric)
         {  // apply sunlight contribution
             FS_RECORD_BLOCK_TIME(FTM_FS_LIGHT_ATMOS); // <FS:Trish/>
@@ -14410,11 +14415,79 @@ void LLPipeline::renderDeferredLighting()
             const bool fs_tiled = mRT == &mMainRT && !gCubeSnapshot && FSTiledSoften::classify(mRT->deferredScreen, *screen_target);
             const U32 fs_soften_passes = fs_tiled ? (U32)FSTiledSoften::CLASS_COUNT : 1;
             // </FS:Trish>
+            // <FS:Trish> FSPerfTiledClusteredLights: the tile class programs light the clustered point lights too, in
+            // place of their separate full screen pass (fsclusteredlights.h). The lights are collected here with the
+            // local light loop's own tests, in its order, so the same lights land in the same lists; projectors and
+            // spotlights stay with that loop. Should any light not be taken, nothing is merged and the loop collects
+            // them again as before.
+            bool fs_cl_lit = false;
+            if (fs_tiled && FSClusteredLights::mergeWanted(gDeferredSoftenProgram) && FSTiledSoften::clusteredReady())
+            {
+                static LLCachedControl<S32> fs_cl_light_count(gSavedSettings, "RenderLocalLightCount", 256);
+                if (fs_cl_light_count > 0 &&
+                    gFSClusteredLights.begin(mat, get_current_projection(), screen_target->getWidth(), screen_target->getHeight()) &&
+                    gFSClusteredLights.shading())
+                {
+                    LL_PROFILE_ZONE_NAMED_CATEGORY_PIPELINE("renderDeferredLighting - clustered lights collect");
+                    bool fs_cl_all = true;
+                    S32 fs_cl_count = 0;
+                    for (light_set_t::iterator iter = mNearbyLights.begin(); iter != mNearbyLights.end(); ++iter)
+                    {
+                        if (++fs_cl_count > fs_cl_light_count)
+                        {
+                            break; // the loop stops collecting lights here too
+                        }
+                        LLDrawable* drawablep = iter->drawable;
+                        LLVOVolume* volume = drawablep->getVOVolume();
+                        if (!volume || volume->isLightSpotlight())
+                        {
+                            continue; // spotlights take the projector paths
+                        }
+                        if (volume->isAttachment() && !sRenderAttachedLights)
+                        {
+                            continue;
+                        }
+                        LLVector4a center;
+                        center.load3(drawablep->getPositionAgent().mV);
+                        const F32* c = center.getF32ptr();
+                        const F32 s = volume->getLightRadius() * 1.5f;
+                        if (s <= 0.001f)
+                        {
+                            continue;
+                        }
+                        const LLColor3 col = volume->getLightLinearColor() * light_scale;
+                        if (col.magVecSquared() < 0.001f)
+                        {
+                            continue;
+                        }
+                        LLVector4a sa;
+                        sa.splat(s);
+                        if (camera->AABBInFrustumNoFarClip(center, sa) == 0)
+                        {
+                            continue;
+                        }
+                        // No shadow map slot: merging is off while the clustered program samples them (mergeWanted)
+                        if (!gFSClusteredLights.add(c, s, col, volume->getLightFalloff(DEFERRED_LIGHT_FALLOFF)))
+                        {
+                            fs_cl_all = false;
+                            break;
+                        }
+                    }
+                    fs_cl_collected = fs_cl_all;
+                    if (fs_cl_collected)
+                    {
+                        // binned and uploaded as the separate pass would; false with no point light to light
+                        fs_cl_lit = gFSClusteredLights.prepare();
+                    }
+                }
+            }
+            // </FS:Trish>
             LL_PROFILE_GPU_ZONE("atmospherics");
             // <FS:Trish> FSPerfTiledSoftenLight
             for (U32 fs_pass = 0; fs_pass < fs_soften_passes; ++fs_pass)
             {
-            LLGLSLShader* fs_tile_shader = fs_tiled ? FSTiledSoften::program(fs_pass) : nullptr;
+            //LLGLSLShader* fs_tile_shader = fs_tiled ? FSTiledSoften::program(fs_pass) : nullptr;
+            LLGLSLShader* fs_tile_shader = fs_tiled ? FSTiledSoften::program(fs_pass, fs_cl_lit) : nullptr; // FSPerfTiledClusteredLights
             LLGLSLShader &soften_shader = fs_tile_shader ? *fs_tile_shader : gDeferredSoftenProgram;
             // </FS:Trish>
             bindDeferredShader(soften_shader);
@@ -14438,6 +14511,13 @@ void LLPipeline::renderDeferredLighting()
             fs_bind_wet_shore(soften_shader); // <FS:Trish/>
             fs_bind_foliage(soften_shader); // <FS:Trish/>
             FSAvatarOcclusion::bind(soften_shader); // <FS:Trish/> capsules of the nearby avatars
+            // <FS:Trish> FSPerfTiledClusteredLights: the point lights' data and cluster lists, on the two units past the
+            // program's own samplers (the build checked they are free)
+            if (fs_cl_lit && fs_tile_shader)
+            {
+                gFSClusteredLights.bindMerged(soften_shader);
+            }
+            // </FS:Trish>
 
             {
                 LLGLDepthTest depth(GL_FALSE);
@@ -14459,6 +14539,10 @@ void LLPipeline::renderDeferredLighting()
 
             // <FS:Trish> FSPerfTiledSoftenLight
             //unbindDeferredShader(gDeferredSoftenProgram);
+            if (fs_cl_lit && fs_tile_shader)
+            {
+                gFSClusteredLights.unbindMerged(); // FSPerfTiledClusteredLights
+            }
             unbindDeferredShader(soften_shader);
             }
             // </FS:Trish>
@@ -14529,7 +14613,8 @@ void LLPipeline::renderDeferredLighting()
                 // <FS:Trish> FSRenderClusteredLights: the main view's point lights are handed over and
                 // shaded together after the loop; probe captures keep the stock passes. The point
                 // light glow (FSRenderPointLightScatter) takes the same lights, drawn or not.
-                const bool fs_clustered = fs_fast_lights &&
+                // FSPerfTiledClusteredLights: not when the tiled sun pass collected them already (fs_cl_collected)
+                const bool fs_clustered = !fs_cl_collected && fs_fast_lights &&
                     gFSClusteredLights.begin(mat, get_current_projection(), screen_target->getWidth(), screen_target->getHeight(), gCubeSnapshot);
                 // </FS:Trish>
 
@@ -14643,6 +14728,10 @@ void LLPipeline::renderDeferredLighting()
                         sFSLightStats.mBoxPoint += fs_count; // <FS:Trish/>
 
                         // <FS:Trish> Clustered: shaded with the others after the loop (kept for the glow either way)
+                        if (fs_cl_collected)
+                        {
+                            continue; // FSPerfTiledClusteredLights: collected and lit with the tiled sun pass
+                        }
                         if (fs_clustered && gFSClusteredLights.add(c, s, col, volume->getLightFalloff(DEFERRED_LIGHT_FALLOFF), fs_lls_slot))
                         {
                             continue;
@@ -14687,6 +14776,10 @@ void LLPipeline::renderDeferredLighting()
                         sFSLightStats.mInsidePoint += fs_count; // <FS:Trish/>
 
                         // <FS:Trish> Clustered: shaded with the others after the loop (kept for the glow either way)
+                        if (fs_cl_collected)
+                        {
+                            continue; // FSPerfTiledClusteredLights: collected and lit with the tiled sun pass
+                        }
                         if (fs_clustered && gFSClusteredLights.add(c, s, col, volume->getLightFalloff(DEFERRED_LIGHT_FALLOFF), fs_lls_slot))
                         {
                             continue;

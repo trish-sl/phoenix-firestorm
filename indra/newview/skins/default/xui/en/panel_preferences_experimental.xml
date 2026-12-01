@@ -14507,7 +14507,7 @@
                              width="120">
                                 <button.commit_callback
                                  function="FSExperimental.ResetSection"
-                                 parameter="FSRenderMergePostPasses,FSPerfSinglePassDownsample,FSPerfTiledSoftenLight" />
+                                 parameter="FSRenderMergePostPasses,FSPerfSinglePassDownsample,FSPerfTiledSoftenLight,FSPerfTiledClusteredLights" />
                             </button>
                             <check_box
                              control_name="FSRenderMergePostPasses"
@@ -14542,6 +14542,18 @@
                              tool_tip="EXPERIMENTAL. Needs OpenGL 4.3. The sun light pass is drawn in 16x16 pixel tiles (after Uncharted 4's tile classified deferred lighting): a quick compute pass sorts the tiles into sky only, PBR only, legacy only or everything, and each kind is lit by a smaller version of the shader without the parts none of its pixels need. Every pixel is lit by the same code as before, so nothing looks different; saves graphics card time in the sun light pass, most with a lot of sky or with all-PBR or all-legacy scenes. Main view only. The first frame with it on builds four shaders."
                              top="552"
                              width="475" />
+                            <check_box
+                             control_name="FSPerfTiledClusteredLights"
+                             enabled_control="FSPerfTiledSoftenLight"
+                             follows="left|top"
+                             height="20"
+                             label="Light clustered point lights in the same pass"
+                             layout="topleft"
+                             left="35"
+                             name="fs_fsperftiledclusteredlights"
+                             tool_tip="EXPERIMENTAL. With tiles and clustered local lights on: the point lights are lit inside the per tile sun light pass instead of a full screen pass of their own, which saves reading the screen again. Same picture. Falls back to the separate pass while the lights per tile debug view is on, or with local light shadows or skin translucency from local lights. The first frame with it on builds four shaders."
+                             top="578"
+                             width="455" />
                             <text
                              follows="left|top"
                              font="SansSerifBold"

@@ -411,7 +411,7 @@ void FSClusteredLights::binLights(bool tile_lists)
     const S32 last_x = (S32)mTilesX - 1;
     const S32 last_y = (S32)mTilesY - 1;
 
-    // The slice of a depth, as fsClusteredLightF.glsl finds it
+    // The slice of a depth, as fsClusteredLightUtilF.glsl finds it
     auto slice_of = [&](F32 depth) -> U32
     {
         if (depth <= SLICE_NEAR)
@@ -656,25 +656,22 @@ void FSClusteredLights::unbindBuffers()
     gGL.getTexUnit(0)->activate();
 }
 
-void FSClusteredLights::flush(LLVertexBuffer* screen_tri)
+bool FSClusteredLights::prepare()
 {
     if (!mActive)
     {
-        return;
+        return false;
     }
     mActive = false;
-    if (mLights.empty() || !mShade || !screen_tri)
+    if (mLights.empty() || !mShade)
     {
-        return; // without shading, kept for the glow
+        return false; // without shading, kept for the glow
     }
-
-    LL_PROFILE_ZONE_NAMED_CATEGORY_PIPELINE("renderDeferredLighting - clustered lights");
-    LL_PROFILE_GPU_ZONE("clustered lights");
 
     // Lights with a shadow map (FSRenderLocalLightShadows) lead the list: the main view only,
     // never a probe face
     const bool shadow_maps = !mProbe && FSPointLightShadows::programSamples(gFSClusteredLightProgram);
-    const U32 mapped = shadow_maps ? moveMappedLights() : 0;
+    mMapped = shadow_maps ? moveMappedLights() : 0;
 
     // The glow's tile lists are binned with the clusters, while the lights are at hand (not for
     // a probe face, which has no glow)
@@ -682,6 +679,26 @@ void FSClusteredLights::flush(LLVertexBuffer* screen_tri)
     binLights(mTileLists);
     upload();
     mBinned = true;
+    return true;
+}
+
+void FSClusteredLights::flush(LLVertexBuffer* screen_tri)
+{
+    if (!mActive)
+    {
+        return;
+    }
+    if (mLights.empty() || !mShade || !screen_tri)
+    {
+        mActive = false;
+        return; // without shading, kept for the glow
+    }
+
+    LL_PROFILE_ZONE_NAMED_CATEGORY_PIPELINE("renderDeferredLighting - clustered lights");
+    LL_PROFILE_GPU_ZONE("clustered lights");
+
+    prepare();
+    const U32 mapped = mMapped;
 
     static LLCachedControl<bool> debug(gSavedSettings, "FSRenderClusteredLightsDebug", false);
 
@@ -712,6 +729,54 @@ void FSClusteredLights::flush(LLVertexBuffer* screen_tri)
     }
     unbindBuffers();
     gPipeline.unbindDeferredShader(shader);
+}
+
+// static
+bool FSClusteredLights::mergeWanted(const LLGLSLShader& soften)
+{
+    static LLCachedControl<bool> merge(gSavedSettings, "FSPerfTiledClusteredLights", false);
+    static LLCachedControl<bool> enabled(gSavedSettings, "FSRenderClusteredLights", false);
+    static LLCachedControl<bool> debug(gSavedSettings, "FSRenderClusteredLightsDebug", false);
+    const LLGLSLShader& clustered = gFSClusteredLightProgram;
+    if (!merge || !enabled || debug || !clustered.isComplete() || !soften.isComplete())
+    {
+        return false;
+    }
+    // The tile class programs link fsClusteredLightUtilF.glsl with the sun light program's
+    // defines, which never take the local light shadow maps or the skin translucency
+    if (FSPointLightShadows::programSamples(clustered) || clustered.mDefines.count("FS_SKIN_TRANS_LOCAL"))
+    {
+        return false;
+    }
+    auto same = [&](const char* define)
+    {
+        return (clustered.mDefines.count(define) != 0) == (soften.mDefines.count(define) != 0);
+    };
+    if (!same("FS_SKIN_DUAL_SPEC") || !same("HAS_EMISSIVE"))
+    {
+        return false;
+    }
+    return !clustered.mDefines.count("FS_SKIN_LIGHTING") || same("FS_SKIN_DETECT_MATERIAL");
+}
+
+// static
+bool FSClusteredLights::hasRoomFor(const LLGLSLShader& shader)
+{
+    const S32 units = llmin(gGLManager.mNumTextureImageUnits, (S32)LL_NUM_TEXTURE_LAYERS);
+    return shader.mProgramObject && shader.mActiveTextureChannels + 2 <= units;
+}
+
+void FSClusteredLights::bindMerged(LLGLSLShader& shader)
+{
+    static LLStaticHashedString s_classic("fs_cl_classic");
+    bindBuffers(shader);
+    LLSettingsSky::ptr_t psky = LLEnvironment::instance().getCurrentSky();
+    shader.uniform1i(s_classic, (psky && psky->canAutoAdjust()) ? 1 : 0); // as flush() sets classic_mode
+}
+
+void FSClusteredLights::unbindMerged()
+{
+    unbindBuffers();
 }
 
 // static

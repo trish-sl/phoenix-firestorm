@@ -123,6 +123,13 @@ uniform float fs_foliage; // strength of the sunlight seen through backlit leave
 #ifdef FS_WET_SHORE
 float fsWetShore(vec3 pos, vec3 norm, vec4 water_plane);
 #endif
+// <FS:Trish> FSPerfTiledClusteredLights: the tile class builds that also light the clustered point lights
+// (fsClusteredLightUtilF.glsl, fstiledsoften.cpp) in place of their separate pass
+#ifdef FS_TILED_CLUSTERED
+uniform int fs_cl_classic; // the light passes' classic mode, set apart from this program's own classic_mode
+vec3 fsClusteredLightPixel(vec2 tc, float depth, vec3 pos, GBufferInfo gb, int classic);
+#endif
+// </FS:Trish>
 // <FS:Trish> Avatar skin lighting (fsSkinUtil.glsl)
 #ifdef FS_SKIN_LIGHTING
 float fsSkinWeightGB(GBufferInfo gb, vec2 tc);
@@ -801,5 +808,12 @@ void main()
 
 
     frag_color.rgb = clampHDRRange(color.rgb * final_scale); //output linear since local lights will be added to this shader's results
+    // <FS:Trish> FSPerfTiledClusteredLights: the clustered point lights added to the sun light here, as the separate
+    // pass would add them right after it (additive blend): the same g-buffer reads (gb, pos and tc are unchanged
+    // above), the same maths and scale, nothing for the sky
+#ifdef FS_TILED_CLUSTERED
+    frag_color.rgb += fsClusteredLightPixel(tc, depth, pos.xyz, gb, fs_cl_classic);
+#endif
+    // </FS:Trish>
     frag_color.a = 0.0;
 }

@@ -91,6 +91,32 @@ public:
     // (additive blend, as the stock light passes). screen_tri is the full screen triangle.
     void flush(LLVertexBuffer* screen_tri);
 
+    // True between begin() and flush() or prepare() when the collected lights are to be shaded
+    // (add() returns true), not only kept for the glow
+    bool shading() const { return mActive && mShade; }
+
+    // FSPerfTiledClusteredLights: the tiled sun light pass lights the point lights itself, in
+    // place of flush()'s separate pass. Before that pass, LLPipeline::renderDeferredLighting runs
+    // the stock loop's tests over the main view's lights and hands every point light that passes
+    // them to add(), as the stock loop would; prepare() then bins and uploads them as flush()
+    // does, without drawing, and bindMerged() binds them to each tile class program
+    // (fsClusteredLightUtilF.glsl). The stock loop afterwards leaves those lights alone.
+    //
+    // Whether the merge may run this frame: the setting, clustered shading on and built, its
+    // debug view off (the separate pass draws the heat map), and gFSClusteredLightProgram built
+    // with nothing the sun light program's builds (soften, which they are copied from) light
+    // differently: no local light shadow maps or skin translucency, the same skin specular.
+    static bool mergeWanted(const LLGLSLShader& soften);
+    // Whether a program has the two texture units past its own samplers that bindBuffers takes
+    static bool hasRoomFor(const LLGLSLShader& shader);
+    // Ends the collection as flush() does, binning and uploading the lights without drawing.
+    // False when there is nothing to light (no lights, or not shading).
+    bool prepare();
+    // Binds the prepared lights to a bound program that links fsClusteredLightUtilF.glsl, with
+    // the classic mode of the light passes (fs_cl_classic), and unbinds them after its draw
+    void bindMerged(LLGLSLShader& shader);
+    void unbindMerged();
+
     // Point light glow (renderSpotVolumetrics). True when it is on and can run this frame: the
     // setting and strength, its program, not under water nor in a snapshot without post effects.
     static bool scatterWanted();
@@ -140,6 +166,7 @@ private:
     bool mBinned = false;               // the buffers hold this frame's lists
     bool mTileLists = false;            // and those include the glow's tile lists
     bool mProbe = false;                // collecting for a reflection probe face
+    U32 mMapped = 0;                    // lights with a shadow map leading the list (moveMappedLights)
     U32 mFrame = 0;                     // frame of the last begin() that collected for the main view
 
     std::vector<LLVector4> mLights;     // per light: eye space centre + size, colour + falloff
@@ -174,7 +201,7 @@ private:
 
 extern FSClusteredLights gFSClusteredLights;
 
-extern LLGLSLShader gFSClusteredLightProgram; // fsClusteredLightF.glsl, built in loadShadersDeferred
+extern LLGLSLShader gFSClusteredLightProgram; // fsClusteredLightF.glsl and fsClusteredLightUtilF.glsl, built in loadShadersDeferred
 extern LLGLSLShader gFSPointLightScatterProgram; // fsPointLightScatterF.glsl, a post effect program
 
 #endif // FS_CLUSTEREDLIGHTS_H
