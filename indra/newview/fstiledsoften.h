@@ -80,8 +80,21 @@ namespace FSTiledSoften
     // With program(tile_class) bound and set up as the full-screen pass would be: draws that class's tiles
     void draw(U32 tile_class);
 
-    // The environment's uniforms changed (LLEnvironment::updateShaders). These copies of the sun light program are
-    // not in the shader manager's list, so they are marked here and take them on their next bind as it does.
+    // The skin scattering (FSRenderSkinSSS, fs_render_skin_sss in pipeline.cpp) over the tiles with an avatar
+    // surface only. Its passes write nothing that is read elsewhere (fsSkinSSSF.glsl leaves every pixel that is not
+    // avatar skin alone, and reads the scratch only at skin pixels, which its first pass wrote), so drawn over the
+    // tiles that hold any avatar pixel (the classify pass lists them, with a wider test than fsSkinSurface's) the
+    // image is the full-screen one. After classify returned true in the same light pass, for the screen it
+    // classified: the build of the skin scattering program over those tiles (built on first use), or null to draw
+    // it full screen.
+    LLGLSLShader* skinProgram(const LLRenderTarget& screen);
+    // With skinProgram() bound and set up as the full-screen pass would be: draws the avatar tiles (none when the
+    // list is empty: the indirect draw then has no instances)
+    void drawSkin();
+
+    // The environment's uniforms changed (LLEnvironment::updateShaders). These copies of the sun light program (and
+    // of the skin scattering program) are not in the shader manager's list, so they are marked here and take them
+    // on their next bind as it does.
     void markUniformsDirty();
 
     // Shaders reloaded: the programs are built again from the sun light program on first use

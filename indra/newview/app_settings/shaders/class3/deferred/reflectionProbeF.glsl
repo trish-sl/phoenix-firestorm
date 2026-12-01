@@ -1057,14 +1057,27 @@ vec3 sampleProbeAmbient(vec3 pos, vec3 dir, vec3 amblit)
 //
 //  norm    - surface normal, for the irradiance (SH) lobe
 //  refDir  - reflection lookup direction, for the radiance lobe
+// <FS:Trish> With fs_want_legacy, a third lobe in the same walk: the sharp environment reflection of
+// legacy materials (fs_legacyenv), as sampleProbes(pos, fs_legacy_dir, 0.0) gives it. Its weights are
+// the same (see above), so only its own parallax intersection and fetch are added, at mip 0
+// (fsParallaxLod scales a lod of 0 to 0). fs_legacyenv is only written with fs_want_legacy; a call
+// that passes a constant false compiles without the lobe.
+//void sampleProbesAmbientAndGloss(vec3 pos, vec3 norm, vec3 refDir, float lod, vec3 amblit,
+//                                 out vec3 ambenv, out vec3 glossenv)
 void sampleProbesAmbientAndGloss(vec3 pos, vec3 norm, vec3 refDir, float lod, vec3 amblit,
-                                 out vec3 ambenv, out vec3 glossenv)
+                                 out vec3 ambenv, out vec3 glossenv,
+                                 bool fs_want_legacy, vec3 fs_legacy_dir, inout vec3 fs_legacyenv)
+// </FS:Trish>
 {
     // <FS:Trish> Use ambient light until the default probe is ready.
     if (refmapCount == 0)
     {
         ambenv = amblit;
         glossenv = vec3(0.0);
+        if (fs_want_legacy)
+        {
+            fs_legacyenv = vec3(0.0); // as sampleProbes returns
+        }
         return;
     }
     // </FS:Trish>
@@ -1089,6 +1102,12 @@ void sampleProbesAmbientAndGloss(vec3 pos, vec3 norm, vec3 refDir, float lod, ve
     vec3 fs_sky_amb = vec3(0.0);
     vec3 fs_sky_gloss = vec3(0.0);
     // </FS:Trish>
+    // <FS:Trish> The legacy environment lobe (fs_want_legacy): its sums, and the sky probe's sample
+    vec3 fs_leg[2];
+    fs_leg[0] = vec3(0.0);
+    fs_leg[1] = vec3(0.0);
+    vec3 fs_sky_leg = vec3(0.0);
+    // </FS:Trish>
 
     for (int idx = 0; idx < probeInfluences; ++idx)
     {
@@ -1105,12 +1124,20 @@ void sampleProbesAmbientAndGloss(vec3 pos, vec3 norm, vec3 refDir, float lod, ve
         float dw = 0;
         vec3 vr; // radiance parallax point
         vec3 vi; // irradiance parallax point
+        vec3 fs_vl = vec3(0.0); // <FS:Trish/> legacy environment parallax point
 
         if (refIndex[i].w < 0)
         {  // box probe -- tapRefMap pads by 1, tapIrradianceMap by 3
             float d = 0;
             vr = boxIntersect(pos, refDir, refBox[i], d, 1.0);
             vi = boxIntersect(pos, norm, refBox[i], d, 3.0);
+            // <FS:Trish> As tapRefMap, padded by 1. Its depth term is the same d (position only).
+            if (fs_want_legacy)
+            {
+                float fs_d = 0.0;
+                fs_vl = boxIntersect(pos, fs_legacy_dir, refBox[i], fs_d, 1.0);
+            }
+            // </FS:Trish>
 
             w = max(probeBlendCurve(d), 0.001);
             dw = boxDistanceWeight(d, refParams[i].z);
@@ -1122,9 +1149,24 @@ void sampleProbesAmbientAndGloss(vec3 pos, vec3 norm, vec3 refDir, float lod, ve
 
             vr = sphereIntersect(pos, refDir, c, rr);
             vi = sphereIntersect(pos, norm, c, rr);
+            // <FS:Trish> As tapRefMap
+            if (fs_want_legacy)
+            {
+                fs_vl = sphereIntersect(pos, fs_legacy_dir, c, rr);
+            }
+            // </FS:Trish>
 
             w = sphereWeight(pos, refDir, c, r, refParams[i], dw);
         }
+
+        // <FS:Trish> The legacy environment lobe, as tapRefMap fetches it at lod 0
+        vec3 fs_legcol = vec3(0.0);
+        if (fs_want_legacy)
+        {
+            fs_vl = env_mat * (fs_vl - c);
+            fs_legcol = textureLod(reflectionProbes, vec4(fs_vl, refIndex[i].x), 0.0).rgb * refParams[i].y;
+        }
+        // </FS:Trish>
 
         // Radiance, as tapRefMap.
         float fs_lod = p != 0 ? fsParallaxLod(lod, pos, vr, c) : lod; // <FS:Trish/> FSRenderProbeParallaxRoughness, manual probes only
@@ -1145,12 +1187,14 @@ void sampleProbesAmbientAndGloss(vec3 pos, vec3 norm, vec3 refDir, float lod, ve
             fs_sky_w = w;
             fs_sky_amb = irrcol;
             fs_sky_gloss = refcol;
+            fs_sky_leg = fs_legcol; // <FS:Trish/> the legacy environment lobe
             continue;
         }
         // </FS:Trish>
 
         gloss[p] += refcol * w;
         amb[p] += irrcol * w;
+        fs_leg[p] += fs_legcol * w; // <FS:Trish/> the legacy environment lobe
         wsum[p] += w;
         dwsum[p] += dw;
     }
@@ -1162,8 +1206,11 @@ void sampleProbesAmbientAndGloss(vec3 pos, vec3 norm, vec3 refDir, float lod, ve
         float w0 = fsInteriorSkyWeight(fs_sky_w);
         vec3 fs_amb_masked = fsInteriorSkyColor(fs_sky_amb, fs_sky_amb, amb[0], wsum[0]);
         vec3 fs_gloss_masked = fsInteriorSkyColor(fs_sky_gloss, fs_sky_amb, gloss[0], wsum[0]);
+        // the legacy environment lobe as sampleProbes masks it, toward the sky probe's average ambient
+        vec3 fs_leg_masked = fs_want_legacy ? fsInteriorSkyColor(fs_sky_leg, fsSkyProbeLevel(), fs_leg[0], wsum[0]) : vec3(0.0);
         amb[0] += fs_amb_masked * w0;
         gloss[0] += fs_gloss_masked * w0;
+        fs_leg[0] += fs_leg_masked * w0;
         wsum[0] += w0;
     }
     // </FS:Trish>
@@ -1174,14 +1221,17 @@ void sampleProbesAmbientAndGloss(vec3 pos, vec3 norm, vec3 refDir, float lod, ve
         float inv0 = 1.0/wsum[0];
         gloss[0] *= inv0;
         amb[0] *= inv0;
+        fs_leg[0] *= inv0; // <FS:Trish/>
         if (wsum[1] > 0.0)
         { //some manual probes were sampled, mix between the two
             float inv1 = 1.0/wsum[1];
             float m = min(dwsum[1], 1.0);
             gloss[1] = mix(gloss[0], gloss[1] * inv1, m);
             amb[1] = mix(amb[0], amb[1] * inv1, m);
+            fs_leg[1] = mix(fs_leg[0], fs_leg[1] * inv1, m); // <FS:Trish/>
             gloss[0] = vec3(0);
             amb[0] = vec3(0);
+            fs_leg[0] = vec3(0.0); // <FS:Trish/>
         }
     }
     else if (wsum[1] > 0.0)
@@ -1190,10 +1240,18 @@ void sampleProbesAmbientAndGloss(vec3 pos, vec3 norm, vec3 refDir, float lod, ve
         float inv1 = 1.0/wsum[1];
         gloss[1] *= inv1;
         amb[1] *= inv1;
+        fs_leg[1] *= inv1; // <FS:Trish/>
         gloss[0] = vec3(0);
         amb[0] = vec3(0);
+        fs_leg[0] = vec3(0.0); // <FS:Trish/>
     }
 
+    // <FS:Trish> The legacy environment lobe, as sampleProbes returns it
+    if (fs_want_legacy)
+    {
+        fs_legacyenv = fs_leg[1] + fs_leg[0];
+    }
+    // </FS:Trish>
     glossenv = gloss[1] + gloss[0];
     // <FS:Trish> Match sampleProbeAmbient's fallback when no sampled probe contributes.
     //ambenv = amb[1] + amb[0];
@@ -1323,7 +1381,11 @@ void fsDoProbeSample(inout vec3 ambenv, inout vec3 glossenv,
 
     if (classic_mode == 0)
     {
-        sampleProbesAmbientAndGloss(pos, fs_amb_norm, refnormpersp, lod, amblit, ambenv, glossenv);
+        // <FS:Trish> No legacy environment lobe here
+        //sampleProbesAmbientAndGloss(pos, fs_amb_norm, refnormpersp, lod, amblit, ambenv, glossenv);
+        vec3 fs_no_legacy = vec3(0.0);
+        sampleProbesAmbientAndGloss(pos, fs_amb_norm, refnormpersp, lod, amblit, ambenv, glossenv, false, refnormpersp, fs_no_legacy);
+        // </FS:Trish>
     }
     else
     {
@@ -1486,6 +1548,9 @@ void fsSampleReflectionProbesLegacy(inout vec3 ambenv, inout vec3 glossenv, inou
 
     // Both lobes in one probe walk when both are wanted; see sampleProbesAmbientAndGloss.
     bool fused = classic_mode == 0 && glossiness > 0.0;
+    // <FS:Trish> And the sharp environment lobe in that same walk, when it is wanted too
+    bool fs_fold_legacy = fused && envIntensity > 0.0;
+    // </FS:Trish>
 
     if (classic_mode == 0 && !fused)
         ambenv = sampleProbeAmbient(pos, fs_amb_norm, amblit);
@@ -1507,7 +1572,11 @@ void fsSampleReflectionProbesLegacy(inout vec3 ambenv, inout vec3 glossenv, inou
         float lod = perceptualRoughness*reflection_lods;
         if (fused)
         {
-            sampleProbesAmbientAndGloss(pos, fs_amb_norm, dominantDir, lod, amblit, ambenv, glossenv);
+            // <FS:Trish> With the legacy environment lobe when it is wanted (fs_fold_legacy)
+            //sampleProbesAmbientAndGloss(pos, fs_amb_norm, dominantDir, lod, amblit, ambenv, glossenv);
+            sampleProbesAmbientAndGloss(pos, fs_amb_norm, dominantDir, lod, amblit, ambenv, glossenv,
+                                        fs_fold_legacy, normalize(refnormpersp), legacyenv);
+            // </FS:Trish>
         }
         else
         {
@@ -1515,7 +1584,10 @@ void fsSampleReflectionProbesLegacy(inout vec3 ambenv, inout vec3 glossenv, inou
         }
     }
 
-    if (envIntensity > 0.0)
+    // <FS:Trish> Its own walk only when the walk above did not take it
+    //if (envIntensity > 0.0)
+    if (envIntensity > 0.0 && !fs_fold_legacy)
+    // </FS:Trish>
     {
         legacyenv = sampleProbes(pos, normalize(refnormpersp), 0.0);
     }
@@ -1619,6 +1691,43 @@ void sampleReflectionProbesLegacyFS(inout vec3 ambenv, inout vec3 glossenv, inou
 {
     fsSampleReflectionProbesLegacy(ambenv, glossenv, legacyenv, tc, pos, norm, amb_norm, glossiness, envIntensity, false, amblit);
 }
+
+// <FS:Trish> The sharp environment reflection alone, for a fully fullbright legacy surface in the
+// soften pass (softenLightF.glsl), whose ambient and glossy lobes would be thrown away: legacyenv
+// exactly as sampleReflectionProbesLegacy gives it for an opaque surface (transparent false),
+// without the other walks. Call with envIntensity > 0.
+void fsSampleReflectionProbesLegacyEnv(inout vec3 legacyenv, vec2 tc, vec3 pos, vec3 norm, float envIntensity)
+{
+    preProbeSample(pos);
+    fsSetProbeInterior(pos, norm); // FSRenderProbeInteriorMask
+
+    vec3 refnormpersp = reflect(pos.xyz, norm.xyz);
+
+    if (envIntensity > 0.0)
+    {
+        legacyenv = sampleProbes(pos, normalize(refnormpersp), 0.0);
+    }
+
+#if defined(SSR)
+    // GCP: the sharp SSR, as fsSampleReflectionProbesLegacy takes it for an opaque surface
+    if (cube_snapshot != 1 && envIntensity > 0.0)
+    {
+        vec4 ssr_sharp = textureLod(sceneMap, tc, 0.0);
+
+        if (ssr_sharp.a > 0.001)
+        {
+            ssr_sharp.rgb /= ssr_sharp.a;
+            float l = dot(ssr_sharp.rgb, vec3(0.2126, 0.7152, 0.0722));
+            ssr_sharp.rgb /= max(1.0 - l, 0.02); // capped recovery: emissive hits blow out otherwise
+
+            legacyenv = mix(legacyenv, ssr_sharp.rgb, ssr_sharp.a);
+        }
+    }
+#endif
+
+    tapHeroProbe(legacyenv, pos, norm, 1.0);
+}
+// </FS:Trish>
 
 void applyGlossEnv(inout vec3 color, vec3 glossenv, vec4 spec, vec3 pos, vec3 norm)
 {

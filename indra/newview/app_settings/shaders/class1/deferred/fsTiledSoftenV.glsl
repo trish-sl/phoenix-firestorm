@@ -29,6 +29,8 @@
 // drawn, the tile found in the class's list (fsTiledSoftenClassifyC.glsl) and its quad placed over its 16x16
 // pixels. vary_fragcoord is worked out as there, from the position on the screen, so the fragment shader reads the
 // g-buffer at the same pixel centres. Only built with OpenGL 4.3 (GLSL 4.20 or later for the layout binding).
+// FS_TILE_NO_ATMOS: in place of postDeferredNoTCV.glsl for a program without the atmospherics (the skin scattering
+// over the avatar tiles), which has none of the varyings to touch.
 
 in vec3 position;   // the tile quad's corner, (0, 0) to (1, 1)
 
@@ -38,9 +40,11 @@ uniform vec2 fs_tile_target;    // the screen target's size in pixels
 
 out vec2 vary_fragcoord;
 
+#ifndef FS_TILE_NO_ATMOS
 // forwards
 void setAtmosAttenuation(vec3 c);
 void setAdditiveColor(vec3 c);
+#endif
 
 void main()
 {
@@ -52,9 +56,11 @@ void main()
     vec4 pos = vec4(px / fs_tile_target * 2.0 - 1.0, 0.0, 1.0);
     gl_Position = pos;
 
+#ifndef FS_TILE_NO_ATMOS
     // as softenLightV.glsl: touch the varyings the atmospherics declare
     setAtmosAttenuation(vec3(1));
     setAdditiveColor(vec3(0));
+#endif
 
     vary_fragcoord = (pos.xy*0.5+0.5);
 }

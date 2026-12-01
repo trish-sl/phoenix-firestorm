@@ -32,6 +32,8 @@
 //  1 PBR:    no pixel takes the legacy branch, none is an avatar surface
 //  2 legacy: no pixel takes the PBR branch, none is an avatar surface
 //  3 full:   PBR and legacy pixels together, or an avatar surface
+// and, apart from the classes, every tile with an avatar surface in a fifth list (4), whatever fs_tile_skin says,
+// for the skin scattering (FSRenderSkinSSS, fs_render_skin_sss in pipeline.cpp), which writes nothing elsewhere.
 // The flag values and the test are the ones every shader gets (LLShaderMgr::loadShaderFile, GET_GBUFFER_FLAG), so
 // each pixel is put where its branch in softenLightF.glsl is. The avatar test (fsSkinSurface in fsSkinUtil.glsl,
 // 0.02 there) is taken wider, so a pixel the program could light as skin is never in a class without skin terms.
@@ -53,7 +55,8 @@ layout(local_size_x = FS_TILE_SIZE, local_size_y = FS_TILE_SIZE, local_size_z = 
 
 uniform sampler2D fs_tile_flags;    // the g-buffer's normal attachment, point sampled
 uniform ivec2 fs_tile_screen;       // pixels
-uniform int fs_tile_skin;           // 1: the sun light program lights avatar skin (FS_SKIN_LIGHTING)
+uniform int fs_tile_skin;           // 1: the sun light pass lights avatar skin (FS_SKIN_LIGHTING), in it or in the
+                                    // clustered point lights it takes (fstiledsoften.cpp)
 uniform uint fs_tile_stride;        // entries per class list
 
 struct FSTileDrawCommand
@@ -66,7 +69,7 @@ struct FSTileDrawCommand
 
 layout(std430, binding = 0) buffer FSTileCommands
 {
-    FSTileDrawCommand fs_tile_command[4];
+    FSTileDrawCommand fs_tile_command[5];   // the four classes, then the avatar list
 };
 
 layout(std430, binding = 1) writeonly buffer FSTileLists
@@ -77,6 +80,8 @@ layout(std430, binding = 1) writeonly buffer FSTileLists
 #define FS_BIT_PBR      1u
 #define FS_BIT_LEGACY   2u
 #define FS_BIT_SKIN     4u
+#define FS_BIT_AVATAR   8u      // any avatar surface, for the avatar list only
+#define FS_LIST_AVATAR  4u
 
 shared uint s_bits;
 
@@ -97,11 +102,10 @@ void main()
         bool pbr = FS_GET_FLAG(flag, FS_FLAG_HAS_PBR);
         bool sky = !pbr && (FS_GET_FLAG(flag, FS_FLAG_HAS_HDRI) || FS_GET_FLAG(flag, FS_FLAG_SKIP_ATMOS));
         uint bits = pbr ? FS_BIT_PBR : (sky ? 0u : FS_BIT_LEGACY);
-        if (fs_tile_skin != 0 &&
-            (abs(flag - (FS_FLAG_HAS_ATMOS + FS_SKIN_FLAG_BIAS)) < FS_SKIN_TOLERANCE ||
-             abs(flag - (FS_FLAG_HAS_PBR + FS_SKIN_FLAG_BIAS)) < FS_SKIN_TOLERANCE))
+        if (abs(flag - (FS_FLAG_HAS_ATMOS + FS_SKIN_FLAG_BIAS)) < FS_SKIN_TOLERANCE ||
+            abs(flag - (FS_FLAG_HAS_PBR + FS_SKIN_FLAG_BIAS)) < FS_SKIN_TOLERANCE)
         {
-            bits |= FS_BIT_SKIN;
+            bits |= fs_tile_skin != 0 ? (FS_BIT_SKIN | FS_BIT_AVATAR) : FS_BIT_AVATAR;
         }
         if (bits != 0u)
         {
@@ -113,7 +117,8 @@ void main()
 
     if (gl_LocalInvocationIndex == 0u)
     {
-        uint bits = s_bits;
+        uint all_bits = s_bits;
+        uint bits = all_bits & (FS_BIT_PBR | FS_BIT_LEGACY | FS_BIT_SKIN);
         uint tile_class;
         if (bits == 0u)
         {
@@ -133,5 +138,10 @@ void main()
         }
         uint slot = atomicAdd(fs_tile_command[tile_class].instance_count, 1u);
         fs_tile_list[tile_class * fs_tile_stride + slot] = gl_WorkGroupID.x | (gl_WorkGroupID.y << 16);
+        if ((all_bits & FS_BIT_AVATAR) != 0u)
+        {
+            uint avatar_slot = atomicAdd(fs_tile_command[FS_LIST_AVATAR].instance_count, 1u);
+            fs_tile_list[FS_LIST_AVATAR * fs_tile_stride + avatar_slot] = gl_WorkGroupID.x | (gl_WorkGroupID.y << 16);
+        }
     }
 }

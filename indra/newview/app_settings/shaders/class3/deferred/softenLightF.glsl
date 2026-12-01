@@ -102,6 +102,9 @@ void sampleReflectionProbesLegacy(inout vec3 ambenv, inout vec3 glossenv, inout 
         vec2 tc, vec3 pos, vec3 norm, float glossiness, float envIntensity, bool transparent, vec3 amblit_linear);
 void applyGlossEnv(inout vec3 color, vec3 glossenv, vec4 spec, vec3 pos, vec3 norm);
 void applyLegacyEnv(inout vec3 color, vec3 legacyenv, vec4 spec, vec3 pos, vec3 norm, float envIntensity);
+// <FS:Trish> The environment reflection alone, for fully fullbright legacy pixels (reflectionProbeF.glsl)
+void fsSampleReflectionProbesLegacyEnv(inout vec3 legacyenv, vec2 tc, vec3 pos, vec3 norm, float envIntensity);
+// </FS:Trish>
 float getDepth(vec2 pos_screen);
 
 #if defined(FS_COLORED_SHADOW)
@@ -632,6 +635,25 @@ void main()
         spec.rgb = max(spec.rgb, vec3(0.04 * fs_wet));
         envIntensity = max(envIntensity, 0.35 * fs_wet);
 
+        // <FS:Trish> Fully fullbright (baseColor.a at 1): the mix with the albedo at the end of this
+        // branch keeps none of the lighting worked out before it, so go straight to the albedo and what
+        // follows that mix, the environment reflection. Its inputs (the decoded and wet adjusted albedo,
+        // spec and envIntensity above, the lookup itself) are as in the full branch. Everything after
+        // this branch (caustics, the final scale, the merged clustered lights) is unchanged.
+        if (baseColor.a >= 1.0)
+        {
+            color.rgb = baseColor.rgb;
+
+            if (envIntensity > 0.0)
+            {  // add environment map
+                vec3 fs_legacyenv = vec3(0);
+                fsSampleReflectionProbesLegacyEnv(fs_legacyenv, tc, pos.xyz, gb.normal, envIntensity);
+                applyLegacyEnv(color, fs_legacyenv, spec, pos.xyz, gb.normal, envIntensity);
+            }
+        }
+        else
+        {
+        // </FS:Trish>
         float da          = clamp(dot(gb.normal, light_dir.xyz), 0.0, 1.0);
 
         vec3 irradiance = amblit;
@@ -794,6 +816,7 @@ void main()
         {  // add environment map
             applyLegacyEnv(color, legacyenv, spec, pos.xyz, gb.normal, envIntensity);
         }
+        } // <FS:Trish/> fully fullbright, above
 #endif // <FS:Trish/> FS_TILE_NO_LEGACY
    }
 

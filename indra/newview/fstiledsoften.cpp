@@ -36,7 +36,8 @@
 //
 // GPU data: one DrawArraysIndirectCommand per class (6 vertices, one instance per tile), whose instance counts the
 // dispatch counts up, and a list of tiles per class, each of room for every tile of the screen (a tile is in exactly
-// one list), the tile's x in the low 16 bits and its y in the high ones.
+// one class list), the tile's x in the low 16 bits and its y in the high ones. After the classes, one more command and
+// list of the same kind: the tiles with an avatar surface, for the skin scattering (skinProgram).
 
 #include "llviewerprecompiledheaders.h"
 
@@ -68,6 +69,9 @@ namespace
     constexpr U32 FS_TILE_STAT_DELAY = 4;           // frames between a sample and reading it back
 
     const char* const CLASS_NAMES[FSTiledSoften::CLASS_COUNT] = { "sky", "PBR", "legacy", "full" };
+    // the lists past the classes: the tiles with an avatar surface (fsTiledSoftenClassifyC.glsl FS_LIST_AVATAR)
+    constexpr U32 FS_LIST_AVATAR = FSTiledSoften::CLASS_COUNT;
+    constexpr U32 FS_LIST_COUNT = FSTiledSoften::CLASS_COUNT + 1;
 
     struct DrawCommand
     {
@@ -87,6 +91,11 @@ namespace
     bool sClusteredReady = false;
     bool sSkin = false;                 // the sun light program lights avatar skin (FS_SKIN_LIGHTING)
     GLuint sSoftenBuiltFrom = 0;        // the sun light program they were built from
+    // the skin scattering program over the avatar tiles, built on first use
+    LLGLSLShader sSkinProgram;
+    bool sSkinTried = false;
+    bool sSkinReady = false;
+    GLuint sSkinBuiltFrom = 0;          // the skin scattering program it was built from
 
     // the classify pass
     bool sComputeTried = false;
@@ -105,7 +114,7 @@ namespace
     U32 sHeight = 0;
     U32 sTilesX = 0;
     U32 sTilesY = 0;
-    U32 sStride = 0;                    // entries per class list: every tile of the screen
+    U32 sStride = 0;                    // entries per list: every tile of the screen
     U32 sFailedWidth = 0;               // the size the buffers last failed for
     U32 sFailedHeight = 0;
 
@@ -122,7 +131,7 @@ namespace
     bool sSampleRequested = false;
     U32 sSampleFrame = 0;
     std::atomic<bool> sSampleReady{ false };
-    DrawCommand sSampleValues[FSTiledSoften::CLASS_COUNT] = {};
+    DrawCommand sSampleValues[FS_LIST_COUNT] = {};
 
     const LLStaticHashedString sTileBase("fs_tile_base");
     const LLStaticHashedString sTileTarget("fs_tile_target");
@@ -171,6 +180,14 @@ namespace
         sClusteredTried = false;
     }
 
+    void unload_skin_program()
+    {
+        sSkinProgram.unload();
+        sSkinReady = false;
+        sSkinTried = false;
+        sSkinBuiltFrom = 0;
+    }
+
     void unload_programs()
     {
         for (LLGLSLShader& program : sPrograms)
@@ -179,6 +196,7 @@ namespace
         }
         sProgramsReady = false;
         unload_clustered_programs();    // copies of the same program, built again with these
+        unload_skin_program();          // built again on first use too
     }
 
     // The class builds of the sun light program into programs. clustered: with the clustered point lights
@@ -234,6 +252,26 @@ namespace
             {
                 program.addPermutation("FS_TILED_CLUSTERED", "1");
                 program.mShaderFiles.push_back(std::make_pair(std::string("deferred/fsClusteredLightUtilF.glsl"), (GLenum)GL_FRAGMENT_SHADER));
+                // FSRenderSkinTranslucencyLocal: light through thin skin from behind, as the clustered program takes
+                // it (the class builds without skin leave it out again, fsClusteredLightUtilF.glsl). Its inputs are
+                // the g-buffer reads and the skin uniforms (fs_bind_skin_lighting in pipeline.cpp) the program has
+                // already, no texture unit more. Without skin lighting of its own, the sun light program gets the
+                // clustered program's skin weight (fsSkinUtil.glsl); its own code only computes that weight then, and
+                // nothing it outputs reads it.
+                const LLGLSLShader& lights = gFSClusteredLightProgram;
+                if (lights.mDefines.count("FS_SKIN_TRANS_LOCAL"))
+                {
+                    program.addPermutation("FS_SKIN_TRANS_LOCAL", "1");
+                    if (!soften.mDefines.count("FS_SKIN_LIGHTING"))
+                    {
+                        program.addPermutation("FS_SKIN_LIGHTING", "1");
+                        if (lights.mDefines.count("FS_SKIN_DETECT_MATERIAL"))
+                        {
+                            program.addPermutation("FS_SKIN_DETECT_MATERIAL", "1");
+                        }
+                        program.mShaderFiles.push_back(std::make_pair(std::string("deferred/fsSkinUtil.glsl"), (GLenum)GL_FRAGMENT_SHADER));
+                    }
+                }
             }
 
             // A build that fell back to a lower shader class would not light as the sun light program does
@@ -297,6 +335,71 @@ namespace
         sProgramsReady = true;
         FSTiledSoften::markUniformsDirty();    // the environment's uniforms on their first bind
         return true;
+    }
+
+    // The skin scattering program (gFSSkinSSSProgram, fsSkinSSSF.glsl) as it was built, with the tile quads of the
+    // avatar list in place of the full-screen triangle (fsTiledSoftenV.glsl, without the atmospherics that program
+    // does not link). The fragment shader is the same, so every pixel drawn computes what it does full screen.
+    bool build_skin_program()
+    {
+        const LLGLSLShader& sss = gFSSkinSSSProgram;
+        if (!sss.isComplete() || sss.mShaderFiles.empty())
+        {
+            return false;
+        }
+        FSGLStream::DirectScope direct;
+        const GLuint bound = LLGLSLShader::sCurBoundShader;
+        LLGLSLShader& program = sSkinProgram;
+        program.unload();   // clears the files, defines and features: set them after
+        program.mName = "FS Skin SSS (avatar tiles)";
+        program.mFeatures = sss.mFeatures;
+        program.mShaderFiles = sss.mShaderFiles;
+        program.mDefines = sss.mDefines;
+        program.mShaderLevel = sss.mShaderLevel;
+        program.mShaderGroup = sss.mShaderGroup;
+
+        bool vertex = false;
+        for (auto& file : program.mShaderFiles)
+        {
+            if (file.second == GL_VERTEX_SHADER)
+            {
+                file.first = "deferred/fsTiledSoftenV.glsl";
+                vertex = true;
+            }
+        }
+        program.addPermutation("FS_TILE_NO_ATMOS", "1");
+
+        const bool ok = vertex && program.createShader() && program.mShaderLevel == sss.mShaderLevel &&
+                        program.getUniformLocation(sTileBase) >= 0 && program.getUniformLocation(sTileTarget) >= 0;
+        glUseProgram(bound);    // building binds the program
+        if (!ok)
+        {
+            LL_WARNS("ShaderLoading") << "FSPerfTiledSoftenLight: " << program.mName
+                                      << " failed to build; the skin scattering stays full screen" << LL_ENDL;
+            program.unload();
+        }
+        return ok;
+    }
+
+    // One indirect draw of list's tiles with shader bound (a tile class, or the avatar list)
+    void draw_list(LLGLSLShader& shader, U32 list)
+    {
+        shader.uniform1i(sTileBase, (GLint)(list * sStride));
+        shader.uniform2f(sTileTarget, (F32)sWidth, (F32)sHeight);
+
+        glActiveTexture(GL_TEXTURE0 + FS_TILE_UNIT);
+        glBindTexture(GL_TEXTURE_BUFFER, sListTexture);
+        glActiveTexture(GL_TEXTURE0 + gGL.getCurrentTexUnitIndex());
+
+        sQuad->setBuffer();
+        gGL.syncMatrices();
+        glBindBuffer(GL_DRAW_INDIRECT_BUFFER, sCommands);
+        glDrawArraysIndirect(GL_TRIANGLES, (const void*)(uintptr_t)(list * sizeof(DrawCommand)));
+        glBindBuffer(GL_DRAW_INDIRECT_BUFFER, 0);
+
+        glActiveTexture(GL_TEXTURE0 + FS_TILE_UNIT);
+        glBindTexture(GL_TEXTURE_BUFFER, 0);
+        glActiveTexture(GL_TEXTURE0 + gGL.getCurrentTexUnitIndex());
     }
 
     // Once per GL context and shader load (loadShaders starts over)
@@ -454,7 +557,7 @@ namespace
         FSGLStream::DirectScope direct;
         GLint max_texels = 0;
         glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE, &max_texels);
-        if ((U64)stride * FSTiledSoften::CLASS_COUNT > (U64)llmax(max_texels, 0))
+        if ((U64)stride * FS_LIST_COUNT > (U64)llmax(max_texels, 0))
         {
             LL_WARNS_ONCE("Rendering") << "FSPerfTiledSoftenLight: the tile lists are larger than the driver's buffer textures ("
                                        << max_texels << " texels); the sun light pass stays full screen" << LL_ENDL;
@@ -473,12 +576,12 @@ namespace
             return false;
         }
         glBindBuffer(GL_SHADER_STORAGE_BUFFER, sCommands);
-        glBufferData(GL_SHADER_STORAGE_BUFFER, sizeof(DrawCommand) * FSTiledSoften::CLASS_COUNT, nullptr, GL_DYNAMIC_DRAW);
+        glBufferData(GL_SHADER_STORAGE_BUFFER, sizeof(DrawCommand) * FS_LIST_COUNT, nullptr, GL_DYNAMIC_DRAW);
         glBindBuffer(GL_SHADER_STORAGE_BUFFER, sLists);
-        glBufferData(GL_SHADER_STORAGE_BUFFER, (GLsizeiptr)stride * FSTiledSoften::CLASS_COUNT * sizeof(GLuint), nullptr,
+        glBufferData(GL_SHADER_STORAGE_BUFFER, (GLsizeiptr)stride * FS_LIST_COUNT * sizeof(GLuint), nullptr,
                      GL_DYNAMIC_COPY);
         glBindBuffer(GL_SHADER_STORAGE_BUFFER, sReadback);
-        glBufferData(GL_SHADER_STORAGE_BUFFER, sizeof(DrawCommand) * FSTiledSoften::CLASS_COUNT, nullptr, GL_STREAM_READ);
+        glBufferData(GL_SHADER_STORAGE_BUFFER, sizeof(DrawCommand) * FS_LIST_COUNT, nullptr, GL_STREAM_READ);
         glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
 
         glActiveTexture(GL_TEXTURE0 + FS_TILE_UNIT);
@@ -521,6 +624,8 @@ namespace
                 out << (c ? ", " : " ") << CLASS_NAMES[c] << " " << count << " ("
                     << (total ? (U32)((U64)count * 100 / total) : 0) << "%)";
             }
+            const U32 avatar = sSampleValues[FS_LIST_AVATAR].mInstanceCount;
+            out << "; avatar " << avatar << " (" << (total ? (U32)((U64)avatar * 100 / total) : 0) << "%)";
         }
         LL_INFOS("FSTiledSoften") << out.str() << LL_ENDL;
         sStatTimer.reset();
@@ -587,7 +692,7 @@ namespace FSTiledSoften
         ++sFrame;
 
         // every class's command back to no instances
-        DrawCommand commands[CLASS_COUNT];
+        DrawCommand commands[FS_LIST_COUNT];
         for (DrawCommand& command : commands)
         {
             command.mCount = 6;
@@ -606,7 +711,13 @@ namespace FSTiledSoften
         glActiveTexture(GL_TEXTURE0 + gGL.getCurrentTexUnitIndex());
         glUniform1i(sLocFlags, (GLint)FS_TILE_UNIT);
         glUniform2i(sLocScreen, (GLint)width, (GLint)height);
-        glUniform1i(sLocSkin, sSkin ? 1 : 0);
+        // Skin tiles go to the full class when the sun light pass lights skin: the sun light program itself, or the
+        // clustered point lights it may take (FSPerfTiledClusteredLights with FSRenderSkinTranslucencyLocal, whose
+        // class builds without skin leave the translucency out). When the merge does not run after all, the full
+        // class is the whole program, so those tiles light as before.
+        const bool skin = sSkin || (gFSClusteredLightProgram.mDefines.count("FS_SKIN_TRANS_LOCAL") &&
+                                    FSClusteredLights::mergeWanted(gDeferredSoftenProgram));
+        glUniform1i(sLocSkin, skin ? 1 : 0);
         glUniform1ui(sLocStride, (GLuint)sStride);
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, FS_TILE_COMMAND_BINDING, sCommands);
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, FS_TILE_LIST_BINDING, sLists);
@@ -627,7 +738,7 @@ namespace FSTiledSoften
         {
             glBindBuffer(GL_COPY_READ_BUFFER, sCommands);
             glBindBuffer(GL_COPY_WRITE_BUFFER, sReadback);
-            glCopyBufferSubData(GL_COPY_READ_BUFFER, GL_COPY_WRITE_BUFFER, 0, 0, sizeof(DrawCommand) * CLASS_COUNT);
+            glCopyBufferSubData(GL_COPY_READ_BUFFER, GL_COPY_WRITE_BUFFER, 0, 0, sizeof(DrawCommand) * FS_LIST_COUNT);
             glBindBuffer(GL_COPY_READ_BUFFER, 0);
             glBindBuffer(GL_COPY_WRITE_BUFFER, 0);
             sSamplePending = true;
@@ -685,22 +796,44 @@ namespace FSTiledSoften
         {
             return;
         }
-        shader->uniform1i(sTileBase, (GLint)(tile_class * sStride));
-        shader->uniform2f(sTileTarget, (F32)sWidth, (F32)sHeight);
+        draw_list(*shader, tile_class);
+    }
 
-        glActiveTexture(GL_TEXTURE0 + FS_TILE_UNIT);
-        glBindTexture(GL_TEXTURE_BUFFER, sListTexture);
-        glActiveTexture(GL_TEXTURE0 + gGL.getCurrentTexUnitIndex());
+    LLGLSLShader* skinProgram(const LLRenderTarget& screen)
+    {
+        if (!sActive || !sQuad || !sCommands || screen.getWidth() != sWidth || screen.getHeight() != sHeight)
+        {
+            return nullptr;
+        }
+        const LLGLSLShader& sss = gFSSkinSSSProgram;
+        if (sSkinReady && (!sss.isComplete() || sss.mProgramObject != sSkinBuiltFrom || !sSkinProgram.isComplete()))
+        {
+            // the skin scattering program was built again without loadShaders, or this one was unloaded
+            unload_skin_program();
+        }
+        if (!sSkinTried)
+        {
+            sSkinTried = true;
+            sSkinReady = build_skin_program();
+            if (sSkinReady)
+            {
+                sSkinBuiltFrom = sss.mProgramObject;
+                sSkinProgram.mUniformsDirty = true;    // the environment's uniforms on its first bind
+                LL_INFOS("ShaderLoading") << "FSPerfTiledSoftenLight: the skin scattering program over the avatar tiles is ready"
+                                          << LL_ENDL;
+            }
+        }
+        return sSkinReady ? &sSkinProgram : nullptr;
+    }
 
-        sQuad->setBuffer();
-        gGL.syncMatrices();
-        glBindBuffer(GL_DRAW_INDIRECT_BUFFER, sCommands);
-        glDrawArraysIndirect(GL_TRIANGLES, (const void*)(uintptr_t)(tile_class * sizeof(DrawCommand)));
-        glBindBuffer(GL_DRAW_INDIRECT_BUFFER, 0);
-
-        glActiveTexture(GL_TEXTURE0 + FS_TILE_UNIT);
-        glBindTexture(GL_TEXTURE_BUFFER, 0);
-        glActiveTexture(GL_TEXTURE0 + gGL.getCurrentTexUnitIndex());
+    void drawSkin()
+    {
+        LLGLSLShader* shader = LLGLSLShader::sCurBoundShaderPtr;
+        if (!sActive || !sSkinReady || shader != &sSkinProgram || !sQuad)
+        {
+            return;
+        }
+        draw_list(*shader, FS_LIST_AVATAR);
     }
 
     void markUniformsDirty()
@@ -713,6 +846,7 @@ namespace FSTiledSoften
         {
             built.mUniformsDirty = true;
         }
+        sSkinProgram.mUniformsDirty = true;
     }
 
     void loadShaders()

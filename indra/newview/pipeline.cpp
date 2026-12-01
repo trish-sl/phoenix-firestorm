@@ -13685,7 +13685,10 @@ static void fs_unbind_sun_shadow_extras(LLGLSLShader& shader)
 // FSRenderSkinDetectMaterial adds a material test to the skin weight (fsSkinUtil.glsl), which
 // reads the g-buffer's specular attachment; FSRenderSkinDebug replaces both passes with a tint
 // of the avatar pixels by that weight.
-static void fs_render_skin_sss(LLRenderTarget* screen)
+// tiled: the sun light pass of this light pass classified the screen's tiles (FSPerfTiledSoftenLight),
+// so both passes are drawn over the tiles with an avatar surface only (FSTiledSoften::skinProgram):
+// the shader writes nothing that is read elsewhere and reads the scratch at skin pixels only.
+static void fs_render_skin_sss(LLRenderTarget* screen, bool tiled)
 {
     static LLCachedControl<bool> enabled(gSavedSettings, "FSRenderSkinSSS", false);
     static LLCachedControl<F32> strength(gSavedSettings, "FSRenderSkinSSSStrength", 1.0f);
@@ -13741,8 +13744,11 @@ static void fs_render_skin_sss(LLRenderTarget* screen)
     LLGLDepthTest depth(GL_FALSE, GL_FALSE);
     LLGLDisable cull(GL_CULL_FACE);
 
-    LLGLSLShader& shader = gFSSkinSSSProgram;
-    shader.bind(); // also uploads the sky uniforms the diffuse ceiling reads (it is in mShaderList)
+    // FSPerfTiledSoftenLight: the build over the avatar tiles when the screen was classified
+    LLGLSLShader* fs_tile_shader = tiled ? FSTiledSoften::skinProgram(*screen) : nullptr;
+    LLGLSLShader& shader = fs_tile_shader ? *fs_tile_shader : gFSSkinSSSProgram;
+    shader.bind(); // also uploads the sky uniforms the diffuse ceiling reads (it is in mShaderList; the tiled build
+                   // takes them on its next bind after FSTiledSoften::markUniformsDirty)
     shader.bindTexture(LLShaderMgr::DEFERRED_DIFFUSE, gbuffer, false, LLTexUnit::TFO_POINT, 0);
     shader.bindTexture(LLShaderMgr::NORMAL_MAP, gbuffer, false, LLTexUnit::TFO_POINT, 2);
     shader.bindTexture(LLShaderMgr::DEFERRED_SPECULAR, gbuffer, false, LLTexUnit::TFO_POINT, 1); // material score only (-1 without it)
@@ -13792,8 +13798,15 @@ static void fs_render_skin_sss(LLRenderTarget* screen)
         scratch->bindTarget();
         shader.bindTexture(LLShaderMgr::ALTERNATE_DIFFUSE_MAP, screen, false, LLTexUnit::TFO_POINT);
         shader.uniform1i(s_pass, 0);
-        gPipeline.mScreenTriangleVB->setBuffer();
-        gPipeline.mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
+        if (fs_tile_shader)
+        {
+            FSTiledSoften::drawSkin(); // the avatar tiles: every skin pixel the vertical pass reads is in them
+        }
+        else
+        {
+            gPipeline.mScreenTriangleVB->setBuffer();
+            gPipeline.mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
+        }
         scratch->flush();
     }
 
@@ -13809,8 +13822,15 @@ static void fs_render_skin_sss(LLRenderTarget* screen)
         {
             gPipeline.bindShadowDepthFetch(shader, true);
         }
-        gPipeline.mScreenTriangleVB->setBuffer();
-        gPipeline.mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
+        if (fs_tile_shader)
+        {
+            FSTiledSoften::drawSkin(); // the avatar tiles: every pixel this pass writes is in them
+        }
+        else
+        {
+            gPipeline.mScreenTriangleVB->setBuffer();
+            gPipeline.mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
+        }
         if (translucent)
         {
             gPipeline.bindShadowDepthFetch(shader, false); // release the units and the sampler
@@ -14143,6 +14163,10 @@ void LLPipeline::renderDeferredLighting()
     //LLRenderTarget* deferred_light_target = &mRT->deferredLight;
     LLRenderTarget* deferred_light_target = &mRT->lightMap;
     // </FS:Trish>
+    // <FS:Trish> FSPerfTiledSoftenLight: this light pass classified the screen's tiles (the skin scattering
+    // below then draws over the avatar tiles only)
+    bool fs_tiles_classified = false;
+    // </FS:Trish>
 
     {
         LL_PROFILE_ZONE_NAMED_CATEGORY_PIPELINE("deferred");
@@ -14414,6 +14438,7 @@ void LLPipeline::renderDeferredLighting()
             // that leaves out what none of its pixels takes (fstiledsoften.h). Otherwise the full-screen pass once.
             const bool fs_tiled = mRT == &mMainRT && !gCubeSnapshot && FSTiledSoften::classify(mRT->deferredScreen, *screen_target);
             const U32 fs_soften_passes = fs_tiled ? (U32)FSTiledSoften::CLASS_COUNT : 1;
+            fs_tiles_classified = fs_tiled;
             // </FS:Trish>
             // <FS:Trish> FSPerfTiledClusteredLights: the tile class programs light the clustered point lights too, in
             // place of their separate full screen pass (fsclusteredlights.h). The lights are collected here with the
@@ -15042,7 +15067,7 @@ void LLPipeline::renderDeferredLighting()
         gGL.setColorMask(true, true);
     }
 
-    fs_render_skin_sss(screen_target); // <FS:Trish/>
+    fs_render_skin_sss(screen_target, fs_tiles_classified); // <FS:Trish/>
 
     // <FS:Trish> FSNameTagIgnoreAlpha: the depth snapshot is taken in renderGeomPostDeferred now, after the
     // fullbright pools (fs_take_tag_depth)

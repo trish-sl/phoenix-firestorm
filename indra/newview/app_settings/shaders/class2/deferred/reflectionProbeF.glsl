@@ -77,6 +77,17 @@ void sampleReflectionProbesLegacy(inout vec3 ambenv, inout vec3 glossenv, inout 
     glossenv = legacyenv;
 }
 
+// <FS:Trish> The environment reflection alone, for a fully fullbright legacy surface in the soften
+// pass: legacyenv as sampleReflectionProbesLegacy gives it (class3 has the same entry point)
+void fsSampleReflectionProbesLegacyEnv(inout vec3 legacyenv, vec2 tc, vec3 pos, vec3 norm, float envIntensity)
+{
+    vec3 refnormpersp = normalize(reflect(pos.xyz, norm.xyz));
+    vec3 env_vec = env_mat * refnormpersp;
+
+    legacyenv = texture(environmentMap, env_vec).rgb;
+}
+// </FS:Trish>
+
 // <FS:Trish> Cheap avatar alpha (FSRenderCheapAvatarAlpha, pbralphaF.glsl and materialF.glsl): without
 // reflection probes the full paths are one environment map tap already, so they are taken as they are
 void fsSampleReflectionProbesCheap(inout vec3 ambenv, inout vec3 glossenv, vec3 pos, vec3 norm, float glossiness, vec3 amblit)

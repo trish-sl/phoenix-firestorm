@@ -743,8 +743,9 @@ bool FSClusteredLights::mergeWanted(const LLGLSLShader& soften)
         return false;
     }
     // The tile class programs link fsClusteredLightUtilF.glsl with the sun light program's
-    // defines, which never take the local light shadow maps or the skin translucency
-    if (FSPointLightShadows::programSamples(clustered) || clustered.mDefines.count("FS_SKIN_TRANS_LOCAL"))
+    // defines, which never take the local light shadow maps. The skin translucency
+    // (FS_SKIN_TRANS_LOCAL) they take from this program (FSTiledSoften build_programs).
+    if (FSPointLightShadows::programSamples(clustered))
     {
         return false;
     }
@@ -756,7 +757,10 @@ bool FSClusteredLights::mergeWanted(const LLGLSLShader& soften)
     {
         return false;
     }
-    return !clustered.mDefines.count("FS_SKIN_LIGHTING") || same("FS_SKIN_DETECT_MATERIAL");
+    // The skin weight: the sun light program's when it lights skin itself, which must then weigh it
+    // as this program does; otherwise the tile class programs take this program's
+    return !clustered.mDefines.count("FS_SKIN_LIGHTING") || !soften.mDefines.count("FS_SKIN_LIGHTING") ||
+           same("FS_SKIN_DETECT_MATERIAL");
 }
 
 // static

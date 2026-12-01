@@ -105,7 +105,8 @@ public:
     // Whether the merge may run this frame: the setting, clustered shading on and built, its
     // debug view off (the separate pass draws the heat map), and gFSClusteredLightProgram built
     // with nothing the sun light program's builds (soften, which they are copied from) light
-    // differently: no local light shadow maps or skin translucency, the same skin specular.
+    // differently: no local light shadow maps, the same skin specular and skin weight. The skin
+    // translucency (FSRenderSkinTranslucencyLocal) the builds take from gFSClusteredLightProgram.
     static bool mergeWanted(const LLGLSLShader& soften);
     // Whether a program has the two texture units past its own samplers that bindBuffers takes
     static bool hasRoomFor(const LLGLSLShader& shader);
