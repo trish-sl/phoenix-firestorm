@@ -437,7 +437,7 @@
     <key>FSRenderHeightFogBaseHeight</key>
     <real>-3.0</real>
     <key>FSRenderHeightFogDensity</key>
-    <real>0.003</real>
+    <real>0.0015</real>
     <key>FSRenderHeightFogFalloff</key>
     <real>0.02</real>
     <key>FSRenderHeightFogInteriorRange</key>
