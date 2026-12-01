@@ -254,13 +254,18 @@ void main()
     // stands for a column of a froxel's width, so the range is widened by that width at the light's distance.
     int light_index[FS_VFOG_COLUMN_LIGHTS];
     vec2 light_span[FS_VFOG_COLUMN_LIGHTS];
+    // How much each listed light can add along this ray: once the list is full, a light replaces the weakest one
+    // it outscores. Taking the first FS_VFOG_COLUMN_LIGHTS in list order dropped arbitrary lights where many
+    // overlap, and a column next to one that kept a light showed its fog sphere cut off with hard, froxel wide
+    // edges. Neighbouring columns now agree on the lights that matter, and what is left out is the faintest.
+    float light_score[FS_VFOG_COLUMN_LIGHTS];
     int light_count = 0;
     float froxel_angle = 2.0 / (fs_vfog_grid.x * fs_vfog_proj.x);
     float grid_end = fs_vfog_depth.y * ray_len;
     if (fs_vfog_inject.w > 0.0)
     {
         int count = min(fs_vfog_light_count, FS_VFOG_MAX_LIGHTS);
-        for (int i = 0; i < count && light_count < FS_VFOG_COLUMN_LIGHTS; ++i)
+        for (int i = 0; i < count; ++i)
         {
             vec4 lp = fs_vfog_lights[i * 3];
             float tc = dot(lp.xyz, view_dir);
@@ -272,9 +277,34 @@ void main()
                 vec2 span = vec2(tc - half_chord, tc + half_chord);
                 if (span.y > 0.0 && span.x < grid_end)
                 {
-                    light_index[light_count] = i;
-                    light_span[light_count] = span;
-                    ++light_count;
+                    // brightness times how near the centre the ray passes, times the length of ray inside
+                    vec3 lc = fs_vfog_lights[i * 3 + 1].rgb;
+                    float nearness = 1.0 - sqrt(max(h2, 0.0)) / max(reach, 1e-4);
+                    float score = dot(max(lc, vec3(0.0)), vec3(0.2126, 0.7152, 0.0722)) * nearness * nearness *
+                                  (min(span.y, grid_end) - max(span.x, 0.0));
+                    int slot = light_count;
+                    if (light_count < FS_VFOG_COLUMN_LIGHTS)
+                    {
+                        ++light_count;
+                    }
+                    else
+                    {
+                        slot = 0;
+                        for (int j = 1; j < FS_VFOG_COLUMN_LIGHTS; ++j)
+                        {
+                            if (light_score[j] < light_score[slot])
+                            {
+                                slot = j;
+                            }
+                        }
+                        if (score <= light_score[slot])
+                        {
+                            continue;
+                        }
+                    }
+                    light_index[slot] = i;
+                    light_span[slot] = span;
+                    light_score[slot] = score;
                 }
             }
         }
