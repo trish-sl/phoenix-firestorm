@@ -214,6 +214,7 @@ namespace
     {
         {
         }
+        return llclamp(fps, 15.f, 2000.f);
     }
 
     F32 min_scale()
@@ -712,6 +713,7 @@ F32 FSDynamicResolution::getScale()
 {
 }
 
+    return llclamp(fps, 15.f, 2000.f);
 // Only marks the snapshot: sScale is kept so the scale before it comes back afterwards, and the
 // full scale targets are allocated by the snapshot's own allocateScreenBuffer or, failing that,
 // by beginScene, so a snapshot pays for at most one extra reallocation.

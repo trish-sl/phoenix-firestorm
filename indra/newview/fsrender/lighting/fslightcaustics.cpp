@@ -55,6 +55,8 @@
         if (sRendered && weight > 0.f)
         {
             // A loose clamp (3): a focused streak lands a few texels from last frame's, so a tight one would drop
+            // its history and the streaks would jump
+            sFiltered = sTemporal.apply(pipe, sTarget.getTexture(), width, height, GL_RGBA16F, weight, 3.f);
         }
         else if (weight <= 0.f)
         {

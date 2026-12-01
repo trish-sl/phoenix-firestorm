@@ -3293,6 +3293,93 @@ void LLAgent::requestStopMotion( LLMotion* motion )
     sendAnimationRequest( anim_state, ANIM_REQUEST_STOP );
 }
 
+// <FS:Trish> The region holds the avatar still during a pre-jump, landing or stand up until the viewer sends
+// AGENT_CONTROL_FINISH_ANIM, which onAnimStop() sends when the viewer's own copy of that motion ends. When it
+// never does (the local motion stopped another way, or the finish was held back because a jump looked
+// recent, see FIRE-34049 below), the avatar could not move until a sit or a teleport reset the region's
+// state; it was seen after logins and region crossings. Each transition lasts a second or two: one the
+// region still signals well past that, with jump not held, is finished from here, and the log says what
+// the viewer's side looked like, to find which path left it.
+void LLAgent::fsUnstickTransitions()
+{
+    if (!isAgentAvatarValid() || gAgentAvatarp->isSitting())
+    {
+        mFSPrejumpFinishPending = false;
+        return;
+    }
+    // the pre-jump that ended with jump held: finished as soon as jump is let go, if the region still holds it
+    if (mFSPrejumpFinishPending && !(mControlFlags & AGENT_CONTROL_UP_POS))
+    {
+        mFSPrejumpFinishPending = false;
+        if (gAgentAvatarp->mSignaledAnimations.find(ANIM_AGENT_PRE_JUMP) != gAgentAvatarp->mSignaledAnimations.end())
+        {
+            setControlFlags(AGENT_CONTROL_FINISH_ANIM);
+        }
+    }
+    struct Watch
+    {
+        const LLUUID* mId;
+        F64 mLimit; // seconds signalled before it counts as stuck
+    };
+    static const Watch WATCHES[] = { { &ANIM_AGENT_PRE_JUMP, 3.0 }, { &ANIM_AGENT_LAND, 3.0 },
+                                     { &ANIM_AGENT_MEDIUM_LAND, 3.0 }, { &ANIM_AGENT_STANDUP, 6.0 } };
+    static F64 s_since[LL_ARRAY_SIZE(WATCHES)] = {};
+    static F64 s_inactive_since[LL_ARRAY_SIZE(WATCHES)] = {};
+    const F64 now = LLTimer::getTotalSeconds();
+    for (size_t i = 0; i < LL_ARRAY_SIZE(WATCHES); ++i)
+    {
+        const LLUUID& id = *WATCHES[i].mId;
+        if (gAgentAvatarp->mSignaledAnimations.find(id) == gAgentAvatarp->mSignaledAnimations.end())
+        {
+            s_since[i] = 0.0;
+            s_inactive_since[i] = 0.0;
+            continue;
+        }
+        if (s_since[i] == 0.0)
+        {
+            s_since[i] = now;
+            continue;
+        }
+        // The viewer's own copy of the motion not playing (it ended without its stop crossing being seen, or never
+        // started: still loading at login) while the region holds it: nothing will send the finish. Every logged stuck
+        // jump or landing said so. Half a second of that, jump not held, is enough to finish it; the full limit stays
+        // for a motion still playing.
+        const bool local_active = gAgentAvatarp->isMotionActive(id);
+        if (local_active)
+        {
+            s_inactive_since[i] = 0.0;
+        }
+        else if (s_inactive_since[i] == 0.0)
+        {
+            s_inactive_since[i] = now;
+        }
+        const bool orphaned = !local_active && now - s_inactive_since[i] >= 0.5;
+        if ((now - s_since[i] < WATCHES[i].mLimit && !orphaned) || (mControlFlags & AGENT_CONTROL_UP_POS))
+        {
+            continue; // still within its time, or jump is held, which the region waits for on purpose
+        }
+        if (orphaned && now - s_since[i] < WATCHES[i].mLimit)
+        {
+            LL_INFOS("Agent") << "Finishing " << gAnimLibrary.animationName(id) << ": the region still held it "
+                              << llformat("%.1f", now - s_since[i]) << " s and its motion here had stopped" << LL_ENDL;
+            setControlFlags(AGENT_CONTROL_FINISH_ANIM);
+            s_since[i] = now;
+            s_inactive_since[i] = now;
+            continue;
+        }
+        LL_WARNS("Agent") << "The region kept " << gAnimLibrary.animationName(id) << " for "
+                          << llformat("%.1f", now - s_since[i])
+                          << " s without it being finished; finishing it so the avatar can move. Viewer side: local motion "
+                          << (gAgentAvatarp->isMotionActive(id) ? "still active" : "not active") << ", last jump input "
+                          << (mLastJumpInputTime > 0.0 ? llformat("%.1f s ago", now - mLastJumpInputTime) : std::string("none"))
+                          << ", ignore prejump " << (mIgnorePrejump ? "on" : "off") << ", flying " << (getFlying() ? "yes" : "no")
+                          << LL_ENDL;
+        setControlFlags(AGENT_CONTROL_FINISH_ANIM);
+        s_since[i] = now; // again after the limit if the region still holds it
+    }
+}
+// </FS:Trish>
+
 void LLAgent::onAnimStop(const LLUUID& id)
 {
     // handle automatic state transitions (based on completion of animation playback)
@@ -3337,6 +3424,15 @@ void LLAgent::onAnimStop(const LLUUID& id)
         {
             setControlFlags(AGENT_CONTROL_FINISH_ANIM);
         }
+        // <FS:Trish> A pre-jump that ended with jump still held was never finished: the region waits for the finish,
+        // and nothing sent it once jump was let go, so the avatar stood stuck until fsUnstickTransitions stepped in
+        // 3 s later (most often just after login, while the animation was still loading and so ended late). It is
+        // sent on release instead (fsUnstickTransitions, every frame).
+        else if (up_pos && id == ANIM_AGENT_PRE_JUMP)
+        {
+            mFSPrejumpFinishPending = true;
+        }
+        // </FS:Trish>
     }
 }
 

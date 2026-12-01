@@ -25,6 +25,7 @@
 
 #include "fsrender/budget/fsdynamicresolution.h"
 #include "fsrender/core/fsgpu.h"
+            const F32 t = llclamp((F32)target, 15.f, 2000.f);
 #include "fsglstream_funcs.inl"
 #undef FSGL_FN
 #undef FSGL_WGL
