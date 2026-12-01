@@ -3535,129 +3535,227 @@ void LLMeshUploadThread::onCompleted(LLCore::HttpHandle handle, LLCore::HttpResp
 
 void LLMeshRepoThread::notifyLoadedMeshes()
 {
+    // <FS:Trish> Take every result queue in one short mLoadedMutex hold and deliver free of it.
+    // The emptiness checks happen under the lock, so nothing is read while a worker pushes, and
+    // a blocking lock is fine since workers only hold mLoadedMutex for a single push. The misc
+    // queues used a try-lock and could be skipped a frame; now they are delivered every frame.
+    // Delivery order stays loaded LODs, unavailable LODs, skins, unavailable skins,
+    // decompositions, physics shapes.
+    //bool update_metrics(false);
+    //
+    //if (!mMutex)
+    //{
+    //    return;
+    //}
+    //
+    //LL_PROFILE_ZONE_SCOPED;
+    //
+    //if (!mLoadedQ.empty())
+    //{
+    //    std::deque<LoadedMesh> loaded_queue;
+    //
+    //    mLoadedMutex->lock();
+    //    if (!mLoadedQ.empty())
+    //    {
+    //        loaded_queue.swap(mLoadedQ);
+    //        mLoadedMutex->unlock();
+    //
+    //        LL_PROFILE_ZONE_NAMED("notify loaded meshes");
+    //
+    //        update_metrics = true;
+    //
+    //        // Process the elements free of the lock
+    //        for (const auto& mesh : loaded_queue)
+    //        {
+    //            if (mesh.mVolume->getNumVolumeFaces() > 0)
+    //            {
+    //                gMeshRepo.notifyMeshLoaded(mesh.mMeshParams, mesh.mVolume, mesh.mLOD);
+    //            }
+    //            else
+    //            {
+    //                gMeshRepo.notifyMeshUnavailable(mesh.mMeshParams, mesh.mLOD, LLVolumeLODGroup::getVolumeDetailFromScale(mesh.mVolume->getDetail()));
+    //            }
+    //        }
+    //    }
+    //    else
+    //    {
+    //        mLoadedMutex->unlock();
+    //    }
+    //}
+    //
+    //if (!mUnavailableQ.empty())
+    //{
+    //    std::deque<LODRequest> unavil_queue;
+    //
+    //    mLoadedMutex->lock();
+    //    if (!mUnavailableQ.empty())
+    //    {
+    //        unavil_queue.swap(mUnavailableQ);
+    //        mLoadedMutex->unlock();
+    //
+    //        LL_PROFILE_ZONE_NAMED("notify unavail meshes");
+    //
+    //        update_metrics = true;
+    //
+    //        // Process the elements free of the lock
+    //        for (const auto& req : unavil_queue)
+    //        {
+    //            gMeshRepo.notifyMeshUnavailable(req.mMeshParams, req.mLOD, req.mLOD);
+    //        }
+    //    }
+    //    else
+    //    {
+    //        mLoadedMutex->unlock();
+    //    }
+    //}
+    //
+    //if (!mSkinInfoQ.empty() || !mSkinUnavailableQ.empty() || !mDecompositionQ.empty() || !mPhysicsQ.empty())
+    //{
+    //    if (mLoadedMutex->trylock())
+    //    {
+    //        LL_PROFILE_ZONE_NAMED("notify misc meshes");
+    //        std::deque<LLPointer<LLMeshSkinInfo>> skin_info_q;
+    //        std::deque<UUIDBasedRequest> skin_info_unavail_q;
+    //        std::list<std::unique_ptr<LLModel::Decomposition>> decomp_q;
+    //        std::list<std::unique_ptr<LLModel::Decomposition>> physics_q;
+    //
+    //        if (! mSkinInfoQ.empty())
+    //        {
+    //            skin_info_q.swap(mSkinInfoQ);
+    //        }
+    //
+    //        if (! mSkinUnavailableQ.empty())
+    //        {
+    //            skin_info_unavail_q.swap(mSkinUnavailableQ);
+    //        }
+    //
+    //        if (! mDecompositionQ.empty())
+    //        {
+    //            decomp_q.swap(mDecompositionQ);
+    //        }
+    //
+    //        if (!mPhysicsQ.empty())
+    //        {
+    //            physics_q.swap(mPhysicsQ);
+    //        }
+    //
+    //        mLoadedMutex->unlock();
+    //
+    //        // Process the elements free of the lock
+    //        while (! skin_info_q.empty())
+    //        {
+    //            gMeshRepo.notifySkinInfoReceived(skin_info_q.front());
+    //            skin_info_q.pop_front();
+    //        }
+    //        while (! skin_info_unavail_q.empty())
+    //        {
+    //            gMeshRepo.notifySkinInfoUnavailable(skin_info_unavail_q.front().mId);
+    //            skin_info_unavail_q.pop_front();
+    //        }
+    //
+    //        while (! decomp_q.empty())
+    //        {
+    //            gMeshRepo.notifyDecompositionReceived(std::move(decomp_q.front()), false);
+    //            decomp_q.pop_front();
+    //        }
+    //
+    //        while (!physics_q.empty())
+    //        {
+    //            gMeshRepo.notifyDecompositionReceived(std::move(physics_q.front()), true);
+    //            physics_q.pop_front();
+    //        }
+    //    }
+    //}
+    //
+    //if (update_metrics)
+    //{
+    //    // Ping time-to-load metrics for mesh download operations.
+    //    LLMeshRepository::metricsProgress(0);
+    //}
+    //
     bool update_metrics(false);
 
-    if (!mMutex)
+    if (!mMutex || !mLoadedMutex)
     {
         return;
     }
 
     LL_PROFILE_ZONE_SCOPED;
 
-    if (!mLoadedQ.empty())
+    std::deque<LoadedMesh> loaded_queue;
+    std::deque<LODRequest> unavil_queue;
+    std::deque<LLPointer<LLMeshSkinInfo>> skin_info_q;
+    std::deque<UUIDBasedRequest> skin_info_unavail_q;
+    std::list<std::unique_ptr<LLModel::Decomposition>> decomp_q;
+    std::list<std::unique_ptr<LLModel::Decomposition>> physics_q;
+
     {
-        std::deque<LoadedMesh> loaded_queue;
+        LLMutexLock lock(mLoadedMutex);
+        loaded_queue.swap(mLoadedQ);
+        unavil_queue.swap(mUnavailableQ);
+        skin_info_q.swap(mSkinInfoQ);
+        skin_info_unavail_q.swap(mSkinUnavailableQ);
+        decomp_q.swap(mDecompositionQ);
+        physics_q.swap(mPhysicsQ);
+    }
 
-        mLoadedMutex->lock();
-        if (!mLoadedQ.empty())
+    // Process the elements free of the lock
+    if (!loaded_queue.empty())
+    {
+        LL_PROFILE_ZONE_NAMED("notify loaded meshes");
+
+        update_metrics = true;
+
+        for (const auto& mesh : loaded_queue)
         {
-            loaded_queue.swap(mLoadedQ);
-            mLoadedMutex->unlock();
-
-            LL_PROFILE_ZONE_NAMED("notify loaded meshes");
-
-            update_metrics = true;
-
-            // Process the elements free of the lock
-            for (const auto& mesh : loaded_queue)
+            if (mesh.mVolume->getNumVolumeFaces() > 0)
             {
-                if (mesh.mVolume->getNumVolumeFaces() > 0)
-                {
-                    gMeshRepo.notifyMeshLoaded(mesh.mMeshParams, mesh.mVolume, mesh.mLOD);
-                }
-                else
-                {
-                    gMeshRepo.notifyMeshUnavailable(mesh.mMeshParams, mesh.mLOD, LLVolumeLODGroup::getVolumeDetailFromScale(mesh.mVolume->getDetail()));
-                }
+                gMeshRepo.notifyMeshLoaded(mesh.mMeshParams, mesh.mVolume, mesh.mLOD);
             }
-        }
-        else
-        {
-            mLoadedMutex->unlock();
+            else
+            {
+                gMeshRepo.notifyMeshUnavailable(mesh.mMeshParams, mesh.mLOD, LLVolumeLODGroup::getVolumeDetailFromScale(mesh.mVolume->getDetail()));
+            }
         }
     }
 
-    if (!mUnavailableQ.empty())
+    if (!unavil_queue.empty())
     {
-        std::deque<LODRequest> unavil_queue;
+        LL_PROFILE_ZONE_NAMED("notify unavail meshes");
 
-        mLoadedMutex->lock();
-        if (!mUnavailableQ.empty())
+        update_metrics = true;
+
+        for (const auto& req : unavil_queue)
         {
-            unavil_queue.swap(mUnavailableQ);
-            mLoadedMutex->unlock();
-
-            LL_PROFILE_ZONE_NAMED("notify unavail meshes");
-
-            update_metrics = true;
-
-            // Process the elements free of the lock
-            for (const auto& req : unavil_queue)
-            {
-                gMeshRepo.notifyMeshUnavailable(req.mMeshParams, req.mLOD, req.mLOD);
-            }
-        }
-        else
-        {
-            mLoadedMutex->unlock();
+            gMeshRepo.notifyMeshUnavailable(req.mMeshParams, req.mLOD, req.mLOD);
         }
     }
 
-    if (!mSkinInfoQ.empty() || !mSkinUnavailableQ.empty() || !mDecompositionQ.empty() || !mPhysicsQ.empty())
+    if (!skin_info_q.empty() || !skin_info_unavail_q.empty() || !decomp_q.empty() || !physics_q.empty())
     {
-        if (mLoadedMutex->trylock())
+        LL_PROFILE_ZONE_NAMED("notify misc meshes");
+
+        while (! skin_info_q.empty())
         {
-            LL_PROFILE_ZONE_NAMED("notify misc meshes");
-            std::deque<LLPointer<LLMeshSkinInfo>> skin_info_q;
-            std::deque<UUIDBasedRequest> skin_info_unavail_q;
-            std::list<std::unique_ptr<LLModel::Decomposition>> decomp_q;
-            std::list<std::unique_ptr<LLModel::Decomposition>> physics_q;
+            gMeshRepo.notifySkinInfoReceived(skin_info_q.front());
+            skin_info_q.pop_front();
+        }
+        while (! skin_info_unavail_q.empty())
+        {
+            gMeshRepo.notifySkinInfoUnavailable(skin_info_unavail_q.front().mId);
+            skin_info_unavail_q.pop_front();
+        }
 
-            if (! mSkinInfoQ.empty())
-            {
-                skin_info_q.swap(mSkinInfoQ);
-            }
+        while (! decomp_q.empty())
+        {
+            gMeshRepo.notifyDecompositionReceived(std::move(decomp_q.front()), false);
+            decomp_q.pop_front();
+        }
 
-            if (! mSkinUnavailableQ.empty())
-            {
-                skin_info_unavail_q.swap(mSkinUnavailableQ);
-            }
-
-            if (! mDecompositionQ.empty())
-            {
-                decomp_q.swap(mDecompositionQ);
-            }
-
-            if (!mPhysicsQ.empty())
-            {
-                physics_q.swap(mPhysicsQ);
-            }
-
-            mLoadedMutex->unlock();
-
-            // Process the elements free of the lock
-            while (! skin_info_q.empty())
-            {
-                gMeshRepo.notifySkinInfoReceived(skin_info_q.front());
-                skin_info_q.pop_front();
-            }
-            while (! skin_info_unavail_q.empty())
-            {
-                gMeshRepo.notifySkinInfoUnavailable(skin_info_unavail_q.front().mId);
-                skin_info_unavail_q.pop_front();
-            }
-
-            while (! decomp_q.empty())
-            {
-                gMeshRepo.notifyDecompositionReceived(std::move(decomp_q.front()), false);
-                decomp_q.pop_front();
-            }
-
-            while (!physics_q.empty())
-            {
-                gMeshRepo.notifyDecompositionReceived(std::move(physics_q.front()), true);
-                physics_q.pop_front();
-            }
+        while (!physics_q.empty())
+        {
+            gMeshRepo.notifyDecompositionReceived(std::move(physics_q.front()), true);
+            physics_q.pop_front();
         }
     }
 
@@ -3666,7 +3764,7 @@ void LLMeshRepoThread::notifyLoadedMeshes()
         // Ping time-to-load metrics for mesh download operations.
         LLMeshRepository::metricsProgress(0);
     }
-
+    // </FS:Trish>
 }
 
 S32 LLMeshRepoThread::getActualMeshLOD(const LLVolumeParams& mesh_params, S32 lod)
@@ -4584,6 +4682,7 @@ void LLMeshRepository::unregisterSkinInfo(const LLUUID& mesh_id, LLVOVolume* vob
     LL_PROFILE_ZONE_SCOPED_CATEGORY_VOLUME;
 
     llassert(mesh_id.notNull());
+    LLMutexLock lock(mMeshMutex); // <FS:Trish/> mLoadingSkins is also written by the repo thread under mMeshMutex
     auto skin_pair_iter = mLoadingSkins.find(mesh_id);
     if (skin_pair_iter != mLoadingSkins.end())
     {
@@ -4616,7 +4715,13 @@ void LLMeshRepository::unregisterAllMeshes()
     {
         lod.clear();
     }
-    mLoadingSkins.clear();
+    // <FS:Trish> mLoadingSkins is also written by the repo thread under mMeshMutex
+    //mLoadingSkins.clear();
+    {
+        LLMutexLock lock(mMeshMutex);
+        mLoadingSkins.clear();
+    }
+    // </FS:Trish>
     // Requests in this queue only weakly track the entries cleared above.
     // Discard them now so shutdown cannot submit work with no live consumer.
     mPendingRequests.clear();
@@ -4912,31 +5017,48 @@ void LLMeshRepository::notifyLoadedMeshes()
         //LL_INFOS() << "Skin info cache elements:" << mSkinMap.size() << " Memory: " << U64Kilobytes(skinbytes) << LL_ENDL;
     }
 
-    // For major operations, attempt to get the required locks
-    // without blocking and punt if they're not available.  The
-    // longest run of holdoffs is kept in sMaxLockHoldoffs just
-    // to collect the data.  In testing, I've never seen a value
-    // greater than 2 (written to log on exit).
+    // <FS:Trish> Mesh delivery is no longer all-or-nothing per frame. The four locks used to be
+    // try-locked together and the whole frame's work (scoring, hand-off and delivery) skipped if a
+    // worker held any one of them for a moment, so meshes arrived in bursts and the workers then
+    // waited out the entire delivery. Now each step takes only the lock it needs, one at a time:
+    // - scoring and sorting mPendingRequests takes none, it is main thread only data
+    // - capability update and request hand-off take mMutex or mPendingMutex for queue pushes only
+    // - upload errors are swapped out under mMeshMutex
+    // - delivery swaps the result queues out under mLoadedMutex and runs with no lock held
+    // Workers only hold these locks for map lookups and queue pushes, so the blocking locks here
+    // are short. Lock order stays mPendingMutex before mHeaderMutex and mMutex, as in loadMeshLOD.
+    //// For major operations, attempt to get the required locks
+    //// without blocking and punt if they're not available.  The
+    //// longest run of holdoffs is kept in sMaxLockHoldoffs just
+    //// to collect the data.  In testing, I've never seen a value
+    //// greater than 2 (written to log on exit).
+    //{
+    //    LLMutexTrylock lock1(mMeshMutex);
+    //    LLMutexTrylock lock2(mThread->mMutex);
+    //    LLMutexTrylock lock3(mThread->mHeaderMutex);
+    //    LLMutexTrylock lock4(mThread->mPendingMutex);
+    //
+    //    static U32 hold_offs(0);
+    //    if (! lock1.isLocked() || ! lock2.isLocked() || ! lock3.isLocked() || ! lock4.isLocked())
+    //    {
+    //        // If we can't get the locks, skip and pick this up later.
+    //        // Eventually thread queue will be free enough
+    //        ++hold_offs;
+    //        sMaxLockHoldoffs = llmax(sMaxLockHoldoffs, hold_offs);
+    //        if (hold_offs > 4)
+    //        {
+    //            LL_WARNS_ONCE() << "High mesh thread holdoff" << LL_ENDL;
+    //        }
+    //        return;
+    //    }
+    //    hold_offs = 0;
+    // The old try-locks also failed once the repo thread's mutexes were gone, keep that early out.
+    if (!mMeshMutex || !mThread->mMutex || !mThread->mHeaderMutex || !mThread->mPendingMutex || !mThread->mLoadedMutex)
     {
-        LLMutexTrylock lock1(mMeshMutex);
-        LLMutexTrylock lock2(mThread->mMutex);
-        LLMutexTrylock lock3(mThread->mHeaderMutex);
-        LLMutexTrylock lock4(mThread->mPendingMutex);
-
-        static U32 hold_offs(0);
-        if (! lock1.isLocked() || ! lock2.isLocked() || ! lock3.isLocked() || ! lock4.isLocked())
-        {
-            // If we can't get the locks, skip and pick this up later.
-            // Eventually thread queue will be free enough
-            ++hold_offs;
-            sMaxLockHoldoffs = llmax(sMaxLockHoldoffs, hold_offs);
-            if (hold_offs > 4)
-            {
-                LL_WARNS_ONCE() << "High mesh thread holdoff" << LL_ENDL;
-            }
-            return;
-        }
-        hold_offs = 0;
+        return;
+    }
+    {
+    // </FS:Trish>
 
         if (gAgent.getRegion())
         {
@@ -4957,7 +5079,13 @@ void LLMeshRepository::notifyLoadedMeshes()
                 const std::string legacy_mesh1_cap(gAgent.getRegion()->getCapability("GetMesh"));
                 const std::string legacy_mesh2_cap(gAgent.getRegion()->getCapability("GetMesh2"));
                 mLegacyGetMeshVersion = ((mesh_cap.empty() && legacy_mesh2_cap.empty()) || use_v1) ? 1 : (!mesh_cap.empty() ? 0 : 2);
-                mThread->setGetMeshCap(mesh_cap, legacy_mesh1_cap, legacy_mesh2_cap, mLegacyGetMeshVersion);
+                // <FS:Trish> setGetMeshCap needs mMutex held
+                //mThread->setGetMeshCap(mesh_cap, legacy_mesh1_cap, legacy_mesh2_cap, mLegacyGetMeshVersion);
+                {
+                    LLMutexLock caps_lock(mThread->mMutex);
+                    mThread->setGetMeshCap(mesh_cap, legacy_mesh1_cap, legacy_mesh2_cap, mLegacyGetMeshVersion);
+                }
+                // </FS:Trish>
                 LL_DEBUGS(LOG_MESH) << "Retrieving caps for region '" << region_name
                                     << "', ViewerAsset cap:  " << mesh_cap
                                     << ", GetMesh2 cap:  " << legacy_mesh2_cap
@@ -4969,9 +5097,29 @@ void LLMeshRepository::notifyLoadedMeshes()
         }
 
         //popup queued error messages from background threads
-        while (!mUploadErrorQ.empty())
+        // <FS:Trish> Upload threads push to mUploadErrorQ under mMeshMutex, take the queue out under it
+        // and show the notifications free of it
+        //while (!mUploadErrorQ.empty())
+        //{
+        //    LLSD substitutions(mUploadErrorQ.front());
+        //    if (substitutions.has("DETAILS"))
+        //    {
+        //        LLNotificationsUtil::add("MeshUploadErrorDetails", substitutions);
+        //    }
+        //    else
+        //    {
+        //        LLNotificationsUtil::add("MeshUploadError", substitutions);
+        //    }
+        //    mUploadErrorQ.pop();
+        //}
+        std::queue<LLSD> upload_errors;
         {
-            LLSD substitutions(mUploadErrorQ.front());
+            LLMutexLock lock(mMeshMutex);
+            upload_errors.swap(mUploadErrorQ);
+        }
+        while (!upload_errors.empty())
+        {
+            LLSD substitutions(upload_errors.front());
             if (substitutions.has("DETAILS"))
             {
                 LLNotificationsUtil::add("MeshUploadErrorDetails", substitutions);
@@ -4980,14 +5128,26 @@ void LLMeshRepository::notifyLoadedMeshes()
             {
                 LLNotificationsUtil::add("MeshUploadError", substitutions);
             }
-            mUploadErrorQ.pop();
+            upload_errors.pop();
         }
+        // </FS:Trish>
 
         // mPendingRequests go into queues, queues go into active http requests.
         // Checking sRequestHighWater to keep queues at least somewhat populated
         // for faster transition into http
         S32 active_count = LLMeshRepoThread::sActiveHeaderRequests + LLMeshRepoThread::sActiveLODRequests + LLMeshRepoThread::sActiveSkinRequests;
-        active_count += (S32)(mThread->mLODReqQ.size() + mThread->mHeaderReqQ.size() + mThread->mSkinInfoQ.size());
+        // <FS:Trish> Read each queue size under the lock that guards that queue
+        //active_count += (S32)(mThread->mLODReqQ.size() + mThread->mHeaderReqQ.size() + mThread->mSkinInfoQ.size());
+        {
+            LLMutexLock lock(mThread->mMutex);
+            active_count += (S32)(mThread->mLODReqQ.size() + mThread->mHeaderReqQ.size());
+        }
+        {
+            LLMutexLock lock(mThread->mLoadedMutex);
+            active_count += (S32)mThread->mSkinInfoQ.size();
+        }
+        std::vector<LLUUID> skin_requests;
+        // </FS:Trish>
         if (active_count < LLMeshRepoThread::sRequestHighWater)
         {
             S32 push_count = LLMeshRepoThread::sRequestHighWater - active_count;
@@ -5043,6 +5203,11 @@ void LLMeshRepository::notifyLoadedMeshes()
             //        continue;
             //    }
             const size_t send_count = llmin((size_t)llmax(push_count, 0), mPendingRequests.size());
+            // Hold mPendingMutex across the LOD hand-off as the old four-lock section did, so a header
+            // landing between loadMeshLOD's hasHeader check and its mPendingLOD insert still finds the
+            // pending LOD. loadMeshLOD takes mHeaderMutex and mMutex itself, after mPendingMutex as it
+            // always has. Skin requests are collected and pushed under mMutex below.
+            LLMutexLock pending_lock(mThread->mPendingMutex);
             for (size_t req_idx = 0; req_idx < send_count; ++req_idx)
             {
                 std::shared_ptr<PendingRequestBase>& req_p = mPendingRequests[req_idx];
@@ -5059,7 +5224,10 @@ void LLMeshRepository::notifyLoadedMeshes()
                 case MESH_REQUEST_SKIN:
                     {
                         PendingRequestUUID* skin = (PendingRequestUUID*)req_p.get();
-                        mThread->loadMeshSkinInfo(skin->getId());
+                        // <FS:Trish> Pushed under mMutex with the decomposition and physics requests below
+                        //mThread->loadMeshSkinInfo(skin->getId());
+                        skin_requests.push_back(skin->getId());
+                        // </FS:Trish>
                         break;
                     }
 
@@ -5075,6 +5243,18 @@ void LLMeshRepository::notifyLoadedMeshes()
             mPendingRequests.erase(mPendingRequests.begin(), mPendingRequests.begin() + send_count); // <FS:Trish/>
         }
 
+        // <FS:Trish> loadMeshSkinInfo, loadMeshDecomposition and loadMeshPhysicsShape need mMutex held,
+        // take it once for all of them
+        if (!skin_requests.empty() || !mPendingDecompositionRequests.empty() || !mPendingPhysicsShapeRequests.empty())
+        {
+            LLMutexLock lock(mThread->mMutex);
+
+            for (const LLUUID& skin_id : skin_requests)
+            {
+                mThread->loadMeshSkinInfo(skin_id);
+            }
+        // </FS:Trish>
+
         //send decomposition requests
         while (!mPendingDecompositionRequests.empty())
         {
@@ -5088,8 +5268,12 @@ void LLMeshRepository::notifyLoadedMeshes()
             mThread->loadMeshPhysicsShape(mPendingPhysicsShapeRequests.front());
             mPendingPhysicsShapeRequests.pop();
         }
+        } // <FS:Trish/>
 
+        // <FS:Trish> Delivery runs with none of the four locks held. It takes mLoadedMutex itself only to
+        // swap the result queues out, so a worker holding another lock can no longer skip it.
         mThread->notifyLoadedMeshes();
+        // </FS:Trish>
     }
 
     // <FS:Trish>
@@ -5104,34 +5288,69 @@ void LLMeshRepository::notifySkinInfoReceived(LLMeshSkinInfo* info)
     // Alternative: We can get skin size from header
     sCacheBytesSkins += info->sizeBytes();
 
-    skin_load_map::iterator iter = mLoadingSkins.find(info->mMeshID);
-    if (iter != mLoadingSkins.end())
+    // <FS:Trish> The repo thread adds entries to mLoadingSkins under mMeshMutex (headerReceived) and
+    // delivery no longer runs under it, so take the entry out under the lock and notify free of it
+    //skin_load_map::iterator iter = mLoadingSkins.find(info->mMeshID);
+    //if (iter != mLoadingSkins.end())
+    //{
+    //    for (LLVOVolume* vobj : iter->second.mVolumes)
+    //    {
+    //        if (vobj)
+    //        {
+    //            vobj->notifySkinInfoLoaded(info);
+    //        }
+    //    }
+    //    mLoadingSkins.erase(iter);
+    //}
+    skin_load_map::node_type node;
     {
-        for (LLVOVolume* vobj : iter->second.mVolumes)
+        LLMutexLock lock(mMeshMutex);
+        node = mLoadingSkins.extract(info->mMeshID);
+    }
+    if (!node.empty())
+    {
+        for (LLVOVolume* vobj : node.mapped().mVolumes)
         {
             if (vobj)
             {
                 vobj->notifySkinInfoLoaded(info);
             }
         }
-        mLoadingSkins.erase(iter);
     }
+    // </FS:Trish>
 }
 
 void LLMeshRepository::notifySkinInfoUnavailable(const LLUUID& mesh_id)
 {
-    skin_load_map::iterator iter = mLoadingSkins.find(mesh_id);
-    if (iter != mLoadingSkins.end())
+    // <FS:Trish> Take the entry out under mMeshMutex and notify free of it, as notifySkinInfoReceived
+    //skin_load_map::iterator iter = mLoadingSkins.find(mesh_id);
+    //if (iter != mLoadingSkins.end())
+    //{
+    //    for (LLVOVolume* vobj : iter->second.mVolumes)
+    //    {
+    //        if (vobj)
+    //        {
+    //            vobj->notifySkinInfoUnavailable();
+    //        }
+    //    }
+    //    mLoadingSkins.erase(iter);
+    //}
+    skin_load_map::node_type node;
     {
-        for (LLVOVolume* vobj : iter->second.mVolumes)
+        LLMutexLock lock(mMeshMutex);
+        node = mLoadingSkins.extract(mesh_id);
+    }
+    if (!node.empty())
+    {
+        for (LLVOVolume* vobj : node.mapped().mVolumes)
         {
             if (vobj)
             {
                 vobj->notifySkinInfoUnavailable();
             }
         }
-        mLoadingSkins.erase(iter);
     }
+    // </FS:Trish>
 }
 
 void LLMeshRepository::notifyDecompositionReceived(std::unique_ptr<LLModel::Decomposition> decomp, bool physics_mesh)
