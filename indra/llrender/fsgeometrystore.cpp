@@ -491,11 +491,37 @@ bool FSGeometryStore::allocate(U32 mask, U32 verts, U32 indices, FSGeomSlice& ou
             }
         }
     }
+    // A group's chunks grow with it: the first is FS_GEOM_FIRST_CHUNK_MB, each next one as big as the group's
+    // chunks so far (its room doubles), up to FSPerfGeometryStoreChunkMB. Every group's first chunk at the full
+    // size held 7.9 GB of video memory for 1 GB of geometry with 29 vertex formats at 256 MB, most formats using
+    // a few MB of theirs, and the texture bias went to its cap for the room.
+    constexpr U64 FS_GEOM_FIRST_CHUNK_MB = 8;
+    U64 group_bytes = 0;
+    if (group != sGroups.end())
+    {
+        for (const FSGeomChunk* existing : group->second)
+        {
+            if (!existing->mDedicated)
+            {
+                group_bytes += existing->mBytes;
+            }
+        }
+    }
     const U32 vsize = llmax(vertex_size(mask), 1u);
-    const U64 chunk_bytes = (U64)sChunkMB << 20;
+    const U64 max_bytes = (U64)sChunkMB << 20;
     const U64 bytes_per_vertex = (U64)vsize + (U64)FS_GEOM_INDICES_PER_VERTEX * sizeof(U16);
-    const U32 vert_cap = (U32)llmax(chunk_bytes / bytes_per_vertex, (U64)1);
-    const U32 index_cap = vert_cap * FS_GEOM_INDICES_PER_VERTEX;
+    const auto caps = [bytes_per_vertex](U64 bytes, U32& vert_cap, U32& index_cap)
+    {
+        vert_cap = (U32)llmax(bytes / bytes_per_vertex, (U64)1);
+        index_cap = vert_cap * FS_GEOM_INDICES_PER_VERTEX;
+    };
+    U32 vert_cap = 0;
+    U32 index_cap = 0;
+    caps(llclamp(group_bytes, llmin(FS_GEOM_FIRST_CHUNK_MB << 20, max_bytes), max_bytes), vert_cap, index_cap);
+    if (verts > vert_cap || indices > index_cap)
+    {   // bigger than this step: a full size chunk if it fits one
+        caps(max_bytes, vert_cap, index_cap);
+    }
     FSGeomChunk* chunk = nullptr;
     if (verts > vert_cap || indices > index_cap)
     {   // too big for a chunk: one of its own, sized to fit

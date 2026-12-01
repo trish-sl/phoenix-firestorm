@@ -31108,7 +31108,7 @@ Change of this parameter will affect the layout of buttons in notification toast
     <key>FSPerfGeometryStoreChunkMB</key>
     <map>
       <key>Comment</key>
-      <string>FSPerfGeometryStore: the size (MB, 16 to 1024) of each chunk of the geometry store, all its attribute and index buffers together. A vertex format's group grows by a chunk at a time; chunks are never resized. Bigger chunks mean fewer multi-draws (one per chunk) but more room held unused. A buffer bigger than a chunk gets one of its own. Applies to new chunks.</string>
+      <string>FSPerfGeometryStore: the largest size (MB, 16 to 1024) of a chunk of the geometry store, all its attribute and index buffers together. A vertex format's group grows by a chunk at a time, the first 8 MB, each next one as big as the group so far, up to this; chunks are never resized. Bigger chunks mean fewer multi-draws (one per chunk) for the formats with the most geometry. A buffer bigger than a chunk gets one of its own. Applies to new chunks.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>

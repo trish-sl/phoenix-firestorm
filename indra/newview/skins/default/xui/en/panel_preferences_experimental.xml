@@ -15526,7 +15526,7 @@
                              layout="topleft"
                              left="35"
                              name="fs_fsperfgeometrystorechunkmb_label"
-                             tool_tip="Size of each part the geometry store grows by, 16 to 1024 MB. Bigger parts mean fewer draw calls for the GPU-driven draws but more memory held unused. Applies to new parts."
+                             tool_tip="Largest size of a part the geometry store grows by, 16 to 1024 MB. Each kind of geometry starts with an 8 MB part and its parts double up to this, so little memory is held unused. Bigger parts mean fewer draw calls for the GPU-driven draws where there is the most geometry. Applies to new parts."
                              top="740"
                              width="285">
                                 Geometry store part size (MB)
@@ -15543,7 +15543,7 @@
                              max_val="1024"
                              min_val="16"
                              name="fs_fsperfgeometrystorechunkmb"
-                             tool_tip="Size of each part the geometry store grows by, 16 to 1024 MB. Bigger parts mean fewer draw calls for the GPU-driven draws but more memory held unused. Applies to new parts."
+                             tool_tip="Largest size of a part the geometry store grows by, 16 to 1024 MB. Each kind of geometry starts with an 8 MB part and its parts double up to this, so little memory is held unused. Bigger parts mean fewer draw calls for the GPU-driven draws where there is the most geometry. Applies to new parts."
                              top="738"
                              width="100" />
                         </panel>
