@@ -18338,11 +18338,18 @@ void LLPipeline::fsShadowStateRecord(SpotShadowState& state, LLCullResult& resul
             {
                 // an animated texture: LLViewerTextureAnim rewrites the face's texture matrix every
                 // frame without a rebuild, and the shadow mask draw applies it
+                // A split projector's static part is kept anyway: it is redrawn within FS_SPOT_CACHE_MAX_AGE (a second),
+                // so such a caster's shadow moves about once a second instead of every frame, which a flickering flame or
+                // a scrolling sign never shows. Rejected, one of them anywhere in the cone made the projector cull, sort
+                // and draw its whole frustum every frame (two projectors over a crowded place: 40 ms a frame on the main
+                // thread). Whole maps (FSPerfSpotShadowCache) and local light cube faces still reject it.
+                if (params->mTextureMatrix && !sFSStaticPartRecord)
+                {
+                    return;
+                }
                 if (params->mTextureMatrix)
                 {
-                    sFSStaticRejects[type == LLRenderPass::PASS_ALPHA ? FS_SR_TEX_ANIM_BLEND : FS_SR_TEX_ANIM] +=
-                        sFSStaticPartRecord ? 1 : 0; // <FS:Trish/>
-                    return;
+                    ++sFSStaticRejects[type == LLRenderPass::PASS_ALPHA ? FS_SR_TEX_ANIM_BLEND : FS_SR_TEX_ANIM]; // counted, kept
                 }
                 if (params->mTexture.notNull())
                 {
@@ -18469,12 +18476,12 @@ static void fs_log_spot_shadow_stats()
         // <FS:Trish> FSPerfSpotShadowSplit: what kept a projector's static part from being kept
         LL_INFOS("FSShadows") << llformat("Projector static parts checked over the same frames: keepable %u; not keepable because of: "
                                           "a bridge %u, a partition %u (last type %u), a batch without a model matrix %u, an avatar batch %u, "
-                                          "another model matrix %u, an animated alpha mask %u, an animated alpha blend %u, a degenerate "
-                                          "projection %u",
+                                          "another model matrix %u, a degenerate projection %u; kept with animated textures in them "
+                                          "(their shadow refreshed about once a second): alpha masked %u, alpha blended %u",
                                           sFSStaticAccepted, sFSStaticRejects[FS_SR_BRIDGE], sFSStaticRejects[FS_SR_PARTITION],
                                           sFSStaticRejectPartition, sFSStaticRejects[FS_SR_NO_MATRIX], sFSStaticRejects[FS_SR_AVATAR],
-                                          sFSStaticRejects[FS_SR_OTHER_MATRIX], sFSStaticRejects[FS_SR_TEX_ANIM],
-                                          sFSStaticRejects[FS_SR_TEX_ANIM_BLEND], sFSStaticRejects[FS_SR_DEGENERATE])
+                                          sFSStaticRejects[FS_SR_OTHER_MATRIX], sFSStaticRejects[FS_SR_DEGENERATE],
+                                          sFSStaticRejects[FS_SR_TEX_ANIM], sFSStaticRejects[FS_SR_TEX_ANIM_BLEND])
                               << LL_ENDL;
         // </FS:Trish>
     }
