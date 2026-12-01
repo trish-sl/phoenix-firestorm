@@ -32,6 +32,7 @@
 #include "llsdutil.h"
 
 #include <cctype>
+#include <chrono> // <FS:Trish/> RecordToFile flush interval
 #ifdef __GNUC__
 # include <cxxabi.h>
 #endif // __GNUC__
@@ -170,9 +171,18 @@ namespace {
                                     const std::string& message) override
         {
             LL_PROFILE_ZONE_SCOPED_CATEGORY_LOGGING;
-            if (LLError::getAlwaysFlush())
+            // <FS:Trish> Warnings and errors still go to disk at once; other lines at most once a second. Each line
+            // flushed the file, a disk write on the logging thread (usually the main thread, which logs dozens of
+            // statistics lines every few seconds), and with the disk busy one such flush held a frame for 300 ms. A
+            // crash can lose the info lines written since the last flush (usually a second or a few), never a warning.
+            //if (LLError::getAlwaysFlush())
+            const auto now = std::chrono::steady_clock::now();
+            if (LLError::getAlwaysFlush() &&
+                (level >= LLError::LEVEL_WARN || now - mLastFlush >= std::chrono::seconds(1)))
+            // </FS:Trish>
             {
                 mFile << message << std::endl;
+                mLastFlush = now; // <FS:Trish/>
             }
             else
             {
@@ -183,6 +193,7 @@ namespace {
     private:
         const std::string mName;
         llofstream mFile;
+        std::chrono::steady_clock::time_point mLastFlush{}; // <FS:Trish/> see recordMessage
     };
 
 
