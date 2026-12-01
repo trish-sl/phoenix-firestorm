@@ -431,6 +431,17 @@ public:
     // Threads:  Ttc
     void callbackCacheWrite(bool success);
 
+    // <FS:Trish> Worker mailbox. The cache callbacks run on the main thread (LLTextureCache::update) and
+    // priority changes come from it too; the fetch thread holds mWorkMutex for the whole of doWork, so they
+    // waited there for HTTP reply assembly, cache and decoded cache hand-offs. When the lock is busy they
+    // leave their result here instead, and doWork applies it under the lock when it next runs (16 ms at most
+    // for a worker waiting on the cache). mFSMailMutex is only ever held to copy a few fields.
+    void fsApplyCacheRead(bool success, LLImageFormatted* image, S32 imagesize, bool islocal); // Locks: Mw
+    void fsApplyCacheWrite(bool success);                                                         // Locks: Mw
+    void fsPostPriority(F32 priority);  // Threads: T*, never waits on Mw
+    void fsApplyMail();                 // Locks: Mw
+    // </FS:Trish>
+
     // Threads:  Tid
     void callbackDecoded(bool success, const std::string& error_message, LLImageRaw* raw, LLImageRaw* aux, S32 decode_id);
 
@@ -711,6 +722,19 @@ private:
 
     // Work Data
     LLMutex mWorkMutex;
+    // <FS:Trish> Mailbox (see fsApplyMail)
+    LLMutex mFSMailMutex;
+    std::atomic<bool> mFSHasMail{ false };
+    bool mFSMailRead = false;
+    bool mFSMailReadSuccess = false;
+    LLPointer<LLImageFormatted> mFSMailImage;
+    S32 mFSMailImageSize = 0;
+    bool mFSMailLocal = false;
+    bool mFSMailWrite = false;
+    bool mFSMailWriteSuccess = false;
+    bool mFSMailPriority = false;
+    F32 mFSMailPriorityValue = 0.f;
+    // </FS:Trish>
     // <FS:Ansariel> OpenSim compatibility
     struct PacketData
     {
@@ -1314,6 +1338,7 @@ bool LLTextureFetchWorker::cancelHttpIfUnwanted()
     static const F32 MIN_LOW_INTEREST_TO_CANCEL = 5.f;
 
     LLMutexLock lock(&mWorkMutex);                                      // +Mw
+    fsApplyMail(); // <FS:Trish/> a priority left while this worker was busy
 
     if (!mHttpActive || mHttpCancelRequested || LLCORE_HTTP_HANDLE_INVALID == mHttpHandle)
     {
@@ -1401,6 +1426,7 @@ bool LLTextureFetchWorker::doWork(S32 param)
     static const LLCore::HttpStatus http_not_sat(HTTP_REQUESTED_RANGE_NOT_SATISFIABLE); // 416;
 
     LLMutexLock lock(&mWorkMutex);                                      // +Mw
+    fsApplyMail(); // <FS:Trish/> results and priorities left while this worker was busy
 
     if ((mFetcher->isQuitting() || getFlags(LLWorkerClass::WCF_DELETE_REQUESTED)))
     {
@@ -3166,7 +3192,27 @@ void LLTextureFetchWorker::callbackCacheRead(bool success, LLImageFormatted* ima
                                              S32 imagesize, bool islocal)
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_TEXTURE;
-    LLMutexLock lock(&mWorkMutex);                                      // +Mw
+    // <FS:Trish> Runs on the main thread: never wait for a busy worker, leave the result in its mailbox
+    //LLMutexLock lock(&mWorkMutex);                                      // +Mw
+    if (!mWorkMutex.trylock())
+    {
+        LLMutexLock mail(&mFSMailMutex);
+        mFSMailRead = true;
+        mFSMailReadSuccess = success;
+        mFSMailImage = image;
+        mFSMailImageSize = imagesize;
+        mFSMailLocal = islocal;
+        mFSHasMail.store(true, std::memory_order_release);
+        return;
+    }
+    fsApplyCacheRead(success, image, imagesize, islocal);
+    mWorkMutex.unlock();
+}
+
+// <FS:Trish> The body callbackCacheRead had, with mWorkMutex held
+void LLTextureFetchWorker::fsApplyCacheRead(bool success, LLImageFormatted* image, S32 imagesize, bool islocal)
+{
+    // </FS:Trish>
     if (mState != LOAD_FROM_TEXTURE_CACHE)
     {
 //      LL_WARNS(LOG_TXT) << "Read callback for " << mID << " with state = " << mState << LL_ENDL;
@@ -3190,7 +3236,24 @@ void LLTextureFetchWorker::callbackCacheRead(bool success, LLImageFormatted* ima
 // Threads:  Ttc
 void LLTextureFetchWorker::callbackCacheWrite(bool success)
 {
-    LLMutexLock lock(&mWorkMutex);                                      // +Mw
+    // <FS:Trish> Runs on the main thread: never wait for a busy worker, leave the result in its mailbox
+    //LLMutexLock lock(&mWorkMutex);                                      // +Mw
+    if (!mWorkMutex.trylock())
+    {
+        LLMutexLock mail(&mFSMailMutex);
+        mFSMailWrite = true;
+        mFSMailWriteSuccess = success;
+        mFSHasMail.store(true, std::memory_order_release);
+        return;
+    }
+    fsApplyCacheWrite(success);
+    mWorkMutex.unlock();
+}
+
+// <FS:Trish> The body callbackCacheWrite had, with mWorkMutex held
+void LLTextureFetchWorker::fsApplyCacheWrite(bool success)
+{
+    // </FS:Trish>
     if (mState != WAIT_ON_WRITE)
     {
 //      LL_WARNS(LOG_TXT) << "Write callback for " << mID << " with state = " << mState << LL_ENDL;
@@ -3198,6 +3261,61 @@ void LLTextureFetchWorker::callbackCacheWrite(bool success)
     }
     mWritten = true;
 }                                                                       // -Mw
+
+// <FS:Trish> Mailbox
+void LLTextureFetchWorker::fsPostPriority(F32 priority)
+{
+    if (mWorkMutex.trylock())
+    {
+        setImagePriority(priority);
+        mWorkMutex.unlock();
+        return;
+    }
+    LLMutexLock mail(&mFSMailMutex);
+    mFSMailPriority = true;
+    mFSMailPriorityValue = priority;
+    mFSHasMail.store(true, std::memory_order_release);
+}
+
+void LLTextureFetchWorker::fsApplyMail()
+{
+    if (!mFSHasMail.load(std::memory_order_acquire))
+    {
+        return;
+    }
+    bool read = false, read_success = false, local = false, write = false, write_success = false, priority = false;
+    LLPointer<LLImageFormatted> image;
+    S32 image_size = 0;
+    F32 priority_value = 0.f;
+    {
+        LLMutexLock mail(&mFSMailMutex);
+        read = mFSMailRead;
+        read_success = mFSMailReadSuccess;
+        image = mFSMailImage;
+        image_size = mFSMailImageSize;
+        local = mFSMailLocal;
+        write = mFSMailWrite;
+        write_success = mFSMailWriteSuccess;
+        priority = mFSMailPriority;
+        priority_value = mFSMailPriorityValue;
+        mFSMailRead = mFSMailWrite = mFSMailPriority = false;
+        mFSMailImage = nullptr;
+        mFSHasMail.store(false, std::memory_order_relaxed);
+    }
+    if (priority)
+    {
+        setImagePriority(priority_value);
+    }
+    if (read)
+    {
+        fsApplyCacheRead(read_success, image.get(), image_size, local);
+    }
+    if (write)
+    {
+        fsApplyCacheWrite(write_success);
+    }
+}
+// </FS:Trish>
 
 //////////////////////////////////////////////////////////////////////////////
 
@@ -3644,7 +3762,14 @@ S32 LLTextureFetch::createRequest(FTType f_type, const std::string& url, const L
         {
             return CREATE_REQUEST_ERROR_ABORTED; // need to wait for previous aborted request to complete
         }
-        worker->lockWorkMutex();                                        // +Mw
+        // <FS:Trish> Called from the main thread: a worker busy in doWork (HTTP reply assembly, cache and decoded
+        // cache hand-offs) made it wait. The caller changes nothing on this code and asks again on its next visit.
+        //worker->lockWorkMutex();                                        // +Mw
+        if (!worker->tryLockWorkMutex())                                // +Mw
+        {
+            return CREATE_REQUEST_FS_BUSY;
+        }
+        // </FS:Trish>
         desired_size = worker->calcDesiredSize(desired_discard, desired_size); // <FS:Trish/> Alchemy exact J2C byte ranges
         if (worker->mState == LLTextureFetchWorker::DONE && worker->mDesiredSize == llmax(desired_size, TEXTURE_CACHE_ENTRY_SIZE) && worker->mDesiredDiscard == desired_discard) {
             worker->unlockWorkMutex();                                  // -Mw
@@ -4015,9 +4140,12 @@ bool LLTextureFetch::updateRequestPriority(const LLUUID& id, F32 priority)
     LLTextureFetchWorker* worker = getWorker(id);
     if (worker)
     {
-        worker->lockWorkMutex();                                        // +Mw
-        worker->setImagePriority(priority);
-        worker->unlockWorkMutex();                                      // -Mw
+        // <FS:Trish> Without waiting on a busy worker (one per texture destroyed: thousands at a teleport)
+        //worker->lockWorkMutex();                                        // +Mw
+        //worker->setImagePriority(priority);
+        //worker->unlockWorkMutex();                                      // -Mw
+        worker->fsPostPriority(priority);
+        // </FS:Trish>
     }
 
     return true;
@@ -4032,12 +4160,7 @@ bool LLTextureFetch::fsTryUpdateRequestPriority(const LLUUID& id, F32 priority)
     {
         return true;
     }
-    if (!worker->tryLockWorkMutex())                                    // +Mw
-    {
-        return false;
-    }
-    worker->setImagePriority(priority);
-    worker->unlockWorkMutex();                                          // -Mw
+    worker->fsPostPriority(priority); // applied now, or by the worker when it next runs
     return true;
 }
 // </FS:Trish>
@@ -4058,14 +4181,25 @@ size_t LLTextureFetch::getPending()
 {
     LL_PROFILE_ZONE_SCOPED;
     size_t res;
-    lockData();                                                         // +Ct
+    // <FS:Trish> Called every frame from the main thread (updateQueue). The work schedule's size can be read
+    // from any thread, so the data lock isn't needed; the command queue is read when its lock is free, and
+    // otherwise its count from the last read stands (the fetch thread holds Mfq across its own loops).
+    //lockData();                                                         // +Ct
+    //{
+    //    LLMutexLock lock(&mQueueMutex);                                 // +Mfq
+    //
+    //    res = mRequestQueue.size();
+    //    res += mCommands.size();
+    //}                                                                   // -Mfq
+    //unlockData();                                                       // -Ct
+    res = mRequestQueue.size();
+    if (mQueueMutex.trylock())                                          // +Mfq
     {
-        LLMutexLock lock(&mQueueMutex);                                 // +Mfq
-
-        res = mRequestQueue.size();
-        res += mCommands.size();
-    }                                                                   // -Mfq
-    unlockData();                                                       // -Ct
+        mFSLastCommandCount.store(mCommands.size(), std::memory_order_relaxed);
+        mQueueMutex.unlock();                                           // -Mfq
+    }
+    res += mFSLastCommandCount.load(std::memory_order_relaxed);
+    // </FS:Trish>
     return res;
 }
 

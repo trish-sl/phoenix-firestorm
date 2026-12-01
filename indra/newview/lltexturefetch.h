@@ -27,6 +27,7 @@
 #ifndef LL_LLTEXTUREFETCH_H
 #define LL_LLTEXTUREFETCH_H
 
+#include <atomic> // <FS:Trish/>
 #include <vector>
 #include <map>
 
@@ -92,6 +93,7 @@ public:
         CREATE_REQUEST_ERROR_MHOSTS = -2,
         CREATE_REQUEST_ERROR_ABORTED = -3,
         CREATE_REQUEST_ERROR_TRANSITION = -4,
+        CREATE_REQUEST_FS_BUSY = -5, // <FS:Trish/> the request's worker is busy: ask again next frame
     };
 
     // Threads:  T* (but Tmain mostly)
@@ -121,8 +123,8 @@ public:
 
     // Threads:  T*
     bool updateRequestPriority(const LLUUID& id, F32 priority);
-    // <FS:Trish> As updateRequestPriority, but false instead of waiting when the request's worker is busy
-    // (holding its lock while it works on the request): the caller sends it again on its next visit
+    // <FS:Trish> As updateRequestPriority (neither waits for a busy worker now: the priority goes in the worker's
+    // mailbox and is applied when it next runs). Always true; kept for the callers that check it
     bool fsTryUpdateRequestPriority(const LLUUID& id, F32 priority);
     // </FS:Trish>
 
@@ -446,6 +448,7 @@ private:
     // same locks.
     typedef std::vector<TFRequest *> command_queue_t;
     command_queue_t mCommands;                                          // Mfq
+    std::atomic<size_t> mFSLastCommandCount{ 0 };                       // <FS:Trish/> getPending without waiting on Mfq
 
     // If true, modifies some behaviors that help with QA tasks.
     const bool mQAMode;

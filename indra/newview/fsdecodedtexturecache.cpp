@@ -694,7 +694,7 @@ LLPointer<LLImageRaw> FSDecodedTextureCache::load(const LLUUID& id, S32 discard)
 // Main thread
 void FSDecodedTextureCache::setAvatarOnly(const LLUUID& id, bool avatar_only)
 {
-    std::lock_guard<std::mutex> lock(mMutex);
+    std::lock_guard<std::mutex> lock(mAvatarOnlyMutex);
     if (avatar_only)
     {
         mAvatarOnly.insert(id);
@@ -708,7 +708,7 @@ void FSDecodedTextureCache::setAvatarOnly(const LLUUID& id, bool avatar_only)
 // Any thread
 bool FSDecodedTextureCache::isAvatarOnly(const LLUUID& id) const
 {
-    std::lock_guard<std::mutex> lock(mMutex);
+    std::lock_guard<std::mutex> lock(mAvatarOnlyMutex);
     return mAvatarOnly.count(id) != 0;
 }
 
@@ -887,8 +887,12 @@ FSDecodedTextureCache::Stats FSDecodedTextureCache::getStats() const
 // Writer thread
 void FSDecodedTextureCache::retag(const LLUUID& id, U32 region)
 {
+    // The rename happens outside mMutex: the fetch thread takes it inside a fetch worker's lock, and the main
+    // thread waits on those. Only this thread renames, writes or evicts, so the entry can only have been dropped
+    // in between (a load that failed at the old path): then the renamed file goes too.
     std::string old_path;
     std::string new_path;
+    U32 old_region = 0;
     {
         std::lock_guard<std::mutex> lock(mMutex);
         auto it = mEntries.find(id);
@@ -897,14 +901,28 @@ void FSDecodedTextureCache::retag(const LLUUID& id, U32 region)
             return;
         }
         old_path = entryPath(id, it->second);
+        old_region = it->second.mRegion;
         Entry moved = it->second;
         moved.mRegion = region;
         new_path = entryPath(id, moved);
-        if (LLFile::rename(old_path, new_path) != 0)
+    }
+    if (LLFile::rename(old_path, new_path) != 0)
+    {
+        return;
+    }
+    bool kept = false;
+    {
+        std::lock_guard<std::mutex> lock(mMutex);
+        auto it = mEntries.find(id);
+        if (it != mEntries.end() && it->second.mRegion == old_region)
         {
-            return;
+            it->second.mRegion = region;
+            kept = true;
         }
-        it->second = moved;
+    }
+    if (!kept)
+    {
+        LLFile::remove(new_path, ENOENT);
     }
 }
 

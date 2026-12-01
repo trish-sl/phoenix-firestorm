@@ -170,6 +170,7 @@ protected:
     LLUUID  mID;
 
     U8* mReadData;
+    bool mFSDataHandedOver = false; // <FS:Trish/> the read data went to the responder in doWork
     const U8* mWriteData;
     S32 mDataSize;
     S32 mOffset;
@@ -739,6 +740,17 @@ bool LLTextureCacheWorker::doWork(S32 param)
     if (param == 0) // read
     {
         res = doRead();
+        // <FS:Trish> Hand the data to the responder here, on the cache thread outside the queue's data lock:
+        // finishWork runs under it (LLQueuedThread::processRequest), and the copy into the formatted image
+        // (a realloc and memcpy of the cached bytes) held up the main thread's and the fetch thread's
+        // queue calls for its length
+        if (res && mResponder.notNull() && mReadData && mDataSize > 0)
+        {
+            mResponder->setData(mReadData, mDataSize, mImageSize, mImageFormat, mImageLocal);
+            mReadData = NULL; // responder owns data
+            mFSDataHandedOver = true;
+        }
+        // </FS:Trish>
     }
     else if (param == 1) // write
     {
@@ -783,7 +795,13 @@ void LLTextureCacheWorker::finishWork(S32 param, bool completed)
             // read
             if (success)
             {
-                mResponder->setData(mReadData, mDataSize, mImageSize, mImageFormat, mImageLocal);
+                // <FS:Trish> Usually handed over in doWork already
+                //mResponder->setData(mReadData, mDataSize, mImageSize, mImageFormat, mImageLocal);
+                if (!mFSDataHandedOver)
+                {
+                    mResponder->setData(mReadData, mDataSize, mImageSize, mImageFormat, mImageLocal);
+                }
+                // </FS:Trish>
                 mReadData = NULL; // responder owns data
                 mDataSize = 0;
             }
@@ -890,7 +908,18 @@ size_t LLTextureCache::update(F32 max_time_ms)
     if(!res && timer.getElapsedTimeF32() > MAX_TIME_INTERVAL)
     {
         timer.reset() ;
-        writeUpdatedEntries() ;
+        // <FS:Trish> On the cache thread: the header file's open, write and close ran on the main thread
+        // (a virus scanner looking at the file on close made it a frame spike)
+        //writeUpdatedEntries() ;
+        if (mThreaded)
+        {
+            mRequestQueue.post([this]() { writeUpdatedEntries(); });
+        }
+        else
+        {
+            writeUpdatedEntries();
+        }
+        // </FS:Trish>
     }
 
     return res;
@@ -1849,10 +1878,36 @@ void LLTextureCache::purgeTexturesLazy(F32 time_limit_sec)
         // Only copy the ids under mHeaderIDMapMutex, the main thread's cache lookups wait on it.
         // The removal pass below re-validates every entry against the map before removing it.
         std::vector<std::pair<LLUUID, S32>> ids;
+        // <FS:Trish> A few thousand buckets at a time: the whole map (up to a million entries) in one go held the
+        // lock for tens of milliseconds. A rehash between two slices can skip or repeat a few ids, which the
+        // purge tolerates: it re-validates each entry before removing it, and a missed one waits for the next purge.
+        //{
+        //    LLMutexLock lock(&mHeaderIDMapMutex);
+        //    ids.assign(mHeaderIDMap.begin(), mHeaderIDMap.end());
+        //}
         {
-            LLMutexLock lock(&mHeaderIDMapMutex);
-            ids.assign(mHeaderIDMap.begin(), mHeaderIDMap.end());
+            constexpr size_t BUCKETS_A_SLICE = 4096;
+            size_t bucket = 0;
+            size_t buckets = 0;
+            do
+            {
+                LLMutexLock lock(&mHeaderIDMapMutex);
+                if (bucket == 0)
+                {
+                    ids.reserve(mHeaderIDMap.size());
+                }
+                buckets = mHeaderIDMap.bucket_count();
+                const size_t end = llmin(bucket + BUCKETS_A_SLICE, buckets);
+                for (; bucket < end; ++bucket)
+                {
+                    for (auto it = mHeaderIDMap.begin(bucket); it != mHeaderIDMap.end(bucket); ++it)
+                    {
+                        ids.emplace_back(it->first, it->second);
+                    }
+                }
+            } while (bucket < buckets);
         }
+        // </FS:Trish>
         if (ids.empty())
         {
             return; // nothing to purge
