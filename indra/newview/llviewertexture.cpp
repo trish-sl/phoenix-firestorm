@@ -2740,6 +2740,26 @@ U32 LLViewerFetchedTexture::sFSThreadUploads = 0;
 U32 LLViewerFetchedTexture::sFSThreadSkipped = 0;
 // </FS:Trish>
 
+// <FS:Trish> FSRenderThread: texture thread uploads whose main thread half waits for a texture object (main thread)
+namespace
+{
+    struct FSDeferredCommit
+    {
+        std::function<bool()> mReady;
+        std::function<void()> mFinish;
+        U32 mFrames = 0;
+    };
+    std::vector<FSDeferredCommit> sFSDeferredCommits;
+    // A refill is replayed within a frame or two; past this it makes its object synchronously after all
+    constexpr U32 FS_DEFERRED_COMMIT_MAX_FRAMES = 8;
+
+    void fs_defer_commit(std::function<bool()> ready, std::function<void()> finish)
+    {
+        sFSDeferredCommits.push_back({ std::move(ready), std::move(finish), 0 });
+    }
+}
+// </FS:Trish>
+
 // <FS:Trish> FSPerfTextureThreadUploadRate: at login the decoded texture cache hands thousands of
 // textures to the texture thread within seconds (2.8 GB in 10 s was measured), and uploading them
 // as fast as they come floods the driver and the GPU, which the desktop shares: the whole PC
@@ -2927,7 +2947,11 @@ void LLViewerFetchedTexture::scheduleCreateTexture()
                         {
 #endif
                         // <FS:Trish> FSRenderThread: record the upload this job's texture thread half staged
-                        // (the usual way here, if the ring dropped it in between)
+                        // (the usual way here, if the ring dropped it in between). When the stream has no
+                        // texture object ready for it, it waits for a refill (a frame) rather than make one
+                        // synchronously, which waits for the render thread to replay everything queued.
+                        auto finish = [this, prepared]()
+                        {
                         if (prepared->mStaged.mSeq)
                         {
                             if (!mNeedsCreateTexture || mGLTexturep.isNull())
@@ -2943,6 +2967,22 @@ void LLViewerFetchedTexture::scheduleCreateTexture()
                         //finalize on main thread
                         postCreateTexture();
                         unref();
+                        // <FS:Trish>
+                        };
+                        auto ready = [this, prepared]()
+                        {
+                            return !prepared->mStaged.mSeq || !mNeedsCreateTexture || mGLTexturep.isNull() ||
+                                   mGLTexturep->fsCanCommitNow();
+                        };
+                        if (ready())
+                        {
+                            finish();
+                        }
+                        else
+                        {
+                            fs_defer_commit(std::move(ready), std::move(finish));
+                        }
+                        // </FS:Trish>
                     });
             }
             else
@@ -2956,6 +2996,31 @@ void LLViewerFetchedTexture::scheduleCreateTexture()
         }
     }
 }
+
+// <FS:Trish> Uploads waiting for a texture object from the stream (see scheduleCreateTexture)
+void LLViewerFetchedTexture::fsRunDeferredCommits(bool force)
+{
+    if (sFSDeferredCommits.empty())
+    {
+        return;
+    }
+    // A commit can queue another (createTexture -> scheduleCreateTexture), so run from a copy
+    std::vector<FSDeferredCommit> pending;
+    pending.swap(sFSDeferredCommits);
+    for (FSDeferredCommit& commit : pending)
+    {
+        // Each one's own reserve call queues the refill it needs; after a few frames it goes anyway
+        if (force || ++commit.mFrames > FS_DEFERRED_COMMIT_MAX_FRAMES || commit.mReady())
+        {
+            commit.mFinish();
+        }
+        else
+        {
+            sFSDeferredCommits.push_back(std::move(commit));
+        }
+    }
+}
+// </FS:Trish>
 
 // Call with 0,0 to turn this feature off.
 //virtual

@@ -2715,6 +2715,22 @@ namespace
         }
     FSGL_END
 
+    // FSRenderSkinOnce clears its output buffers when it (re)allocates them: generic, the call waited for the
+    // render thread to replay everything queued (300 to 400 ms with the GPU behind)
+    FSGL_BEGIN(glClearBufferData)
+        static void APIENTRY call(GLenum target, GLenum ifmt, GLenum fmt, GLenum type, const void* data)
+        {
+            if (!tRecording) { P::passthrough(target, ifmt, fmt, type, data); return; }
+            const size_t bytes = data ? clearTexelBytes(fmt, type) : 0;
+            if (bytes == SIZE_MAX)
+            {
+                P::sync(target, ifmt, fmt, type, data);
+                return;
+            }
+            FSGL_BLOB(glClearBufferData, 4)::record(bytes, target, ifmt, fmt, type, data);
+        }
+    FSGL_END
+
     // FSPerfGeometryStoreVerify (fsgeometrystore.cpp) fills freed slices of the store's chunks with a pattern
     FSGL_BEGIN(glClearBufferSubData)
         static void APIENTRY call(GLenum target, GLenum ifmt, GLintptr offset, GLsizeiptr size, GLenum fmt, GLenum type, const void* data)

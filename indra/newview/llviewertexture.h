@@ -405,6 +405,10 @@ public:
     static U32 sFSThreadUploads;
     static U32 sFSThreadSkipped;
     // </FS:Trish>
+    // <FS:Trish> Texture thread uploads whose main thread half waits for a texture object the stream can hand out
+    // without a synchronous call. Main thread, once a frame; force runs them all (shutdown).
+    static void fsRunDeferredCommits(bool force);
+    // </FS:Trish>
 
     void destroyTexture() ;
 

@@ -160,6 +160,9 @@ public:
 
     U32 getDepth(void) const { return mDepth; }
     U32 getFSDepthFormat() const { return mFSDepthFormat; } // <FS:Trish/> mDepth's internal format, 0 without one
+    // <FS:Trish> Colour attachment index's internal format as allocated (unsized GL_RGBA as given), 0 without one
+    U32 getFSInternalFormat(U32 index) const { return index < mInternalFormat.size() ? mInternalFormat[index] : 0; }
+    // </FS:Trish>
     // <FS:Trish> GCP: screen-space reflections
     U32 getMipLevels() const { return mMipLevels; }
     // <FS:Trish> Whether flush() regenerates the colour mips (TMG_AUTO), for a target whose mips are filled another way

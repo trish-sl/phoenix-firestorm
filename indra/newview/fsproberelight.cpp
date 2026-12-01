@@ -405,18 +405,22 @@ namespace
         layout.mFormats.resize(count + 1);
         layout.mNames = names;
 
-        glActiveTexture(GL_TEXTURE0 + FS_RELIGHT_SETUP_UNIT);
-        GLint prev_2d = 0;
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev_2d);
+        // The formats the render target allocated, not glGetTexLevelParameteriv: with the render thread on, each
+        // query (and the binding query around them) waited for it to replay everything queued, 300 ms and more
+        // with the GPU behind. Unsized formats get the sized format the driver picks for them.
         for (U32 i = 0; i <= count; ++i)
         {
-            GLint fmt = 0;
-            glBindTexture(GL_TEXTURE_2D, names[i]);
-            glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT, &fmt);
+            GLint fmt = (GLint)(i < count ? gbuffer.getFSInternalFormat(i) : gbuffer.getFSDepthFormat());
+            if (fmt == GL_RGBA)
+            {
+                fmt = GL_RGBA8;
+            }
+            else if (fmt == GL_RGB)
+            {
+                fmt = GL_RGB8;
+            }
             layout.mFormats[i] = fmt;
         }
-        glBindTexture(GL_TEXTURE_2D, (GLuint)prev_2d);
-        glActiveTexture(GL_TEXTURE0 + gGL.getCurrentTexUnitIndex());
 
         U64 bytes = 0;
         for (GLint fmt : layout.mFormats)
@@ -458,9 +462,9 @@ namespace
         slot.mTex.assign(n, 0);
         glGenTextures((GLsizei)n, slot.mTex.data());
 
+        // FS_RELIGHT_SETUP_UNIT is this file's own unit: left unbound after, no binding to query and put back
+        // (a query that waited for the render thread)
         glActiveTexture(GL_TEXTURE0 + FS_RELIGHT_SETUP_UNIT);
-        GLint prev_array = 0;
-        glGetIntegerv(GL_TEXTURE_BINDING_2D_ARRAY, &prev_array);
         clear_glerror();
         for (size_t i = 0; i < n; ++i)
         {
@@ -489,7 +493,7 @@ namespace
             glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
             glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_LEVEL, 0);
         }
-        glBindTexture(GL_TEXTURE_2D_ARRAY, (GLuint)prev_array);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
         glActiveTexture(GL_TEXTURE0 + gGL.getCurrentTexUnitIndex());
 
         if (glGetError() != GL_NO_ERROR)
@@ -995,9 +999,7 @@ namespace
         sSkyResetProgram.uniform4fv(sClearColor, 1, clear_color);
         sSkyResetProgram.uniform1f(sClearDepth, clear_depth);
 
-        glActiveTexture(GL_TEXTURE0 + FS_RELIGHT_SETUP_UNIT);
-        GLint prev_array = 0;
-        glGetIntegerv(GL_TEXTURE_BINDING_2D_ARRAY, &prev_array);
+        glActiveTexture(GL_TEXTURE0 + FS_RELIGHT_SETUP_UNIT); // this file's own unit: no binding to query and put back
         glBindTexture(GL_TEXTURE_2D_ARRAY, slot.mTex[NORMAL_ATTACHMENT]);
         glActiveTexture(GL_TEXTURE0 + gGL.getCurrentTexUnitIndex());
 
@@ -1011,7 +1013,7 @@ namespace
         }
 
         glActiveTexture(GL_TEXTURE0 + FS_RELIGHT_SETUP_UNIT);
-        glBindTexture(GL_TEXTURE_2D_ARRAY, (GLuint)prev_array);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
         glActiveTexture(GL_TEXTURE0 + gGL.getCurrentTexUnitIndex());
 
         sSkyResetProgram.unbind();

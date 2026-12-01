@@ -44,7 +44,9 @@
 #include "llviewerregion.h"
 #include "llworld.h"
 #include "lltimer.h"
+#include "fsglstream.h"
 
+#include <atomic>
 #include <cmath>
 #include <vector>
 
@@ -509,19 +511,11 @@ namespace
         sMask->flush();
     }
 
-    // FSRenderWaterRippleStats only: reads the mask back (a stall, once per redraw) and counts its
-    // cells. solid: what the simulation treats as solid; line: of those, marked by a water line
-    // strip; shallow: open cells in the shallow-water fade.
-    void countMask(S32 res, U32& solid, U32& line, U32& shallow)
+    // FSRenderWaterRippleStats only: counts the mask's cells. solid: what the simulation treats as
+    // solid; line: of those, marked by a water line strip; shallow: open cells in the shallow-water fade.
+    void countTexels(const std::vector<F32>& texels, U32& solid, U32& line, U32& shallow)
     {
         solid = line = shallow = 0;
-        static std::vector<F32> texels;
-        texels.resize((size_t)res * (size_t)res * 4);
-        sMask->bindTarget();
-        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-        glPixelStorei(GL_PACK_ALIGNMENT, 4);
-        glReadPixels(0, 0, res, res, GL_RGBA, GL_FLOAT, texels.data());
-        sMask->flush();
         for (size_t i = 0; i < texels.size(); i += 4)
         {
             const bool on_line = texels[i + 3] < 0.5f;
@@ -537,6 +531,113 @@ namespace
             {
                 ++shallow;
             }
+        }
+    }
+
+    // With the render thread on, the mask goes into a pack buffer and the render thread reads and counts
+    // it later, in stream order, so the main thread never waits for it (a synchronous glReadPixels waited
+    // for the render thread to replay everything queued, 300 to 400 ms with the GPU behind). The counts
+    // are logged on a line of their own once they are in.
+    GLuint sCountPBO = 0;                    // main thread makes it; deleted with the stream's order kept
+    S32 sCountPBORes = 0;
+    std::atomic<bool> sCountPending{ false }; // a read back is queued and not counted yet
+    std::atomic<bool> sCountReady{ false };   // counts below are in, not logged yet
+    std::atomic<U32> sCountSolid{ 0 };
+    std::atomic<U32> sCountLine{ 0 };
+    std::atomic<U32> sCountShallow{ 0 };
+
+    // Render thread, in stream order after the copy into the pack buffer. Waits for the GPU to get there,
+    // which costs the render thread a little, the main thread nothing; debug stats only. The pack buffer
+    // binding is put back as found: the main thread's stream tracks it.
+    void gl_count_mask(U64 packed)
+    {
+        const GLuint pbo = (GLuint)(packed & 0xffffffffu);
+        const S32 res = (S32)(packed >> 32);
+        static std::vector<F32> texels;
+        texels.resize((size_t)res * (size_t)res * 4);
+        GLint prev = 0;
+        glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &prev);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, pbo);
+        glGetBufferSubData(GL_PIXEL_PACK_BUFFER, 0, (GLsizeiptr)(texels.size() * sizeof(F32)), texels.data());
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, (GLuint)prev);
+        U32 solid = 0;
+        U32 line = 0;
+        U32 shallow = 0;
+        countTexels(texels, solid, line, shallow);
+        sCountSolid.store(solid, std::memory_order_relaxed);
+        sCountLine.store(line, std::memory_order_relaxed);
+        sCountShallow.store(shallow, std::memory_order_relaxed);
+        sCountReady.store(true, std::memory_order_release);
+        sCountPending.store(false, std::memory_order_release);
+    }
+
+    // Main thread: true with the counts when they could be read now (no render thread), otherwise queues
+    // the read back (unless one is still on its way) and returns false
+    bool countMask(S32 res, U32& solid, U32& line, U32& shallow)
+    {
+        solid = line = shallow = 0;
+        if (!FSGLStream::isRecording())
+        {
+            static std::vector<F32> texels;
+            texels.resize((size_t)res * (size_t)res * 4);
+            sMask->bindTarget();
+            glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+            glPixelStorei(GL_PACK_ALIGNMENT, 4);
+            glReadPixels(0, 0, res, res, GL_RGBA, GL_FLOAT, texels.data());
+            sMask->flush();
+            countTexels(texels, solid, line, shallow);
+            return true;
+        }
+        if (sCountPending.load(std::memory_order_acquire))
+        {
+            return false;
+        }
+        const GLsizeiptr bytes = (GLsizeiptr)res * res * 4 * sizeof(F32);
+        if (!sCountPBO || sCountPBORes != res)
+        {
+            if (!sCountPBO)
+            {
+                glGenBuffers(1, &sCountPBO);
+            }
+            glBindBuffer(GL_PIXEL_PACK_BUFFER, sCountPBO);
+            glBufferData(GL_PIXEL_PACK_BUFFER, bytes, nullptr, GL_STREAM_READ);
+            sCountPBORes = res;
+        }
+        else
+        {
+            glBindBuffer(GL_PIXEL_PACK_BUFFER, sCountPBO);
+        }
+        sMask->bindTarget();
+        glPixelStorei(GL_PACK_ALIGNMENT, 4);
+        glReadPixels(0, 0, res, res, GL_RGBA, GL_FLOAT, nullptr);
+        sMask->flush();
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+        sCountPending.store(true, std::memory_order_relaxed);
+        FSGLStream::recordCall(&gl_count_mask, ((U64)(U32)res << 32) | (U64)sCountPBO);
+        return false;
+    }
+
+    // Main thread: logs counts a queued read back has delivered
+    void logCountedMask()
+    {
+        if (!sCountReady.exchange(false, std::memory_order_acquire))
+        {
+            return;
+        }
+        LL_INFOS("FSWaterRipples") << "Obstacle mask cells (read back without waiting, for the last mask drawn before it): "
+                                   << sCountSolid.load(std::memory_order_relaxed) << " solid ("
+                                   << sCountLine.load(std::memory_order_relaxed) << " on a water line), "
+                                   << sCountShallow.load(std::memory_order_relaxed) << " in shallow water" << LL_ENDL;
+    }
+
+    void releaseCountPBO()
+    {
+        if (sCountPBO)
+        {
+            // In stream order, after any read back still queued for it
+            glDeleteBuffers(1, &sCountPBO);
+            sCountPBO = 0;
+            sCountPBORes = 0;
         }
     }
 }
@@ -688,7 +789,7 @@ void FSWaterObstacles::update(S32 res, F64 cell, const LLVector3d& camera, F64 n
         U32 solid = 0;
         U32 line = 0;
         U32 shallow = 0;
-        countMask(mask_res, solid, line, shallow);
+        const bool counted = countMask(mask_res, solid, line, shallow);
         LL_INFOS("FSWaterRipples") << "Obstacle mask drawn (" << reason << "): " << mask_res << "x" << mask_res << " cells of "
                                    << llformat("%.3f", cell) << " m; " << draws.size() << " faces (" << counts.mStaticFaces
                                    << " static, " << counts.mLinksetFaces << " in linksets, " << counts.mTerrainFaces
@@ -696,8 +797,9 @@ void FSWaterObstacles::update(S32 res, F64 cell, const LLVector3d& camera, F64 n
                                    << " avatars, attachments or moving objects, " << counts.mWaterPrims << " water prims, "
                                    << counts.mAlphaFaces << " alpha faces, " << counts.mInvisibleFaces << " invisible faces, "
                                    << counts.mRigged << " rigged, " << counts.mNoGeometry << " faces without geometry; "
-                                   << solid << " cells solid (" << line << " on a water line), " << shallow
-                                   << " in shallow water; " << llformat("%.2f", ms) << " ms to gather and draw" << LL_ENDL;
+                                   << (counted ? llformat("%u cells solid (%u on a water line), %u in shallow water", solid, line, shallow)
+                                               : std::string("cells counted on a later line"))
+                                   << "; " << llformat("%.2f", ms) << " ms to gather and draw" << LL_ENDL;
     }
     draws.clear();
 
@@ -724,6 +826,7 @@ void FSWaterObstacles::noteSimulation(bool with_mask)
 void FSWaterObstacles::logStats(F64 now)
 {
     ++sStats.mWaterUpdates;
+    logCountedMask();
     if (!statsOn())
     {
         sStats.mLastLog = -1.0;
@@ -772,6 +875,7 @@ LLRenderTarget* FSWaterObstacles::mask(F64 cell, S64& origin_x, S64& origin_y)
 void FSWaterObstacles::release()
 {
     releaseMask();
+    releaseCountPBO();
     sMaskRes = 0;
     sMaskCell = 0.0;
     sMaskHash = 0;

@@ -130,6 +130,10 @@ public:
     // Whether a change in place could go ahead now without waiting for the render thread: false when this
     // texture is locked and no fresh texture is ready for it to move to (one is requested; try a frame later)
     bool fsCanMoveNow() const;
+    // <FS:Trish> Whether fsCommitPreparedUpload() could make its new texture now without waiting for the render
+    // thread: false when the stream's pool of texture objects is empty (a refill is requested; try a frame later)
+    bool fsCanCommitNow() const;
+    // </FS:Trish>
     // FSRenderThread: texture creation without the texture thread's GL context. On the texture thread,
     // fsPrepareUpload() does the CPU side of createGLTexture() (size, format, alpha analysis, pick mask) and
     // stages the pixels in the upload ring; false when this texture can't go that way (the caller then does

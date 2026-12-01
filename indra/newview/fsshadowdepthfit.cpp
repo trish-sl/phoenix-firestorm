@@ -391,7 +391,10 @@ void FSShadowDepthFit::reduce(LLRenderTarget& depth_target, LLVertexBuffer* scre
         }
         return;
     }
-    if (gCubeSnapshot || !screen_triangle || !depth_target.getDepth() || !programs_ready())
+    // Not for snapshots either: getRange() doesn't use the fit in them, and their size made the levels
+    // reallocate twice a snapshot (a live preview takes several), each with framebuffer and error checks
+    // that wait for the render thread
+    if (gCubeSnapshot || gSnapshot || !screen_triangle || !depth_target.getDepth() || !programs_ready())
     {
         return;
     }

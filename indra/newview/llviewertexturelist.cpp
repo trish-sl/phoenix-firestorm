@@ -374,6 +374,7 @@ void LLViewerTextureList::shutdown()
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_TEXTURE;
     LL_WARNS() << "Shutdown called" << LL_ENDL;
+    LLViewerFetchedTexture::fsRunDeferredCommits(true); // <FS:Trish/> Nothing left waiting with a reference held
     // <FS:Trish> Textures can outlive the list from here on
     sTrackFetching = false;
     mFetchingTextures.clear();
@@ -942,6 +943,7 @@ void LLViewerTextureList::deleteImage(LLViewerFetchedTexture *image)
 void LLViewerTextureList::updateImages(F32 max_time)
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_TEXTURE;
+    LLViewerFetchedTexture::fsRunDeferredCommits(false); // <FS:Trish/> Uploads that waited for a texture object
     static bool cleared = false;
     if(gTeleportDisplay)
     {

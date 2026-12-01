@@ -424,6 +424,18 @@ bool LLImageGL::fsCanMoveNow() const
     return FSGLStream::reserveTextures(mTarget, 1);
 }
 
+// <FS:Trish> generateTextures() makes its texture with glCreateTextures under DSA, which the stream serves from a
+// pool; an empty pool means a synchronous call that waits for the render thread to replay everything queued
+bool LLImageGL::fsCanCommitNow() const
+{
+    if (!gGLManager.mHasDSA || !FSGLStream::isRecording())
+    {
+        return true;
+    }
+    return FSGLStream::reserveTextures(mTarget, 1);
+}
+// </FS:Trish>
+
 // The CPU side of createGLTexture(raw) -> createGLTexture(data) -> setImage() as the texture thread runs it,
 // for the common case: an uncompressed 8-bit RGB(A) 2D texture with generated mips or none
 bool LLImageGL::fsPrepareUpload(S32 discard_level, const LLImageRaw* imageraw, S32 category, FSPreparedUpload& out)
