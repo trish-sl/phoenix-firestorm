@@ -46,6 +46,7 @@
 
 #include <algorithm>
 #include <unordered_map>
+#include <unordered_set>
 
 extern bool gCubeSnapshot;
 
@@ -105,6 +106,9 @@ namespace
     constexpr size_t SCENE_GROUPS_LOGGED = 8;
     std::vector<SceneGroup> sSceneGroups;       // this frame
     std::vector<SceneGroup> sSceneGroupsLast;   // the last frame that had any, the top entries by area
+    // the groups recorded this frame: the alpha pool draws a group in several colour passes (the hybrid OIT's core,
+    // splat, accumulation and residual, in either pool), each would add it again and count its draws again
+    std::unordered_set<const LLSpatialGroup*> sSceneSeen;
     U32 sSceneDraws = 0;                        // summed over the interval, main view
     U32 sSceneCheapDraws = 0;
 
@@ -136,6 +140,7 @@ namespace
             sCheapAvatars += seen.second ? 1 : 0;
         }
         sSeen.clear();
+        sSceneSeen.clear();
         if (!sSceneGroups.empty())
         {
             const size_t logged = llmin(sSceneGroups.size(), SCENE_GROUPS_LOGGED);
@@ -177,7 +182,8 @@ namespace
         std::string groups;
         for (const SceneGroup& g : sSceneGroupsLast)
         {
-            groups += llformat("\n    %s at <%.0f, %.0f, %.0f>: %.1f%% of the screen, %u draws, %uk triangles, %.0f m, %s",
+            // the group's box: for a region cell, the whole cell, however small what it draws
+            groups += llformat("\n    %s at <%.0f, %.0f, %.0f>: box over %.1f%% of the screen, %u draws, %uk triangles, %.0f m, %s",
                                g.mBridge ? llformat("object %s (moving or linked)", g.mId.asString().substr(0, 8).c_str()).c_str()
                                          : llformat("region cell with object %s", g.mId.asString().substr(0, 8).c_str()).c_str(),
                                g.mPosition.mV[0], g.mPosition.mV[1], g.mPosition.mV[2], g.mArea * 100.f, g.mDraws, (g.mTris + 500) / 1000,
@@ -212,7 +218,7 @@ S32 FSAvatarAlpha::sceneGroup(LLSpatialGroup* group, const LLVector4a* ext, cons
     const bool cheap = distance > 0.f && group->mDistance > distance;
     const S32 flags = cheap ? FSParticleRender::CHEAP : 0;
     sFlaggedThisPass = sFlaggedThisPass || flags != 0;
-    if (!sStatsOn || !log_ok || !main_view())
+    if (!sStatsOn || !log_ok || !main_view() || !sSceneSeen.insert(group).second)
     {
         return flags;
     }

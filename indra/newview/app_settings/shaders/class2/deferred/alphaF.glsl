@@ -259,11 +259,16 @@ void main()
 #endif // USE_VERTEX_COLOR
 
 #ifdef FS_HAIR
-    if ((fs_hair_pass == 1 && final_alpha < fs_hair_cut) || (fs_hair_pass == 2 && final_alpha >= fs_hair_cut))
+    // <FS:Trish> FSRenderAlphaCorePrepass: 4, depth only, the core's fully opaque fragments
+    //if ((fs_hair_pass == 1 && final_alpha < fs_hair_cut) || (fs_hair_pass == 2 && final_alpha >= fs_hair_cut))
+    if ((fs_hair_pass == 1 && final_alpha < fs_hair_cut) || (fs_hair_pass == 2 && final_alpha >= fs_hair_cut) ||
+        (fs_hair_pass == 4 && final_alpha < max(fs_hair_cut, 0.998)))
+    // </FS:Trish>
     {
         discard;
     }
-    if (fs_hair_pass == 3)
+    //if (fs_hair_pass == 3)
+    if (fs_hair_pass >= 3) // <FS:Trish/> FSRenderAlphaCorePrepass
     { // depth only: the colour mask is off, skip the lighting
         frag_color = vec4(0.0);
         return;

@@ -64,6 +64,7 @@
 #include "fstaa.h" // <FS:Trish/> FSRenderTAA: "Highlight Transparent" after the resolve
 #include "fsvboit.h" // <FS:Trish/> FSRenderAlphaVBOIT
 #include "fslowresparticles.h" // <FS:Trish/> FSRenderLowResParticles
+#include "fsreversez.h" // <FS:Trish/> FSRenderAlphaCorePrepass: its depth offset
 #include <optional> // <FS:Trish/>
 
 bool LLDrawPoolAlpha::sShowDebugAlpha = false;
@@ -499,6 +500,11 @@ void LLDrawPoolAlpha::forwardRender(bool rigged, EWBOITPhase wboit_phase)
     {
         gGL.setColorMask(false, false);
     }
+    else if (mHairPass == HAIR_OPAQUE)
+    {   // FSRenderAlphaCorePrepass
+        write_depth = true;
+        gGL.setColorMask(false, false);
+    }
     // </FS:Trish>
 
     // <FS:Trish> FSRenderAlphaVBOIT splat: into the grid's target, which has no depth buffer; a layer hidden by
@@ -544,7 +550,7 @@ void LLDrawPoolAlpha::forwardRender(bool rigged, EWBOITPhase wboit_phase)
     // <FS:Trish> WBOIT phase
     //renderAlpha(getVertexDataMask() | LLVertexBuffer::MAP_TEXTURE_INDEX | LLVertexBuffer::MAP_TANGENT | LLVertexBuffer::MAP_TEXCOORD1 | LLVertexBuffer::MAP_TEXCOORD2, false, rigged);
     renderAlpha(getVertexDataMask() | LLVertexBuffer::MAP_TEXTURE_INDEX | LLVertexBuffer::MAP_TANGENT | LLVertexBuffer::MAP_TEXCOORD1 | LLVertexBuffer::MAP_TEXCOORD2,
-        wboit_phase == WBOIT_DEPTH || mHairPass == HAIR_DEPTH, rigged, wboit_phase);
+        wboit_phase == WBOIT_DEPTH || mHairPass == HAIR_DEPTH || mHairPass == HAIR_OPAQUE, rigged, wboit_phase);
     // </FS:Trish>
 
     gGL.setColorMask(true, false);
@@ -577,7 +583,8 @@ void LLDrawPoolAlpha::forwardRender(bool rigged, EWBOITPhase wboit_phase)
 
 // <FS:Trish> Weighted blended order-independent transparency: the non-rigged alpha shaders are
 // built with FS_WBOIT while FSRenderAlphaWBOIT is on. fs_wboit picks their output: 0 the stock
-// colour, 1 the weighted accumulation terms. Rigged variants are never switched.
+// colour, 1 the weighted accumulation terms. Rigged variants are switched only by the hybrid OIT, which accumulates
+// the rigged fringe too.
 // <FS:Trish> FSRenderAlphaVBOIT: 3 the accumulation weighed by the transmittance (FSVBOIT::EOutput), with the
 // pass's uniforms; FSPerfGPUDrivenAlpha's copies of the programs too, as they may draw those passes. 2, the
 // extinction splat, sets up the splat programs (FSVBOIT::splatProgram) and their copies instead: only they hold
@@ -603,8 +610,8 @@ void LLDrawPoolAlpha::setWBOITOutput(S32 output)
     auto fs_target = [splat](LLGLSLShader* shader) { return splat ? FSVBOIT::splatProgram(shader) : shader; };
     // </FS:Trish>
 
-    // <FS:Trish> FSRenderAlphaVBOIT: FSPerfGPUDrivenAlpha's copies (non-rigged; the hybrid's passes stay stock), of the
-    // splat programs for the splat
+    // <FS:Trish> FSRenderAlphaVBOIT: FSPerfGPUDrivenAlpha's copies, of the splat programs for the splat (the rigged ones
+    // only in the hybrid OIT, whose fringe they may draw, as the stock rigged variants above)
     std::vector<LLGLSLShader*> gdd;
     if (splat)
     {
@@ -660,10 +667,10 @@ void LLDrawPoolAlpha::setWBOITOutput(S32 output)
         }
     }
 
-    // <FS:Trish> FSRenderAlphaVBOIT: the multi-draw copies, non-rigged
+    // <FS:Trish> FSRenderAlphaVBOIT: the multi-draw copies, non-rigged, and rigged in the hybrid OIT
     for (LLGLSLShader* shader : gdd)
     {
-        if (shader && !shader->mFeatures.mFSGDDSkinning && shader->isComplete())
+        if (shader && (!shader->mFeatures.mFSGDDSkinning || mFSHybridOIT) && shader->isComplete())
         {
             shader->bind();
             shader->uniform1i(fs_wboit, output);
@@ -869,6 +876,37 @@ bool LLDrawPoolAlpha::fsPoolHasGlass()
 // depth. Draws the split can't apply to (custom blend functions, shaders without FS_HAIR) are drawn
 // once, stock, in the first pass. Main camera and mirrors only; impostors and reflection probes keep
 // the stock pass. Returns false when the stock pass should run instead.
+// FSRenderAlphaCorePrepass. The core pass draws back to front, blended, writing depth, so every layer of a hair
+// mesh (and every avatar behind another) is lit in full where its core is, even under a nearer core that then
+// covers it. A fully opaque fragment (coverage at least 0.998, and at least the threshold) hides whatever is behind
+// it, so its depth can go down first: here, depth only, the shaders stopping before the lighting (fs_hair_pass 4).
+// The core pass then rejects the layers behind it before shading them, and draws the opaque fragment itself (same
+// program, same inputs, the same depth, which the depth test passes). What it draws is what it drew before: a
+// layer it rejects now would have been covered by a fully opaque one. Rigged draws only (hair and clothing layers,
+// where the overdraw is); the core's own draws, the same split. Not with FSRenderVRSRiggedAlpha, whose coarse
+// shading could reject a fragment in the core that this full rate pass found opaque, leaving depth without colour.
+// The depth goes down a little behind the surface (a polygon offset away from the camera): should a draw's vertices
+// come out a rounding step apart between the two passes (skin-once serving one and not the other), the core still
+// passes over its own prepass depth; it then writes its exact depth.
+void LLDrawPoolAlpha::renderCorePrepass()
+{
+    static LLCachedControl<bool> prepass(gSavedSettings, "FSRenderAlphaCorePrepass", true);
+    static LLCachedControl<bool> vrs_rigged(gSavedSettings, "FSRenderVRSRiggedAlpha", false);
+    if (!prepass || vrs_rigged || LLPipeline::sImpostorRender || gCubeSnapshot || LLPipeline::sRenderingHUDs ||
+        gPipeline.beginRiggedAlphaGroups() == gPipeline.endRiggedAlphaGroups())
+    {
+        return;
+    }
+
+    LL_PROFILE_GPU_ZONE("alpha oit core prepass");
+    LLGLEnable offset(GL_POLYGON_OFFSET_FILL);
+    FSReverseZ::polygonOffset(1.f, 2.f); // away from the camera under either depth convention
+    const EHairPass pass = mHairPass;
+    mHairPass = HAIR_OPAQUE;
+    forwardRender(true);
+    mHairPass = pass;
+}
+
 bool LLDrawPoolAlpha::renderRiggedAlphaTwoPass()
 {
     static LLCachedControl<bool> two_pass(gSavedSettings, "FSRenderHairTwoPass", false);
@@ -884,6 +922,7 @@ bool LLDrawPoolAlpha::renderRiggedAlphaTwoPass()
     const F32 threshold = llclamp((F32)threshold_setting, 0.05f, 1.f);
     setHairUniforms(threshold, false);
 
+    renderCorePrepass(); // FSRenderAlphaCorePrepass
     mHairPass = HAIR_CORE;
     forwardRender(true);
     mHairPass = HAIR_FRINGE;
@@ -934,6 +973,24 @@ void LLDrawPoolAlpha::setHairUniforms(F32 threshold, bool reset)
         }
     }
 
+    // FSPerfGPUDrivenAlpha: its copies of all of these, rigged or not, and of their splat programs. A run sets the
+    // pass at its program's bind (renderAlpha); here the threshold, and back to stock output.
+    std::vector<LLGLSLShader*> gdd;
+    fsGDDAlphaPrograms(gdd);
+    fsGDDAlphaSplatPrograms(gdd);
+    for (LLGLSLShader* variant : gdd)
+    {
+        if (variant && variant->isComplete() && variant->getUniformLocation(fs_hair_pass) >= 0)
+        {
+            variant->bind();
+            variant->uniform1i(fs_hair_pass, (S32)HAIR_OFF);
+            if (!reset)
+            {
+                variant->uniform1f(fs_hair_cut, threshold);
+            }
+        }
+    }
+
     LLGLSLShader::unbind();
 }
 // </FS:Trish>
@@ -977,6 +1034,12 @@ bool LLDrawPoolAlpha::renderHybridOIT()
         setGlassUniforms(FS_GLASS_SPLIT);
     }
 
+    // FSRenderGPUTimings: the two pools apart, the passes below are inside
+    LL_PROFILE_GPU_ZONE(getType() == LLDrawPool::POOL_ALPHA_PRE_WATER ? "alpha oit pre water" : "alpha oit post water");
+
+    // FSRenderAlphaCorePrepass
+    renderCorePrepass();
+
     // 1. solid cores, writing depth
     {
         LL_PROFILE_GPU_ZONE("alpha oit core");
@@ -1010,16 +1073,22 @@ bool LLDrawPoolAlpha::renderHybridOIT()
     // 3. custom blends and glow; the shaders back to their stock output first
     mHairPass = HAIR_OFF;
     setHairUniforms(threshold, true);
-    forwardRender(true, WBOIT_RESIDUAL);
-    forwardRender(false, WBOIT_RESIDUAL);
+    {
+        LL_PROFILE_GPU_ZONE("alpha oit residual");
+        forwardRender(true, WBOIT_RESIDUAL);
+        forwardRender(false, WBOIT_RESIDUAL);
+    }
 
     // 4. the stock depth
-    mHairPass = HAIR_DEPTH;
-    forwardRender(true);
-    mHairPass = HAIR_OFF;
-    if (LLDrawPoolWater::sSkipScreenCopy || getType() == LLDrawPool::POOL_ALPHA_PRE_WATER)
     {
-        forwardRender(false, WBOIT_DEPTH);
+        LL_PROFILE_GPU_ZONE("alpha oit depth");
+        mHairPass = HAIR_DEPTH;
+        forwardRender(true);
+        mHairPass = HAIR_OFF;
+        if (LLDrawPoolWater::sSkipScreenCopy || getType() == LLDrawPool::POOL_ALPHA_PRE_WATER)
+        {
+            forwardRender(false, WBOIT_DEPTH);
+        }
     }
 
     setHairUniforms(threshold, true);
@@ -1526,8 +1595,9 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
     // </FS:Trish>
 
     // <FS:Trish> FSPerfGPUDrivenAlpha: runs of consecutive draws of a group as multi-draws, in their place
-    // (fsgpudrivenalpha.cpp). Not for HUDs, impostors and reflection probes, the depth only passes, the WBOIT
-    // phases and the two-pass hair passes; their programs are bound as the stock ones are (fs_bind_program).
+    // (fsgpudrivenalpha.cpp). Not for HUDs, impostors and reflection probes, the depth of field pass, the WBOIT
+    // residual phase, nor FSRenderHairTwoPass outside the hybrid OIT; their programs are bound as the stock ones are
+    // (fs_bind_program).
     // FSRenderAlphaRiggedNoDiscard: whether this pass may draw rigged draws of the legacy alpha program that could
     // never fail the alpha test (FSAvatarAlpha::noDiscardDraw) with the program built without it. Only the plain
     // rigged colour pass: the hair, hybrid OIT and WBOIT passes rely on the program's own tests, an impostor bake or
@@ -1538,13 +1608,67 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
         gFSDeferredSkinnedAlphaNoDiscardProgram.isComplete();
     // FSRenderAlphaVBOITGPUDriven: the VBOIT splat and accumulation of non-rigged draws too, the multi-draws blending as
     // the accumulation does (the splat's colour is masked off). The splat draws with the copies of the splat programs.
-    const bool fs_gdd_vboit = !rigged && FSVBOIT::gpuDriven() && (wboit_phase == WBOIT_ACCUMULATE || wboit_phase == WBOIT_SPLAT);
+    //const bool fs_gdd_vboit = !rigged && FSVBOIT::gpuDriven() && (wboit_phase == WBOIT_ACCUMULATE || wboit_phase == WBOIT_SPLAT);
     //const bool fs_gdd = !depth_only && wboit_phase == WBOIT_OFF && mHairPass == HAIR_OFF && !gCubeSnapshot &&
     //    fsGDDAlphaBeginPass(rigged, simple_shader, fullbright_shader, mAlphaSFactor, mAlphaDFactor, MINIMUM_ALPHA, fs_no_discard);
     // FSRenderLowResParticles: nor its layer and edge passes, which draw particles only
-    const bool fs_gdd = !depth_only && (wboit_phase == WBOIT_OFF || fs_gdd_vboit) && mHairPass == HAIR_OFF && !gCubeSnapshot && !fs_lrp_only &&
-        fsGDDAlphaBeginPass(rigged, simple_shader, fullbright_shader, mAlphaSFactor, mAlphaDFactor, MINIMUM_ALPHA, fs_no_discard,
-                            mColorSFactor, mColorDFactor, wboit_phase == WBOIT_SPLAT);
+    //const bool fs_gdd = !depth_only && (wboit_phase == WBOIT_OFF || fs_gdd_vboit) && mHairPass == HAIR_OFF && !gCubeSnapshot && !fs_lrp_only &&
+    //    fsGDDAlphaBeginPass(rigged, simple_shader, fullbright_shader, mAlphaSFactor, mAlphaDFactor, MINIMUM_ALPHA, fs_no_discard,
+    //                        mColorSFactor, mColorDFactor, wboit_phase == WBOIT_SPLAT);
+    // The hybrid OIT's passes too, rigged and not: its core prepass and depth pass (depth only), its core, and its
+    // fringe (the splat and accumulation, rigged ones too, or drawn sorted without the WBOIT targets); and its WBOIT
+    // depth phase. A hair pass takes only the draws the loop below splits (their program has fs_hair_pass), and
+    // every run's program gets the pass's fs_hair_pass at its bind (fs_gdd_bind), as the loop sets it per split draw.
+    // The splat and accumulation only while FSVBOIT::gpuDriven (fsGDDAlphaBeginPass checks).
+    EFSGDDAlphaPass fs_gdd_kind = FS_GDD_ALPHA_PASS_NONE;
+    if (mHairPass == HAIR_OFF || mFSHybridOIT)
+    {
+        if (mHairPass == HAIR_OPAQUE)
+        {
+            fs_gdd_kind = FS_GDD_ALPHA_PASS_PREPASS;
+        }
+        else if (mHairPass == HAIR_DEPTH || wboit_phase == WBOIT_DEPTH)
+        {   // the plain WBOIT pass's depth phase stays as it was
+            fs_gdd_kind = mFSHybridOIT ? FS_GDD_ALPHA_PASS_DEPTH : FS_GDD_ALPHA_PASS_NONE;
+        }
+        else if (wboit_phase == WBOIT_SPLAT)
+        {
+            fs_gdd_kind = FS_GDD_ALPHA_PASS_SPLAT;
+        }
+        else if (wboit_phase == WBOIT_ACCUMULATE)
+        {
+            fs_gdd_kind = FS_GDD_ALPHA_PASS_ACCUMULATE;
+        }
+        else if (depth_only || wboit_phase != WBOIT_OFF)
+        {   // depth of field, the residual phase
+            fs_gdd_kind = FS_GDD_ALPHA_PASS_NONE;
+        }
+        else if (mHairPass == HAIR_CORE)
+        {
+            fs_gdd_kind = FS_GDD_ALPHA_PASS_CORE;
+        }
+        else if (mHairPass == HAIR_FRINGE)
+        {
+            fs_gdd_kind = FS_GDD_ALPHA_PASS_FRINGE;
+        }
+        else
+        {
+            fs_gdd_kind = FS_GDD_ALPHA_PASS_FORWARD;
+        }
+    }
+    // the draws the loop takes in this pass: the accumulated ones only in the WBOIT phases and the hybrid's core and
+    // prepass (the same filter as below)
+    const bool fs_accumulated_only = wboit_phase != WBOIT_OFF || (mFSHybridOIT && (mHairPass == HAIR_CORE || mHairPass == HAIR_OPAQUE));
+    // (the runs plan around the draws the filter drops in the hybrid's passes only; the plain WBOIT pass's splat and
+    // accumulation plan as they did)
+    const bool fs_gdd = fs_gdd_kind != FS_GDD_ALPHA_PASS_NONE && !gCubeSnapshot && !fs_lrp_only &&
+        fsGDDAlphaBeginPass(fs_gdd_kind, rigged, simple_shader, fullbright_shader, mAlphaSFactor, mAlphaDFactor, MINIMUM_ALPHA,
+                            fs_no_discard, mColorSFactor, mColorDFactor, mHairPass != HAIR_OFF, fs_accumulated_only && mFSHybridOIT);
+    // A run's draws queue their glow where the loop below queues a split draw's: the plain pass and the fringe drawn
+    // sorted. Not the hybrid's core (its residual phase queues it), its prepass and depth pass, nor the splat and
+    // accumulation (whose glow pass is skipped anyway)
+    const bool fs_gdd_glow = wboit_phase != WBOIT_ACCUMULATE && wboit_phase != WBOIT_SPLAT &&
+        (mHairPass == HAIR_OFF || mHairPass == HAIR_FRINGE) && !(mFSHybridOIT && mHairPass == HAIR_CORE);
     // </FS:Trish>
 
     // <FS:Trish> FSRenderCheapAvatarAlpha (fsavataralpha.cpp): whether this pass may light the alpha of distant
@@ -1553,13 +1677,24 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
     // timings on, a rigged pass is the zone "alpha avatars" whole.
     const bool fs_avatar_pass = FSAvatarAlpha::beginPass();
     S32 fs_gdd_run_flags = 0;
-    const fs_gdd_alpha_bind_t fs_gdd_bind = !fs_avatar_pass ? fs_gdd_alpha_bind_t(fs_bind_program) :
+    // FSPerfGPUDrivenAlpha in a hybrid OIT hair pass: a run holds split draws only, which the loop draws with the
+    // pass's fs_hair_pass; their program (one of the copies, which setHairUniforms leaves at HAIR_OFF) takes it here
+    const bool fs_gdd_hair = fs_gdd && mHairPass != HAIR_OFF;
+    const fs_gdd_alpha_bind_t fs_gdd_bind = !fs_avatar_pass && !fs_gdd_hair ? fs_gdd_alpha_bind_t(fs_bind_program) :
         fs_gdd_alpha_bind_t([&](LLGLSLShader& shader)
         {
             fs_bind_program(shader);
             if (LLGLSLShader::sCurBoundShaderPtr == &shader)
             {
-                FSParticleRender::apply(shader, fs_gdd_run_flags);
+                if (fs_avatar_pass)
+                {
+                    FSParticleRender::apply(shader, fs_gdd_run_flags);
+                }
+                if (fs_gdd_hair)
+                {
+                    static LLStaticHashedString fs_hair_pass("fs_hair_pass");
+                    shader.uniform1i(fs_hair_pass, (S32)mHairPass);
+                }
             }
         });
     std::optional<LLFSGPUZone::Scope> fs_rigged_zone;
@@ -1732,6 +1867,10 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                     lastAvatarShader = nullptr;
                 }
             }
+            else if (fs_gdd)
+            {
+                fsGDDAlphaNoteParticles(draw_info.size()); // FSPerfGPUDrivenAlphaStats
+            }
             // </FS:Trish>
 
             for (LLSpatialGroup::drawmap_elem_t::iterator k = draw_info.begin(); k != draw_info.end(); ++k)
@@ -1763,12 +1902,11 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                 // (the model matrix above is what the glow pass below draws them with).
                 // Hybrid OIT: its core pass takes the same draws as its accumulation; the rest are
                 // drawn sorted by its residual pass
-                if (wboit_phase != WBOIT_OFF || (mFSHybridOIT && mHairPass == HAIR_CORE))
+                // FSRenderAlphaCorePrepass: its pass takes the core's draws
+                // (fs_accumulated_only; the rule is shared with FSPerfGPUDrivenAlpha's run planning)
+                if (fs_accumulated_only)
                 {
-                    const bool accumulated = params.mBlendFuncSrc == LLRender::BF_SOURCE_ALPHA &&
-                        params.mBlendFuncDst == LLRender::BF_ONE_MINUS_SOURCE_ALPHA &&
-                        (!params.mMaterial || params.mGLTFMaterial ||
-                         (params.mShaderMask & 0x3) == LLMaterial::DIFFUSE_ALPHA_MODE_BLEND);
+                    const bool accumulated = fsGDDAlphaAccumulated(params);
                     if (wboit_phase == WBOIT_RESIDUAL && accumulated)
                     {
                         if (!depth_only && getType() != LLDrawPool::POOL_ALPHA_PRE_WATER &&
@@ -1795,7 +1933,9 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
 
                 // <FS:Trish> FSPerfGPUDrivenAlpha: a draw of a run joins it. What the code below does for it
                 // besides drawing: culling back on (it is never double sided), the lighting state it tracks, and
-                // its glow, drawn with the group's as before. Any other draw first draws the pending run.
+                // its glow, drawn with the group's as before (where it queues a split draw's, fs_gdd_glow). In a
+                // hair pass the run's draws are all split ones (fsGDDAlphaBeginPass), so the pass's fs_hair_pass
+                // is theirs. Any other draw first draws the pending run.
                 if (fs_gdd_group)
                 {
                     const S32 fs_command = fsGDDAlphaCommand((size_t)(k - draw_info.begin()));
@@ -1814,10 +1954,13 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                                 fsGDDAlphaFlush(fs_gdd_bind);
                                 fs_gdd_run_flags = fs_avatar_flags;
                             }
-                            FSAvatarAlpha::noteDraw(fs_avatar, fs_avatar_flags);
+                            if (!depth_only) // as the stock draw below notes it
+                            {
+                                FSAvatarAlpha::noteDraw(fs_avatar, fs_avatar_flags);
+                            }
                         }
                         fsGDDAlphaQueue(fs_command, fs_gdd_bind);
-                        if (getType() != LLDrawPool::POOL_ALPHA_PRE_WATER &&
+                        if (fs_gdd_glow && getType() != LLDrawPool::POOL_ALPHA_PRE_WATER &&
                             params.mVertexBuffer->hasDataType(LLVertexBuffer::TYPE_EMISSIVE) && needs_glow(params))
                         {
                             (params.mAvatar != nullptr ? rigged_emissives : emissives).push_back(&params);
@@ -2143,7 +2286,7 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
 
             // render emissive faces into alpha channel for bloom effects
             // <FS:Trish> WBOIT: not into the accumulation targets
-            // FSRenderAlphaVBOIT: nor the splat's (the multi-draw runs queue their draws' glow in any pass)
+            // FSRenderAlphaVBOIT: nor the splat's
             //if (!depth_only)
             if (!depth_only && wboit_phase != WBOIT_ACCUMULATE && wboit_phase != WBOIT_SPLAT)
             // </FS:Trish>

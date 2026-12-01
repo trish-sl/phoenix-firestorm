@@ -133,7 +133,11 @@ private:
         HAIR_CORE,      // coverage at or above the threshold only, blended, writes depth
         HAIR_FRINGE,    // coverage below the threshold only, blended over the core, no depth writes
         HAIR_DEPTH,     // depth only, every fragment the stock pass would have written
+        HAIR_OPAQUE,    // FSRenderAlphaCorePrepass: depth only, the fully opaque part of the core, ahead of the core pass
     };
+    // FSRenderAlphaCorePrepass: the core's fully opaque fragments as depth first, so the layers they hide are
+    // rejected before the core pass lights them
+    void renderCorePrepass();
     bool renderRiggedAlphaTwoPass();
     void setHairUniforms(F32 threshold, bool reset);
     EHairPass mHairPass = HAIR_OFF;

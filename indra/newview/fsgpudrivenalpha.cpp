@@ -64,13 +64,36 @@
 // program samples but the draw doesn't have; material draws not in blend mode; empty draws, 32 bit indices,
 // buffers mapped or lacking an attribute the program reads, arena full or the copy budget used up; and runs
 // shorter than FS_GDD_ALPHA_MIN_RUN, which would cost more than they save. The whole pass is stock for HUDs,
-// impostors, reflection probes, the depth only passes (depth of field, WBOIT depth, hair depth), the WBOIT
-// accumulate and residual phases and the two-pass hair passes (LLDrawPoolAlpha::renderAlpha decides).
+// impostors, reflection probes, the depth of field pass, the WBOIT residual phase, the plain WBOIT pass's depth
+// phase, the WBOIT accumulation without FSRenderAlphaVBOIT (or with FSRenderAlphaVBOITGPUDriven off), and
+// FSRenderHairTwoPass outside the hybrid OIT (LLDrawPoolAlpha::renderAlpha decides, EFSGDDAlphaPass).
+//
+// The passes taken besides the plain sorted one, the same way (the draws in their sorted order, a run of one
+// program and plain source-over blending, nothing drawn in between):
+// - the VBOIT splat and accumulation (FSRenderAlphaVBOITGPUDriven), with the pass's blend function (the
+//   accumulation's ONE, ONE, which the stock loop sets for every draw) and, in the splat, the copies of the
+//   splat programs; in the hybrid OIT's fringe the rigged draws too, with the rigged copies of both;
+// - the hybrid OIT's passes (FSRenderAlphaHybridOIT): the core prepass (depth only), the core, the fringe (its
+//   splat and accumulation, or drawn sorted without the WBOIT targets) and the depth pass, rigged and not. The
+//   stock loop sets fs_hair_pass per draw: the pass for a draw it splits (its program has the uniform and it
+//   blends source-over), else it draws it once, unsplit, in the core and skips it in the other passes. A run
+//   takes only split draws, so all of its draws have the pass's value, which the caller's bind sets on the
+//   program (fs_hair_cut is set on the copies with the stock programs', LLDrawPoolAlpha::setHairUniforms). The
+//   other draws go stock, as before;
+// - the depth only passes (the prepass, the hybrid's depth pass and its WBOIT depth phase): the same draws and
+//   programs, colour masked off by the caller. The core prepass and the core see the same draws through the same
+//   filter, so they make the same decisions and draw a draw the same way in both.
+// Glow: a run's draws queue their glow where the stock loop would queue a split draw's (the plain pass, the
+// fringe drawn sorted; never the core, whose glow the residual phase queues, nor the splat or accumulation).
 //
 // One upload per group (commands, records, matrices, textures, materials), all palettes of the group placed in
 // the palette buffer before its loop (FSSkinPaletteBuffer::place, the stock rigged draws' too); should the
 // buffer still be replaced mid group, the palettes are placed again and the records uploaded again before the
 // next run.
+//
+// FSPerfGPUDrivenAlphaStats: every 10 seconds while FSPerfGPUDrivenAlpha is on, a line (FSGPUDrivenAlpha) per kind of
+// pass: the passes taken, the draws drawn as multi-draws in how many multi-draw calls, the draws drawn the stock way
+// and why, and the passes left stock whole and why.
 
 #include "llviewerprecompiledheaders.h"
 
@@ -101,7 +124,10 @@
 #include "llvoavatar.h"
 #include "pipeline.h"
 
+#include <algorithm>
 #include <cstring>
+#include <iterator>
+#include <sstream>
 #include <unordered_map>
 #include <vector>
 
@@ -246,6 +272,9 @@ namespace
     bool sPassRigged = false;
     bool sPassNoDiscard = false;    // FSRenderAlphaRiggedNoDiscard: the pass may use the no discard program
     bool sPassSplat = false;        // FSRenderAlphaVBOIT: the splat pass, drawn with the splat programs
+    bool sPassHair = false;         // a hybrid OIT hair pass: split draws only (fs_hair_pass)
+    bool sPassAccumulatedOnly = false;  // the loop draws only fsGDDAlphaAccumulated draws
+    EFSGDDAlphaPass sPassKind = FS_GDD_ALPHA_PASS_FORWARD;
     LLRender::eBlendFactor sAlphaS = LLRender::BF_ZERO;
     LLRender::eBlendFactor sAlphaD = LLRender::BF_ONE_MINUS_SOURCE_ALPHA;
     LLRender::eBlendFactor sColorS = LLRender::BF_SOURCE_ALPHA;            // FSRenderAlphaVBOIT: the pass's colour factors
@@ -261,6 +290,7 @@ namespace
         U32 mFirstHandle;       // in sHandles
         U32 mHandleCount;       // legacy: the textures; material: 3 (diffuse, normal, specular; 0 where unused)
         bool mTexMatrix;        // legacy: the single texture's matrix applies
+        U32 mReason;            // mSlot -1: why (EReason)
     };
     std::vector<Candidate> sCandidates;     // by the draw's index in the group
     std::vector<U64> sHandles;
@@ -268,6 +298,7 @@ namespace
     std::vector<FSGDDDrawCommand> sCommands;
     std::vector<Record> sRecords;
     std::vector<U32> sCommandSlot;
+    std::vector<U32> sCommandSource;        // FSPerfGeometryStore: per command, FSGDDArenaEntry::mSource; a run reads one
     std::vector<LLDrawInfo*> sCommandParams;
     FSGDDMatrixTable sMatrices;
     std::vector<FSGDDTexEntry> sTextures;
@@ -282,6 +313,110 @@ namespace
     S32 sPendingSlot = -1;
     U32 sPendingFirst = 0;
     U32 sPendingCount = 0;
+
+    // Statistics (FSPerfGPUDrivenAlphaStats), per kind of pass
+    enum EReason        // why a draw of a pass taken is drawn the stock way
+    {
+        R_PBR = 0,          // glTF material
+        R_EMPTY,            // no indices or no buffer
+        R_BLEND,            // custom blend function
+        R_FADE,             // fading in or out
+        R_MATERIAL_MODE,    // legacy material not in blend mode
+        R_PROGRAM,          // no usable copy of its program (or of its splat program)
+        R_HAIR,             // hair pass, its program has no fs_hair_pass: the stock loop doesn't split it
+        R_TEXTURE,          // a texture missing or without a handle, a texture list it can't take
+        R_ARENA,            // buffer lacks an attribute, or not in the arena (full, copy budget, mapped, 32 bit)
+        R_UNDRAWABLE,       // rigged: no avatar, skin or palette yet
+        R_SHORT_RUN,        // its run is shorter than FS_GDD_ALPHA_MIN_RUN
+        R_PALETTES,         // rigged: the palettes couldn't be placed
+        R_PARTICLES,        // particle groups are never taken
+        R_COUNT
+    };
+    const char* reason_name(U32 reason)
+    {
+        static const char* names[R_COUNT] =
+        {
+            "pbr", "empty", "custom blend", "fading", "material not blend mode", "no program", "not hair split",
+            "textures", "arena", "no palette yet", "short run", "palettes", "particles"
+        };
+        return reason < R_COUNT ? names[reason] : "?";
+    }
+    enum EPassReason    // why a pass of a kind taken stays stock whole
+    {
+        PR_UNSUPPORTED = 0, // no multi-draw support, or bindless textures not ready
+        PR_STATE,           // shadow, HUD or impostor render
+        PR_PROGRAMS,        // the pass's programs aren't the ones copied, or none of the copies is built
+        PR_RIGGED,          // FSPerfGPUDrivenRigged off
+        PR_VBOIT,           // splat or accumulation without FSRenderAlphaVBOIT, or FSRenderAlphaVBOITGPUDriven off
+        PR_COUNT
+    };
+    const char* pass_reason_name(U32 reason)
+    {
+        static const char* names[PR_COUNT] = { "unsupported", "shadow, HUD or impostor", "programs", "rigged off", "VBOIT not GPU-driven" };
+        return reason < PR_COUNT ? names[reason] : "?";
+    }
+    const char* kind_name(U32 kind)
+    {
+        static const char* names[FS_GDD_ALPHA_PASS_COUNT] = { "forward", "core prepass", "core", "fringe sorted", "splat", "accumulate", "depth" };
+        return kind < FS_GDD_ALPHA_PASS_COUNT ? names[kind] : "?";
+    }
+    U32 sStatPasses[FS_GDD_ALPHA_PASS_COUNT] = {};
+    U32 sStatDrawn[FS_GDD_ALPHA_PASS_COUNT] = {};      // draws in multi-draws
+    U32 sStatCalls[FS_GDD_ALPHA_PASS_COUNT] = {};      // multi-draw calls
+    U32 sStatStock[FS_GDD_ALPHA_PASS_COUNT] = {};      // draws the stock way, in the passes taken
+    U32 sStatReasons[FS_GDD_ALPHA_PASS_COUNT][R_COUNT] = {};
+    U32 sStatRefused[FS_GDD_ALPHA_PASS_COUNT][PR_COUNT] = {};
+
+    void log_stats()
+    {
+        static LLCachedControl<bool> stats(gSavedSettings, "FSPerfGPUDrivenAlphaStats", true);
+        static LLFrameTimer timer;
+        if (timer.getElapsedTimeF32() < 10.f)
+        {
+            return;
+        }
+        timer.reset();
+        if (stats)
+        {
+            std::ostringstream out;
+            for (U32 k = 0; k < FS_GDD_ALPHA_PASS_COUNT; ++k)
+            {
+                U32 refused = 0;
+                for (U32 r = 0; r < PR_COUNT; ++r)
+                {
+                    refused += sStatRefused[k][r];
+                }
+                if (!sStatPasses[k] && !refused)
+                {
+                    continue;
+                }
+                out << (out.tellp() ? "; " : "") << kind_name(k) << ": " << sStatPasses[k] << " passes, " << sStatDrawn[k]
+                    << " draws in " << sStatCalls[k] << " multi-draws, " << sStatStock[k] << " stock ("
+                    << fsGDDCountList(sStatReasons[k], R_COUNT, reason_name) << ")";
+                if (refused)
+                {
+                    out << ", " << refused << " passes stock (" << fsGDDCountList(sStatRefused[k], PR_COUNT, pass_reason_name) << ")";
+                }
+            }
+            LL_INFOS("FSGPUDrivenAlpha") << "GPU-driven alpha, last 10 s: " << (out.tellp() ? out.str() : std::string("no pass"))
+                                         << "; arena " << fsGDDArenaSummary(sArena) << "; rigged arena "
+                                         << fsGDDArenaSummary(sRiggedArena) << LL_ENDL;
+            sArena.clearCounts();
+            sRiggedArena.clearCounts();
+        }
+        for (U32 k = 0; k < FS_GDD_ALPHA_PASS_COUNT; ++k)
+        {
+            sStatPasses[k] = sStatDrawn[k] = sStatCalls[k] = sStatStock[k] = 0;
+            std::fill(std::begin(sStatReasons[k]), std::end(sStatReasons[k]), 0u);
+            std::fill(std::begin(sStatRefused[k]), std::end(sStatRefused[k]), 0u);
+        }
+    }
+
+    void note_stock(U32 reason, U32 count = 1)
+    {
+        sStatStock[sPassKind] += count;
+        sStatReasons[sPassKind][reason] += count;
+    }
 }
 
 //-----------------------------------------------------------------------------
@@ -516,29 +651,57 @@ void fsGDDAlphaMarkUniformsDirty()
 //-----------------------------------------------------------------------------
 // The pass
 
-bool fsGDDAlphaBeginPass(bool rigged, LLGLSLShader* simple, LLGLSLShader* fullbright, LLRender::eBlendFactor alpha_s,
-                         LLRender::eBlendFactor alpha_d, F32 minimum_alpha, bool no_discard,
-                         LLRender::eBlendFactor color_s, LLRender::eBlendFactor color_d, bool splat)
+bool fsGDDAlphaAccumulated(const LLDrawInfo& params)
+{
+    return params.mBlendFuncSrc == LLRender::BF_SOURCE_ALPHA && params.mBlendFuncDst == LLRender::BF_ONE_MINUS_SOURCE_ALPHA &&
+        (!params.mMaterial || params.mGLTFMaterial.notNull() || (params.mShaderMask & 0x3) == LLMaterial::DIFFUSE_ALPHA_MODE_BLEND);
+}
+
+bool fsGDDAlphaBeginPass(EFSGDDAlphaPass kind, bool rigged, LLGLSLShader* simple, LLGLSLShader* fullbright,
+                         LLRender::eBlendFactor alpha_s, LLRender::eBlendFactor alpha_d, F32 minimum_alpha, bool no_discard,
+                         LLRender::eBlendFactor color_s, LLRender::eBlendFactor color_d, bool hair, bool accumulated_only)
 {
     sPassOn = false;
     sPassSplat = false;
+    sPassHair = false;
+    sPassAccumulatedOnly = false;
     sPendingSlot = -1;
     sPendingCount = 0;
 
     static LLCachedControl<bool> enabled(gSavedSettings, "FSPerfGPUDrivenAlpha", false);
-    if (!enabled || !gGLManager.mFSHasGPUDrivenDraws || !fsGDDBindlessReady() || LLPipeline::sShadowRender ||
-        LLPipeline::sRenderingHUDs || LLPipeline::sImpostorRender)
+    if (!enabled || kind < 0 || kind >= FS_GDD_ALPHA_PASS_COUNT)
     {
         return false;
+    }
+    // every pass while the feature is on, so the line comes whether or not anything is drawn
+    log_stats();
+    auto refuse = [kind](EPassReason reason)
+    {
+        ++sStatRefused[kind][reason];
+        return false;
+    };
+    if (!gGLManager.mFSHasGPUDrivenDraws || !fsGDDBindlessReady())
+    {
+        return refuse(PR_UNSUPPORTED);
+    }
+    if (LLPipeline::sShadowRender || LLPipeline::sRenderingHUDs || LLPipeline::sImpostorRender)
+    {
+        return refuse(PR_STATE);
     }
     // the programs the stock loop picks must be the ones ours are copies of
     if (simple != &gDeferredAlphaProgram || fullbright != &gDeferredFullbrightAlphaMaskAlphaProgram)
     {
-        return false;
+        return refuse(PR_PROGRAMS);
     }
     if (rigged && !fsGDDRiggedEnabled())
     {
-        return false;
+        return refuse(PR_RIGGED);
+    }
+    // FSRenderAlphaVBOITGPUDriven: the splat and the accumulation only inside a VBOIT pass that lets them
+    const bool splat = kind == FS_GDD_ALPHA_PASS_SPLAT;
+    if ((splat || kind == FS_GDD_ALPHA_PASS_ACCUMULATE) && !FSVBOIT::gpuDriven())
+    {
+        return refuse(PR_VBOIT);
     }
     bool any = false;
     for (U32 slot = rigged ? F_COUNT : 0; slot < (rigged ? SLOT_COUNT : (U32)F_COUNT); ++slot)
@@ -547,11 +710,15 @@ bool fsGDDAlphaBeginPass(bool rigged, LLGLSLShader* simple, LLGLSLShader* fullbr
     }
     if (!any)
     {
-        return false;
+        return refuse(PR_PROGRAMS);
     }
 
+    ++sStatPasses[kind];
+    sPassKind = kind;
     sPassOn = true;
     sPassSplat = splat;
+    sPassHair = hair;
+    sPassAccumulatedOnly = accumulated_only;
     sPassRigged = rigged;
     sPassNoDiscard = rigged && no_discard && sPrograms[F_ALPHA_NO_DISCARD + F_COUNT].isComplete();
     sAlphaS = alpha_s;
@@ -560,6 +727,14 @@ bool fsGDDAlphaBeginPass(bool rigged, LLGLSLShader* simple, LLGLSLShader* fullbr
     sColorD = color_d;
     sMinimumAlpha = minimum_alpha;
     return true;
+}
+
+void fsGDDAlphaNoteParticles(size_t draws)
+{
+    if (sPassOn && draws)
+    {
+        note_stock(R_PARTICLES, (U32)draws);
+    }
 }
 
 void fsGDDAlphaEndPass()
@@ -586,14 +761,29 @@ namespace
         c.mHandleCount = 0;
         c.mTexMatrix = false;
         c.mEntry = nullptr;
+        c.mReason = R_COUNT;
 
         // PBR (the stock loop's glTF branch, also for glTF materials not in blend mode, whose TexSetup differs),
-        // empty draws, custom blend functions (they also reset the minimum alpha) and draws fading in (their
-        // fs_fade_hide is set per draw) stay stock
-        if (params.mGLTFMaterial.notNull() || !params.mCount || params.mVertexBuffer.isNull() ||
-            params.mBlendFuncSrc != LLRender::BF_SOURCE_ALPHA || params.mBlendFuncDst != LLRender::BF_ONE_MINUS_SOURCE_ALPHA ||
-            LLRenderPass::fsFadeInHidden(params) != 0.f) // fading in, or out (FSRenderFadeLOD)
+        // empty draws, custom blend functions (they also reset the minimum alpha, and a hair pass doesn't split
+        // them) and draws fading in (their fs_fade_hide is set per draw) stay stock
+        if (params.mGLTFMaterial.notNull())
         {
+            c.mReason = R_PBR;
+            return;
+        }
+        if (!params.mCount || params.mVertexBuffer.isNull())
+        {
+            c.mReason = R_EMPTY;
+            return;
+        }
+        if (params.mBlendFuncSrc != LLRender::BF_SOURCE_ALPHA || params.mBlendFuncDst != LLRender::BF_ONE_MINUS_SOURCE_ALPHA)
+        {
+            c.mReason = R_BLEND;
+            return;
+        }
+        if (LLRenderPass::fsFadeInHidden(params) != 0.f) // fading in, or out (FSRenderFadeLOD)
+        {
+            c.mReason = R_FADE;
             return;
         }
 
@@ -605,6 +795,7 @@ namespace
             const U32 mask = params.mShaderMask;
             if (mask >= LLMaterial::SHADER_COUNT || (mask & 0x3) != LLMaterial::DIFFUSE_ALPHA_MODE_BLEND)
             {
+                c.mReason = R_MATERIAL_MODE;
                 return;
             }
             family = F_MATERIAL + (mask >> 2);
@@ -619,13 +810,29 @@ namespace
             }
         }
         const U32 slot = family + (sPassRigged ? F_COUNT : 0);
-        const LLGLSLShader* stock = stock_of(slot);
+        LLGLSLShader* stock = stock_of(slot);
         if (!stock || !program_usable(slot) || (sPassSplat && !program_usable(slot, true)))
         {
+            c.mReason = R_PROGRAM;
             return;
+        }
+        // A hybrid OIT hair pass: the stock loop splits a source-over draw (the pass's fs_hair_pass) when the program
+        // it binds has the uniform, else draws it unsplit in the core and skips it in the other passes. A run takes
+        // split draws only, so all of them get the pass's value; ours must have the uniform to take it.
+        if (sPassHair)
+        {
+            static LLStaticHashedString fs_hair_pass("fs_hair_pass");
+            LLGLSLShader* loop_program = sPassSplat ? FSVBOIT::splatProgram(stock) : stock;
+            if (!loop_program || loop_program->getUniformLocation(fs_hair_pass) < 0 ||
+                pass_program(slot).getUniformLocation(fs_hair_pass) < 0)
+            {
+                c.mReason = R_HAIR;
+                return;
+            }
         }
 
         // the textures TexSetup binds
+        c.mReason = R_TEXTURE;  // for the returns below
         if (mat)
         {
             // material: the diffuse map on its channel (a texture list would go on units 0..n instead), and the
@@ -685,6 +892,7 @@ namespace
         }
 
         // the vertex data: the attributes the program reads (the texture index comes with the positions)
+        c.mReason = R_ARENA;
         const U32 needed = pass_program(slot).mAttributeMask & FS_GDD_ALPHA_ATTRIBS & ~(U32)LLVertexBuffer::MAP_TEXTURE_INDEX;
         U32 fail = 0;
         const FSGDDArenaEntry* entry = nullptr;
@@ -750,6 +958,7 @@ namespace
         sCommands.push_back({ params.mCount, 1, c.mEntry->mIndex + params.mOffset, (GLint)c.mEntry->mVertex, command });
         sRecords.push_back({ sMatrices.modelIndex(params.mModelMatrix, proj, view), tex_matrix, data, 0 });
         sCommandSlot.push_back(slot);
+        sCommandSource.push_back(c.mEntry->mSource);
         sCommandParams.push_back(&params);
     }
 
@@ -800,7 +1009,7 @@ bool fsGDDAlphaBeginGroup(const std::vector<LLPointer<LLDrawInfo>>& draws, bool&
     fsGDDBeginTexturePass();
 
     // phase one: what each draw would be, in the loop's order (the draws the loop skips have none)
-    sCandidates.assign(draws.size(), { nullptr, nullptr, -1, 0, 0, false });
+    sCandidates.assign(draws.size(), { nullptr, nullptr, -1, 0, 0, false, R_COUNT });
     sHandles.clear();
     for (size_t i = 0; i < draws.size(); ++i)
     {
@@ -809,10 +1018,17 @@ bool fsGDDAlphaBeginGroup(const std::vector<LLPointer<LLDrawInfo>>& draws, bool&
         {   // renderAlpha skips it
             continue;
         }
+        // the hybrid OIT's core, prepass, splat, accumulation and WBOIT depth phase: renderAlpha skips the draws they
+        // don't take before it gets to the multi-draws, so these don't end a run either
+        if (sPassAccumulatedOnly && !fsGDDAlphaAccumulated(*params))
+        {
+            continue;
+        }
         sCandidates[i].mParams = params;
         // rigged: the stock loop draws nothing for a draw without avatar, skin or palette yet
         if (sPassRigged && !FSSkinPaletteBuffer::drawable(*params))
         {
+            sCandidates[i].mReason = R_UNDRAWABLE;
             continue;
         }
         classify(sCandidates[i], frame, arena);
@@ -841,7 +1057,11 @@ bool fsGDDAlphaBeginGroup(const std::vector<LLPointer<LLDrawInfo>>& draws, bool&
         {
             for (size_t j = i; j < end; ++j)
             {
-                sCandidates[j].mSlot = -1;
+                if (sCandidates[j].mSlot >= 0)
+                {
+                    sCandidates[j].mSlot = -1;
+                    sCandidates[j].mReason = R_SHORT_RUN;
+                }
             }
         }
         i = end;
@@ -851,6 +1071,7 @@ bool fsGDDAlphaBeginGroup(const std::vector<LLPointer<LLDrawInfo>>& draws, bool&
     sCommands.clear();
     sRecords.clear();
     sCommandSlot.clear();
+    sCommandSource.clear();
     sCommandParams.clear();
     sTextures.clear();
     sMaterials.clear();
@@ -871,6 +1092,7 @@ bool fsGDDAlphaBeginGroup(const std::vector<LLPointer<LLDrawInfo>>& draws, bool&
             {
                 sStockRigged.push_back(c.mParams);
             }
+            note_stock(c.mReason < R_COUNT ? c.mReason : R_PROGRAM);
             continue;
         }
         sDrawCommand[i] = (S32)sCommands.size();
@@ -885,6 +1107,7 @@ bool fsGDDAlphaBeginGroup(const std::vector<LLPointer<LLDrawInfo>>& draws, bool&
     {   // no buffer, or it never held still: the group goes the stock way
         LL_WARNS_ONCE("Rendering") << "FSPerfGPUDrivenAlpha: the joint palettes could not be put in the palette buffer; "
                                    << "a rigged alpha group is drawn as before" << LL_ENDL;
+        note_stock(R_PALETTES, (U32)sCommands.size());
         sDrawCommand.assign(draws.size(), -1);
         palettes_moved = FSSkinPaletteBuffer::generation() != start_generation;
         return false;
@@ -912,7 +1135,8 @@ void fsGDDAlphaQueue(S32 command, const fs_gdd_alpha_bind_t& bind)
         return;
     }
     const S32 slot = (S32)sCommandSlot[command];
-    if (sPendingCount && slot == sPendingSlot && (U32)command == sPendingFirst + sPendingCount)
+    if (sPendingCount && slot == sPendingSlot && (U32)command == sPendingFirst + sPendingCount &&
+        sCommandSource[command] == sCommandSource[sPendingFirst]) // FSPerfGeometryStore: one source per multi-draw
     {
         ++sPendingCount;
         return;
@@ -952,8 +1176,8 @@ void fsGDDAlphaFlush(const fs_gdd_alpha_bind_t& bind)
     }
 
     LLGLSLShader& shader = pass_program(slot);
-    // as the stock loop sets it for every one of these draws (plain source-over, or the VBOIT pass's accumulation;
-    // the pass's alpha factors)
+    // as the stock loop sets it for every one of these draws (plain source-over, also in the hybrid's core, fringe
+    // and depth only passes, or the accumulation's and splat's ONE, ONE; the pass's alpha factors)
     gGL.blendFunc(sColorS, sColorD, sAlphaS, sAlphaD);
     bind(shader);
     if (LLGLSLShader::sCurBoundShaderPtr != &shader)
@@ -993,10 +1217,17 @@ void fsGDDAlphaFlush(const fs_gdd_alpha_bind_t& bind)
     glVertexAttribDivisor(record, 1);
     // every attribute the program reads (bind_inputs checked the arenas hold them, classify that the draws have
     // them), texture_index included
-    (sPassRigged ? sRiggedArena : sArena).bindForDraw(shader.mAttributeMask);
+    FSGDDArena& arena = sPassRigged ? sRiggedArena : sArena;
+    arena.bindForDraw(shader.mAttributeMask);
 
-    glMultiDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_SHORT, sIndirectBuffer.at((size_t)first * sizeof(FSGDDDrawCommand)),
-                                (GLsizei)count, 0);
+    // FSPerfGeometryStore: the run's source (one per run, fsGDDAlphaQueue); skipped if it can't be bound (not expected)
+    if (arena.useSource(sCommandSource[first]))
+    {
+        glMultiDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_SHORT, sIndirectBuffer.at((size_t)first * sizeof(FSGDDDrawCommand)),
+                                    (GLsizei)count, 0);
+        sStatDrawn[sPassKind] += count;
+        ++sStatCalls[sPassKind];
+    }
 
     // undo the inputs: the program's attribute mask doesn't have the record's location, so LLVertexBuffer
     // expects it off and undivided

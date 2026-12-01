@@ -411,12 +411,16 @@ void main()
 #ifdef FS_GLASS_SCATTER
     fs_hair_core = fs_hair_core && !((fs_glass & 1) != 0 && fs_glass_g > 0.0);
 #endif
-    if ((fs_hair_pass == 1 && !fs_hair_core) || (fs_hair_pass == 2 && fs_hair_core))
+    // FSRenderAlphaCorePrepass: 4, depth only, the core's fully opaque fragments
+    //if ((fs_hair_pass == 1 && !fs_hair_core) || (fs_hair_pass == 2 && fs_hair_core))
+    if ((fs_hair_pass == 1 && !fs_hair_core) || (fs_hair_pass == 2 && fs_hair_core) ||
+        (fs_hair_pass == 4 && (!fs_hair_core || basecolor.a * vertex_color.a < 0.998)))
     // </FS:Trish>
     {
         discard;
     }
-    if (fs_hair_pass == 3)
+    //if (fs_hair_pass == 3)
+    if (fs_hair_pass >= 3) // <FS:Trish/> FSRenderAlphaCorePrepass
     { // depth only: the colour mask is off, skip the lighting
         frag_color = vec4(0.0);
         return;
