@@ -35,6 +35,7 @@
 #include "fsglstream.h"
 #include "llviewercontrol.h"
 #include "llviewertexture.h" // sFreeVRAMMegabytes
+#include "fsgeometrystore.h" // FSPerfGeometryStore
 
 namespace
 {
@@ -247,88 +248,7 @@ namespace
     }
 }
 
-//-----------------------------------------------------------------------------
-// FSGDDRangeAllocator
-
-void FSGDDRangeAllocator::reset()
-{
-    mFree.clear();
-    mFreeBySize.clear();
-    mCapacity = 0;
-    mUsed = 0;
-}
-
-void FSGDDRangeAllocator::grow(U32 capacity)
-{
-    if (capacity > mCapacity)
-    {
-        insertFree(mCapacity, capacity - mCapacity);
-        mCapacity = capacity;
-    }
-}
-
-// Best fit: the smallest free range that holds the request, lowest offset among equal sizes.
-// A first fit scan of mFree cost a few percent of the main thread once the arenas had
-// fragmented into thousands of small holes.
-bool FSGDDRangeAllocator::allocate(U32 size, U32& offset)
-{
-    auto fit = mFreeBySize.lower_bound(std::make_pair(size, 0u));
-    if (fit == mFreeBySize.end())
-    {
-        return false;
-    }
-    offset = fit->second;
-    const U32 rest = fit->first - size;
-    removeFree(mFree.find(offset));
-    if (rest)
-    {
-        addFree(offset + size, rest);
-    }
-    mUsed += size;
-    return true;
-}
-
-void FSGDDRangeAllocator::addFree(U32 offset, U32 size)
-{
-    mFree.emplace(offset, size);
-    mFreeBySize.emplace(size, offset);
-}
-
-void FSGDDRangeAllocator::removeFree(std::map<U32, U32>::iterator it)
-{
-    mFreeBySize.erase(std::make_pair(it->second, it->first));
-    mFree.erase(it);
-}
-
-void FSGDDRangeAllocator::release(U32 offset, U32 size)
-{
-    if (size)
-    {
-        mUsed -= size;
-        insertFree(offset, size);
-    }
-}
-
-void FSGDDRangeAllocator::insertFree(U32 offset, U32 size)
-{
-    auto next = mFree.lower_bound(offset);
-    if (next != mFree.begin())
-    {
-        auto prev = std::prev(next);
-        if (prev->first + prev->second == offset)
-        {
-            offset = prev->first;
-            size += prev->second;
-            removeFree(prev);
-        }
-    }
-    if (next != mFree.end() && offset + size == next->first)
-    {
-        size += next->second;
-        removeFree(next);
-    }
-    addFree(offset, size);
-}
+// FSGDDRangeAllocator is implemented in llrender/fsgeometrystore.cpp (the geometry store shares it)
 
 //-----------------------------------------------------------------------------
 // FSGDDArena
@@ -662,8 +582,11 @@ void FSGDDArena::evict(U32 frame, U32 unused_frames)
     {
         if (frame - it->second.mLastFrame >= unused_frames)
         {
-            mVerts.release(it->second.mVertex, it->second.mNumVerts);
-            mIndices.release(it->second.mIndex, it->second.mNumIndices);
+            if (!it->second.mSource)
+            {   // a store view (FSPerfGeometryStore) holds nothing of the arena's
+                mVerts.release(it->second.mVertex, it->second.mNumVerts);
+                mIndices.release(it->second.mIndex, it->second.mNumIndices);
+            }
             it = mEntries.erase(it);
             ++mEpoch;
         }
@@ -958,6 +881,11 @@ void FSGDDArena::releaseFreed(U32 frame)
         {
             continue;
         }
+        if (entry.mSource)
+        {   // a store view (FSPerfGeometryStore): nothing of the arena's to let go, only the entry
+            mEntries.erase(it);
+            continue;
+        }
         if (frame - entry.mLastFrame <= 1)
         {
             mHeld.insert(mHeld.end(), { entry.mVertex, entry.mNumVerts, entry.mIndex, entry.mNumIndices });
@@ -1052,7 +980,12 @@ void fsVertexMemoryTick()
     U64 freed_bytes = 0;
     const std::string arenas = FSGDDArena::memorySummary(arena_allocated, arena_used, arena_growing, freed_copies, freed_bytes);
     const U64 external = LLVertexBuffer::fsGetExternalBytes();
-    const U64 other = external > arena_allocated ? external - arena_allocated : 0; // FSRenderSkinOnce's output
+    // FSPerfGeometryStore: its chunks count as vertex memory outside the pool too, and have their own line below
+    U64 store_allocated = 0;
+    U64 store_used = 0;
+    const std::string store = FSGeometryStore::summary(store_allocated, store_used);
+    const U64 outside = arena_allocated + store_allocated;
+    const U64 other = external > outside ? external - outside : 0; // FSRenderSkinOnce's output
     LL_INFOS("FSVertexMemory") << llformat("Vertex memory %u MB: stock vertex buffers %u MB in use (%u asked for, %u of rounding "
                                            "to the pool's sizes) and %u MB freed and kept for reuse; GPU-driven arenas %u MB "
                                            "allocated, %u MB of it in use (allocated/in use: %s), growths waiting %u MB; "
@@ -1066,6 +999,15 @@ void fsVertexMemoryTick()
                                << LL_ENDL;
     trimmed = 0;
     trimmed_bytes = 0;
+    // FSPerfGeometryStore: while it is on or still holds buffers; with each arena's lookups answered from the store
+    // and copies made (store/copied), last 30 s
+    static LLCachedControl<bool> store_on(gSavedSettings, "FSPerfGeometryStore", false);
+    const std::string arena_store = FSGDDArena::storeSummary(); // read every time, so the counts are the last 30 s
+    if (store_on || store_allocated)
+    {
+        LL_INFOS("FSVertexMemory") << "FSGeometryStore " << store << "; arena lookups from the store/copies: "
+                                   << arena_store << LL_ENDL;
+    }
 }
 
 // FSPerfGDDArenaSmoothGrowth: grows the arena before it is full (see FS_GDD_EARLY_GROW_PERCENT), sized as a
@@ -1332,6 +1274,10 @@ FSGDDArenaEntry* FSGDDArena::find(LLVertexBuffer* vb, U32 frame, U32* reason)
         fail(FAIL_ATTRIBUTES, reason);
         return nullptr;
     }
+    if (vb->fsInStore())
+    {   // FSPerfGeometryStore: drawn where it is, nothing copied
+        return findStore(vb, frame);
+    }
 
     const U32 serial = vb->getFSContentSerial();
     // The entry the buffer remembers (map nodes don't move; evicting moves the epoch on, and dropping a
@@ -1357,12 +1303,13 @@ FSGDDArenaEntry* FSGDDArena::find(LLVertexBuffer* vb, U32 frame, U32* reason)
         // changed since it was copied (or another buffer at the same address). Only this buffer can
         // remember the node (it is the key), so clear its pointer rather than moving the epoch on, which
         // would make every buffer look its entry up in the map again.
-        if (entry.mLastFrame == frame)
+        // (a store view, FSPerfGeometryStore, of a buffer that left the store holds nothing of the arena's)
+        if (!entry.mSource && entry.mLastFrame == frame)
         {   // drawn this frame: a copy put in its place now would change what this frame's commands still
             // to be drawn read (the occlusion culling's phase 2 replays them after every opaque pool)
             mHeld.insert(mHeld.end(), { entry.mVertex, entry.mNumVerts, entry.mIndex, entry.mNumIndices });
         }
-        else
+        else if (!entry.mSource)
         {
             mVerts.release(entry.mVertex, entry.mNumVerts);
             mIndices.release(entry.mIndex, entry.mNumIndices);
@@ -1398,7 +1345,8 @@ FSGDDArenaEntry* FSGDDArena::find(LLVertexBuffer* vb, U32 frame, U32* reason)
 
     {
         LL_PROFILE_ZONE_NAMED_CATEGORY_PIPELINE("gdd arena copy");
-        glBindBuffer(GL_COPY_READ_BUFFER, vb->getFSGLBuffer());
+        // where each attribute is on the GPU (fsAttributeLocation: right for any buffer, though store buffers
+        // never get here)
         for (size_t i = 0; i < mTypes.size(); ++i)
         {
             const LLVertexBuffer::AttributeType type = (LLVertexBuffer::AttributeType)mTypes[i];
@@ -1407,25 +1355,78 @@ FSGDDArenaEntry* FSGDDArena::find(LLVertexBuffer* vb, U32 frame, U32* reason)
                 continue;
             }
             const U32 size = LLVertexBuffer::sTypeSize[type];
+            U32 src_buffer = 0;
+            U32 src_offset = 0;
+            vb->fsAttributeLocation(type, src_buffer, src_offset);
+            glBindBuffer(GL_COPY_READ_BUFFER, src_buffer);
             glBindBuffer(GL_COPY_WRITE_BUFFER, mVBs[i]);
-            glCopyBufferSubData(GL_COPY_READ_BUFFER, GL_COPY_WRITE_BUFFER, vb->getOffset(type),
+            glCopyBufferSubData(GL_COPY_READ_BUFFER, GL_COPY_WRITE_BUFFER, src_offset,
                                 (GLintptr)entry.mVertex * size, (GLsizeiptr)entry.mNumVerts * size);
         }
-        glBindBuffer(GL_COPY_READ_BUFFER, vb->getFSGLIndices());
+        U32 src_indices = 0;
+        U32 src_index_offset = 0;
+        vb->fsIndexLocation(src_indices, src_index_offset);
+        glBindBuffer(GL_COPY_READ_BUFFER, src_indices);
         glBindBuffer(GL_COPY_WRITE_BUFFER, mIB);
-        glCopyBufferSubData(GL_COPY_READ_BUFFER, GL_COPY_WRITE_BUFFER, 0,
+        glCopyBufferSubData(GL_COPY_READ_BUFFER, GL_COPY_WRITE_BUFFER, src_index_offset,
                             (GLintptr)entry.mIndex * sizeof(U16), (GLsizeiptr)entry.mNumIndices * sizeof(U16));
         glBindBuffer(GL_COPY_READ_BUFFER, 0);
         glBindBuffer(GL_COPY_WRITE_BUFFER, 0);
     }
     ++mCopies;
     ++mUploads;
+    ++mStoreCopies;
     FSGDDArenaEntry* stored = &(mEntries[vb] = entry);
     vb->setFSArenaEntry(mSlot, stored, mEpoch);
     return stored;
 }
 
 void FSGDDArena::bindForDraw(U32 attrib_mask)
+{
+    mBoundMask = attrib_mask;
+    if (mStoreUsed && !mIB)
+    {   // FSPerfGeometryStore: no buffers of its own to point at (everything drawn was in the store);
+        // useSource binds a chunk before each multi-draw
+        LLVertexBuffer::fsUseDefaultVAO();
+        mBoundSource = U32_MAX;
+        return;
+    }
+    pointAttributes(nullptr, attrib_mask);
+    mBoundSource = 0;
+}
+
+bool FSGDDArena::useSource(U32 source)
+{
+    if (source == mBoundSource)
+    {
+        return true;
+    }
+    if (!source)
+    {
+        if (!mIB)
+        {
+            return false;
+        }
+        pointAttributes(nullptr, mBoundMask);
+        mBoundSource = 0;
+        return true;
+    }
+    const FSGeomChunk* chunk = FSGeometryStore::chunk(source);
+    if (!chunk)
+    {   // not expected: a draw's buffer holds its slice, and with it the chunk
+        LL_WARNS_ONCE("FSGeometryStore") << mName << ": a multi-draw's store chunk is gone; it is skipped" << LL_ENDL;
+        return false;
+    }
+    pointAttributes(chunk, mBoundMask);
+    mBoundSource = source;
+    return true;
+}
+
+// The attribute pointers of attrib_mask's held types at the arena's own buffers (chunk nullptr) or at a store
+// chunk's (FSPerfGeometryStore), offset 0: the multi-draws' base vertex and first index say where each draw is.
+// A held type the chunk's format lacks (optional, FSGDDArenaEntry::mTypeMask) reads the chunk's positions,
+// which are in range for any vertex of it; the programs don't use it for those draws, as with the arena's own.
+void FSGDDArena::pointAttributes(const FSGeomChunk* chunk, U32 attrib_mask)
 {
     // the attributes and index buffer go into the global vertex array object, never a buffer's own
     LLVertexBuffer::fsUseDefaultVAO();
@@ -1437,7 +1438,7 @@ void FSGDDArena::bindForDraw(U32 attrib_mask)
             continue;
         }
         const GLsizei stride = LLVertexBuffer::sTypeSize[type];
-        glBindBuffer(GL_ARRAY_BUFFER, mVBs[i]);
+        glBindBuffer(GL_ARRAY_BUFFER, chunk ? FSGeometryStore::attributeBuffer(chunk, type) : mVBs[i]);
         if (type == LLVertexBuffer::TYPE_VERTEX && (attrib_mask & LLVertexBuffer::MAP_TEXTURE_INDEX))
         {   // the texture index is the w of the position, as setupVertexBuffer reads it
             glVertexAttribIPointer(LLVertexBuffer::TYPE_TEXTURE_INDEX, 1, GL_UNSIGNED_INT, stride, (const void*)12);
@@ -1467,12 +1468,91 @@ void FSGDDArena::bindForDraw(U32 attrib_mask)
             break;
         }
     }
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mIB);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, chunk ? chunk->mIB : mIB);
+}
+
+// FSPerfGeometryStore. A view: refreshed from the slice whenever it moved (a reallocation, which also gives a new
+// content serial) or the contents were uploaded again (a new serial, same slice: nothing to do but note it).
+// Never copies, never uses the copy budget, never finds the arena full.
+FSGDDArenaEntry* FSGDDArena::findStore(LLVertexBuffer* vb, U32 frame)
+{
+    const FSGeomSlice& slice = vb->fsStoreSlice();
+    const U32 serial = vb->getFSContentSerial();
+    FSGDDArenaEntry* entry = static_cast<FSGDDArenaEntry*>(vb->getFSArenaEntry(mSlot, mEpoch));
+    if (!entry)
+    {
+        auto it = mEntries.find(vb);
+        if (it != mEntries.end())
+        {
+            entry = &it->second;
+        }
+    }
+    if (entry && !entry->mSource)
+    {   // a copy of an earlier buffer at this address: let go of it as of any changed copy
+        if (entry->mLastFrame == frame)
+        {
+            mHeld.insert(mHeld.end(), { entry->mVertex, entry->mNumVerts, entry->mIndex, entry->mNumIndices });
+        }
+        else
+        {
+            mVerts.release(entry->mVertex, entry->mNumVerts);
+            mIndices.release(entry->mIndex, entry->mNumIndices);
+        }
+        entry->mVerified = false;
+        entry->mSerial = serial + 1; // refreshed below
+    }
+    else if (!entry)
+    {
+        entry = &mEntries[vb];
+        *entry = FSGDDArenaEntry();
+        entry->mSerial = serial + 1; // refreshed below
+    }
+    if (entry->mSerial != serial || entry->mSource != slice.mChunk->mId || entry->mVertex != slice.mVertex ||
+        entry->mIndex != slice.mIndex || entry->mNumVerts != vb->getNumVerts() || entry->mNumIndices != vb->getNumIndices())
+    {
+        entry->mSerial = serial;
+        entry->mSource = slice.mChunk->mId;
+        entry->mVertex = slice.mVertex;
+        entry->mIndex = slice.mIndex;
+        entry->mNumVerts = vb->getNumVerts();
+        entry->mNumIndices = vb->getNumIndices();
+        entry->mTypeMask = 0;
+        for (U32 type : mTypes)
+        {
+            entry->mTypeMask |= vb->getTypeMask() & (1u << type);
+        }
+        entry->mVerified = false;
+        if (FSGeometryStore::verify())
+        {   // FSPerfGeometryStoreVerify: the view must lie within the slice, and the slice within its chunk
+            const FSGeomChunk* chunk = slice.mChunk;
+            if (slice.mVerts != entry->mNumVerts || slice.mIndices != entry->mNumIndices ||
+                slice.mVertex + slice.mVerts > chunk->mVertCap || slice.mIndex + slice.mIndices > chunk->mIndexCap)
+            {
+                FSGeometryStore::noteViolation(llformat("%s: entry of buffer %p (format 0x%x, chunk %u) has %u vertices at %u and %u "
+                                                        "indices at %u, its slice %u and %u, the chunk holds %u and %u",
+                                                        mName.c_str(), vb, vb->getTypeMask(), chunk->mId, entry->mNumVerts,
+                                                        slice.mVertex, entry->mNumIndices, slice.mIndex, slice.mVerts, slice.mIndices,
+                                                        chunk->mVertCap, chunk->mIndexCap));
+            }
+        }
+    }
+    entry->mLastFrame = frame;
+    vb->setFSArenaEntry(mSlot, entry, mEpoch);
+    mStoreUsed = true;
+    ++mStoreHits;
+    return entry;
 }
 
 bool FSGDDArena::verifyEntry(const LLVertexBuffer* vb, FSGDDArenaEntry& entry)
 {
     entry.mVerified = true;
+    // FSPerfGeometryStore: a view has no copy; its slice in the chunk is compared with the buffer's CPU copy,
+    // which the store keeps whole (LLVertexBuffer::fsStoreFlush)
+    const FSGeomChunk* chunk = entry.mSource ? FSGeometryStore::chunk(entry.mSource) : nullptr;
+    if (entry.mSource && (!chunk || !vb->getMappedData() || !vb->getMappedIndices()))
+    {
+        return false;
+    }
     bool ok = true;
     for (size_t i = 0; i < mTypes.size() && ok; ++i)
     {
@@ -1484,18 +1564,40 @@ bool FSGDDArena::verifyEntry(const LLVertexBuffer* vb, FSGDDArenaEntry& entry)
         const U32 size = LLVertexBuffer::sTypeSize[type];
         std::vector<U8> src((size_t)entry.mNumVerts * size);
         std::vector<U8> dst(src.size());
-        glBindBuffer(GL_COPY_READ_BUFFER, vb->getFSGLBuffer());
-        glGetBufferSubData(GL_COPY_READ_BUFFER, vb->getOffset(type), src.size(), src.data());
-        glBindBuffer(GL_COPY_READ_BUFFER, mVBs[i]);
+        if (chunk)
+        {
+            memcpy(src.data(), vb->getMappedData() + vb->getOffset(type), src.size());
+            glBindBuffer(GL_COPY_READ_BUFFER, FSGeometryStore::attributeBuffer(chunk, type));
+        }
+        else
+        {
+            U32 src_buffer = 0;
+            U32 src_offset = 0;
+            vb->fsAttributeLocation(type, src_buffer, src_offset);
+            glBindBuffer(GL_COPY_READ_BUFFER, src_buffer);
+            glGetBufferSubData(GL_COPY_READ_BUFFER, src_offset, src.size(), src.data());
+            glBindBuffer(GL_COPY_READ_BUFFER, mVBs[i]);
+        }
         glGetBufferSubData(GL_COPY_READ_BUFFER, (GLintptr)entry.mVertex * size, dst.size(), dst.data());
         ok = src == dst;
     }
 
     std::vector<U16> src_idx(entry.mNumIndices);
     std::vector<U16> dst_idx(entry.mNumIndices);
-    glBindBuffer(GL_COPY_READ_BUFFER, vb->getFSGLIndices());
-    glGetBufferSubData(GL_COPY_READ_BUFFER, 0, src_idx.size() * sizeof(U16), src_idx.data());
-    glBindBuffer(GL_COPY_READ_BUFFER, mIB);
+    if (chunk)
+    {
+        memcpy(src_idx.data(), vb->getMappedIndices(), src_idx.size() * sizeof(U16));
+        glBindBuffer(GL_COPY_READ_BUFFER, chunk->mIB);
+    }
+    else
+    {
+        U32 src_indices = 0;
+        U32 src_index_offset = 0;
+        vb->fsIndexLocation(src_indices, src_index_offset);
+        glBindBuffer(GL_COPY_READ_BUFFER, src_indices);
+        glGetBufferSubData(GL_COPY_READ_BUFFER, src_index_offset, src_idx.size() * sizeof(U16), src_idx.data());
+        glBindBuffer(GL_COPY_READ_BUFFER, mIB);
+    }
     glGetBufferSubData(GL_COPY_READ_BUFFER, (GLintptr)entry.mIndex * sizeof(U16), dst_idx.size() * sizeof(U16), dst_idx.data());
     glBindBuffer(GL_COPY_READ_BUFFER, 0);
     ok = ok && src_idx == dst_idx;
@@ -1536,4 +1638,30 @@ void FSGDDArena::releaseGL()
     mFullFrame = U32_MAX;
     mEvictFrame = U32_MAX;
     mLimitsFrame = U32_MAX;
+    mBoundSource = U32_MAX; // FSPerfGeometryStore: whatever was bound may be gone
+}
+
+// static
+std::string FSGDDArena::storeSummary()
+{
+    std::string list;
+    for (FSGDDArena* arena : fs_arenas())
+    {
+        if (arena->mStoreHits || arena->mStoreCopies)
+        {
+            list += llformat("%s%s %u/%u", list.empty() ? "" : ", ", arena->mName.c_str(), arena->mStoreHits, arena->mStoreCopies);
+        }
+        arena->mStoreHits = 0;
+        arena->mStoreCopies = 0;
+    }
+    return list.empty() ? std::string("none") : list;
+}
+
+// static
+void FSGDDArena::releaseAll()
+{
+    for (FSGDDArena* arena : fs_arenas())
+    {
+        arena->releaseGL();
+    }
 }

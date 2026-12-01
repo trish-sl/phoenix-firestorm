@@ -29,35 +29,13 @@
 #define FS_GDDARENA_H
 
 #include "llvertexbuffer.h"
+#include "fsgddrangeallocator.h" // FSGDDRangeAllocator, in llrender so the geometry store shares it
 
 #include <map>
 #include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
-
-// First fit over [0, capacity) with neighbouring free ranges joined.
-class FSGDDRangeAllocator
-{
-public:
-    void reset();
-    void grow(U32 capacity);
-    bool allocate(U32 size, U32& offset);
-    void release(U32 offset, U32 size);
-    U32 capacity() const    { return mCapacity; }
-    U32 used() const        { return mUsed; }
-    U32 largestFree() const { return mFreeBySize.empty() ? 0 : mFreeBySize.rbegin()->first; }
-
-private:
-    void insertFree(U32 offset, U32 size);
-    void addFree(U32 offset, U32 size);
-    void removeFree(std::map<U32, U32>::iterator it);
-
-    std::map<U32, U32> mFree;                   // offset, size: for merging neighbours
-    std::set<std::pair<U32, U32>> mFreeBySize;  // size, offset: best fit without scanning
-    U32 mCapacity = 0;
-    U32 mUsed = 0;
-};
 
 struct FSGDDArenaEntry
 {
@@ -69,6 +47,11 @@ struct FSGDDArenaEntry
     U32 mLastFrame = 0;
     U32 mTypeMask = 0;      // the held types this copy has (1 << LLVertexBuffer::AttributeType)
     bool mVerified = false; // a verify mode read it back already
+    // FSPerfGeometryStore: where the entry's vertices and indices are. 0: the arena's own buffers (a copy).
+    // Otherwise the id of the geometry store chunk (llrender/fsgeometrystore.h) the buffer lives in: the
+    // entry is a view of the buffer's slice there, nothing was copied, and mVertex and mIndex are the slice's
+    // first vertex and index in that chunk. Multi-draws can only take commands of one source at a time.
+    U32 mSource = 0;
 };
 
 // A copy, on the GPU, of some attributes and the 16 bit indices of LLVertexBuffers: one GL buffer per
@@ -145,7 +128,14 @@ public:
     // Points the attribute locations of the held types (formats as LLVertexBuffer::setupVertexBuffer) at the
     // arena and binds the index buffer. Only the types in attrib_mask (LLVertexBuffer::MAP_*) are set up.
     // MAP_TEXTURE_INDEX reads the w of the held positions, as setupVertexBuffer does.
+    // FSPerfGeometryStore: this binds the arena's own buffers (source 0), when it has any; useSource then
+    // moves the same attributes to another source.
     void bindForDraw(U32 attrib_mask);
+    // FSPerfGeometryStore: before each multi-draw, the source its commands read (FSGDDArenaEntry::mSource):
+    // the arena's own buffers or a store chunk, bound with the mask of the last bindForDraw. Nothing is done
+    // when that source is bound already. False when it can't be bound (a chunk gone, no buffers of its own):
+    // the multi-draw must then be skipped.
+    bool useSource(U32 source);
     // Reads back an entry and its source buffer and compares them. Stalls; verify modes only.
     bool verifyEntry(const LLVertexBuffer* vb, FSGDDArenaEntry& entry);
     void releaseGL();
@@ -164,8 +154,17 @@ public:
     // buffers of growths still waiting for their check, held but not yet counted as vertex memory); and the copies
     // let go because their buffer was freed (FSGDDArenaReleaseFreed) since the last call, and their bytes
     static std::string memorySummary(U64& allocated, U64& used, U64& growing, U32& freed_copies, U64& freed_bytes);
+    // FSPerfGeometryStore: each arena's lookups answered from the store and copies made, since the last call
+    static std::string storeSummary();
+    // FSPerfGeometryStore turned on or off: every arena drops its entries and buffers (releaseGL)
+    static void releaseAll();
 
 private:
+    // FSPerfGeometryStore: the entry of vb, a buffer in the store: a view of its slice, never a copy
+    FSGDDArenaEntry* findStore(LLVertexBuffer* vb, U32 frame);
+    // Points the attributes of attrib_mask at chunk's buffers, or at the arena's own ones for nullptr, and binds
+    // the matching index buffer
+    void pointAttributes(const FSGeomChunk* chunk, U32 attrib_mask);
     void limits(U32 frame, U32& max_verts, U32& max_indices);
     bool allocate(U32 verts, U32 indices, U32 frame, U32& vertex_offset, U32& index_offset);
     void evict(U32 frame, U32 unused_frames);
@@ -264,6 +263,13 @@ private:
     U32 mMaxIndices = 0;
     U32 mUploads = 0;               // since clearCounts
     U32 mFallbacks = 0;
+    // FSPerfGeometryStore: the attributes and source the last bindForDraw / useSource set up (U32_MAX: none);
+    // whether any entry was ever a store view; lookups answered from the store and copies made since storeSummary
+    U32 mBoundMask = 0;
+    U32 mBoundSource = U32_MAX;
+    bool mStoreUsed = false;
+    U32 mStoreHits = 0;
+    U32 mStoreCopies = 0;
     U32 mFails[FAIL_COUNT] = {};
     // The arena-full warning (noteFull): full in a frame without a frame of room since, the last such frame,
     // the times it turned full since the last warning, and when that was (seconds)

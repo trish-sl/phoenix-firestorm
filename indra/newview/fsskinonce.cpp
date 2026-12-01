@@ -725,7 +725,9 @@ void FSSkinOnce::beginFrame()
             continue;
         }
         LLVOAvatar* avatar = entry_avatar(e);
-        if (!avatar || e.mSkin.isNull() || !vb->getFSGLBuffer() || vb->isFSMapped() ||
+        // FSPerfGeometryStore: the compute pass reads one buffer holding every attribute region (getFSGLBuffer at
+        // getOffset); a store buffer's attributes are in separate chunk buffers, so it is skinned in the shader as before
+        if (!avatar || e.mSkin.isNull() || !vb->getFSGLBuffer() || vb->fsInStore() || vb->isFSMapped() ||
             !vb->hasDataType(LLVertexBuffer::TYPE_VERTEX) || !vb->hasDataType(LLVertexBuffer::TYPE_WEIGHT4))
         {
             ++sStats.mUnusable;

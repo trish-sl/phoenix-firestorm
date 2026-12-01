@@ -106,6 +106,7 @@
 #include "fsfloaterteleporthistory.h"
 #include "fslslbridge.h"
 #include "fsgpuocclusion.h" // <FS:Trish/> FSRenderGPUOcclusionCulling
+#include "fsgddarena.h" // <FS:Trish/> FSPerfGeometryStore
 #include "fspointlightshadows.h" // <FS:Trish/> FSRenderLocalLightShadows
 #include "llfocusmgr.h" // <FS:Trish/> coalesced shader reloads: a held slider
 #include "llsdutil.h" // <FS:Trish/> coalesced shader reloads: llsd_equals
@@ -676,6 +677,37 @@ static bool handleUploadBakedTexOldChanged(const LLSD& newvalue)
 static bool handleGPUOcclusionCullingChanged(const LLSD& newvalue)
 {
     FSGPUOcclusion::onSettingChanged(newvalue.asBoolean());
+    return true;
+}
+
+// FSPerfGeometryStore (llrender/fsgeometrystore.h): no buffer moves between the vertex buffer pool and the store while
+// it lives, so the setting only decides where new buffers go (from the next frame, LLVertexBuffer::fsStoreFrame).
+// Every spatial group with a volume is rebuilt once (as FSRenderGPUOcclusionCulling does), which makes its buffers
+// again where they now belong; the old ones go when freed, and the store's chunks once empty. The GPU-driven arenas
+// drop everything they hold, views of store slices and copies alike, and fill again from the new buffers. What isn't
+// rebuilt (an avatar's own body, the sky, water, trees) moves over as it is rebuilt for its own reasons.
+static bool handleGeometryStoreChanged(const LLSD& newvalue)
+{
+    FSGDDArena::releaseAll();
+    if (!gPipeline.isInit())
+    {
+        return true;
+    }
+    for (S32 i = 0; i < gObjectList.getNumObjects(); ++i)
+    {
+        LLViewerObject* objectp = gObjectList.getObject(i);
+        if (!objectp || objectp->isDead() || objectp->getPCode() != LL_PCODE_VOLUME)
+        {
+            continue;
+        }
+        LLDrawable* drawable = objectp->mDrawable;
+        LLSpatialGroup* group = drawable && !drawable->isDead() ? drawable->getSpatialGroup() : nullptr;
+        if (group && !group->hasState(LLSpatialGroup::GEOM_DIRTY))
+        {
+            group->dirtyGeom();
+            gPipeline.markRebuild(group);
+        }
+    }
     return true;
 }
 // </FS:Trish>
@@ -1776,6 +1808,7 @@ void settings_setup_listeners()
     setting_setup_signal_listener(gSavedSettings, "FSPerfGPUDrivenMaterials", handleSetShaderChanged); // <FS:Trish/> builds the multi-draw material programs
     setting_setup_signal_listener(gSavedSettings, "FSPerfGPUDrivenShadowAlpha", handleSetShaderChanged); // <FS:Trish/> builds the multi-draw alpha shadow programs
     setting_setup_signal_listener(gSavedSettings, "FSRenderGPUOcclusionCulling", handleGPUOcclusionCullingChanged); // <FS:Trish/>
+    setting_setup_signal_listener(gSavedSettings, "FSPerfGeometryStore", handleGeometryStoreChanged); // <FS:Trish/>
     setting_setup_signal_listener(gSavedSettings, "RenderPerformanceTest", handleRenderPerfTestChanged);
     setting_setup_signal_listener(gSavedSettings, "RenderAvatarCloth", handleSetShaderChanged);
     setting_setup_signal_listener(gSavedSettings, "ChatConsoleFontSize", handleChatFontSizeChanged);

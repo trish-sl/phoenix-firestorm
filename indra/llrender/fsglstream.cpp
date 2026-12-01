@@ -2714,6 +2714,21 @@ namespace
             FSGL_BLOB(glClearTexSubImage, 10)::record(bytes, tex, level, x, y, z, w, h, d, fmt, type, data);
         }
     FSGL_END
+
+    // FSPerfGeometryStoreVerify (fsgeometrystore.cpp) fills freed slices of the store's chunks with a pattern
+    FSGL_BEGIN(glClearBufferSubData)
+        static void APIENTRY call(GLenum target, GLenum ifmt, GLintptr offset, GLsizeiptr size, GLenum fmt, GLenum type, const void* data)
+        {
+            if (!tRecording) { P::passthrough(target, ifmt, offset, size, fmt, type, data); return; }
+            const size_t bytes = data ? clearTexelBytes(fmt, type) : 0;
+            if (bytes == SIZE_MAX)
+            {
+                P::sync(target, ifmt, offset, size, fmt, type, data);
+                return;
+            }
+            FSGL_BLOB(glClearBufferSubData, 6)::record(bytes, target, ifmt, offset, size, fmt, type, data);
+        }
+    FSGL_END
     // </FS:Trish>
 
     FSGL_BEGIN(glCompressedTexImage2D)

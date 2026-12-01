@@ -205,6 +205,7 @@ namespace
         LLFetchedGLTFMaterial* mMat;    // OP_BOUND
         LLViewerTexture* mTex;          // OP_BOUND: media override
         LLDrawInfo* mParams;            // OP_STOCK
+        U32 mSource = 0;                // FSPerfGeometryStore: where its commands' vertices are (FSGDDArenaEntry::mSource)
     };
 
     // why a batch went the stock way, or (bindless on) with bound textures
@@ -1508,6 +1509,7 @@ namespace
         EOpKind mKind;
         bool mDoubleSided;
         U32 mSeq;                   // stock order, the last sort key (std::sort without stable_sort's buffer)
+        U32 mSource = 0;            // FSPerfGeometryStore: FSGDDArenaEntry::mSource; a run never spans two
     };
     std::vector<Pending> sPending;
     std::vector<LLDrawInfo*> sStockParams;
@@ -1529,7 +1531,7 @@ namespace
             }
             sOps.push_back({ first->mKind, first->mDoubleSided, start, (U32)(last - first),
                              first->mKind == OP_BOUND ? first->mMat : nullptr, first->mKind == OP_BOUND ? first->mTex : nullptr,
-                             nullptr });
+                             nullptr, first->mSource });
         };
 
         const auto less = [](const Pending& a, const Pending& b)
@@ -1553,6 +1555,10 @@ namespace
             {
                 return a.mDoubleSided < b.mDoubleSided;
             }
+            if (a.mSource != b.mSource)
+            {   // FSPerfGeometryStore: one run per store chunk (0, the arena's own buffers, first)
+                return a.mSource < b.mSource;
+            }
             return a.mSeq < b.mSeq;
         };
         // Bindless batches often already share a culling state and are collected in stock order.
@@ -1565,7 +1571,7 @@ namespace
         auto first = sPending.cbegin();
         for (auto it = sPending.cbegin(); it != sPending.cend(); ++it)
         {
-            if (it->mKind != first->mKind || it->mDoubleSided != first->mDoubleSided ||
+            if (it->mKind != first->mKind || it->mDoubleSided != first->mDoubleSided || it->mSource != first->mSource ||
                 (it->mKind == OP_BOUND && (it->mMat != first->mMat || it->mTex != first->mTex)))
             {
                 emit_run(first, it);
@@ -1616,7 +1622,8 @@ namespace
             }
             const FSGDDArenaUse& use = kept.mArena[i];
             const FSGDDArenaEntry* entry = arena.find(use.mBuffer, frame);
-            if (!entry || entry->mVertex != use.mVertex || entry->mIndex != use.mIndex)
+            if (!entry || entry->mVertex != use.mVertex || entry->mIndex != use.mIndex ||
+                entry->mSource != use.mSource) // FSPerfGeometryStore: the same chunk too
             {
                 return false;
             }
@@ -1835,13 +1842,13 @@ namespace
             fsGDDLap(FS_GDD_STAGE_MATRICES);
             if (cache)
             {
-                sArenaUses.push_back({ params.mVertexBuffer.get(), entry->mVertex, entry->mIndex });
+                sArenaUses.push_back({ params.mVertexBuffer.get(), entry->mVertex, entry->mIndex, entry->mSource });
             }
 
             if (group_runs)
             {
                 sPending.push_back({ &params, mat, media, params.mCount, entry->mIndex + params.mOffset, (GLint)entry->mVertex,
-                                     record, kind, double_sided, (U32)sPending.size() });
+                                     record, kind, double_sided, (U32)sPending.size(), entry->mSource });
                 fsGDDLap(FS_GDD_STAGE_RECORDS);
                 continue;
             }
@@ -1852,14 +1859,14 @@ namespace
             sCommandParams.push_back(&params);
 
             Op* last = sOps.empty() ? nullptr : &sOps.back();
-            if (last && last->mKind == kind && last->mDoubleSided == double_sided &&
+            if (last && last->mKind == kind && last->mDoubleSided == double_sided && last->mSource == entry->mSource &&
                 (kind == OP_BINDLESS || (last->mMat == mat && last->mTex == media)))
             {
                 ++last->mCount;
             }
             else
             {
-                sOps.push_back({ kind, double_sided, command, 1, mat, media, nullptr });
+                sOps.push_back({ kind, double_sided, command, 1, mat, media, nullptr, entry->mSource });
             }
             fsGDDLap(FS_GDD_STAGE_RECORDS);
         }
@@ -2002,6 +2009,10 @@ namespace
     // One multi-draw op, the range-th of the pass's: FSRenderGPUOcclusionCulling packs a culled pass's ranges
     void multi_draw(const Op& op, U32 range)
     {
+        if (!sPassArena->useSource(op.mSource))
+        {   // FSPerfGeometryStore: its vertices can't be bound (not expected)
+            return;
+        }
         const S32 occ = sReplayPass >= 0 ? sReplayPass : sCullPass;
         if (sIndirectOverride && occ >= 0 && op.mCount)
         {

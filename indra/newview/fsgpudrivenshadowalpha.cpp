@@ -141,6 +141,7 @@ namespace
         U32 mVertex;                            // the arena copy: first vertex
         U32 mIndex;                             // and first index
         bool mDoubleSided;                      // GLTF double sided: no face culling
+        U32 mSource = 0;                        // FSPerfGeometryStore: where the copy is (FSGDDArenaEntry::mSource)
     };
 
     struct Segment
@@ -149,6 +150,7 @@ namespace
         bool mDoubleSided;
         U32 mFirst;                             // first command
         U32 mCount;
+        U32 mSource = 0;                        // FSPerfGeometryStore: where its commands' vertices are
     };
 
     // why a batch went the stock way
@@ -537,7 +539,7 @@ namespace
         memcpy(&cutoff_bits, &cutoff, sizeof(cutoff_bits));
         sTextures[tex_first].mX = cutoff_bits;
         sTextures[tex_first].mY = (U32)sTextures.size() - tex_first - 1;
-        sItems.push_back({ pparams, mask, kind, cutoff, tex_first, tex_matrix, material, entry->mVertex, entry->mIndex, double_sided });
+        sItems.push_back({ pparams, mask, kind, cutoff, tex_first, tex_matrix, material, entry->mVertex, entry->mIndex, double_sided, entry->mSource });
         ++sStatDrawn;
         fsGDDLap(FS_GDD_STAGE_RECORDS);
         return true;
@@ -668,6 +670,17 @@ namespace
             sSortedItems[starts[bucket(item)]++] = item;
         }
         sItems.swap(sSortedItems);
+        // FSPerfGeometryStore: within each bucket by store chunk, one multi-draw for each; stable, as above. Nothing
+        // to do while the store holds nothing (every source 0).
+        if (FSGeometryStore::bytesAllocated())
+        {
+            std::stable_sort(sItems.begin(), sItems.end(), [&bucket](const Item& a, const Item& b)
+            {
+                const U32 bucket_a = bucket(a);
+                const U32 bucket_b = bucket(b);
+                return bucket_a != bucket_b ? bucket_a < bucket_b : a.mSource < b.mSource;
+            });
+        }
         fsGDDLap(FS_GDD_STAGE_WALK);
 
         sCommands.clear();
@@ -680,9 +693,10 @@ namespace
         sMatrices.begin(proj, view, false, true);   // texture matrix 0: identity
         for (const Item& item : sItems)
         {
-            if (sSegments.empty() || sSegments.back().mMask != item.mMask || sSegments.back().mDoubleSided != item.mDoubleSided)
+            if (sSegments.empty() || sSegments.back().mMask != item.mMask || sSegments.back().mDoubleSided != item.mDoubleSided ||
+                sSegments.back().mSource != item.mSource)
             {
-                sSegments.push_back({ item.mMask, item.mDoubleSided, (U32)sCommands.size(), 0 });
+                sSegments.push_back({ item.mMask, item.mDoubleSided, (U32)sCommands.size(), 0, item.mSource });
             }
             const LLDrawInfo& params = *item.mParams;
             const U32 instances = single_pass ? fsGDDPopcount4(item.mMask) : 1;
@@ -970,6 +984,10 @@ namespace
             setup_inputs(which);
             for (const Segment& segment : sSegments)
             {
+                if (!sArena.useSource(segment.mSource))
+                {   // FSPerfGeometryStore: its vertices can't be bound (not expected)
+                    continue;
+                }
                 LLGLDisable no_cull(segment.mDoubleSided ? GL_CULL_FACE : 0);
                 // single pass: each instance's record names its cascade, no uniform needed
                 glMultiDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_SHORT,

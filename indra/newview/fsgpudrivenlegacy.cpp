@@ -166,6 +166,7 @@ namespace
         U32 mFirst;             // first command
         U32 mCount;             // commands
         LLDrawInfo* mParams;
+        U32 mSource = 0;        // FSPerfGeometryStore: where its commands' vertices are (FSGDDArenaEntry::mSource)
     };
 
     enum EPass
@@ -593,7 +594,8 @@ namespace
             }
             const FSGDDArenaUse& use = kept.mArena[i];
             const FSGDDArenaEntry* entry = arena.find(use.mBuffer, frame);
-            if (!entry || entry->mVertex != use.mVertex || entry->mIndex != use.mIndex)
+            if (!entry || entry->mVertex != use.mVertex || entry->mIndex != use.mIndex ||
+                entry->mSource != use.mSource) // FSPerfGeometryStore: the same chunk too
             {
                 return false;
             }
@@ -843,17 +845,17 @@ namespace
             sCommandParams.push_back(&params);
             if (cache)
             {
-                sArenaUses.push_back({ params.mVertexBuffer.get(), entry->mVertex, entry->mIndex });
+                sArenaUses.push_back({ params.mVertexBuffer.get(), entry->mVertex, entry->mIndex, entry->mSource });
             }
 
             Op* last = sOps.empty() ? nullptr : &sOps.back();
-            if (last && !last->mStock)
+            if (last && !last->mStock && last->mSource == entry->mSource)
             {
                 ++last->mCount;
             }
             else
             {
-                sOps.push_back({ false, command, 1, nullptr });
+                sOps.push_back({ false, command, 1, nullptr, entry->mSource });
             }
             fsGDDLap(FS_GDD_STAGE_RECORDS);
         }
@@ -992,6 +994,10 @@ namespace
     // One multi-draw op, the range-th of the pass's: FSRenderGPUOcclusionCulling packs a culled pass's ranges
     void multi_draw(const Op& op, U32 range)
     {
+        if (!sPassArena->useSource(op.mSource))
+        {   // FSPerfGeometryStore: its vertices can't be bound (not expected)
+            return;
+        }
         const S32 occ = sReplayPass >= 0 ? sReplayPass : sCullPass;
         if (sIndirectOverride && occ >= 0 && op.mCount)
         {

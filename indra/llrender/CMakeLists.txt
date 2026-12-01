@@ -10,6 +10,7 @@ include(LLImage)
 include(LLWindow)
 
 set(llrender_SOURCE_FILES
+    fsgeometrystore.cpp # <FS:Trish/> FSPerfGeometryStore
     fsglretire.cpp # <FS:Trish/> bindless handles released behind GPU fences
     fsglstream.cpp # <FS:Trish/> FSRenderThread
     fsgputimers.cpp # <FS:Trish/> FSRenderGPUTimings
@@ -42,6 +43,8 @@ set(llrender_SOURCE_FILES
     )
     
 set(llrender_HEADER_FILES
+    fsgddrangeallocator.h # <FS:Trish/> FSPerfGeometryStore, shared with the GPU-driven arenas
+    fsgeometrystore.h # <FS:Trish/> FSPerfGeometryStore
     fsglretire.h # <FS:Trish/> bindless handles released behind GPU fences
     fsglstream.h # <FS:Trish/> FSRenderThread
     fsgputimers.h # <FS:Trish/> FSRenderGPUTimings

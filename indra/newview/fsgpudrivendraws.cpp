@@ -278,9 +278,16 @@ namespace
         U32 mMask;
         U32 mFirst;             // first command
         U32 mCount;
+        U32 mSource = 0;        // FSPerfGeometryStore: where its commands' vertices are (FSGDDArenaEntry::mSource)
     };
 
     std::vector<Item> sItems;
+
+    // FSPerfGeometryStore: the source an arena entry of vb will have, to sort by: its store chunk, 0 for a stock buffer
+    U32 store_source(const LLVertexBuffer* vb)
+    {
+        return vb && vb->fsInStore() ? vb->fsStoreSlice().mChunk->mId : 0;
+    }
 
     // Binds the program; the first time, also finds its inputs. False (for good) when they aren't there.
     bool bind_program(U32 which)
@@ -368,7 +375,8 @@ namespace
             }
             const FSGDDArenaUse& use = kept->mArena[i];
             const FSGDDArenaEntry* entry = sArena.find(use.mBuffer, frame);
-            if (!entry || entry->mVertex != use.mVertex || entry->mIndex != use.mIndex)
+            if (!entry || entry->mVertex != use.mVertex || entry->mIndex != use.mIndex ||
+                entry->mSource != use.mSource) // FSPerfGeometryStore: the same chunk too
             {
                 scope.setCheckOnly();
                 return false;
@@ -517,15 +525,15 @@ namespace
                 continue;
             }
 
-            if (sSegments.empty() || sSegments.back().mMask != first.mMask)
+            if (sSegments.empty() || sSegments.back().mMask != first.mMask || sSegments.back().mSource != entry->mSource)
             {
-                sSegments.push_back({ first.mMask, (U32)sCommands.size(), 0 });
+                sSegments.push_back({ first.mMask, (U32)sCommands.size(), 0, entry->mSource });
             }
             const U32 matrix = sMatrices.mvpIndex(model, proj, view);
             fsGDDLap(FS_GDD_STAGE_MATRICES);
             if (record)
             {
-                sArenaUses.push_back({ vb, entry->mVertex, entry->mIndex });
+                sArenaUses.push_back({ vb, entry->mVertex, entry->mIndex, entry->mSource });
             }
             const U32 instances = single_pass ? fsGDDPopcount4(first.mMask) : 1;
             U32 cascades[4] = { 0, 0, 0, 0 };   // the cascade of each instance
@@ -619,6 +627,10 @@ namespace
 
         for (const Segment& segment : sSegments)
         {
+            if (!sArena.useSource(segment.mSource))
+            {   // FSPerfGeometryStore: its vertices can't be bound (not expected)
+                continue;
+            }
             glMultiDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_SHORT,
                                         sCurIndirect->at((size_t)segment.mFirst * sizeof(FSGDDDrawCommand)), (GLsizei)segment.mCount, 0);
         }
@@ -751,10 +763,22 @@ U32 fsGDDDrawShadowOpaque(std::vector<LLDrawInfo*>& batches)
             sItems.push_back({ params, 1 });
         }
     }
-    std::sort(sItems.begin(), sItems.end(), [](const Item& a, const Item& b)
+    // FSPerfGeometryStore: the buffers of one store chunk together, one multi-draw for them; not looked at while
+    // the store holds nothing (every source 0)
+    const bool by_source = FSGeometryStore::bytesAllocated() != 0;
+    std::sort(sItems.begin(), sItems.end(), [by_source](const Item& a, const Item& b)
     {
         const LLDrawInfo* lhs = a.mParams;
         const LLDrawInfo* rhs = b.mParams;
+        if (by_source)
+        {
+            const U32 lhs_source = store_source(lhs->mVertexBuffer.get());
+            const U32 rhs_source = store_source(rhs->mVertexBuffer.get());
+            if (lhs_source != rhs_source)
+            {
+                return lhs_source < rhs_source;
+            }
+        }
         if (lhs->mModelMatrix != rhs->mModelMatrix)
         {
             return lhs->mModelMatrix < rhs->mModelMatrix;
@@ -849,6 +873,19 @@ U32 fsGDDDrawShadowSinglePass(std::vector<LLPipeline::FSShadowSPEntry>& list, co
         for (const LLPipeline::FSShadowSPEntry& entry : list)
         {
             sItems.push_back({ entry.mParams, entry.mMask });
+        }
+        // FSPerfGeometryStore: each cascade set's casters by store chunk, one multi-draw for each, keeping the
+        // order within (a buffer's batches stay together). Nothing to do while the store holds nothing.
+        if (FSGeometryStore::bytesAllocated())
+        {
+            std::stable_sort(sItems.begin(), sItems.end(), [](const Item& a, const Item& b)
+            {
+                if (a.mMask != b.mMask)
+                {
+                    return a.mMask < b.mMask;
+                }
+                return store_source(a.mParams->mVertexBuffer.get()) < store_source(b.mParams->mVertexBuffer.get());
+            });
         }
         build_commands(sItems, left, true, verify, cache);
         if (cache && sKeepable && left.empty() && !sCommands.empty())

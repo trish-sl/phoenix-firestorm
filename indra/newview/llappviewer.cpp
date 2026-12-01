@@ -2007,6 +2007,11 @@ bool LLAppViewer::doFrame()
         }
         static LLCachedControl<bool> vaos(gSavedSettings, "FSPerfVertexArrayObjects", false);
         LLVertexBuffer::fsSetVAOEnabled(vaos);
+        // FSPerfGeometryStore: its settings, then its fences and the slices they cleared
+        static LLCachedControl<bool> geometry_store(gSavedSettings, "FSPerfGeometryStore", false);
+        static LLCachedControl<S32> geometry_store_mb(gSavedSettings, "FSPerfGeometryStoreChunkMB", 128);
+        static LLCachedControl<bool> geometry_store_verify(gSavedSettings, "FSPerfGeometryStoreVerify", false);
+        LLVertexBuffer::fsStoreFrame(geometry_store, (U32)llmax((S32)geometry_store_mb, 16), geometry_store_verify);
         static LLCachedControl<bool> dsa_binds(gSavedSettings, "FSPerfDSATextureBinds", false);
         LLTexUnit::sFSDSABinds = dsa_binds && gGLManager.mHasDSA && glBindTextureUnit != nullptr;
     }

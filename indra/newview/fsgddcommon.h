@@ -40,6 +40,7 @@
 
 #include "glm/gtc/type_ptr.hpp"
 
+#include <algorithm> // FSPerfGeometryStore: fsGDDSortBySource
 #include <sstream>
 #include <string>
 #include <unordered_map>
@@ -54,6 +55,50 @@ struct FSGDDDrawCommand
     GLint   mBaseVertex;
     GLuint  mBaseInstance;
 };
+
+// FSPerfGeometryStore: a multi-draw reads one source at a time (FSGDDArenaEntry::mSource: the arena's own buffers
+// or one store chunk). For a pass that draws its commands as one run in any order, this puts the commands, and
+// every array kept per command beside them (each one per command, or empty), in order of source, keeping their
+// order within a source. The records must be one per command in command order (command i draws with record i),
+// and each command's base instance is set to its new place, where its record moved too. Does nothing when the
+// sources are in order already (always, with the store off: every source is 0).
+template <typename T>
+void fsGDDPermute(std::vector<T>& values, const std::vector<U32>& order)
+{
+    if (values.size() != order.size())
+    {
+        return;
+    }
+    std::vector<T> out;
+    out.reserve(values.size());
+    for (U32 i : order)
+    {
+        out.push_back(values[i]);
+    }
+    values.swap(out);
+}
+
+template <typename... PerCommand>
+void fsGDDSortBySource(std::vector<U32>& sources, std::vector<FSGDDDrawCommand>& commands, PerCommand&... per_command)
+{
+    if (sources.size() != commands.size() || std::is_sorted(sources.begin(), sources.end()))
+    {
+        return;
+    }
+    std::vector<U32> order(sources.size());
+    for (U32 i = 0; i < (U32)order.size(); ++i)
+    {
+        order[i] = i;
+    }
+    std::stable_sort(order.begin(), order.end(), [&sources](U32 a, U32 b) { return sources[a] < sources[b]; });
+    fsGDDPermute(sources, order);
+    fsGDDPermute(commands, order);
+    (fsGDDPermute(per_command, order), ...);
+    for (size_t c = 0; c < commands.size(); ++c)
+    {
+        commands[c].mBaseInstance = (GLuint)c;
+    }
+}
 
 // uvec2, std430 stride 8: the texture lists of the legacy, alpha and shadow alpha passes
 struct FSGDDTexEntry
@@ -610,6 +655,7 @@ struct FSGDDArenaUse
     LLVertexBuffer* mBuffer;    // held by a draw info the kept pass holds
     U32 mVertex;
     U32 mIndex;
+    U32 mSource = 0;            // FSPerfGeometryStore: FSGDDArenaEntry::mSource, which the kept ops were split by
 };
 
 struct FSGDDKeptPass

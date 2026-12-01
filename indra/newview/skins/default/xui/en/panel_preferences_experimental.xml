@@ -15095,7 +15095,7 @@
                      bottom="-1">
                         <panel
                          follows="left|top"
-                         height="692"
+                         height="770"
                          layout="topleft"
                          left="0"
                          name="experimental_performance_gpu_settings"
@@ -15450,7 +15450,7 @@
                              width="120">
                                 <button.commit_callback
                                  function="FSExperimental.ResetSection"
-                                 parameter="FSPerfGDDArenaSmoothGrowth,FSGDDArenaReleaseFreed,FSGDDArenaTrimAtCap" />
+                                 parameter="FSPerfGDDArenaSmoothGrowth,FSGDDArenaReleaseFreed,FSGDDArenaTrimAtCap,FSPerfGeometryStore,FSPerfGeometryStoreVerify,FSPerfGeometryStoreChunkMB" />
                             </button>
                             <check_box
                              control_name="FSPerfGDDArenaSmoothGrowth"
@@ -15486,6 +15486,55 @@
                              tool_tip="EXPERIMENTAL. While the texture bias is at its cap, the GPU-driven arenas drop copies not drawn for about a second before growing, and an arena using under a quarter of its size is given back and refilled. What does not fit is drawn the stock way."
                              top="660"
                              width="475" />
+                            <check_box
+                             control_name="FSPerfGeometryStore"
+                             follows="left|top"
+                             height="20"
+                             label="Keep static geometry once, in a shared store"
+                             layout="topleft"
+                             left="15"
+                             name="fs_fsperfgeometrystore"
+                             tool_tip="EXPERIMENTAL. Static meshes are kept in one shared geometry store, a few large buffers per vertex format, instead of each owning its own buffers. The GPU-driven draws then draw them from there instead of copying them into their own memory, so each mesh is held in video memory once instead of up to four times, and the copies and 'arena full' fallbacks go away for them. Meshes rebuilt on the fly, very large ones and ones with 32 bit indices stay as before. Changing it rebuilds the scene's geometry once. The FSGeometryStore log line (every 30 seconds) shows what it holds."
+                             top="686"
+                             width="475" />
+                            <check_box
+                             control_name="FSPerfGeometryStoreVerify"
+                             enabled_control="FSPerfGeometryStore"
+                             follows="left|top"
+                             height="20"
+                             label="Verify the geometry store (slow)"
+                             layout="topleft"
+                             left="35"
+                             name="fs_fsperfgeometrystoreverify"
+                             tool_tip="Debug. Checks that every draw from the geometry store stays within its own part of it and logs the first violations, and fills freed parts with a pattern so anything still drawing them shows as long spikes or missing triangles. Slows rendering down; for testing only."
+                             top="712"
+                             width="455" />
+                            <text
+                             follows="left|top"
+                             height="18"
+                             layout="topleft"
+                             left="35"
+                             name="fs_fsperfgeometrystorechunkmb_label"
+                             tool_tip="Size of each part the geometry store grows by, 16 to 1024 MB. Bigger parts mean fewer draw calls for the GPU-driven draws but more memory held unused. Applies to new parts."
+                             top="740"
+                             width="285">
+                                Geometry store part size (MB)
+                            </text>
+                            <spinner
+                             control_name="FSPerfGeometryStoreChunkMB"
+                             decimal_digits="0"
+                             enabled_control="FSPerfGeometryStore"
+                             follows="left|top"
+                             height="20"
+                             increment="16"
+                             layout="topleft"
+                             left="330"
+                             max_val="1024"
+                             min_val="16"
+                             name="fs_fsperfgeometrystorechunkmb"
+                             tool_tip="Size of each part the geometry store grows by, 16 to 1024 MB. Bigger parts mean fewer draw calls for the GPU-driven draws but more memory held unused. Applies to new parts."
+                             top="738"
+                             width="100" />
                         </panel>
                     </scroll_container>
                 </panel>
