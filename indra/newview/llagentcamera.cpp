@@ -1517,9 +1517,15 @@ void LLAgentCamera::updateCamera()
 
     bool hit_limit;
     LLVector3d camera_pos_global;
-    LLVector3d camera_target_global = calcCameraPositionTargetGlobal(&hit_limit);
+    // <FS:Trish> RLVa zero-distance cameras keep the default/scripted view direction after ESC,
+    // without forcing mouselook. Move the focus by the same displacement as the camera. Modified 2026-12-01.
+    LLVector3d zero_distance_focus_shift;
+    //LLVector3d camera_target_global = calcCameraPositionTargetGlobal(&hit_limit);
+    LLVector3d camera_target_global = calcCameraPositionTargetGlobal(&hit_limit, &zero_distance_focus_shift);
+    // </FS:Trish>
     mCameraVirtualPositionAgent = gAgent.getPosAgentFromGlobal(camera_target_global);
     LLVector3d focus_target_global = calcFocusPositionTargetGlobal();
+    focus_target_global += zero_distance_focus_shift; // <FS:Trish/> RLVa zero-distance view direction
 
     // perform field of view correction
     mCameraFOVZoomFactor = calcCameraFOVZoomFactor();
@@ -1969,8 +1975,18 @@ F32 LLAgentCamera::calcCameraFOVZoomFactor()
 //-----------------------------------------------------------------------------
 // calcCameraPositionTargetGlobal()
 //-----------------------------------------------------------------------------
-LLVector3d LLAgentCamera::calcCameraPositionTargetGlobal(bool *hit_limit)
+// <FS:Trish> Optional focus displacement for RLVa's zero-distance avatar clamp. Modified 2026-12-01.
+//LLVector3d LLAgentCamera::calcCameraPositionTargetGlobal(bool *hit_limit)
+LLVector3d LLAgentCamera::calcCameraPositionTargetGlobal(bool *hit_limit, LLVector3d* zero_distance_focus_shift)
+// </FS:Trish>
 {
+    // <FS:Trish> Every other mode and restriction keeps its existing focus point.
+    if (zero_distance_focus_shift)
+    {
+        zero_distance_focus_shift->clearVec();
+    }
+    // </FS:Trish>
+
     // Compute base camera position and look-at points.
     LLVector3d  frame_center_global = !isAgentAvatarValid() ?
         gAgent.getPositionGlobal() :
@@ -2250,8 +2266,19 @@ LLVector3d LLAgentCamera::calcCameraPositionTargetGlobal(bool *hit_limit)
         if ( (fCamAvDistClamped) && (fCamAvDistLocked || !fCamOriginDistClamped) )
         {
             const LLVector3d posAvatarCam = gAgent.getPosGlobalFromAgent( (isAgentAvatarValid()) ? gAgentAvatarp->mHeadp->getWorldPosition() : gAgent.getPositionAgent() );
+            const LLVector3d unclamped_camera_position = camera_position_global;
             if (clampCameraPosition(camera_position_global, posAvatarCam, nCamAvDistLimitMin, nCamAvDistLimitMax))
+            {
                 isConstrained = true;
+                // At zero distance the old focus may be directly above the head, even though the
+                // intended default/follow view faced forward. Translate the focus with the camera;
+                // retain explicit world/object focus, actual mouselook and nonzero distance limits.
+                if (zero_distance_focus_shift && mFocusOnAvatar &&
+                    nCamAvDistLimitMin == 0.f && nCamAvDistLimitMax == 0.f)
+                {
+                    *zero_distance_focus_shift = camera_position_global - unclamped_camera_position;
+                }
+            }
         }
     }
 // [/RLVa:KB]

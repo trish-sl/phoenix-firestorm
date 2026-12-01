@@ -174,7 +174,10 @@ private:
 public:
     LLVector3d      getCameraPositionGlobal() const;
     const LLVector3 &getCameraPositionAgent() const;
-    LLVector3d      calcCameraPositionTargetGlobal(bool *hit_limit = NULL); // Calculate the camera position target
+    // <FS:Trish> Preserve the view direction when RLVa moves an avatar-focused camera to zero distance. Modified 2026-12-01.
+    //LLVector3d      calcCameraPositionTargetGlobal(bool *hit_limit = NULL); // Calculate the camera position target
+    LLVector3d      calcCameraPositionTargetGlobal(bool *hit_limit = NULL, LLVector3d* zero_distance_focus_shift = nullptr);
+    // </FS:Trish>
     F32             getCameraMinOffGround();        // Minimum height off ground for this mode, meters
     void            setCameraCollidePlane(const LLVector4 &plane) { mCameraCollidePlane = plane; }
     bool            calcCameraMinDistance(F32 &obj_min_distance);
