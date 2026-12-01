@@ -110,6 +110,7 @@ protected:
 public:
     LLVOCacheEntry(U32 local_id, U32 crc, LLDataPackerBinaryBuffer &dp);
     LLVOCacheEntry(LLAPRFile* apr_file);
+    LLVOCacheEntry(const U8* data, S32 data_size, S32& offset); // <FS:Trish/> FSPerfDiskThread: from file contents in memory
     LLVOCacheEntry();
 
     void updateEntry(U32 crc, LLDataPackerBinaryBuffer &dp);
