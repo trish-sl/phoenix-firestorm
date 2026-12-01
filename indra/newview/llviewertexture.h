@@ -626,6 +626,7 @@ protected:
     // Timers
     LLFrameTimer mLastPacketTimer;      // Time since last packet.
     LLFrameTimer mStopFetchingTimer;    // Time since mDecodePriority == 0.f.
+    F32 mFSSentPriority = -1.f;         // <FS:Trish/> the priority the fetcher has for the request, -1 when unknown
 
     bool  mInImageList;             // true if image is in list (in which case don't reset priority!)
     // This needs to be atomic, since it is written both in the main thread

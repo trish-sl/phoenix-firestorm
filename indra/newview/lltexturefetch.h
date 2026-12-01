@@ -121,6 +121,10 @@ public:
 
     // Threads:  T*
     bool updateRequestPriority(const LLUUID& id, F32 priority);
+    // <FS:Trish> As updateRequestPriority, but false instead of waiting when the request's worker is busy
+    // (holding its lock while it works on the request): the caller sends it again on its next visit
+    bool fsTryUpdateRequestPriority(const LLUUID& id, F32 priority);
+    // </FS:Trish>
 
     // <FS:Ansariel> OpenSim compatibility
     // Threads:  T*
@@ -145,8 +149,15 @@ public:
     // @return  Fetch state of an active given image and associates statistics
     //          See also getStateString
     // Threads:  T*
+    // <FS:Trish> fs_try: FS_FETCH_STATE_BUSY instead of waiting when the request's worker is busy, the
+    // outputs left as they were (the texture console's figures, a frame old)
+    //S32 getFetchState(const LLUUID& id, F32& decode_progress_p, F32& requested_priority_p,
+    //                  U32& fetch_priority_p, F32& fetch_dtime_p, F32& request_dtime_p, bool& can_use_http);
+    static constexpr S32 FS_FETCH_STATE_BUSY = -1000;
     S32 getFetchState(const LLUUID& id, F32& decode_progress_p, F32& requested_priority_p,
-                      U32& fetch_priority_p, F32& fetch_dtime_p, F32& request_dtime_p, bool& can_use_http);
+                      U32& fetch_priority_p, F32& fetch_dtime_p, F32& request_dtime_p, bool& can_use_http,
+                      bool fs_try = false);
+    // </FS:Trish>
 
     // @return  Fetch last state of given image
     // Threads:  T*

@@ -4023,6 +4023,25 @@ bool LLTextureFetch::updateRequestPriority(const LLUUID& id, F32 priority)
     return true;
 }
 
+// <FS:Trish> Threads:  T*
+bool LLTextureFetch::fsTryUpdateRequestPriority(const LLUUID& id, F32 priority)
+{
+    LL_PROFILE_ZONE_SCOPED;
+    LLTextureFetchWorker* worker = getWorker(id);
+    if (!worker)
+    {
+        return true;
+    }
+    if (!worker->tryLockWorkMutex())                                    // +Mw
+    {
+        return false;
+    }
+    worker->setImagePriority(priority);
+    worker->unlockWorkMutex();                                          // -Mw
+    return true;
+}
+// </FS:Trish>
+
 // Replicates and expands upon the base class's
 // getPending() implementation.  getPending() and
 // runCondition() replicate one another's logic to
@@ -4745,8 +4764,13 @@ S32 LLTextureFetch::getFetchState(const LLUUID& id)
 }
 
 // Threads:  T*
+// <FS:Trish> fs_try
+//S32 LLTextureFetch::getFetchState(const LLUUID& id, F32& data_progress_p, F32& requested_priority_p,
+//                                  U32& fetch_priority_p, F32& fetch_dtime_p, F32& request_dtime_p, bool& can_use_http)
 S32 LLTextureFetch::getFetchState(const LLUUID& id, F32& data_progress_p, F32& requested_priority_p,
-                                  U32& fetch_priority_p, F32& fetch_dtime_p, F32& request_dtime_p, bool& can_use_http)
+                                  U32& fetch_priority_p, F32& fetch_dtime_p, F32& request_dtime_p, bool& can_use_http,
+                                  bool fs_try)
+// </FS:Trish>
 {
     LL_PROFILE_ZONE_SCOPED;
     S32 state = LLTextureFetchWorker::INVALID;
@@ -4759,7 +4783,18 @@ S32 LLTextureFetch::getFetchState(const LLUUID& id, F32& data_progress_p, F32& r
     LLTextureFetchWorker* worker = getWorker(id);
     if (worker && worker->haveWork())
     {
-        worker->lockWorkMutex();                                        // +Mw
+        // <FS:Trish> The worker holds its lock while it works on the request (cache writes and reads
+        // included), and the main thread polling a long fetch queue waited on it, texture after texture
+        //worker->lockWorkMutex();                                        // +Mw
+        if (!fs_try)
+        {
+            worker->lockWorkMutex();                                    // +Mw
+        }
+        else if (!worker->tryLockWorkMutex())                           // +Mw
+        {
+            return FS_FETCH_STATE_BUSY;
+        }
+        // </FS:Trish>
         state = worker->mState;
         fetch_dtime = worker->mFetchDeltaTimer.getElapsedTimeF32();
         request_dtime = worker->mRequestedDeltaTimer.getElapsedTimeF32();
