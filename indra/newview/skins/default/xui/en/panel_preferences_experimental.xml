@@ -11620,7 +11620,7 @@
                      bottom="-1">
                         <panel
                          follows="left|top"
-                         height="632"
+                         height="658"
                          layout="topleft"
                          left="0"
                          name="experimental_shadows_perf_settings"
@@ -11843,7 +11843,7 @@
                              left="15"
                              name="fs_fsperfshadowstaticcache"
                              tool_tip="EXPERIMENTAL. Keeps the shadows of buildings and terrain in the two far sun shadow maps between frames and only redraws moving things into them. Needs 'Snap sun shadows to texels' (FSRenderShadowTexelSnap). Uses one extra depth buffer per far shadow map."
-                             top="318"
+                             top="344"
                              width="475" />
                             <text
                              follows="left|top"
@@ -11852,7 +11852,7 @@
                              left="35"
                              name="fs_fsperfshadowstaticcachesunangle_label"
                              tool_tip="EXPERIMENTAL. With the static far shadow cache, the far shadows follow the sun in steps of this many degrees, 0 to 2. Larger steps redraw the cache less often under a moving sun."
-                             top="346"
+                             top="372"
                              width="285">
                                 Far shadow sun step (degrees)
                             </text>
@@ -11869,7 +11869,7 @@
                              min_val="0"
                              name="fs_fsperfshadowstaticcachesunangle"
                              tool_tip="EXPERIMENTAL. With the static far shadow cache, the far shadows follow the sun in steps of this many degrees, 0 to 2. Larger steps redraw the cache less often under a moving sun."
-                             top="344"
+                             top="370"
                              width="100" />
                             <check_box
                              control_name="FSPerfShadowStaticCacheStable"
@@ -11881,7 +11881,7 @@
                              left="35"
                              name="fs_fsperfshadowstaticcachestable"
                              tool_tip="EXPERIMENTAL. Needs Cache static far shadows. Lets the far shadow cache be reused while avatars move in view: a far shadow map stays where it is while its part of the view still fits inside it, and objects that only change colour or texture no longer make the cache redraw. Shadows look the same. 'Log shadow batch statistics' shows how often the cache is reused, and why it is redrawn."
-                             top="372"
+                             top="398"
                              width="455" />
                             <check_box
                              control_name="FSPerfShadowStaticCacheFilter"
@@ -11893,7 +11893,7 @@
                              left="35"
                              name="fs_fsperfshadowstaticcachefilter"
                              tool_tip="EXPERIMENTAL. Needs Cache static far shadows. The far shadow cache is no longer redrawn when a moving object only passes through a part of the scene, or when an object too small to cast into the far shadow maps changes. Shadows look the same."
-                             top="398"
+                             top="424"
                              width="455" />
                             <check_box
                              control_name="FSPerfShadowStaticCacheDemote"
@@ -11905,7 +11905,7 @@
                              left="35"
                              name="fs_fsperfshadowstaticcachedemote"
                              tool_tip="EXPERIMENTAL. Needs Cache static far shadows. An object that makes the far shadow cache redraw again and again (3 times in 10 seconds while the camera is still), or that spins or is flexible, is drawn with the moving objects instead, as the viewer does for objects that move. After it has been still for a minute (longer each time it starts again) it goes back into the cache. Shadows look the same."
-                             top="424"
+                             top="450"
                              width="455" />
                             <text
                              follows="left|top"
@@ -11914,7 +11914,7 @@
                              layout="topleft"
                              left="15"
                              name="fs_heading_projector_shadow_caching"
-                             top="466"
+                             top="492"
                              width="340">
                                 Projector shadow caching
                             </text>
@@ -11926,7 +11926,7 @@
                              left="370"
                              name="reset_fs_heading_projector_shadow_caching"
                              tool_tip="Set every option in &quot;Projector shadow caching&quot; back to its default value."
-                             top="465"
+                             top="491"
                              width="120">
                                 <button.commit_callback
                                  function="FSExperimental.ResetSection"
@@ -11941,7 +11941,7 @@
                              left="15"
                              name="fs_fsperfspotshadowcache"
                              tool_tip="EXPERIMENTAL. A projector's shadow is only redrawn when something it shows can have changed: the light moved or changed, objects in its cone were added, removed or changed detail, or an avatar or moving object is inside its cone. Otherwise the last shadow is kept, and it is redrawn at least once a second anyway. Saves the culling and drawing of every shadowed projector that only lights static scenery."
-                             top="492"
+                             top="518"
                              width="475" />
                             <check_box
                              control_name="FSPerfSpotShadowSplit"
@@ -11953,7 +11953,7 @@
                              left="35"
                              name="fs_fsperfspotshadowsplit"
                              tool_tip="EXPERIMENTAL. Needs Keep still projector shadows. A projector with avatars or moving objects in its cone keeps the shadow of its static objects and terrain, and each frame only culls and draws the avatars, attachments, animesh, moving objects, trees and grass over it. Saves most of the main thread time of projectors lighting people. Uses one extra depth buffer per shadowed projector. Translucent parts of avatars stay grey in coloured projector shadows."
-                             top="518"
+                             top="544"
                              width="455" />
                             <text
                              follows="left|top"
@@ -11962,7 +11962,7 @@
                              left="55"
                              name="fs_fsrenderprojectorshadowavatarinterval_label"
                              tool_tip="EXPERIMENTAL. Needs Keep projector shadows of static objects. While a projector's static shadow is kept, redraw the avatars and moving objects in it only every this many frames, the projectors taking turns; in between their last shadow is kept, so it lags by up to that many frames minus one. Projectors with an avatar near the camera that is large in their light still redraw every frame. 1 redraws every frame."
-                             top="546"
+                             top="572"
                              width="265">
                                 Redraw avatars in projector shadows every N frames
                             </text>
@@ -11979,7 +11979,7 @@
                              min_val="1"
                              name="fs_fsrenderprojectorshadowavatarinterval"
                              tool_tip="EXPERIMENTAL. Needs Keep projector shadows of static objects. While a projector's static shadow is kept, redraw the avatars and moving objects in it only every this many frames, the projectors taking turns; in between their last shadow is kept, so it lags by up to that many frames minus one. Projectors with an avatar near the camera that is large in their light still redraw every frame. 1 redraws every frame."
-                             top="544"
+                             top="570"
                              width="100" />
                             <text
                              follows="left|top"
@@ -11988,7 +11988,7 @@
                              left="55"
                              name="fs_fsrenderprojectorshadowavatarnearcamera_label"
                              tool_tip="EXPERIMENTAL. With the interval above 1: a projector still redraws its avatars every frame while an avatar within this many metres of the camera, your own included, is in its light, large in its shadow map and casting a shadow into view. 0: every projector keeps to the interval."
-                             top="574"
+                             top="600"
                              width="265">
                                 Every frame for avatars this near (m)
                             </text>
@@ -12005,7 +12005,7 @@
                              min_val="0"
                              name="fs_fsrenderprojectorshadowavatarnearcamera"
                              tool_tip="EXPERIMENTAL. With the interval above 1: a projector still redraws its avatars every frame while an avatar within this many metres of the camera, your own included, is in its light, large in its shadow map and casting a shadow into view. 0: every projector keeps to the interval."
-                             top="572"
+                             top="598"
                              width="100" />
                             <check_box
                              control_name="FSPerfProjectorShadowAvatarCull"
@@ -12016,7 +12016,7 @@
                              left="15"
                              name="fs_fsperfprojectorshadowavatarcull"
                              tool_tip="EXPERIMENTAL. Other avatars, with their attachments and rigged meshes, are left out of a projector's shadow when they are too small in its shadow map to show, or when the shadow they cast from that light can't fall on anything in view. The shadow is drawn the same frame it is shown, so the picture doesn't change; saves the culling and drawing of avatars behind or beside the camera. Off while a mirror is in use. Your own avatar always casts."
-                             top="600"
+                             top="626"
                              width="475" />
                         </panel>
                     </scroll_container>
@@ -14246,7 +14246,7 @@
                      bottom="-1">
                         <panel
                          follows="left|top"
-                         height="860"
+                         height="886"
                          layout="topleft"
                          left="0"
                          name="experimental_performance_scene_settings"
@@ -14561,7 +14561,7 @@
                              layout="topleft"
                              left="15"
                              name="perf_heading_while_moving"
-                             top="594"
+                             top="620"
                              width="340">
                                 While moving
                             </text>
@@ -14573,7 +14573,7 @@
                              left="370"
                              name="reset_perf_heading_while_moving"
                              tool_tip="Set every option in &quot;While moving&quot; back to its default value."
-                             top="593"
+                             top="619"
                              width="120">
                                 <button.commit_callback
                                  function="FSExperimental.ResetSection"
@@ -14588,7 +14588,7 @@
                              left="15"
                              name="fs_fsrenderlighterwhilemoving"
                              tool_tip="EXPERIMENTAL. Walking and running never counted as moving for the motion throttles, which only reacted to turning faster than 35 degrees a second or travelling faster than 20 m/s, so every step changed object detail, re-rendered the far sun shadows and filled texture memory. This adds a walking tier (walking, running, gentle turns) that the options below use; each must be on as well. Off: everything as before."
-                             top="620"
+                             top="646"
                              width="475" />
                             <check_box
                              control_name="FSRenderMovingRebuildBudget"
@@ -14600,7 +14600,7 @@
                              left="35"
                              name="fs_fsrendermovingrebuildbudget"
                              tool_tip="EXPERIMENTAL. While moving, the group rebuild throttle (debug setting FSPerfGroupRebuildBudgetMs) also works at walking speed, with a budget of what the last frame left of the target frame time (the frame rate limit, or 60), at least 1 ms. Bursts of detail changes are spread over several frames instead of 20-30 ms spikes. What is in view and nearest sharpens first."
-                             top="646"
+                             top="672"
                              width="455" />
                             <check_box
                              control_name="FSRenderMovingLODHold"
@@ -14612,7 +14612,7 @@
                              left="35"
                              name="fs_fsrendermovinglodhold"
                              tool_tip="EXPERIMENTAL. While moving, objects don't drop to a lower level of detail, and only go up once clearly past the threshold (15%), so objects at the edge don't flip back and forth. Held changes are applied once the camera is still. Objects you walk towards may sharpen a moment later; objects behind you keep their detail until you stop."
-                             top="672"
+                             top="698"
                              width="455" />
                             <check_box
                              control_name="FSRenderMovingShadowReduce"
@@ -14624,7 +14624,7 @@
                              left="35"
                              name="fs_fsrendermovingshadowreduce"
                              tool_tip="EXPERIMENTAL. Needs 'Fewer small shadows while the camera moves fast' (Shadows &gt; Performance). While walking, running or turning gently, the far sun shadow maps leave out objects twice as small as they otherwise would. Small distant shadows may pop back in when you stop."
-                             top="698"
+                             top="724"
                              width="455" />
                             <check_box
                              control_name="FSRenderMovingTextureBiasHold"
@@ -14636,7 +14636,7 @@
                              left="35"
                              name="fs_fsrendermovingtexturebiashold"
                              tool_tip="EXPERIMENTAL. While moving, texture memory nearing its limit doesn't raise the discard bias and loaded textures aren't shrunk (each shrunk texture is a new texture, thousands of them mid-walk). The bias carries on once you stop. Running out of memory still lowers texture resolution at once."
-                             top="724"
+                             top="750"
                              width="455" />
                             <check_box
                              control_name="FSRenderMovingShadowHold"
@@ -14648,7 +14648,7 @@
                              left="35"
                              name="fs_fsrendermovingshadowhold"
                              tool_tip="EXPERIMENTAL. Needs 'Update far sun shadows every N frames' above 1 (Shadows &gt; Performance). Moving 2% of the shadow range or turning 3 degrees used to render every far shadow map, every frame while walking. Now a far map keeps its interval while what the view needs from it (the visible surfaces in its range, with a few texels to spare, and its depth range) still fits inside it; when it doesn't, all are rendered at once as before. Distant moving objects' shadows follow at the interval, as when still."
-                             top="750"
+                             top="776"
                              width="455" />
                             <check_box
                              control_name="FSRenderMovingShadowCache"
@@ -14660,7 +14660,7 @@
                              left="35"
                              name="fs_fsrendermovingshadowcache"
                              tool_tip="EXPERIMENTAL. Needs 'Cache static far shadows' (Shadows &gt; Performance). The cache ignores changes of objects too small to cast into it, lets level of detail changes wait while the camera moves (2 seconds at most, or until it stops), keeps its map from shrinking while moving, and is stored while moving. A distant object's shadow may show its previous level of detail for up to 2 seconds."
-                             top="776"
+                             top="802"
                              width="455" />
                             <check_box
                              control_name="FSRenderMovingProbeHold"
@@ -14672,7 +14672,7 @@
                              left="35"
                              name="fs_fsrendermovingprobehold"
                              tool_tip="EXPERIMENTAL. While moving, reflection probes that already have a picture aren't refreshed; they are once you stop. New probes and probes a sky change needs are still captured. Reflections of things that changed while you walked update when you stop."
-                             top="802"
+                             top="828"
                              width="455" />
                             <text
                              follows="left|top"
@@ -14681,7 +14681,7 @@
                              left="35"
                              name="fs_fsperfgrouprebuildbudgetms_label"
                              tool_tip="While the camera turns or travels fast: when rebuilding objects in view took longer than this many milliseconds a frame, apply fewer detail changes in the next frames so they spread out. Detail catches up once the camera settles. 0 turns this off."
-                             top="830"
+                             top="856"
                              width="285">
                                 Spread detail changes above (ms per frame)
                             </text>
@@ -14697,7 +14697,7 @@
                              min_val="0"
                              name="fs_fsperfgrouprebuildbudgetms"
                              tool_tip="While the camera turns or travels fast: when rebuilding objects in view took longer than this many milliseconds a frame, apply fewer detail changes in the next frames so they spread out. Detail catches up once the camera settles. 0 turns this off."
-                             top="828"
+                             top="854"
                              width="100" />
                         </panel>
                     </scroll_container>
@@ -14722,7 +14722,7 @@
                      bottom="-1">
                         <panel
                          follows="left|top"
-                         height="754"
+                         height="808"
                          layout="topleft"
                          left="0"
                          name="experimental_performance_threads_settings"
@@ -14967,7 +14967,7 @@
                              left="15"
                              name="fs_fsperfparalleltexturepriority"
                              tool_tip="EXPERIMENTAL. Computes how sharp each texture needs to be (face screen areas and texture virtual sizes) on worker threads instead of the main thread. Helps in busy places with many textures loaded."
-                             top="352"
+                             top="406"
                              width="475" />
                             <check_box
                              control_name="FSPerfParallelTexturePriorityVerify"
@@ -14979,7 +14979,7 @@
                              left="35"
                              name="fs_fsperfparalleltexturepriorityverify"
                              tool_tip="EXPERIMENTAL. Debug: also computes texture priorities the old way and logs any difference. Costs more than either alone."
-                             top="378"
+                             top="432"
                              width="455" />
                             <check_box
                              control_name="FSPerfThreadedObjectUpdates"
@@ -14990,7 +14990,7 @@
                              left="15"
                              name="fs_fsperfthreadedobjectupdates"
                              tool_tip="EXPERIMENTAL. While objects around you are created from the object cache (arriving somewhere, logging in, turning around), the ones coming up next are decoded on worker threads: their shape parameters and their texture faces. The main thread then only applies them, at the same moment and in the same order as before, and decodes anything the workers haven't reached yet itself. Updates sent straight from the region (movement, changes, removals) are handled as before. The result is identical; the gain is small."
-                             top="404"
+                             top="458"
                              width="475" />
                             <check_box
                              control_name="FSPerfThreadedGeometry"
@@ -15001,7 +15001,7 @@
                              left="15"
                              name="fs_fsperfthreadedgeometry"
                              tool_tip="EXPERIMENTAL. When a prim switches to a level of detail whose shape hasn't been built yet (arriving somewhere, moving the camera through a build), the shape is built on a worker thread instead of the main thread, and the prim keeps its current detail for one more frame meanwhile. Sculpts, meshes, flexible prims, HUDs and what you are editing are handled as before. Off: the standard path."
-                             top="430"
+                             top="484"
                              width="475" />
                             <check_box
                              control_name="FSPerfBackgroundVolumeFree"
@@ -15012,7 +15012,7 @@
                              left="15"
                              name="fs_fsperfbackgroundvolumefree"
                              tool_tip="EXPERIMENTAL. Frees the geometry of objects that go away (a region leaving view, objects changing detail level) on a worker thread instead of the main thread. A region going out of range frees thousands of shapes at once, which took a few hundred milliseconds of the frame."
-                             top="456"
+                             top="510"
                              width="475" />
                             <check_box
                              control_name="FSPerfDiskThread"
@@ -15023,7 +15023,7 @@
                              left="15"
                              name="fs_fsperfdiskthread"
                              tool_tip="EXPERIMENTAL. Looks assets up in the disk cache on a separate low priority thread instead of the main thread, and reads them once there so the main thread's later read comes from memory. Cached animations go through the same lookup. Helps against hitches when content arrives in bursts and the cache is on a slow disk or scanned by antivirus software. A cached asset becomes ready about a frame later."
-                             top="482"
+                             top="536"
                              width="475" />
                             <check_box
                              control_name="FSPerfAudioThread"
@@ -15034,7 +15034,7 @@
                              left="15"
                              name="fs_fsperfaudiothread"
                              tool_tip="EXPERIMENTAL. Make every OpenAL call on an audio thread of its own instead of the main thread. A call that waits inside OpenAL (its locks, the mixer, an output device being reopened) then can't hold up a frame. Sounds start up to a few milliseconds later. Takes effect after a restart."
-                             top="508"
+                             top="562"
                              width="475" />
                             <text
                              follows="left|top"
@@ -15043,7 +15043,7 @@
                              layout="topleft"
                              left="15"
                              name="fs_heading_render_thread"
-                             top="550"
+                             top="604"
                              width="340">
                                 Render thread
                             </text>
@@ -15055,7 +15055,7 @@
                              left="370"
                              name="reset_fs_heading_render_thread"
                              tool_tip="Set every option in &quot;Render thread&quot; back to its default value."
-                             top="549"
+                             top="603"
                              width="120">
                                 <button.commit_callback
                                  function="FSExperimental.ResetSection"
@@ -15070,7 +15070,7 @@
                              left="15"
                              name="fs_fsrenderthread"
                              tool_tip="EXPERIMENTAL. Windows only, takes effect after a restart. The main thread hands its OpenGL work to a render thread, which talks to the graphics driver while the main thread already prepares the next frame. Can raise the frame rate when the main thread is the bottleneck. The picture is the same; if something renders wrongly or the viewer stalls, turn it off."
-                             top="576"
+                             top="630"
                              width="475" />
                             <check_box
                              control_name="FSPerfRenderThreadKeepVAOState"
@@ -15082,7 +15082,7 @@
                              left="35"
                              name="fs_fsperfrenderthreadkeepvaostate"
                              tool_tip="EXPERIMENTAL. With the render thread on: after a shader build the main thread forgot what it knew of every mesh's buffers and waited for the render thread once for each on its next draw, thousands of waits in one frame. It now keeps what didn't change. The picture is the same; if something renders wrongly after changing a shader setting, turn it off."
-                             top="602"
+                             top="656"
                              width="455" />
                             <check_box
                              control_name="FSRenderThreadFilter"
@@ -15094,7 +15094,7 @@
                              left="35"
                              name="fs_fsrenderthreadfilter"
                              tool_tip="With the render thread running, drop GL calls that would set state to what it already is before they reach the render thread and the driver. Turn off to rule it out if something renders wrong."
-                             top="628"
+                             top="682"
                              width="455" />
                             <check_box
                              control_name="FSRenderThreadTextureThread"
@@ -15106,7 +15106,7 @@
                              left="35"
                              name="fs_fsrenderthreadtexturethread"
                              tool_tip="Debug. With the render thread running, keep creating textures and updating media on their worker thread instead of copying every upload into the render thread inside the frame. Read when the render thread starts."
-                             top="654"
+                             top="708"
                              width="455" />
                             <text
                              follows="left|top"
@@ -15115,7 +15115,7 @@
                              layout="topleft"
                              left="15"
                              name="fs_heading_shaders"
-                             top="696"
+                             top="750"
                              width="340">
                                 Shaders
                             </text>
@@ -15127,7 +15127,7 @@
                              left="370"
                              name="reset_fs_heading_shaders"
                              tool_tip="Set every option in &quot;Shaders&quot; back to its default value."
-                             top="695"
+                             top="749"
                              width="120">
                                 <button.commit_callback
                                  function="FSExperimental.ResetSection"
@@ -15142,7 +15142,7 @@
                              left="15"
                              name="fs_fsperfparallelshadercompile"
                              tool_tip="EXPERIMENTAL. Shorter pauses when graphics settings change and shaders are rebuilt, because the graphics driver compiles them on several threads at once. Needs a driver that supports parallel shader compile (current NVIDIA and AMD drivers, Mesa). Without that support nothing changes. Applies from the next shader rebuild."
-                             top="722"
+                             top="776"
                              width="475" />
                         </panel>
                     </scroll_container>
