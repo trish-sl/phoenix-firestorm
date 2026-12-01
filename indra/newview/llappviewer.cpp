@@ -7111,6 +7111,7 @@ void LLAppViewer::idle()
             }
         }
 
+        gAgent.fsUnstickTransitions(); // <FS:Trish/> a jump, landing or stand up the region never saw finished
         send_agent_update(false);
 
         // After calling send_agent_update() in the mainloop we always clear
