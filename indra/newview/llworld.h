@@ -84,6 +84,10 @@ public:
     void    releaseNonAdjacentRegionExperimental();
     void    noteRegionOffered(U64 handle, bool accepted);
     // </FS:Trish>
+    // <FS:Trish> FSPerfRegionTeardownBudgetMs: removeRegion's regions are torn down over several frames
+    void    fsUpdateDyingRegions();
+    void    fsFlushDyingRegions(bool all, U64 handle = 0, const LLHost& host = LLHost());
+    // </FS:Trish>
 
     LLViewerRegion*         getRegion(const LLHost &host);
     LLViewerRegion*         getRegionFromPosGlobal(const LLVector3d &pos);

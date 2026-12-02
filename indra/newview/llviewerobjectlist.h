@@ -79,6 +79,12 @@ public:
     void killAnimatedObjects();
 
     void killObjects(LLViewerRegion *regionp); // Kill all objects owned by a particular region.
+    // <FS:Trish> FSPerfRegionTeardownBudgetMs: the objects of a region, for LLWorld to kill a few a frame
+    void fsCollectRegionObjects(LLViewerRegion* regionp, std::vector<LLPointer<LLViewerObject> >& out) const;
+    S32 fsNumDeadObjects() const { return mNumDeadObjects; }
+    LLViewerObject* fsDropIfRegionDying(LLViewerObject* objectp, LLViewerRegion* regionp);
+    void fsTakeRegionOffMap(LLViewerRegion* regionp);
+    // </FS:Trish>
     void killAllObjects();
 
     void cleanDeadObjects(const bool use_timer = true); // Clean up the dead object list.

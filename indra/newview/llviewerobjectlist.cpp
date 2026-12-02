@@ -509,6 +509,7 @@ LLViewerObject* LLViewerObjectList::processObjectUpdateFromCache(LLVOCacheEntry*
     // </FS:Ansariel>
 
     objectp = findObject(fullid);
+    objectp = fsDropIfRegionDying(objectp, regionp); // <FS:Trish/> FSPerfRegionTeardownBudgetMs
 
     if (objectp)
     {
@@ -788,6 +789,7 @@ void LLViewerObjectList::processObjectUpdate(LLMessageSystem *mesgsys,
             LL_DEBUGS("ObjectUpdate") << "Full Update, obj " << local_id << ", global ID " << fullid << " from " << mesgsys->getSender() << LL_ENDL;
         }
         objectp = findObject(fullid);
+        objectp = fsDropIfRegionDying(objectp, regionp); // <FS:Trish/> FSPerfRegionTeardownBudgetMs
 
         if (compressed)
         {
@@ -2021,6 +2023,54 @@ void LLViewerObjectList::killObjects(LLViewerRegion *regionp)
     // Have to clean right away because the region is becoming invalid.
     cleanDeadObjects(false);
 }
+
+// <FS:Trish> FSPerfRegionTeardownBudgetMs
+// An object of a region being torn down (LLWorld::fsUpdateDyingRegions) that another region sends: processUpdateMessage
+// refuses updates for objects of regions no longer listed, so it goes now and this update makes it again, as when
+// its region was deleted at once. (Not the agent's avatar: killObject only moves that one.)
+LLViewerObject* LLViewerObjectList::fsDropIfRegionDying(LLViewerObject* objectp, LLViewerRegion* regionp)
+{
+    if (objectp && !objectp->isDead() && objectp->getRegion() != regionp && objectp->getRegion() &&
+        objectp->getRegion()->fsIsDead() && objectp != gAgentAvatarp)
+    {
+        killObject(objectp);
+        return nullptr;
+    }
+    return objectp;
+}
+
+// A region torn down over several frames leaves the map at once, in one pass; its objects die later.
+// (clearAllMapObjectsInRegion, called when a region is removed, marked them all dead in that frame.)
+void LLViewerObjectList::fsTakeRegionOffMap(LLViewerRegion* regionp)
+{
+    auto first = std::remove_if(mMapObjects.begin(), mMapObjects.end(), [regionp](LLPointer<LLViewerObject>& objectp)
+    {
+        if (objectp->getRegion() == regionp && !objectp->isDead())
+        {
+            objectp->mOnMap = false;
+            return true;
+        }
+        return false;
+    });
+    if (first != mMapObjects.end())
+    {
+        mMapObjects.erase(first, mMapObjects.end());
+        ++mMapObjectsGeneration;
+    }
+}
+
+void LLViewerObjectList::fsCollectRegionObjects(LLViewerRegion* regionp, std::vector<LLPointer<LLViewerObject> >& out) const
+{
+    out.clear();
+    for (const LLPointer<LLViewerObject>& objectp : mObjects)
+    {
+        if (objectp->mRegionp == regionp && !objectp->isDead())
+        {
+            out.push_back(objectp);
+        }
+    }
+}
+// </FS:Trish>
 
 void LLViewerObjectList::killAllObjects()
 {

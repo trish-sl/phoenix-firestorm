@@ -436,6 +436,12 @@ static LLTrace::BlockTimerStatHandle FTM_FS_SHADOW_ALPHA("FS Shadow Alpha");
 static LLTrace::BlockTimerStatHandle FTM_FS_SHADOW_SHARED_SORT("FS Shadow Shared Sort"); // FSPerfShadowSharedStateSort: once an update
 static LLTrace::BlockTimerStatHandle FTM_FS_SHADOW_CASCADE_FILTER("FS Shadow Cascade Filter"); // and each cascade's share of it
 static LLTrace::BlockTimerStatHandle FTM_FS_SHADOW_SHARED_REBUILD("FS Shadow Shared Rebuild"); // the shared sort's mesh and geometry rebuilds
+// its parts, for the long frame log
+static LLTrace::BlockTimerStatHandle FTM_FS_SHADOW_SHARED_MESH_LOD("FS Shadow Shared Mesh and LOD");
+static LLTrace::BlockTimerStatHandle FTM_FS_SHADOW_SHARED_DRAWABLE_GEOM("FS Shadow Shared Drawable Geom");
+static LLTrace::BlockTimerStatHandle FTM_FS_SHADOW_SHARED_PRIORITY("FS Shadow Shared Priority Groups");
+static LLTrace::BlockTimerStatHandle FTM_FS_SHADOW_SHARED_DELAYED_MESH("FS Shadow Shared Delayed Mesh");
+static LLTrace::BlockTimerStatHandle FTM_FS_MESH_REPO_NOTIFY("FS Mesh Repo Notify");
 
 static LLTrace::BlockTimerStatHandle& fs_pool_timer(LLTrace::BlockTimerStatHandle* table, U32 type)
 {
@@ -3704,7 +3710,13 @@ void LLPipeline::rebuildPriorityGroups()
     LLTimer update_timer;
     assertInitialized();
 
-    gMeshRepo.notifyLoadedMeshes();
+    // <FS:Trish> its own time in the long frame log, apart from the caller's
+    //gMeshRepo.notifyLoadedMeshes();
+    {
+        FS_RECORD_BLOCK_TIME(FTM_FS_MESH_REPO_NOTIFY);
+        gMeshRepo.notifyLoadedMeshes();
+    }
+    // </FS:Trish>
 
     // <FS:Trish> Keep groups that are out of view queued until they come into view
     static LLCachedControl<bool> rebuild_budget(gSavedSettings, "FSPerfRebuildTimeBudget", false);
@@ -4197,6 +4209,17 @@ void LLPipeline::markRebuild(LLSpatialGroup* group)
 {
     if (group && !group->isDead() && group->getSpatialPartition())
     {
+        // <FS:Trish> FSPerfRegionTeardownBudgetMs: a dying region's groups lose their objects over several
+        // frames (LLWorld::fsUpdateDyingRegions), each loss marking the group for a rebuild nothing would draw.
+        // Only a region's own partitions: a spatial bridge (an avatar, its attachments, a moving object) keeps the
+        // region it was made in, never updated as it crosses, so that region may be dying or already deleted
+        // while the bridge is drawn elsewhere (it left the agent's attachments unbuilt).
+        LLSpatialPartition* fs_part = group->getSpatialPartition();
+        if (!fs_part->isBridge() && fs_part->mRegionp && fs_part->mRegionp->fsIsDead())
+        {
+            return;
+        }
+        // </FS:Trish>
         if (!group->hasState(LLSpatialGroup::IN_BUILD_Q1))
         {
             llassert_always(!mGroupQ1Locked);
@@ -5384,6 +5407,8 @@ void LLPipeline::fsShadowSharedSortBegin(LLCamera& camera, LLCullResult& union_r
     {
     FS_RECORD_BLOCK_TIME(FTM_FS_SHADOW_SHARED_REBUILD);
     rebuild_timer.reset();
+    {
+    FS_RECORD_BLOCK_TIME(FTM_FS_SHADOW_SHARED_MESH_LOD);
     for (LLCullResult::sg_iterator i = union_result.beginDrawableGroups(); i != union_result.endDrawableGroups(); ++i)
     {
         LLSpatialGroup* group = *i;
@@ -5401,8 +5426,11 @@ void LLPipeline::fsShadowSharedSortBegin(LLCamera& camera, LLCullResult& union_r
             group->rebuildMesh();
         }
     }
+    }
 
     // postSort's part: geometry rebuilds, the priority queue, then each group's draw infos
+    {
+    FS_RECORD_BLOCK_TIME(FTM_FS_SHADOW_SHARED_DRAWABLE_GEOM);
     for (LLCullResult::sg_iterator i = union_result.beginDrawableGroups(); i != union_result.endDrawableGroups(); ++i)
     {
         LLSpatialGroup* group = *i;
@@ -5411,8 +5439,12 @@ void LLPipeline::fsShadowSharedSortBegin(LLCamera& camera, LLCullResult& union_r
             group->rebuildGeom();
         }
     }
+    }
     rebuild_ms += rebuild_timer.getElapsedTimeF32().value() * 1000.f;
+    {
+    FS_RECORD_BLOCK_TIME(FTM_FS_SHADOW_SHARED_PRIORITY);
     rebuildPriorityGroups();
+    }
     }
 
     // A group with no geometry yet that only the sun sees (the main camera hasn't drawn it lately: off screen,
@@ -5547,6 +5579,7 @@ void LLPipeline::fsShadowSharedSortBegin(LLCamera& camera, LLCullResult& union_r
     // postSort's delayed mesh rebuilds
     {
         FS_RECORD_BLOCK_TIME(FTM_FS_SHADOW_SHARED_REBUILD);
+        FS_RECORD_BLOCK_TIME(FTM_FS_SHADOW_SHARED_DELAYED_MESH); // <FS:Trish/>
         LL_PROFILE_ZONE_NAMED_CATEGORY_PIPELINE("rebuild delayed upd groups");
         LL_PROFILE_GPU_ZONE("rebuildMesh");
         LLTimer fs_rebuild_timer; // FSPerfGroupRebuildBudgetMs

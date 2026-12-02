@@ -33199,6 +33199,17 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>4.0</real>
     </map>
+    <key>FSPerfRegionTeardownBudgetMs</key>
+    <map>
+      <key>Comment</key>
+      <string>A region the simulator disables (one flown away from) has its objects removed over several frames, this many milliseconds of a frame (ten times that behind the teleport screen), and is deleted once they are gone, rather than all in one frame (160 to 460 ms hitches a few seconds after each crossing while flying). 0 removes them all at once, as before.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>2.0</real>
+    </map>
     <key>FSPerfAudioThread</key>
     <map>
       <key>Comment</key>

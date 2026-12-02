@@ -65,12 +65,100 @@
 #include "llfloaterreg.h"
 // </FS:CR> Aurora Sim
 
+#include <algorithm> // <FS:Trish/> std::partition
 #include <deque>
 #include <queue>
 #include <map>
 #include <cstring>
 
 #include "fscommon.h"
+
+// <FS:Trish> FSPerfRegionTeardownBudgetMs. A region the simulator disabled (flown away from) was deleted at
+// once, and its destructor killed all its objects in that frame: each drawable leaving its octree emptied
+// groups whose vertex buffers were freed then and there. 160 to 460 ms frames a few seconds after each crossing
+// while flying. Now the region leaves the region lists as before (nothing culls, draws or updates it), is marked
+// dead as the destructor did, and LLWorld::fsUpdateDyingRegions kills its objects a time budget a frame; then
+// it is deleted.
+namespace
+{
+    constexpr F32 FS_DYING_REGION_MAX_SECONDS = 10.f;  // then the rest goes in one frame
+    constexpr U32 FS_DYING_REGION_CLEAN_WAITS = 30;    // frames to wait for the killed objects to be cleaned
+
+    static LLTrace::BlockTimerStatHandle FTM_FS_REGION_TEARDOWN("FS Region Teardown");
+
+    struct FSDyingRegion
+    {
+        LLViewerRegion* mRegion = nullptr;
+        std::vector<LLPointer<LLViewerObject> > mObjects;  // still to kill
+        U32 mTotal = 0;
+        U32 mFrames = 0;
+        U32 mCleanWaits = 0;
+        F32 mSlowestMs = 0.f;
+        LLTimer mAge;
+    };
+    std::vector<FSDyingRegion> sFSDyingRegions;    // oldest first
+
+    bool fs_region_teardown_gradual()
+    {
+        static LLCachedControl<F32> budget_ms(gSavedSettings, "FSPerfRegionTeardownBudgetMs", 2.f);
+        return budget_ms > 0.f && !LLApp::isExiting();
+    }
+
+    void fs_retire_region(LLViewerRegion* regionp)
+    {
+        if (!fs_region_teardown_gradual())
+        {
+            delete regionp;
+            return;
+        }
+        regionp->fsBeginTeardown();
+        // as the destructor does before killing the objects: the particle groups go with their part group objects
+        LLViewerPartSim::getInstance()->cleanupRegion(regionp);
+        sFSDyingRegions.emplace_back();
+        FSDyingRegion& dying = sFSDyingRegions.back();
+        dying.mRegion = regionp;
+        gObjectList.fsCollectRegionObjects(regionp, dying.mObjects);
+        dying.mTotal = (U32)dying.mObjects.size();
+        // Killed from the back of the list: the deepest first (attachments' and linksets' child prims, then
+        // attachments and seated avatars), each on its own, since killing a parent kills its whole tree in one call
+        // (an avatar with its attachments took up to 136 ms); among the roots, avatars and active objects first
+        // (animated, flexible, moving: idle updates until they die).
+        std::vector<std::pair<U32, LLPointer<LLViewerObject> > > ranked;
+        ranked.reserve(dying.mObjects.size());
+        for (LLPointer<LLViewerObject>& objectp : dying.mObjects)
+        {
+            U32 depth = 0;
+            for (const LLXform* parent = objectp->getParent(); parent && depth < 64; parent = parent->getParent())
+            {
+                ++depth;
+            }
+            const U32 rank = depth * 2 + ((objectp->asAvatar() || objectp->onActiveList()) ? 1 : 0);
+            ranked.emplace_back(rank, std::move(objectp));
+        }
+        std::stable_sort(ranked.begin(), ranked.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        dying.mObjects.clear();
+        for (auto& entry : ranked)
+        {
+            dying.mObjects.push_back(std::move(entry.second));
+        }
+    }
+
+    void fs_delete_dying_region(size_t index, const char* why)
+    {
+        FSDyingRegion dying = std::move(sFSDyingRegions[index]);
+        sFSDyingRegions.erase(sFSDyingRegions.begin() + index);
+        const std::string name = dying.mRegion->getName();
+        dying.mObjects.clear();
+        LLTimer timer;
+        gObjectList.clearAllMapObjectsInRegion(dying.mRegion); // removeRegion's check, now that its objects are gone
+        delete dying.mRegion; // its destructor kills and cleans what is left, as before
+        LL_INFOS("FSRegionTeardown") << "Region " << name << " torn down over " << dying.mFrames << " frames ("
+                                     << dying.mAge.getElapsedTimeF32().value() << " s, " << dying.mTotal
+                                     << " objects, slowest frame " << dying.mSlowestMs << " ms, deletion "
+                                     << timer.getElapsedTimeF32().value() * 1000.f << " ms)" << why << LL_ENDL;
+    }
+}
+// </FS:Trish>
 #include "llselectmgr.h"
 
 //
@@ -171,6 +259,7 @@ void LLWorld::resetClass()
         LLViewerRegion* region_to_delete = *region_it++;
         removeRegion(region_to_delete->getHost());
     }
+    fsFlushDyingRegions(true); // <FS:Trish/> FSPerfRegionTeardownBudgetMs
 
     LLViewerPartSim::getInstance()->destroyClass();
 
@@ -559,6 +648,7 @@ LLViewerRegion* LLWorld::addRegion(const U64 &region_handle, const LLHost &host,
 // </AW: opensim-limits>
 
     LL_INFOS() << "Add region with handle: " << region_handle << " on host " << host << LL_ENDL;
+    fsFlushDyingRegions(false, region_handle, host); // <FS:Trish/> FSPerfRegionTeardownBudgetMs
     LLViewerRegion *regionp = getRegionFromHandle(region_handle);
     std::string seedUrl;
     if (regionp)
@@ -756,12 +846,94 @@ void LLWorld::removeRegion(const LLHost &host)
 
     updateWaterObjects();
 
-    //double check all objects of this region are removed.
-    gObjectList.clearAllMapObjectsInRegion(regionp) ;
-    //llassert_always(!gObjectList.hasMapObjectInRegion(regionp)) ;
+    // <FS:Trish> FSPerfRegionTeardownBudgetMs: this marked all of the region's objects on the map dead at once,
+    // most of the region (143 to 185 ms). A region torn down over several frames only leaves the map now; the
+    // check runs when it is deleted (fs_delete_dying_region).
+    ////double check all objects of this region are removed.
+    //gObjectList.clearAllMapObjectsInRegion(regionp) ;
+    ////llassert_always(!gObjectList.hasMapObjectInRegion(regionp)) ;
+    if (fs_region_teardown_gradual())
+    {
+        gObjectList.fsTakeRegionOffMap(regionp);
+    }
+    else
+    {
+        gObjectList.clearAllMapObjectsInRegion(regionp);
+    }
+    // </FS:Trish>
 
-    delete regionp; // Delete last to prevent use after free
+    // <FS:Trish> FSPerfRegionTeardownBudgetMs
+    //delete regionp; // Delete last to prevent use after free
+    fs_retire_region(regionp);
+    // </FS:Trish>
 }
+
+// <FS:Trish> FSPerfRegionTeardownBudgetMs (see fs_retire_region)
+void LLWorld::fsUpdateDyingRegions()
+{
+    if (sFSDyingRegions.empty())
+    {
+        return;
+    }
+    LL_RECORD_BLOCK_TIME(FTM_FS_REGION_TEARDOWN);
+    static LLCachedControl<F32> budget_ms(gSavedSettings, "FSPerfRegionTeardownBudgetMs", 2.f);
+    F64 budget = llmax((F32)budget_ms, 0.1f) / 1000.0;
+    if (gAgent.getTeleportState() != LLAgent::TELEPORT_NONE)
+    {
+        budget *= 10.0; // behind the teleport screen
+    }
+
+    LLTimer timer;
+    for (FSDyingRegion& entry : sFSDyingRegions)
+    {
+        ++entry.mFrames;
+    }
+    // one region at a time, the oldest first
+    FSDyingRegion& dying = sFSDyingRegions.front();
+    const bool overdue = dying.mAge.getElapsedTimeF32().value() > FS_DYING_REGION_MAX_SECONDS;
+    while (!dying.mObjects.empty() && (overdue || timer.getElapsedTimeF64().value() < budget))
+    {
+        LLPointer<LLViewerObject> objectp = std::move(dying.mObjects.back());
+        dying.mObjects.pop_back();
+        // one that moved to another region since (an avatar the next one sent) stays; killObject
+        // moves the agent's avatar to the agent's region as before
+        if (objectp->getRegion() == dying.mRegion && !objectp->isDead())
+        {
+            gObjectList.killObject(objectp);
+        }
+    }
+    dying.mSlowestMs = llmax(dying.mSlowestMs, timer.getElapsedTimeF32().value() * 1000.f);
+    if (!dying.mObjects.empty())
+    {
+        return;
+    }
+    // The objects killed are cleaned (a time budget a frame, after idle's updates) before the region goes:
+    // its destructor cleans all dead objects at once.
+    if (!overdue && gObjectList.fsNumDeadObjects() > 0 && ++dying.mCleanWaits < FS_DYING_REGION_CLEAN_WAITS)
+    {
+        return;
+    }
+    fs_delete_dying_region(0, overdue ? ", overdue" : "");
+}
+
+// Before a region is added with the handle or host of one still dying (flying back), or when the world is reset:
+// the old one goes at once, as removeRegion did, so its objects can't be taken for the new one's
+void LLWorld::fsFlushDyingRegions(bool all, U64 handle, const LLHost& host)
+{
+    for (size_t i = 0; i < sFSDyingRegions.size(); )
+    {
+        LLViewerRegion* regionp = sFSDyingRegions[i].mRegion;
+        if (all || regionp->getHandle() == handle || regionp->getHost() == host)
+        {
+            fs_delete_dying_region(i, ", flushed");
+        }
+        else
+        {
+            ++i;
+        }
+    }
+}
+// </FS:Trish>
 
 
 LLViewerRegion* LLWorld::getRegion(const LLHost &host)
@@ -1209,6 +1381,7 @@ void LLWorld::updateRegions(F32 max_update_time)
     mNumOfActiveCachedObjects = 0;
 
     releaseNonAdjacentRegionExperimental(); // <FS:Trish/> FSExperimentalReleaseNonAdjacentRegions
+    fsUpdateDyingRegions(); // <FS:Trish/> FSPerfRegionTeardownBudgetMs
 
     static LLFrameTimer sAvatarPositionRefreshTimer;
     static LLCachedControl<F32> sAvatarPositionRefreshInterval(
