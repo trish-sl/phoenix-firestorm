@@ -2642,7 +2642,16 @@ void LLViewerRegion::requestSimulatorFeatures()
     LL_DEBUGS("SimulatorFeatures") << "region " << getName() << " ptr " << this
                                    << " trying to request SimulatorFeatures" << LL_ENDL;
     // kick off a request for simulator features
-    std::string url = getCapability("SimulatorFeatures");
+    // <FS:Trish> setCapability calls this while the capabilities are still being stored: the URL is
+    // there already, getCapability only warned that the rest weren't
+    //std::string url = getCapability("SimulatorFeatures");
+    std::string url;
+    CapabilityMap::const_iterator cap_iter = mImpl->mCapabilities.find("SimulatorFeatures");
+    if (cap_iter != mImpl->mCapabilities.end())
+    {
+        url = cap_iter->second;
+    }
+    // </FS:Trish>
     if (!url.empty())
     {
         std::string coroname =
@@ -3318,6 +3327,32 @@ void LLViewerRegion::clearVOCacheFromMemory()
     mImpl->mCacheMap.clear();
 }
 
+// <FS:Trish> unpackRegionHandshake's PBR terrain query, once the region's capabilities are in
+static void fs_query_terrain_features(LLViewerRegion* regionp)
+{
+    if (!regionp)
+    {
+        return;
+    }
+    std::string cap = regionp->getCapability("ModifyRegion"); // needed for queueQuery
+    if (cap.empty())
+    {
+        LLFloaterRegionInfo::sRefreshFromRegion(regionp);
+        return;
+    }
+    LLPBRTerrainFeatures::queueQuery(*regionp, [](LLUUID region_id, bool success, const LLModifyRegion& composition_changes)
+    {
+        if (!success) { return; }
+        LLViewerRegion* region = LLWorld::getInstance()->getRegionFromID(region_id);
+        if (!region) { return; }
+        LLVLComposition* compp = region->getComposition();
+        if (!compp) { return; }
+        compp->apply(composition_changes);
+        LLFloaterRegionInfo::sRefreshFromRegion(region);
+    });
+}
+// </FS:Trish>
+
 void LLViewerRegion::unpackRegionHandshake()
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_NETWORK;
@@ -3481,24 +3516,39 @@ void LLViewerRegion::unpackRegionHandshake()
             compp->setParamsReady();
         }
 
-        std::string cap = getCapability("ModifyRegion"); // needed for queueQuery
-        if (cap.empty())
+        // <FS:Trish> A neighbour's handshake comes before its capabilities: asking for ModifyRegion then
+        // warned, found nothing and never queried the region's PBR terrain transforms. Query once they are in.
+        //std::string cap = getCapability("ModifyRegion"); // needed for queueQuery
+        //if (cap.empty())
+        //{
+        //    LLFloaterRegionInfo::sRefreshFromRegion(this);
+        //}
+        //else
+        //{
+        //    LLPBRTerrainFeatures::queueQuery(*this, [](LLUUID region_id, bool success, const LLModifyRegion& composition_changes)
+        //    {
+        //        if (!success) { return; }
+        //        LLViewerRegion* region = LLWorld::getInstance()->getRegionFromID(region_id);
+        //        if (!region) { return; }
+        //        LLVLComposition* compp = region->getComposition();
+        //        if (!compp) { return; }
+        //        compp->apply(composition_changes);
+        //        LLFloaterRegionInfo::sRefreshFromRegion(region);
+        //    });
+        //}
+        if (capabilitiesReceived())
         {
-            LLFloaterRegionInfo::sRefreshFromRegion(this);
+            fs_query_terrain_features(this);
         }
         else
         {
-            LLPBRTerrainFeatures::queueQuery(*this, [](LLUUID region_id, bool success, const LLModifyRegion& composition_changes)
+            LLFloaterRegionInfo::sRefreshFromRegion(this);
+            setCapabilitiesReceivedCallback([](const LLUUID&, LLViewerRegion* regionp)
             {
-                if (!success) { return; }
-                LLViewerRegion* region = LLWorld::getInstance()->getRegionFromID(region_id);
-                if (!region) { return; }
-                LLVLComposition* compp = region->getComposition();
-                if (!compp) { return; }
-                compp->apply(composition_changes);
-                LLFloaterRegionInfo::sRefreshFromRegion(region);
+                fs_query_terrain_features(regionp);
             });
         }
+        // </FS:Trish>
     }
 
 
