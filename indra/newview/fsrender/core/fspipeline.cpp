@@ -131,6 +131,7 @@ LLTrace::BlockTimerStatHandle FTM_FS_SHADOW_ALPHA("FS Shadow Alpha");
 LLTrace::BlockTimerStatHandle FTM_FS_SHADOW_SHARED_SORT("FS Shadow Shared Sort"); // FSPerfShadowSharedStateSort: once an update
 LLTrace::BlockTimerStatHandle FTM_FS_SHADOW_CASCADE_FILTER("FS Shadow Cascade Filter"); // and each cascade's share of it
 LLTrace::BlockTimerStatHandle FTM_FS_SHADOW_SHARED_REBUILD("FS Shadow Shared Rebuild"); // the shared sort's mesh and geometry rebuilds
+// its parts, for the long frame log
 LLTrace::BlockTimerStatHandle FTM_FS_SHADOW_SHARED_MESH_LOD("FS Shadow Shared Mesh and LOD");
 LLTrace::BlockTimerStatHandle FTM_FS_SHADOW_SHARED_DRAWABLE_GEOM("FS Shadow Shared Drawable Geom");
 LLTrace::BlockTimerStatHandle FTM_FS_SHADOW_SHARED_PRIORITY("FS Shadow Shared Priority Groups");

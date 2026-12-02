@@ -86,6 +86,10 @@ public:
     // A released or turned down region connected: give it its kept seed capability if it has none (see mFSReleasedSeeds)
     void    fsRestoreReleasedSeed(U64 handle, const LLHost& host);
     // </FS:Trish>
+    // <FS:Trish> FSPerfRegionTeardownBudgetMs: removeRegion's regions are torn down over several frames
+    void    fsUpdateDyingRegions();
+    void    fsFlushDyingRegions(bool all, U64 handle = 0, const LLHost& host = LLHost());
+    // </FS:Trish>
 
     LLViewerRegion*         getRegion(const LLHost &host);
     LLViewerRegion*         getRegionFromPosGlobal(const LLVector3d &pos);

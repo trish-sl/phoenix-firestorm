@@ -32818,16 +32818,16 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>5.0</real>
     </map>
-    <key>FSLastSnapshotToFacebookResolution</key>
+    <key>FSPerfRegionTeardownBudgetMs</key>
     <map>
       <key>Comment</key>
-      <string>At what resolution should snapshots be posted on Facebook. 0=Current Window, 1=320x240, 2=640x480, 3=800x600, 4=1024x768, 5=1280x1024, 6=1600x1200, 7=Custom</string>
+      <string>A region the simulator disables (one flown away from) has its objects removed over several frames, this many milliseconds of a frame (ten times that behind the teleport screen), and is deleted once they are gone, rather than all in one frame (160 to 460 ms hitches a few seconds after each crossing while flying). 0 removes them all at once, as before.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
-      <string>S32</string>
+      <string>F32</string>
       <key>Value</key>
-      <integer>4</integer>
+      <real>2.0</real>
     </map>
     <key>FSPerfAudioThread</key>
     <map>
