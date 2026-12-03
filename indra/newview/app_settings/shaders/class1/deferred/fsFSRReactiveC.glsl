@@ -69,8 +69,28 @@ void main()
     float r = contrib;
     if (fs_rx_still > 0.5)
     {
+        // A change counts only past what the jitter alone moves it by: alpha over alpha (leaves, hair cards, a pane in
+        // front of foliage) has fine detail each jitter position samples differently, so its contribution changes a
+        // little every frame. That is bounded by its range over the 3x3 neighbourhood (each neighbour is a sample a
+        // pixel away; the jitter moves samples by less), so only a change beyond that range is a real one.
+        float lo = contrib;
+        float hi = contrib;
+        for (int i = 0; i < 9; ++i)
+        {
+            ivec2 q = clamp(p + ivec2(i % 3, i / 3) - 1, ivec2(0), fs_rx_size - 1);
+            vec3 qa = tonemap(texelFetch(fs_rx_pre, q, 0).rgb);
+            vec3 qb = tonemap(texelFetch(fs_rx_post, q, 0).rgb);
+            vec3 qd = abs(qa - qb);
+            float qc = max(max(qd.r, qd.g), qd.b);
+            if (!isnan(qc))
+            {
+                lo = min(lo, qc);
+                hi = max(hi, qc);
+            }
+        }
         float prev = texelFetch(fs_rx_prev, p, 0).r;
-        r = min(contrib, abs(contrib - prev) * 4.0);
+        float beyond = max(max(lo - prev, prev - hi), 0.0);
+        r = min(contrib, beyond * 4.0);
     }
     r *= fs_rx_scale;
     imageStore(fs_rx_out, p, vec4(clamp(r, 0.0, 0.9)));
