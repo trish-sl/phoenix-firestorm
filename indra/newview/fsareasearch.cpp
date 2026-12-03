@@ -1365,7 +1365,8 @@ void FSAreaSearch::matchObject(FSObjectProperties& details, LLViewerObject* obje
         }
     }
 
-    mPanelList->getResultList()->refreshLineHeight();
+    //mPanelList->getResultList()->refreshLineHeight();
+    mPanelList->getResultList()->refreshLineHeight(list_row); // <FS:Trish/> the new row only, not the whole list again
 }
 
 void FSAreaSearch::updateObjectCosts(const LLUUID& object_id, F32 object_cost, F32 link_cost, F32 physics_cost, F32 link_physics_cost)

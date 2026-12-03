@@ -54,6 +54,25 @@ void FSScrollListCtrl::refreshLineHeight()
     updateLayout();
 }
 
+// <FS:Trish>
+void FSScrollListCtrl::refreshLineHeight(LLScrollListItem* itemp)
+{
+    if (mDesiredLineHeight > -1)
+    {
+        setLineHeight(mDesiredLineHeight);
+    }
+    else if (itemp)
+    {
+        updateLineHeightInsert(itemp);
+    }
+    else
+    {
+        updateLineHeight();
+    }
+    updateLayout();
+}
+// </FS:Trish>
+
 bool FSScrollListCtrl::handleRightMouseDown(S32 x, S32 y, MASK mask)
 {
     bool handled = false;
