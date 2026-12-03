@@ -797,8 +797,17 @@ namespace FSTAA
         const U32 frame_now = LLFrameTimer::getFrameCount();
         if (sFrameActive && sPresentedDepthFrame != frame_now && sPresentSourceFrame == frame_now && sPresentSource)
         {
+            // the caller's program (render_hud_elements binds the UI one first) back afterwards: the build binds its own
+            // and leaves none bound, and the caller's next immediate mode draw flushed with no program (an assert)
+            LLGLSLShader* prev_shader = LLGLSLShader::sCurBoundShaderPtr;
+            gGL.flush();
             preparePresentedDepth(*sPresentSource, sPresentWidth, sPresentHeight, sPresentTriangle);
             glViewport(gGLViewport[0], gGLViewport[1], gGLViewport[2], gGLViewport[3]);
+            gGL.getTexUnit(0)->activate();
+            if (prev_shader)
+            {
+                prev_shader->bind();
+            }
         }
         if (!sFrameActive || gSnapshot || LLPipeline::sRenderingHUDs || LLPipeline::sReflectionRender ||
             !sPresentedDepth || !sPresentedDepth->getDepth() || sPresentedDepthFrame != LLFrameTimer::getFrameCount() ||
