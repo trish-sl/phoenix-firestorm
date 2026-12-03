@@ -3698,8 +3698,8 @@ bool tempSetControl(const std::string& name, const std::string& value)
 
 // <FS:Trish> The first run's experimental preset depends on the graphics card the viewer renders
 // on. That is known once GL is up (gGLManager.mIsAMD, from the GL vendor string), as the preset bar
-// knows it, but most settings are read before then: the first run applies Mid-Nvidia early, and once
-// the window is made, on AMD, Mid-AMD over it. The two differ in GL and render settings only.
+// knows it, but most settings are read before then: the first run applies Balanced early, and once
+// the window is made, on AMD, Balanced-AMD over it. The two differ in GL and render settings only.
 namespace
 {
     bool sFSFirstRunPresetPending = false;
@@ -3926,10 +3926,10 @@ bool LLAppViewer::initConfiguration()
         }
         // </FS>
 
-        // <FS:Trish> A fresh install starts on the built-in Mid-Nvidia experimental preset, or Mid-AMD on an AMD card
+        // <FS:Trish> A fresh install starts on the built-in Balanced experimental preset, or Balanced-AMD on an AMD card
         // (applied in initWindow, once GL tells which card renders). Settings it doesn't list keep their defaults;
         // Stock Firestorm in the preset bar goes back to stock.
-        sFSFirstRunPresetPending = fs_apply_builtin_preset("Mid-Nvidia.xml");
+        sFSFirstRunPresetPending = fs_apply_builtin_preset("Balanced.xml");
         // </FS:Trish>
 
 
@@ -4591,7 +4591,7 @@ bool LLAppViewer::initWindow()
 
     LL_INFOS("AppInit") << "gViewerwindow created." << LL_ENDL;
 
-    // <FS:Trish> First run on an AMD card: Mid-AMD over the Mid-Nvidia applied in initConfiguration. GL is up
+    // <FS:Trish> First run on an AMD card: Balanced-AMD over the Balanced applied in initConfiguration. GL is up
     // (gGLManager.mIsAMD, which the preset bar's default also follows) and the pipeline and its shaders are not
     // made yet, so its GL and render settings take effect from the start.
     if (sFSFirstRunPresetPending)
@@ -4599,7 +4599,7 @@ bool LLAppViewer::initWindow()
         sFSFirstRunPresetPending = false;
         if (gGLManager.mIsAMD)
         {
-            fs_apply_builtin_preset("Mid-AMD.xml", fs_read_builtin_preset("Mid-Nvidia.xml"));
+            fs_apply_builtin_preset("Balanced-AMD.xml", fs_read_builtin_preset("Balanced.xml"));
         }
     }
     // </FS:Trish>
