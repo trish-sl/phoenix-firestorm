@@ -97,6 +97,8 @@ namespace
     U32 sContribFrame = 0;                  // FSFrameData::mFrame it was written in
     GLint sRxLocPrev = -1;
     GLint sRxLocStill = -1;
+    GLint sRxLocMotion = -1;
+    GLint sRxLocUseMotion = -1;
     U32 sReactiveFrame = 0;                 // LLFrameTimer frame it was built in
     GLuint sReactiveProgram = 0;
     bool sReactiveTried = false;
@@ -572,6 +574,8 @@ namespace
             sRxLocScale = glGetUniformLocation(sReactiveProgram, "fs_rx_scale");
             sRxLocPrev = glGetUniformLocation(sReactiveProgram, "fs_rx_prev");
             sRxLocStill = glGetUniformLocation(sReactiveProgram, "fs_rx_still");
+            sRxLocMotion = glGetUniformLocation(sReactiveProgram, "fs_rx_motion");
+            sRxLocUseMotion = glGetUniformLocation(sReactiveProgram, "fs_rx_use_motion");
         }
         glUseProgram(LLGLSLShader::sCurBoundShader);
         return sReactiveProgram != 0;
@@ -614,9 +618,13 @@ namespace
         const S32 unit_pre = (S32)sTexUnitBase;
         const S32 unit_post = unit_pre + 1;
         const S32 unit_prev = unit_pre + 2;
+        const S32 unit_motion = unit_pre + 3;
+        LLRenderTarget* motion = FSMotionVectors::current();
+        const bool use_motion = motion && motion->getWidth() == w && motion->getHeight() == h;
         gGL.getTexUnit(unit_pre)->bindManual(LLTexUnit::TT_TEXTURE, pre->getTexture());
         gGL.getTexUnit(unit_post)->bindManual(LLTexUnit::TT_TEXTURE, post->getTexture());
         gGL.getTexUnit(unit_prev)->bindManual(LLTexUnit::TT_TEXTURE, prev->getTexture());
+        gGL.getTexUnit(unit_motion)->bindManual(LLTexUnit::TT_TEXTURE, use_motion ? motion->getTexture() : prev->getTexture());
         gGL.getTexUnit(0)->activate();
         glUseProgram(sReactiveProgram);
         glUniform1i(sRxLocPre, unit_pre);
@@ -625,6 +633,8 @@ namespace
         glUniform2i(sRxLocSize, (GLint)w, (GLint)h);
         glUniform1f(sRxLocScale, llclamp((F32)scale, 0.f, 10.f));
         glUniform1f(sRxLocStill, still ? 1.f : 0.f);
+        glUniform1i(sRxLocMotion, unit_motion);
+        glUniform1f(sRxLocUseMotion, use_motion ? 1.f : 0.f);
         glBindImageTexture(0, sReactive->getTexture(), 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R8);
         glBindImageTexture(1, next->getTexture(), 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R16F);
         glDispatchCompute((w + 7) / 8, (h + 7) / 8, 1);
@@ -634,6 +644,7 @@ namespace
         gGL.getTexUnit(unit_pre)->unbind(LLTexUnit::TT_TEXTURE);
         gGL.getTexUnit(unit_post)->unbind(LLTexUnit::TT_TEXTURE);
         gGL.getTexUnit(unit_prev)->unbind(LLTexUnit::TT_TEXTURE);
+        gGL.getTexUnit(unit_motion)->unbind(LLTexUnit::TT_TEXTURE);
         gGL.getTexUnit(0)->activate();
         glUseProgram(LLGLSLShader::sCurBoundShader);
         sContribIndex = 1 - sContribIndex;

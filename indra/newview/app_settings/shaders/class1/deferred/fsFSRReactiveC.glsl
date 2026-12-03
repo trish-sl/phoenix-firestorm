@@ -40,6 +40,8 @@ uniform sampler2D fs_rx_prev;   // last frame's alpha contribution (fs_rx_contri
 uniform ivec2 fs_rx_size;
 uniform float fs_rx_scale;
 uniform float fs_rx_still;      // 1: the camera didn't move since last frame and fs_rx_prev is valid
+uniform sampler2D fs_rx_motion; // the motion vectors (RG16F, UV), when fs_rx_use_motion
+uniform float fs_rx_use_motion;
 
 vec3 tonemap(vec3 c)
 {
@@ -91,6 +93,23 @@ void main()
         float prev = texelFetch(fs_rx_prev, p, 0).r;
         float beyond = max(max(lo - prev, prev - hi), 0.0);
         r = min(contrib, beyond * 4.0);
+        // Something moving by itself here or a pixel away (an avatar turning, its blended hair): fully reactive as
+        // before. Blended draws write their motion only where at least half opaque, so the soft tips around them carry
+        // what is behind (nothing moving) and FSR's history trailed them: the hair jumped as the avatar turned.
+        if (fs_rx_use_motion > 0.5)
+        {
+            float moving = 0.0;
+            for (int i = 0; i < 9; ++i)
+            {
+                ivec2 q = clamp(p + ivec2(i % 3, i / 3) - 1, ivec2(0), fs_rx_size - 1);
+                vec2 mv = texelFetch(fs_rx_motion, q, 0).rg * vec2(fs_rx_size);
+                moving = max(moving, length(mv));
+            }
+            if (moving > 0.25)
+            {
+                r = contrib;
+            }
+        }
     }
     r *= fs_rx_scale;
     imageStore(fs_rx_out, p, vec4(clamp(r, 0.0, 0.9)));
