@@ -189,7 +189,15 @@ void main()
     vec3 col = basecolor.rgb;
 
     // from mikktspace.com
-    vec3 vNt = texture(bumpMap, normal_texcoord.xy).xyz*2.0-1.0;
+    // <FS:Trish> FSRenderTextureCompress: a BC5 normal map holds x and y only, blue reads 0: z rebuilt there
+    //vec3 vNt = texture(bumpMap, normal_texcoord.xy).xyz*2.0-1.0;
+    vec3 fs_nt = texture(bumpMap, normal_texcoord.xy).xyz;
+    vec3 vNt = fs_nt*2.0-1.0;
+    if (fs_nt.z == 0.0)
+    {
+        vNt.z = sqrt(max(1.0 - dot(vNt.xy, vNt.xy), 0.0));
+    }
+    // </FS:Trish>
     float sign = vary_sign;
     vec3 vN = vary_normal;
     vec3 vT = vary_tangent.xyz;

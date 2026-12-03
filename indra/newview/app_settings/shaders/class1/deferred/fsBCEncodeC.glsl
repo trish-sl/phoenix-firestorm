@@ -40,7 +40,7 @@ uniform ivec2 fs_bc_size;           // its size in texels
 uniform int fs_bc_srgb;
 uniform ivec2 fs_bc_offset;         // where this level's blocks go in fs_bc_dst (a mip atlas)             // 1: fs_bc_src is sRGB, so texelFetch linearized it: back to the stored values
 
-#if FS_BC_ALPHA
+#if FS_BC_ALPHA || FS_BC_RG
 layout(rgba32ui) writeonly uniform uimage2D fs_bc_dst;
 #else
 layout(rg32ui) writeonly uniform uimage2D fs_bc_dst;
@@ -50,6 +50,46 @@ vec3 to_srgb(vec3 c)
 {
     c = clamp(c, 0.0, 1.0);
     return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+}
+
+// One BC4 block (eight value mode, its ends the block's minimum and maximum): the 64 bits as two words
+uvec2 bc4_block(float v[16])
+{
+    float lo = 1.0;
+    float hi = 0.0;
+    for (int i = 0; i < 16; ++i)
+    {
+        lo = min(lo, v[i]);
+        hi = max(hi, v[i]);
+    }
+    uint a0 = uint(round(hi * 255.0));
+    uint a1 = uint(round(lo * 255.0));
+    uint idx_lo = 0u;   // index bits 0..31 of the 48
+    uint idx_hi = 0u;   // 32..47
+    if (a0 > a1)
+    {
+        float f0 = float(a0) / 255.0;
+        float f1 = float(a1) / 255.0;
+        for (int i = 0; i < 16; ++i)
+        {
+            int t = int(round(clamp((v[i] - f1) / (f0 - f1), 0.0, 1.0) * 7.0));
+            uint idx = t == 7 ? 0u : (t == 0 ? 1u : uint(8 - t));
+            int bit = 3 * i;
+            if (bit < 32)
+            {
+                idx_lo |= idx << bit;
+                if (bit > 29)
+                {
+                    idx_hi |= idx >> (32 - bit);
+                }
+            }
+            else
+            {
+                idx_hi |= idx << (bit - 32);
+            }
+        }
+    }
+    return uvec2(a0 | (a1 << 8) | (idx_lo << 16), (idx_lo >> 16) | (idx_hi << 16));
 }
 
 uint pack565(vec3 c)
@@ -95,6 +135,19 @@ void main()
         ahi = max(ahi, t.a);
     }
     mean *= 1.0 / 16.0;
+
+#if FS_BC_RG
+    // BC5 for tangent space normal maps: x and y each as its own BC4 block; z is rebuilt where they are sampled
+    float rv[16];
+    float gv[16];
+    for (int i = 0; i < 16; ++i)
+    {
+        rv[i] = texels[i].r;
+        gv[i] = texels[i].g;
+    }
+    imageStore(fs_bc_dst, block + fs_bc_offset, uvec4(bc4_block(rv), bc4_block(gv)));
+    return;
+#endif
 
     // the diagonal of the box the colours lie along: flip red and blue where they run against green
     float cov_rg = 0.0;

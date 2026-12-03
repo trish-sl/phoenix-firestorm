@@ -395,7 +395,16 @@ vec3 getNormal(inout float glossiness)
 #ifdef HAS_NORMAL_MAP
     vec4 vNt = texture(bumpMap, vary_texcoord1.xy);
     glossiness *= vNt.a;
+    // <FS:Trish> FSRenderTextureCompress: a PBR normal map also used here was BC5 (blue 0, even once decompressed): z rebuilt
+    bool fs_no_z = vNt.z == 0.0;
+    // </FS:Trish>
     vNt.xyz = vNt.xyz * 2 - 1;
+    // <FS:Trish>
+    if (fs_no_z)
+    {
+        vNt.z = sqrt(max(1.0 - dot(vNt.xy, vNt.xy), 0.0));
+    }
+    // </FS:Trish>
     float sign = vary_sign;
     vec3 vN = vary_normal;
     vec3 vT = vary_tangent.xyz;
@@ -484,6 +493,10 @@ void main()
 #ifdef FS_SPECULAR_AA
 #ifdef HAS_NORMAL_MAP
     vec3 fs_map_normal = texture(bumpMap, vary_texcoord1.xy).xyz * 2.0 - 1.0; // same fetch as getNormal
+    if (fs_map_normal.z == -1.0)
+    {
+        fs_map_normal.z = sqrt(max(1.0 - dot(fs_map_normal.xy, fs_map_normal.xy), 0.0)); // BC5: as getNormal
+    }
 #else
     vec3 fs_map_normal = vec3(0.0, 0.0, 1.0);
 #endif

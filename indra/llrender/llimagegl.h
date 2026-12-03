@@ -181,7 +181,9 @@ public:
     // formats stay the uncompressed ones, so every upload and respecification works as before (and makes it
     // uncompressed again); only the GL texture differs. Roles: what the viewer uses the texture as (colour: diffuse,
     // base colour, emissive; data: normal, specular, metallic-roughness), set where materials and faces take it.
-    enum : U8 { FS_ROLE_COLOR = 1, FS_ROLE_DATA = 2 };
+    // NORMAL: a PBR (GLTF) tangent space normal map, BC5 can hold (legacy normal maps keep a value in their alpha:
+    // DATA, like specular and metallic-roughness maps)
+    enum : U8 { FS_ROLE_COLOR = 1, FS_ROLE_DATA = 2, FS_ROLE_NORMAL = 4 };
     U8 mFSRoles = 0;
     U32 mFSCompressedFormat = 0;                // the BC format of its GL texture now; 0: mFormatInternal
     S32 mFSCompressedLevels = 0;                // and its level count (levels below 4x4 left out)
@@ -189,7 +191,20 @@ public:
     static fs_new_texture_t sFSNewTexture;      // main thread: called whenever the GL texture got new pixels
     void fsNoteNewTexture()                     { mFSCompressedFormat = 0; mFSCompressedLevels = 0; if (sFSNewTexture) sFSNewTexture(this); }
     // A face or material takes it as role: a data role on a texture compressed as colour decompresses it
-    void fsAddRole(U8 role)                     { mFSRoles |= role; if ((role & FS_ROLE_DATA) && mFSCompressedFormat) fsDecompress(); }
+    void fsAddRole(U8 role)
+    {
+        mFSRoles |= role;
+        // compressed for one use and now taken for another too (a BC5 normal map also as colour, a BC1 colour
+        // texture also as a normal map): back to the uncompressed texture
+        if (mFSCompressedFormat)
+        {
+            const bool as_normal = mFSCompressedFormat == GL_COMPRESSED_RG_RGTC2;
+            if (mFSRoles != (as_normal ? FS_ROLE_NORMAL : FS_ROLE_COLOR))
+            {
+                fsDecompress();
+            }
+        }
+    }
     // Main thread: fresh holds this image's current levels encoded in bc_format (levels of them, bound nowhere);
     // it becomes the image's texture and the old one goes to the delete queue
     void fsAdoptCompressed(U32 fresh, U32 bc_format, S32 levels);

@@ -54,7 +54,8 @@ namespace
         GLint mSRGB = -1;
         GLint mOffset = -1;
     };
-    Program sPrograms[2];               // BC1, BC3
+    enum Mode { MODE_BC1, MODE_BC3, MODE_BC5, MODE_COUNT };
+    Program sPrograms[MODE_COUNT];
     bool sTried = false;
     bool sReady = false;
 
@@ -135,13 +136,14 @@ namespace
             return false;
         }
         FSGLStream::DirectScope direct;
-        for (U32 i = 0; i < 2; ++i)
+        for (U32 i = 0; i < MODE_COUNT; ++i)
         {
             std::string source = "#version 430 core\n";
-            source += llformat("#define FS_BC_ALPHA %u\n", i);
+            source += llformat("#define FS_BC_ALPHA %u\n#define FS_BC_RG %u\n", i == MODE_BC3 ? 1u : 0u, i == MODE_BC5 ? 1u : 0u);
             source += body;
             Program& p = sPrograms[i];
-            p.mProgram = FSShaderUtil::buildComputeProgram(source, "FSRenderTextureCompress", i ? "the BC3 encoder" : "the BC1 encoder",
+            p.mProgram = FSShaderUtil::buildComputeProgram(source, "FSRenderTextureCompress",
+                                                           i == MODE_BC5 ? "the BC5 encoder" : i == MODE_BC3 ? "the BC3 encoder" : "the BC1 encoder",
                                                            "textures stay uncompressed");
             if (!p.mProgram)
             {
@@ -205,9 +207,17 @@ namespace
         {
             return false;
         }
-        if (!(img->mFSRoles & LLImageGL::FS_ROLE_COLOR) || (img->mFSRoles & LLImageGL::FS_ROLE_DATA))
+        // only colour (BC1, BC3), or only a PBR normal map (BC5): anything taken for more than one use, or as data
+        // (legacy normal, specular, metallic-roughness), stays as it is
+        const bool as_normal = img->mFSRoles == LLImageGL::FS_ROLE_NORMAL;
+        if (img->mFSRoles != LLImageGL::FS_ROLE_COLOR && !as_normal)
         {
-            return false;   // not known as colour, or also read as data
+            return false;
+        }
+        static LLCachedControl<bool> normals(gSavedSettings, "FSRenderTextureCompressNormals", true);
+        if (as_normal && !normals)
+        {
+            return false;
         }
         const bool rgba_primary = img->getPrimaryFormat() == GL_RGBA;
         switch (img->fsFormatInternal())
@@ -244,8 +254,20 @@ namespace
         {
             return false;
         }
-        format = alpha ? (srgb ? GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT : GL_COMPRESSED_RGBA_S3TC_DXT5_EXT)
-                       : (srgb ? GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT : GL_COMPRESSED_RGBA_S3TC_DXT1_EXT);
+        if (as_normal)
+        {
+            if (srgb)
+            {
+                return false;   // a normal map's values are linear
+            }
+            alpha = false;
+            format = GL_COMPRESSED_RG_RGTC2;
+        }
+        else
+        {
+            format = alpha ? (srgb ? GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT : GL_COMPRESSED_RGBA_S3TC_DXT5_EXT)
+                           : (srgb ? GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT : GL_COMPRESSED_RGBA_S3TC_DXT1_EXT);
+        }
         // the levels the texture has (as fsMakeWritable counts them), down to 4x4
         const S32 total = llmax(img->getMaxDiscardLevel() - discard + 1, 1);
         levels = 0;
@@ -259,18 +281,21 @@ namespace
     // Encodes img's levels into a fresh BC texture and gives it to img. False: nothing changed.
     bool encode(LLImageGL* img, U32 format, bool alpha, bool srgb, S32 levels)
     {
+        // BC3 and BC5 blocks are 128 bits (an RGBA32UI scratch texel), BC1's 64 (RG32UI)
+        const bool wide = alpha || format == GL_COMPRESSED_RG_RGTC2;
+        const Mode mode = format == GL_COMPRESSED_RG_RGTC2 ? MODE_BC5 : alpha ? MODE_BC3 : MODE_BC1;
         const S32 discard = img->getDiscardLevel();
         const S32 w = img->getWidth(discard);
         const S32 h = img->getHeight(discard);
         const S32 bw0 = blocks(w);
         const S32 bh0 = blocks(h);
         // the atlas: level 0, then the rest in a column to its right (each at most half the one above)
-        if (!ensure_scratch(alpha, bw0 + (levels > 1 ? blocks(w >> 1) : 0), bh0 + levels))
+        if (!ensure_scratch(wide, bw0 + (levels > 1 ? blocks(w >> 1) : 0), bh0 + levels))
         {
             return false;
         }
-        const Scratch& scratch = sScratch[alpha ? 1 : 0];
-        const Program& prog = sPrograms[alpha ? 1 : 0];
+        const Scratch& scratch = sScratch[wide ? 1 : 0];
+        const Program& prog = sPrograms[mode];
 
         GLuint fresh = 0;
         LLImageGL::generateTextures(1, &fresh, GL_TEXTURE_2D);
@@ -295,7 +320,7 @@ namespace
         src->bindManual(LLTexUnit::TT_TEXTURE, img->getTexName());
         glUseProgram(prog.mProgram);
         glUniform1i(prog.mSRGB, srgb ? 1 : 0);
-        glBindImageTexture(0, scratch.mTexture, 0, GL_FALSE, 0, GL_WRITE_ONLY, alpha ? GL_RGBA32UI : GL_RG32UI);
+        glBindImageTexture(0, scratch.mTexture, 0, GL_FALSE, 0, GL_WRITE_ONLY, wide ? GL_RGBA32UI : GL_RG32UI);
         S32 y = 0;
         for (S32 l = 0; l < levels; ++l)
         {
@@ -316,7 +341,7 @@ namespace
                 y += bh;
             }
         }
-        glBindImageTexture(0, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, alpha ? GL_RGBA32UI : GL_RG32UI);
+        glBindImageTexture(0, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, wide ? GL_RGBA32UI : GL_RG32UI);
         src->unbind(LLTexUnit::TT_TEXTURE);
         glUseProgram(LLGLSLShader::sCurBoundShader);
         unit0->activate();
