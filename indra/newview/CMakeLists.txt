@@ -1051,6 +1051,7 @@ set(viewer_FSRENDER_SOURCE_FILES
     fsrender/lighting/pipeline_lights.cpp
     fsrender/lighting/pipeline_ssr.cpp
     fsrender/post/fslensflare.cpp
+    fsrender/post/fspostchain.cpp
     fsrender/post/fstaa.cpp
     fsrender/post/pipeline_effects.cpp
     fsrender/post/pipeline_exposure.cpp
@@ -2053,6 +2054,7 @@ set(viewer_FSRENDER_HEADER_FILES
     fsrender/lighting/fsspotlightbatch.h
     fsrender/lighting/fstiledsoften.h
     fsrender/post/fslensflare.h
+    fsrender/post/fspostchain.h
     fsrender/post/fstaa.h
     fsrender/shadows/fsphotoshadows.h
     fsrender/shadows/fspointlightshadows.h

@@ -92,6 +92,7 @@ extern LLTrace::BlockTimerStatHandle FTM_RENDER_UI_2D;
 
 class LLPipeline
 {
+    friend class FSPostChain; // <FS:Trish/> render-architecture: renderFinalize's stages (fsrender/post/fspostchain.h)
 public:
     LLPipeline();
     ~LLPipeline();
