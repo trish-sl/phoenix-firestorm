@@ -51,6 +51,10 @@
 #include "fsrender/shadows/fsscreenspaceshadows.h"
 #include "fsrender/core/fsdrawutil.h" // render-architecture: fsDrawScreenTriangle
 #include "fsrender/core/fsshaderutil.h" // render-architecture: shared compute program build
+#include "fsrender/core/fsframedata.h"      // FSRenderTemporalFilter, the jitter
+#include "fsrender/core/fstemporalfilter.h"
+#include "fstaajitter.h"
+#include "pipeline.h"
 
 #include "fsglstream.h"
 #include "fsreversez.h"
@@ -111,6 +115,7 @@ namespace
 
     // the trace's visibility (R8, the trace's grid size)
     GLuint sImage = 0;
+    FSTemporalFilter sTemporal("Screen space shadows");    // FSRenderTemporalFilter: the visibility's history
     U32 sWidth = 0;
     U32 sHeight = 0;
     // the half-size view distances (R32F), with FSRenderScreenSpaceShadowsHalfRes
@@ -572,7 +577,14 @@ namespace FSScreenSpaceShadows
         LL_PROFILE_GPU_ZONE("screen space shadows");
         gGL.flush();
 
-        const glm::mat4 proj = get_current_projection();
+        // The projection the depth buffer was drawn with, jitter included (TAA, FSR): with the plain one the march
+        // stepped through a depth that sat a different fraction of a pixel away every frame, so at grazing angles a
+        // ray hit on one frame and missed on the next, and the shadow flickered.
+        //const glm::mat4 proj = get_current_projection();
+        const FSFrameData& fs_frame = FSFrameData::get();
+        const glm::mat4 proj = FSTAAJitter::active()
+            ? glm::mat4(FSFrameData::jittered(glm::dmat4(get_current_projection()), fs_frame.mJitterX, fs_frame.mJitterY))
+            : get_current_projection();
         // the projection that decodes the depth buffer (FSRenderReverseZ: reversed); x, y and w are the same
         const glm::mat4 depth_proj = FSReverseZ::depthProjection(proj);
         const glm::mat4 inv_depth_proj = glm::inverse(depth_proj);
@@ -593,6 +605,14 @@ namespace FSScreenSpaceShadows
         }
         LLGLSLShader& shader = computed ? apply : sMarchProgram;
         const bool upsample = computed && half;
+        // FSRenderTemporalFilter: the computed visibility blended with its reprojected history
+        GLuint visibility = sImage;
+        static LLCachedControl<F32> temporal_weight(gSavedSettings, "FSRenderTemporalFilterContactShadows", 0.8f);
+        if (computed && temporal_weight > 0.f &&
+            sTemporal.apply(gPipeline, sImage, sWidth, sHeight, GL_R8, temporal_weight, 0.5f))
+        {
+            visibility = sTemporal.texture();
+        }
 
         LLGLDepthTest depth(GL_FALSE, GL_FALSE);
         LLGLDisable cull(GL_CULL_FACE);
@@ -606,7 +626,7 @@ namespace FSScreenSpaceShadows
             const S32 channel = shader.enableTexture(LLShaderMgr::DEFERRED_DIFFUSE);
             if (channel > -1)
             {
-                gGL.getTexUnit(channel)->bindManual(LLTexUnit::TT_TEXTURE, sImage);
+                gGL.getTexUnit(channel)->bindManual(LLTexUnit::TT_TEXTURE, visibility);
             }
             else
             {
@@ -679,6 +699,7 @@ namespace FSScreenSpaceShadows
     void release()
     {
         release_images();
+        sTemporal.release();
         loadShaders();
     }
 }

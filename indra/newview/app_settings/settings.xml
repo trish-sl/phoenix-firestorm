@@ -30040,6 +30040,17 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>1</integer>
     </map>
+    <key>FSRenderTemporalFilterContactShadows</key>
+    <map>
+      <key>Comment</key>
+      <string>FSRenderTemporalFilter: how much of the screen-space (contact) shadows' history is kept each frame (0 off, 0.8 about five frames). Their rays are marched fresh every frame and at grazing light a ray's hit or miss can change from one frame to the next.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>0.8</real>
+    </map>
     <key>FSRenderTemporalFilterSSR</key>
     <map>
       <key>Comment</key>
