@@ -29688,6 +29688,17 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>1.5</real>
     </map>
+    <key>FSRenderAlphaHybridOITDistance</key>
+    <map>
+      <key>Comment</key>
+      <string>With FSRenderAlphaHybridOIT: alpha-blended objects and avatars farther than this many metres from the camera are drawn once, sorted, as without it, before the nearer ones take the hybrid passes (a solid core, an order independent fringe, the voxel splat and a depth pass: about five draws of every surface). Far away the layering those passes fix is a few pixels; in a crowd or a busy sim most of the alpha is far. 0 keeps every alpha object in the hybrid passes.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>32.0</real>
+    </map>
     <key>FSRenderAlphaHybridOIT</key>
     <map>
       <key>Comment</key>

@@ -536,7 +536,7 @@ void LLDrawPoolAlpha::forwardRender(bool rigged, EWBOITPhase wboit_phase)
     // <FS:Trish> Two-pass rigged alpha: once, before the first pass
     //if (rigged && mType == LLDrawPool::POOL_ALPHA_POST_WATER)
     if (rigged && mType == LLDrawPool::POOL_ALPHA_POST_WATER &&
-        (mHairPass == HAIR_CORE || (mHairPass == HAIR_OFF && !mFSHybridOIT))) // the hybrid's first rigged pass is its core
+        (mHairPass == HAIR_CORE || (mHairPass == HAIR_OFF && !mFSHybridOIT && mFSDistanceSplit != FS_SPLIT_FAR))) // the hybrid's first rigged pass is its core
     // </FS:Trish>
     { // draw GLTF scene to depth buffer before rigged alpha
         LL::GLTFSceneManager::instance().render(false, false);
@@ -558,6 +558,7 @@ void LLDrawPoolAlpha::forwardRender(bool rigged, EWBOITPhase wboit_phase)
     // <FS:Trish> WBOIT: highlights go on the scene once, with the residual pass
     //if (!rigged && (LLPipeline::sRenderingHUDs || getType() == LLDrawPoolAlpha::POOL_ALPHA_POST_WATER))
     if (!rigged && (wboit_phase == WBOIT_OFF || wboit_phase == WBOIT_RESIDUAL) && mHairPass == HAIR_OFF &&
+        mFSDistanceSplit != FS_SPLIT_FAR && // FSRenderAlphaHybridOITDistance: drawn once, with the residual pass
         (LLPipeline::sRenderingHUDs || getType() == LLDrawPoolAlpha::POOL_ALPHA_POST_WATER))
     // </FS:Trish>
     { //render "highlight alpha" on final non-rigged pass for non-HUDs (HUDs only run pre-water alpha pass)
@@ -1021,6 +1022,22 @@ bool LLDrawPoolAlpha::renderHybridOIT()
     LL_PROFILE_ZONE_SCOPED_CATEGORY_DRAWPOOL;
 
     const F32 threshold = llclamp((F32)threshold_setting, 0.05f, 1.f);
+
+    // FSRenderAlphaHybridOITDistance: alpha groups farther than this are drawn first, once, as sorted alpha (the stock
+    // path), and only the nearer ones take the passes below (about five draws of every surface). They lie behind the
+    // near ones, so first is their place in the order; far away the layering the passes fix is a few pixels at most.
+    static LLCachedControl<F32> split_distance(gSavedSettings, "FSRenderAlphaHybridOITDistance", 32.f);
+    mFSSplitDistance = llmax((F32)split_distance, 0.f);
+    if (mFSSplitDistance > 0.f)
+    {
+        LL_PROFILE_GPU_ZONE("alpha oit far");
+        mFSDistanceSplit = FS_SPLIT_FAR;
+        mHairPass = HAIR_OFF;
+        forwardRender(true);
+        forwardRender(false);
+        mFSDistanceSplit = FS_SPLIT_NEAR;
+    }
+
     mFSHybridOIT = true;
     setHairUniforms(threshold, false);
 
@@ -1099,6 +1116,7 @@ bool LLDrawPoolAlpha::renderHybridOIT()
         setGlassUniforms(FS_GLASS_OFF);
     }
     mFSHybridOIT = false;
+    mFSDistanceSplit = FS_SPLIT_ALL;    // FSRenderAlphaHybridOITDistance
     return true;
 }
 // </FS:Trish>
@@ -1780,6 +1798,25 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                     }
                 }
             }
+
+            // <FS:Trish> FSRenderAlphaHybridOITDistance: the near groups or the far ones, by the distance from the camera
+            // to the group's box
+            if (mFSDistanceSplit != FS_SPLIT_ALL)
+            {
+                LLVector4a cam;
+                cam.load3(LLViewerCamera::getInstance()->getOrigin().mV);
+                LLVector4a closest;
+                closest.setMax(ext[0], cam);
+                closest.setMin(closest, ext[1]);
+                LLVector4a delta;
+                delta.setSub(closest, cam);
+                const bool is_far = delta.getLength3().getF32() > mFSSplitDistance;
+                if (is_far != (mFSDistanceSplit == FS_SPLIT_FAR))
+                {
+                    continue;
+                }
+            }
+            // </FS:Trish>
 
             static std::vector<LLDrawInfo*> emissives;
             static std::vector<LLDrawInfo*> rigged_emissives;

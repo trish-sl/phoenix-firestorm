@@ -71,7 +71,6 @@ namespace
 
     // stats for the log line
     U32 sDone = 0;
-    U64 sSavedBytes = 0;
     F64 sLastLog = 0.0;
 
     bool setting()
@@ -322,11 +321,8 @@ namespace
         glUseProgram(LLGLSLShader::sCurBoundShader);
         unit0->activate();
 
-        const S64 before = img->getMipBytes(discard);
         img->fsAdoptCompressed(fresh, format, levels);
         sDone++;
-        const S64 after = LLImageGL::dataFormatBytes(format, w, h) * 4 / 3;
-        sSavedBytes += (U64)llmax(before - after, (S64)0);
         return true;
     }
 
@@ -379,8 +375,28 @@ namespace
         if (sDone && now - sLastLog > 30.0)
         {
             sLastLog = now;
-            LL_INFOS("FSTextureCompress") << "FSRenderTextureCompress: " << sDone << " textures encoded, about "
-                                          << (sSavedBytes >> 20) << " MB saved; " << sPending.size() << " queued" << LL_ENDL;
+            // What is held compressed now, against what the same levels take uncompressed (RGB counted as the RGBA8
+            // the driver keeps), and all texture memory. sDone counts every encode since login, the same texture
+            // again after each reload or rescale.
+            U32 held = 0;
+            U64 held_bytes = 0;
+            U64 uncompressed_bytes = 0;
+            for (LLImageGL* img : LLImageGL::sImageList)
+            {
+                if (!img || !img->mFSCompressedFormat || img->getDiscardLevel() < 0)
+                {
+                    continue;
+                }
+                const S32 w = img->getWidth(img->getDiscardLevel());
+                const S32 h = img->getHeight(img->getDiscardLevel());
+                ++held;
+                held_bytes += (U64)LLImageGL::dataFormatBytes(img->mFSCompressedFormat, w, h) * 4 / 3;
+                uncompressed_bytes += (U64)w * h * 4 * 4 / 3;
+            }
+            LL_INFOS("FSTextureCompress") << "FSRenderTextureCompress: " << held << " textures held compressed in "
+                                          << (held_bytes >> 20) << " MB, " << ((uncompressed_bytes - held_bytes) >> 20)
+                                          << " MB less than uncompressed; all textures " << (LLImageGL::getTextureBytesAllocated() >> 20)
+                                          << " MB; " << sDone << " encodes since login, " << sPending.size() << " queued" << LL_ENDL;
         }
     }
 
