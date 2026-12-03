@@ -11952,7 +11952,7 @@
                              layout="topleft"
                              left="35"
                              name="fs_fsrenderspotshadowcount_label"
-                             tool_tip="EXPERIMENTAL. How many projectors cast shadows at once (2 is the standard viewer, up to 6). Each one past two renders another shadow map every update (see the projector shadow update interval) and uses about 16 MB of video memory at 2048 pixels. Needs projector shadows on."
+                             tool_tip="EXPERIMENTAL. How many projectors cast shadows at once (2 is the standard viewer, up to 16). Each one past two renders another shadow map every update (see the projector shadow update interval) and uses about 16 MB of video memory at 2048 pixels. Needs projector shadows on."
                              top="302"
                              width="285">
                                 Shadowed projectors
@@ -11965,10 +11965,10 @@
                              increment="1"
                              layout="topleft"
                              left="330"
-                             max_val="6"
+                             max_val="16"
                              min_val="2"
                              name="fs_fsrenderspotshadowcount"
-                             tool_tip="EXPERIMENTAL. How many projectors cast shadows at once (2 is the standard viewer, up to 6). Each one past two renders another shadow map every update (see the projector shadow update interval) and uses about 16 MB of video memory at 2048 pixels. Needs projector shadows on."
+                             tool_tip="EXPERIMENTAL. How many projectors cast shadows at once (2 is the standard viewer, up to 16). Each one past two renders another shadow map every update (see the projector shadow update interval) and uses about 16 MB of video memory at 2048 pixels. Needs projector shadows on."
                              top="300"
                              width="100" />
                             <text
@@ -13556,7 +13556,7 @@
              bottom="-1">
                 <panel
                  follows="left|top"
-                 height="1672"
+                 height="1700"
                  layout="topleft"
                  left="0"
                  name="experimental_avatar_settings"
@@ -14664,6 +14664,17 @@
                      tool_tip="EXPERIMENTAL. Debug view: avatar surfaces are tinted green as far as they count as skin, red where the colour test turns them down, blue where the material test does and yellow where the painted hair test does. Replaces the scattering while on."
                      top="1640"
                      width="455" />
+                    <check_box
+                     control_name="FSRenderImpostorDepth"
+                     follows="left|top"
+                     height="20"
+                     label="Depth-aware impostors"
+                     layout="topleft"
+                     left="15"
+                     name="fs_fsrenderimpostordepth"
+                     tool_tip="EXPERIMENTAL. Impostors (distant or over-budget avatars drawn as a picture) put each pixel back at the depth the avatar's body had, instead of a flat card through its centre: they meet furniture, railings, the ground and each other where the avatar would, and ambient occlusion, shadows and motion follow the body."
+                     top="1668"
+                     width="475" />
                 </panel>
             </scroll_container>
         </panel>

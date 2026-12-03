@@ -1014,7 +1014,7 @@ public:
 
     // <FS:Trish> Up to six projector shadows (FSRenderSpotShadowCount, 2 is stock)
     //LLRenderTarget          mSpotShadow[2];
-    static constexpr U32    FS_MAX_SPOT_SHADOWS = 6;
+    static constexpr U32    FS_MAX_SPOT_SHADOWS = 16;   // render-architecture: was 6, raised to measure how far shadowed projectors scale
     LLRenderTarget          mSpotShadow[FS_MAX_SPOT_SHADOWS];
     // </FS:Trish>
 

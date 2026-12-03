@@ -1606,7 +1606,21 @@ void LLVOAvatar::updateSpatialExtents(LLVector4a& newMin, LLVector4a &newMax)
         mLastAnimExtents[1].set(newMax.getF32ptr());
         mLastAnimBasePos = mPelvisp->getWorldPosition();
         mNeedsExtentUpdate = false;
+        mFSExtentRenderPos = getRenderPosition(); // <FS:Trish/>
     }
+    // <FS:Trish> An impostor's skeleton (the pelvis below) moves only on its throttled updates, while its render
+    // position follows a vehicle it sits on every frame: following the pelvis left the extents, and so the card
+    // drawn at their centre, behind until the next update. Between updates they follow the render position.
+    else if (isImpostor())
+    {
+        const LLVector3 render_pos = getRenderPosition();
+        const LLVector3 shift = render_pos - mFSExtentRenderPos;
+        mLastAnimExtents[0] += shift;
+        mLastAnimExtents[1] += shift;
+        mFSExtentRenderPos = render_pos;
+        mLastAnimBasePos = mPelvisp->getWorldPosition();
+    }
+    // </FS:Trish>
     else
     {
         LLVector3 new_base_pos = mPelvisp->getWorldPosition();
@@ -1614,7 +1628,7 @@ void LLVOAvatar::updateSpatialExtents(LLVector4a& newMin, LLVector4a &newMax)
         mLastAnimExtents[0] += shift;
         mLastAnimExtents[1] += shift;
         mLastAnimBasePos = new_base_pos;
-
+        mFSExtentRenderPos = getRenderPosition(); // <FS:Trish/>
     }
 
     if (isImpostor() && !needsImpostorUpdate())

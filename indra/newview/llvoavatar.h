@@ -827,6 +827,14 @@ public:
     F32SecondsImplicit mLastImpostorUpdateFrameTime;
     const LLVector3*  getLastAnimExtents() const { return mLastAnimExtents; }
     void        setNeedsExtentUpdate(bool val) { mNeedsExtentUpdate = val; }
+    // <FS:Trish> FSRenderImpostorDepth: how the impostor's depth buffer maps back to eye space (the depth row of the
+    // projection it was drawn with: z = -B / (ndc + A)) and the distance of its centre then; 0: no capture yet
+    LLVector2   mFSImpostorDepthAB;
+    F32         mFSImpostorDistance = 0.f;
+    // The render position when the extents last moved: an impostor's extents follow it between its (throttled)
+    // skeleton updates, as the pelvis they otherwise follow only moves on those
+    LLVector3   mFSExtentRenderPos;
+    // </FS:Trish>
 
 private:
     LLVector3   mImpostorOffset;

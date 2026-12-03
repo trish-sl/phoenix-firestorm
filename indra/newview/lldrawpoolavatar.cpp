@@ -931,7 +931,37 @@ void LLDrawPoolAvatar::renderAvatars(LLVOAvatar* single_avatar, S32 pass)
                     avatarp->mImpostor.bindTexture(1, specular_channel);
                 }
             }
+            // <FS:Trish> FSRenderImpostorDepth: the impostor's depth buffer, on a unit past the program's own
+            //avatarp->renderImpostor(avatarp->getMutedAVColor(), sDiffuseChannel);
+            static LLCachedControl<bool> fs_impostor_depth(gSavedSettings, "FSRenderImpostorDepth", false);
+            static LLStaticHashedString s_imp_depth_map("fs_impostor_depth");
+            static LLStaticHashedString s_imp_depth("fs_imp_depth");
+            S32 fs_depth_unit = -1;
+            if (sVertexProgram && sVertexProgram->getUniformLocation(s_imp_depth) >= 0)
+            {
+                const S32 unit = sVertexProgram->mActiveTextureChannels;
+                if (fs_impostor_depth && LLPipeline::sRenderDeferred && !LLPipeline::sReflectionRender && !LLPipeline::sShadowRender &&
+                    avatarp->mImpostor.isComplete() && avatarp->mImpostor.getDepth() && avatarp->mFSImpostorDistance > 0.f &&
+                    unit < llmin(gGLManager.mNumTextureImageUnits, (S32)LL_NUM_TEXTURE_LAYERS))
+                {
+                    gGL.getTexUnit(unit)->bindManual(LLTexUnit::TT_TEXTURE, avatarp->mImpostor.getDepth());
+                    sVertexProgram->uniform1i(s_imp_depth_map, unit);
+                    sVertexProgram->uniform4f(s_imp_depth, avatarp->mFSImpostorDepthAB.mV[0], avatarp->mFSImpostorDepthAB.mV[1],
+                                              avatarp->mFSImpostorDistance, 1.f);
+                    fs_depth_unit = unit;
+                }
+                else
+                {
+                    sVertexProgram->uniform4f(s_imp_depth, 0.f, 0.f, 0.f, 0.f);
+                }
+            }
             avatarp->renderImpostor(avatarp->getMutedAVColor(), sDiffuseChannel);
+            if (fs_depth_unit >= 0)
+            {
+                sVertexProgram->uniform4f(s_imp_depth, 0.f, 0.f, 0.f, 0.f);
+                gGL.getTexUnit(fs_depth_unit)->unbind(LLTexUnit::TT_TEXTURE);
+            }
+            // </FS:Trish>
         }
         // <FS:Trish> FSRenderFadeLOD: an avatar the rank cut just turned from impostor to fully drawn
         // keeps its impostor for a moment, dissolving away over it (impostorF.glsl), instead of the

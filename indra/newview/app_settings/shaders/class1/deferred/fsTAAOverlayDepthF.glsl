@@ -69,7 +69,14 @@ void main()
     if (abs(d0 + d3 - d1 - d2) <= 0.05 * (hi - lo) + 1e-7)
     {
         vec2 f = clamp(pos - 0.5 - vec2(base), vec2(0.0), vec2(1.0));
-        gl_FragDepth = mix(mix(d0, d1, f.x), mix(d2, d3, f.x), f.y);
+        float d = mix(mix(d0, d1, f.x), mix(d2, d3, f.x), f.y);
+        // a hair further away (about 0.1% of the distance): a line drawn on the surface itself then passes every
+        // frame, instead of by the rounding of the blend, which the jitter changed
+#ifdef REVERSE_Z
+        gl_FragDepth = d * 0.999;
+#else
+        gl_FragDepth = min(d + (1.0 - d) * 0.002, 1.0);
+#endif
     }
     else
     {

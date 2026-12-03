@@ -201,6 +201,7 @@ namespace
         // Effects: water
         { "FSRenderWaterCaustics", CL, VM },
         { "FSRenderLightCaustics", CM, VM },
+        { "FSRenderImpostorDepth", CL, VM },
         { "FSRenderWaterCausticsStrength", CL, VM },
         { "FSRenderWaterCausticsScale", CL, VM },
         { "FSRenderWaterCausticsSpeed", CL, VM },

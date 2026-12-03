@@ -45,7 +45,7 @@ LLRenderTarget* LLPipeline::getSpotShadowTarget(U32 i)
     return &mSpotShadow[i];
 }
 
-// <FS:Trish> More than two projector shadows (FSRenderSpotShadowCount, 2 to 6, 2 is stock).
+// <FS:Trish> More than two projector shadows (FSRenderSpotShadowCount, 2 to 16, 2 is stock).
 // Slots 0 and 1 are the stock ones: shadow maps 4 and 5, rendered in generateSunShadow and sampled
 // once per pixel by the sun light pass into lightMap.b and .a, which spotLightF reads back. That
 // pass has no channels left, so slots 2+ take another route: their maps are rendered here, and

@@ -334,6 +334,15 @@ void LLPipeline::generateImpostor(LLVOAvatar* avatar, bool preview_avatar, bool 
         glm::mat4 persp = glm::perspective(glm::radians(fov), aspect, 1.f, 256.f);
         set_current_projection(persp);
         gGL.loadMatrix(glm::value_ptr(persp));
+        // <FS:Trish> FSRenderImpostorDepth: the depth row the impostor's depth buffer is written with, and the
+        // distance of its centre, so the card can put each of its pixels back at its own depth (impostorF.glsl)
+        if (!for_profile)
+        {
+            const glm::mat4 fs_depth_proj = FSReverseZ::depthProjection(persp);
+            avatar->mFSImpostorDepthAB.set(fs_depth_proj[2][2], fs_depth_proj[3][2]);
+            avatar->mFSImpostorDistance = distance;
+        }
+        // </FS:Trish>
 
         gGL.matrixMode(LLRender::MM_MODELVIEW);
         gGL.pushMatrix();
