@@ -25,6 +25,7 @@
  */
 
 #include "llviewerprecompiledheaders.h"
+#include "fsrender/environment/fsdrawpoolwater.h" // <FS:Trish/> the fork's water code, moved out of this file
 #include "llfeaturemanager.h"
 #include "lldrawpoolwater.h"
 
@@ -48,6 +49,8 @@
 #include "llenvironment.h"
 #include "llsettingssky.h"
 #include "llsettingswater.h"
+#include "fsrender/environment/fswaterripples.h" // <FS:Trish/> FSRenderWaterRipples
+#include "fsrender/environment/fsshoreswells.h" // <FS:Trish/> FSRenderShoreSwells
 
 bool LLDrawPoolWater::sSkipScreenCopy = false;
 bool LLDrawPoolWater::sNeedsReflectionUpdate = true;
@@ -209,6 +212,7 @@ void LLDrawPoolWater::renderPostDeferred(S32 pass)
     }
 
     gPipeline.bindDeferredShader(*shader, nullptr, &gPipeline.mWaterDis);
+    fs_update_water_simulations(); // <FS:Trish/> Interactive ripples and shore swells: one step a frame, before the water shader is bound
 
     LLViewerTexture* tex_a = mWaterNormp[0];
     LLViewerTexture* tex_b = mWaterNormp[1];
@@ -303,6 +307,7 @@ void LLDrawPoolWater::renderPostDeferred(S32 pass)
         shader->uniform1f(LLShaderMgr::WATER_REFSCALE, pwater->getScaleAbove());
     }
 
+    fs_bind_water_view_extras(shader); // <FS:Trish/> foam depth reset, sun glints, Snell's window
     LLGLDisable cullface(GL_CULL_FACE);
 
     // Only push the water planes once.
@@ -314,6 +319,7 @@ void LLDrawPoolWater::renderPostDeferred(S32 pass)
     pushWaterPlanes(0);
 
     // clean up
+    fs_unbind_water_units(fs_foam_unit, fs_ripple_unit, fs_swell_unit); // <FS:Trish/> foam depth, ripples, swells: units unbindDeferredShader doesn't know about
     gPipeline.unbindDeferredShader(*shader);
 
     gGL.setColorMask(true, false);

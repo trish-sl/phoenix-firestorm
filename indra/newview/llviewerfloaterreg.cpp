@@ -209,6 +209,7 @@
 #include "fsfloatergroup.h"
 #include "fsfloatergrouptitles.h"
 #include "fsfloaterimport.h"
+#include "fsrender/debug/fssettingstuner.h" // <FS:Trish/> Suggest settings
 #include "fsfloaterim.h"
 #include "fsfloaterimcontainer.h"
 #include "fsfloaterpartialinventory.h"

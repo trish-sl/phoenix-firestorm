@@ -68,6 +68,8 @@
 // [/RLVa:KB]
 #include "fscommon.h"
 #include "llviewernetwork.h"
+#include "fsrender/gpudriven/fsgpudrivenalpha.h" // <FS:Trish/> fsGDDAlphaMarkUniformsDirty
+#include "fsrender/lighting/fstiledsoften.h" // <FS:Trish/> FSTiledSoften::markUniformsDirty
 
 //=========================================================================
 namespace

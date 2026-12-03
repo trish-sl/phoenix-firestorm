@@ -1,0 +1,193 @@
+/**
+ * @file fsviewerdisplay.cpp
+ * @brief Firestorm's steps in llviewerdisplay.cpp's frame, and its render phase block timers. Moved from llviewerdisplay.cpp.
+#include "llviewerprecompiledheaders.h"
+
+#include "fsrender/core/fsviewerdisplay.h"
+
+#include "fsglstream.h"
+#include "fsrender/lighting/fsproberelight.h"
+#include "fsrender/post/fsfsr.h"
+#include "llagent.h"
+#include "llapp.h"
+#include "llstartup.h"
+#include "llviewertexturelist.h"
+#include "pipeline.h"
+#include "fsblocktimer.h" // FSPerfProfileLogInterval
+#include "fsreversez.h" // FSRenderReverseZ
+#include "fsrender/budget/fsdynamicresolution.h" // Dynamic resolution
+#include "fsrender/core/fsframedata.h" // render-architecture
+#include "fsrender/core/fsframehooks.h" // render-architecture
+#include "fsrender/geometry/fssceneimpostors.h" // FSRenderSceneImpostors
+#include "fsrender/post/fsjitter.h" // FSRenderFSR's camera jitter
+#include "fsrender/shadows/fsphotoshadows.h" // FSRenderPhotoShadows
+#include "llhudobject.h"
+#include "llviewerobjectlist.h"
+#include "llvoavatar.h"
+
+// llviewerdisplay.cpp
+void render_ui(F32 zoom_factor = 1.f, int subfield = 0);
+void swap();
+void render_hud_attachments();
+
+// FSPerfProfileLogInterval: the main thread's render phases as block timers, so the
+LLTrace::BlockTimerStatHandle FTM_FS_RENDER("FS Render");
+LLTrace::BlockTimerStatHandle FTM_FS_RENDER_PICK("FS Render Pick");
+LLTrace::BlockTimerStatHandle FTM_FS_RENDER_DYNAMIC_TEXTURES("FS Render Dynamic Textures");
+LLTrace::BlockTimerStatHandle FTM_FS_RENDER_HERO_PROBES("FS Render Mirrors");
+LLTrace::BlockTimerStatHandle FTM_FS_RENDER_SCENE_UPDATE("FS Render Camera Env HUD Update");
+LLTrace::BlockTimerStatHandle FTM_FS_RENDER_UPDATE_GEOM("FS Render Update Geom");
+LLTrace::BlockTimerStatHandle FTM_FS_RENDER_CULL("FS Render Cull");
+LLTrace::BlockTimerStatHandle FTM_FS_RENDER_SUN_SHADOW("FS Render Shadows");
+LLTrace::BlockTimerStatHandle FTM_FS_RENDER_IMPOSTORS("FS Render Impostors");
+LLTrace::BlockTimerStatHandle FTM_FS_RENDER_UPDATE_IMAGES("FS Render Update Images");
+LLTrace::BlockTimerStatHandle FTM_FS_RENDER_STATESORT("FS Render StateSort");
+LLTrace::BlockTimerStatHandle FTM_FS_RENDER_SKY("FS Render Sky");
+LLTrace::BlockTimerStatHandle FTM_FS_RENDER_GBUFFER("FS Render GBuffer");
+LLTrace::BlockTimerStatHandle FTM_FS_RENDER_LIGHTING("FS Render Lighting");
+LLTrace::BlockTimerStatHandle FTM_FS_RENDER_UI_ALL("FS Render UI and Post");
+LLTrace::BlockTimerStatHandle FTM_FS_RENDER_FINALIZE("FS Render Finalize");
+LLTrace::BlockTimerStatHandle FTM_FS_RENDER_HUD("FS Render HUD");
+LLTrace::BlockTimerStatHandle FTM_FS_RENDER_UI_3D("FS Render UI 3D");
+LLTrace::BlockTimerStatHandle FTM_FS_RENDER_UI_2D("FS Render UI 2D");
+LLTrace::BlockTimerStatHandle FTM_FS_RENDER_SWAP("FS Render Swap");
+
+void FSViewerDisplay::beginDisplay()
+{
+    // FSRenderFSRFrameGen: a frame that draws into the back buffer without the frame points (teleport and
+    // login screens) presents a real frame still held on the render thread first, before anything of it replays;
+    // held on, it could fire between this frame's drawing and its swap. (No-op with nothing held.)
+    if (gTeleportDisplay || LLStartUp::getStartupState() < STATE_STARTED || gDisconnected)
+}
+
+void FSViewerDisplay::adjustImageDecodeTime(F32& max_image_decode_time)
+{
+    static constexpr size_t TEXTURE_BACKLOG_THRESHOLD = 64;
+    if (gTextureList.getMainThreadBacklog() > TEXTURE_BACKLOG_THRESHOLD)
+    {
+        max_image_decode_time = llmax(max_image_decode_time, 0.005f);
+    }
+    if (gTeleportDisplay && gAgent.getTeleportState() == LLAgent::TELEPORT_ARRIVING)
+    {
+        // Only the arrival screen is drawn while ARRIVING, which exists to let the
+        // destination's textures fetch, decode and upload. Frame time is not what
+        // anyone is looking at, so spend it there.
+        max_image_decode_time = 0.015f;
+    }
+}
+
+void FSViewerDisplay::renderSSR()
+{
+    // GCP: the screen-space reflections, traced into the SSR buffer before the
+    // lighting pass reads them; the scene they trace is copied at the end of the frame
+    // (LLPipeline::renderFinalize)
+    gPipeline.renderSSRTrace();
+    // The care package's alpha pass (renderSSRAlpha) is gone: it wrote each transparent surface's reflection over
+    // the SSR buffer, which only the opaque lighting reads, so the wall behind a glass pane
+    // showed the glass's reflection (blurred to the wall's roughness, in the pane's dither
+    // pattern) under the glass's own, a dark doubled copy that moved with the camera.
+    // Transparent surfaces trace their own reflection in the forward alpha pass.
+    gPipeline.renderSSRWater();
+    gPipeline.filterSSRBuffer();
+}
+
+// FSPerfProbeRelight: a reflection probe face whose scene hasn't changed takes its stored
+// G-buffer and draws only the sky into it; a fully rendered one keeps its G-buffer for next time
+void FSViewerDisplay::renderCubeFaceGeom()
+{
+}
+
+void FSViewerDisplay::afterSwap()
+{
+    // FSRenderMaxFramesQueued: without the render thread the swap just before this (swap()) ran here, on this thread
+    // (with it, the render thread applies the limit after its own swap: fsrenderthread.cpp)
+    if (!FSGLStream::isRecording())
+    {
+        static LLCachedControl<U32> max_queued(gSavedSettings, "FSRenderMaxFramesQueued", 2);
+        FSGLStream::limitQueuedFrames(max_queued);
+    }
+}
+
+void FSViewerDisplay::updateCull(LLCullResult& result)
+{
+    // FSPerfProfileLogInterval
+    FS_RECORD_BLOCK_TIME(FTM_FS_RENDER_CULL);
+    gPipeline.updateCull(*LLViewerCamera::getInstance(), result);
+}
+
+void FSViewerDisplay::beginFrame(bool for_snapshot)
+{
+    // FSRenderReverseZ: the clip convention, depth clear value and depth function, set again
+    // each frame (a restored context starts from GL's defaults)
+    FSReverseZ::applyState();
+    FSFrameData::beginFrame(gPipeline.mRT->screen, for_snapshot); // render-architecture: the main view's camera history, resolutions
+    FSJitter::beginFrame(gPipeline.mRT->screen); // FSRenderFSR: whether its camera jitter runs this frame, and the offset
+    FSPhotoShadows::beginFrame(gPipeline.mRT->screen); // FSRenderPhotoShadows: whether this frame blends, its sun disc point
+    FSFrameHooks::run(FSFramePoint::BeforeShadows, gPipeline, FSFrameData::get().mActive); // render-architecture
+}
+
+void FSViewerDisplay::updateImpostors()
+{
+    // FSPerfProfileLogInterval
+    FS_RECORD_BLOCK_TIME(FTM_FS_RENDER_IMPOSTORS);
+    LLVOAvatar::updateImpostors();
+    FSSceneImpostors::update(); // FSRenderSceneImpostors: the cards the last frame asked for
+}
+
+void FSViewerDisplay::beginGBuffer()
+{
+}
+
+void FSViewerDisplay::endGBuffer()
+{
+    FSFrameHooks::run(FSFramePoint::AfterGBuffer, gPipeline, FSFrameData::get().mActive); // render-architecture
+}
+
+void FSViewerDisplay::renderUIAndSwap()
+{
+    // FSPerfProfileLogInterval
+    {
+        FS_RECORD_BLOCK_TIME(FTM_FS_RENDER_UI_ALL);
+        render_ui();
+    }
+    {
+        FS_RECORD_BLOCK_TIME(FTM_FS_RENDER_SWAP);
+        swap();
+    }
+}
+
+void FSViewerDisplay::renderFinalize()
+{
+    // FSPerfProfileLogInterval
+}
+
+void FSViewerDisplay::renderHUDElements()
+{
+    // FSPerfProfileLogInterval
+}
+
+void FSViewerDisplay::renderHUDAttachments()
+{
+    // FSPerfProfileLogInterval
+    FS_RECORD_BLOCK_TIME(FTM_FS_RENDER_HUD);
+    render_hud_attachments();
+}
+
+void FSViewerDisplay::renderHUDObjects()
+{
+    // FSRenderFSR: name tags test against the steadied depth, as the outlines and
+    // parcel lines do (render_hud_elements), not the jittered one the present wrote: where something stood in
+    // front of a tag, its edge moved by a pixel with the jitter every frame
+    FSJitter::PresentedDepthScope fs_jitter_depth(!gPipeline.hasRenderDebugMask(LLPipeline::RENDER_DEBUG_PHYSICS_SHAPES));
+    LLHUDObject::renderAll();
+}
+
+void FSViewerDisplay::renderObjectBeacons()
+{
+    // FSRenderFSR: tested against the steadied depth, not the jittered one
+    {
+        FSJitter::PresentedDepthScope fs_jitter_depth(false, FSJitter::beaconsPending()); // built only when there are beacons
+        gObjectList.renderObjectBeacons();
+    }
+    FSJitter::beaconsDrawn();
+}

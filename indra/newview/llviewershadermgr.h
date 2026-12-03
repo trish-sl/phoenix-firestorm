@@ -330,4 +330,5 @@ enum TerrainPaintType : U32
     TERRAIN_PAINT_TYPE_COUNT                = 2,
 };
 extern LLGLSLShader         gDeferredPBRTerrainProgram[TERRAIN_PAINT_TYPE_COUNT];
+#include "fsrender/core/fsshaderprograms.h" // <FS:Trish/> the fork's programs
 #endif

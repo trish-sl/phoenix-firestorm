@@ -1425,6 +1425,7 @@ protected: // Shared with LLVOAvatarSelf
  **                                                                            **
  *******************************************************************************/
 
+    #include "fsrender/geometry/fsvoavatarmembers.h" // <FS:Trish/> the fork's LLVOAvatar members, inside the class
 }; // LLVOAvatar
 extern const F32 SELF_ADDITIONAL_PRI;
 extern const S32 MAX_TEXTURE_VIRTUAL_SIZE_RESET_INTERVAL;
@@ -1438,4 +1439,3 @@ void dump_sequential_xml(const std::string outprefix, const LLSD& content);
 void dump_visual_param(apr_file_t* file, LLVisualParam* viewer_param, F32 value);
 
 #endif // LL_VOAVATAR_H
-

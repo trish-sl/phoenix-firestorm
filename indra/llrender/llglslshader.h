@@ -373,6 +373,7 @@ private:
     // json::value, that temporary must be destroyed when the stack is
     // unwound, which __try forbids.
     static boost::json::value sDefaultStats;
+    #include "fsglslshadermembers.h" // <FS:Trish/> the fork's LLGLSLShader members, inside the class
 };
 
 //UI shader (declared here so llui_libtest will link properly)

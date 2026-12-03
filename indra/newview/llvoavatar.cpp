@@ -27,6 +27,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "llvoavatar.h"
+#include "fsrender/geometry/fsvoavatar.h" // <FS:Trish/> the fork's LLVOAvatar code
 
 #include <stdio.h>
 #include <ctype.h>
@@ -978,7 +979,9 @@ void LLVOAvatar::markDead()
     }
     mVoiceVisualizer->markDead();
     LLLoadedCallbackEntry::cleanUpCallbackList(&mCallbackTextureList) ;
+    fsDeleteGPUTimerQuery(); // <FS:Trish/> the leaked render time query
     LLViewerObject::markDead();
+    fsReRankAfterMarkDead(); // <FS:Trish/> FSPerfAvatarRankHysteresis
 }
 
 
@@ -1533,7 +1536,10 @@ const LLVector3 LLVOAvatar::getRenderPosition() const
     }
     else
     {
-        return getPosition() * mDrawable->getParent()->getRenderMatrix();
+        // <FS:Trish>
+        // return getPosition() * mDrawable->getParent()->getRenderMatrix();
+        return fsParentedRenderPosition();
+        // </FS:Trish>
     }
 }
 
@@ -1563,7 +1569,17 @@ void LLVOAvatar::updateSpatialExtents(LLVector4a& newMin, LLVector4a &newMax)
         mLastAnimExtents[1].set(newMax.getF32ptr());
         mLastAnimBasePos = mPelvisp->getWorldPosition();
         mNeedsExtentUpdate = false;
+        mFSExtentRenderPos = getRenderPosition(); // <FS:Trish/>
+    // <FS:Trish>
     }
+    // </FS:Trish>
+    // <FS:Trish> Between its throttled updates an impostor's extents follow the render position
+    else if (isImpostor())
+    {
+        fsExtentsFollowRenderPos();
+        fs_followed_render_pos = true;
+    }
+    // </FS:Trish>
     else
     {
         LLVector3 new_base_pos = mPelvisp->getWorldPosition();
@@ -1571,13 +1587,18 @@ void LLVOAvatar::updateSpatialExtents(LLVector4a& newMin, LLVector4a &newMax)
         mLastAnimExtents[0] += shift;
         mLastAnimExtents[1] += shift;
         mLastAnimBasePos = new_base_pos;
-
+        mFSExtentRenderPos = getRenderPosition(); // <FS:Trish/>
     }
 
     if (isImpostor() && !needsImpostorUpdate())
     {
-        LLVector3 delta = getRenderPosition() -
+        // <FS:Trish> Extents that followed the render position above already hold its motion since the impostor was
+        // made: the delta (that same motion) would move them twice
+        //LLVector3 delta = getRenderPosition() -
+        //    ((LLVector3(mDrawable->getPositionGroup().getF32ptr())-mImpostorOffset));
+        LLVector3 delta = fs_followed_render_pos ? LLVector3::zero : getRenderPosition() -
             ((LLVector3(mDrawable->getPositionGroup().getF32ptr())-mImpostorOffset));
+        // </FS:Trish>
 
         newMin.load3( (mLastAnimExtents[0] + delta).mV);
         newMax.load3( (mLastAnimExtents[1] + delta).mV);
@@ -3330,6 +3351,9 @@ void LLVOAvatar::idleUpdate(LLAgent &agent, const F64 &time)
     }
 
     idleUpdateNameTag(hud_name_pos);
+    // <FS:Trish> Only needed by the voice dots and an existing name tag
+    fsCalcNameTagPosition(voice_enabled, hud_name_pos);
+    fsIdleUpdateTimedParts(detailed_update, voice_enabled, hud_name_pos);
 
     // Complexity has stale mechanics, but updates still can be very rapid
     // so spread avatar complexity calculations over frames to lesen load from
@@ -4043,6 +4067,8 @@ void LLVOAvatar::idleUpdateNameTag(const LLVector3& root_pos_last)
 
 void LLVOAvatar::idleUpdateNameTagText(bool new_name)
 {
+    // <FS:Trish> Plain name tags re-check their state a few times a second
+    if (fsNameTagStateThrottled(new_name))
     LLNameValue *title = getNVPair("Title");
     LLNameValue* firstname = getNVPair("FirstName");
     LLNameValue* lastname = getNVPair("LastName");
@@ -4056,6 +4082,7 @@ void LLVOAvatar::idleUpdateNameTagText(bool new_name)
     static const F32 chat_range_shout_squared = (F32)(LFSimFeatureHandler::getInstance()->shoutRange() * LFSimFeatureHandler::getInstance()->shoutRange());
     // </FS:Ansariel>
 
+    fsUpdateNameTagPill(chat_range_whisper_squared, chat_range_say_squared, chat_range_shout_squared); // <FS:Trish/> pill style name tags
 // [RLVa:KB] - Checked: RLVa-2.0.1
     bool fRlvShowAvName = RlvActions::canShowName(RlvActions::SNC_DEFAULT, getID());
 // [/RLVa:KB]
@@ -5347,6 +5374,7 @@ void LLVOAvatar::computeUpdatePeriod()
     {
         mUpdatePeriod = 1;
     }
+    fsComputeHiddenUpdatePeriod(); // <FS:Trish/> RenderHiddenAvatarUpdatePeriod
 }
 
 //------------------------------------------------------------------------
@@ -5735,6 +5763,7 @@ bool LLVOAvatar::computeNeedsUpdate()
     bool needs_update_by_frame_count = ((LLDrawable::getCurrentFrame()+mID.mData[0])%mUpdatePeriod == 0);
 
     bool needs_update_by_max_time = ((gFrameTimeSeconds-mLastImpostorUpdateFrameTime)> MAX_IMPOSTOR_INTERVAL);
+    fsSkipUnchangedImpostorRefresh(needs_update_by_max_time, MAX_IMPOSTOR_INTERVAL); // <FS:Trish/> an unchanged pose keeps its impostor
     bool needs_update = needs_update_by_frame_count || needs_update_by_max_time;
 
     if (needs_update && !isSelf())
@@ -7112,6 +7141,8 @@ void LLVOAvatar::processAnimationStateChanges()
 
             ++anim_it;
         }
+        // <FS:Trish> Start them in the order the sim started them (its sequence ids), see fsvoavatar.cpp
+        fsStartSignaledAnimations();
     }
 
     // clear source information for animations which have been stopped
@@ -9105,6 +9136,7 @@ void LLVOAvatar::sitDown(bool bSitting)
 //-----------------------------------------------------------------------------
 void LLVOAvatar::sitOnObject(LLViewerObject *sit_object)
 {
+    fsRememberSitFollowCamSources(sit_object); // <FS:Trish/> for missing-parent recovery in getOffObject()
     if (isSelf())
     {
         // Might be first sit
@@ -9212,8 +9244,11 @@ void LLVOAvatar::getOffObject()
     }
     else if (isSelf())
     {
-        // Recover from a missing seat parent without retaining a stale followcam.
-        LLFollowCamMgr::getInstance()->clearActiveFollowCamParams();
+        // <FS:Trish>
+        //     // Recover from a missing seat parent without retaining a stale followcam.
+        //     LLFollowCamMgr::getInstance()->clearActiveFollowCamParams();
+        // }
+        fsStopSitFollowCams(); // deactivate only the sources remembered for this seat
     }
 
     // assumes that transform will not be updated with drawable still having a parent
@@ -9772,6 +9807,7 @@ void LLVOAvatar::updateRuthTimer(bool loading)
     const F32 LOADING_TIMEOUT__SECONDS = 120.f;
     if (mRuthTimer.getElapsedTimeF32() > LOADING_TIMEOUT__SECONDS)
     {
+    fsCloudFastRetryTimeout(timeout);
         LL_DEBUGS("Avatar") << avString()
                 << "Ruth Timer timeout: Missing texture data for '" << getFullname() << "' "
                 << "( Params loaded : " << !visualParamWeightsAreDefault() << " ) "
@@ -11116,6 +11152,9 @@ void LLVOAvatar::processAvatarAppearance( LLMessageSystem* mesgsys )
         }
 
     }
+    // <FS:Trish> Drop an out of order appearance message (FSAvatarDropStaleAppearance)
+    else if (fsDropStaleAppearance(appearance_version, thisAppearanceVersion, seconds_since_last_appearance))
+        return;
 
     // SUNSHINE CLEANUP - is this case OK now?
     auto num_params = contents->mParamWeights.size();
@@ -11393,9 +11432,16 @@ LLViewerTexture* LLVOAvatar::getBakedTexture(const U8 te)
 const LLVOAvatar::MatrixPaletteCache& LLVOAvatar::updateSkinInfoMatrixPalette(const LLMeshSkinInfo* skin)
 {
     U64 hash = skin->mHash;
+    fsSweepMatrixPaletteCache(); // <FS:Trish/> drop the palettes of skins not used for a while
     MatrixPaletteCache& entry = mMatrixPaletteCache[hash];
+    // <FS:Trish>
 
     if (entry.mFrame != gFrameCount)
+    // <FS:Trish> FSPerfParallelSkinPalettes: take a palette the pose workers built this frame
+    if (fsTakePrebuiltPalette(entry, skin, use_local_origin))
+        return entry;
+    if (fsReuseUnchangedPalette(entry, skin, use_local_origin, reuse_palette))
+        return entry;
     {
         LL_PROFILE_ZONE_SCOPED_CATEGORY_AVATAR;
 
@@ -11406,6 +11452,7 @@ const LLVOAvatar::MatrixPaletteCache& LLVOAvatar::updateSkinInfoMatrixPalette(co
         entry.mMatrixPalette.resize(count);
         LLSkinningUtil::initSkinningMatrixPalette(&(entry.mMatrixPalette[0]), count, skin, this);
 
+        fsRecordPaletteJointSerials(entry, skin, count, reuse_palette); // <FS:Trish/>
         const LLMatrix4a* mat = &(entry.mMatrixPalette[0]);
 
         entry.mGLMp.resize(count * 12);
@@ -12062,14 +12109,17 @@ void LLVOAvatar::cullAvatarsByPixelArea()
             if (inst->isSelf())
             {
                 inst->setVisibilityRank(1);
+                inst->mFSRankOutOfView = false; // <FS:Trish/>
             }
             else if (inst->mDrawable.notNull() && inst->mDrawable->isVisible())
             {
                 inst->setVisibilityRank(rank++);
+                inst->mFSRankOutOfView = false; // <FS:Trish/> a real rank, however far past the cut
             }
             else
             {
                 inst->setVisibilityRank(sMaxNonImpostors * 5);
+                inst->mFSRankOutOfView = true; // <FS:Trish/> only a placeholder rank
             }
             inst->mLastCulledPixelArea = inst->getPixelArea();
         }
@@ -12361,6 +12411,8 @@ void LLVOAvatar::updateImpostors()
             gPipeline.generateImpostor(avatar);
         }
     }
+    // <FS:Trish> Impostor update budget (FSImpostorUpdateBudget, FSImpostorMinInterval), see fsvoavatar.cpp
+    fsUpdateImpostors();
 
     LLCharacter::sAllowInstancesChange = true;
 }
@@ -12428,7 +12480,8 @@ bool LLVOAvatar::shouldImpostor(const F32 rank_factor)
         return true;
     }
 // </FS:Beq>
-    return sLimitNonImpostors && (mVisibilityRank > sMaxNonImpostors * rank_factor);
+    // <FS:Trish> The cut between fully drawn avatars and impostors, with hysteresis
+    return fsShouldImpostorByRank(rank_factor);
 }
 
 bool LLVOAvatar::needsImpostorUpdate() const

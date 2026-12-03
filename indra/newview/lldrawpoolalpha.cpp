@@ -52,6 +52,13 @@
 #include "gltfscenemanager.h"
 
 #include "llenvironment.h"
+#include "fsrender/environment/fsfoginterior.h" // <FS:Trish/> height fog kept out of interiors
+#include "fsrender/environment/fsaerialperspective.h" // <FS:Trish/> FSRenderAerialPerspectiveLUT
+#include "fsrender/transparency/fsparticlerender.h" // <FS:Trish/> particle draws: cheap lighting, early-out, GPU timings
+#include "fsrender/transparency/fsavataralpha.h" // <FS:Trish/> FSRenderCheapAvatarAlpha
+#include "fsrender/transparency/fssoftparticles.h" // <FS:Trish/> FSRenderSoftParticles
+#include "fsrender/transparency/fslowresparticles.h" // <FS:Trish/> FSRenderLowResParticles
+#include "fsrender/transparency/fsdrawpoolalpha.h" // <FS:Trish/> the fork's alpha passes, moved out of this file
 
 bool LLDrawPoolAlpha::sShowDebugAlpha = false;
 bool LLDrawPoolAlpha::sShowDebugAlphaRigged = false;
@@ -91,6 +98,7 @@ S32 LLDrawPoolAlpha::getNumPostDeferredPasses()
 
 // set some common parameters on the given shader to prepare for alpha rendering
 static void prepare_alpha_shader(LLGLSLShader* shader, bool deferredEnvironment, F32 water_sign)
+void prepare_alpha_shader(LLGLSLShader* shader, bool deferredEnvironment, F32 water_sign, bool rigged_too) // rigged_too defaults to true (fsdrawpoolalpha.h)
 {
     static LLCachedControl<F32> displayGamma(gSavedSettings, "RenderDeferredDisplayGamma");
     F32 gamma = displayGamma;
@@ -148,6 +156,7 @@ void LLDrawPoolAlpha::renderPostDeferred(S32 pass)
         return;
     }
 
+    if (fsSkipEmptyPreWaterPool()) { return; } // <FS:Trish/> nothing below the water plane (fsdrawpoolalpha.cpp)
     F32 water_sign = 1.f;
 
     if (getType() == LLDrawPool::POOL_ALPHA_PRE_WATER)
@@ -163,6 +172,7 @@ void LLDrawPoolAlpha::renderPostDeferred(S32 pass)
     // prepare shaders
     llassert(LLPipeline::sRenderDeferred);
 
+    FSPrepPassScope fs_prep_scope(water_sign); // <FS:Trish/> Lazy preparation: marked here, prepared at their first bind in the pass (fs_prepare_on_bind)
     emissive_shader = &gDeferredEmissiveProgram;
     prepare_alpha_shader(emissive_shader, false, water_sign);
 
@@ -199,6 +209,7 @@ void LLDrawPoolAlpha::renderPostDeferred(S32 pass)
     // already being setup for rendering
     LLGLSLShader::unbind();
 
+    fsBeginLowResParticles(); // <FS:Trish/> FSRenderLowResParticles
     if (!LLPipeline::sRenderingHUDs)
     {
         // first pass, render rigged objects only and render to depth buffer
@@ -274,6 +285,7 @@ void LLDrawPoolAlpha::forwardRender(bool rigged)
         // so renderDebugAlpha is executed while gls_pipeline_alpha and depth GL state
         // variables above are still in scope
         renderDebugAlpha();
+        fsRenderDebugAlpha();
     }
 }
 
@@ -526,7 +538,8 @@ void LLDrawPoolAlpha::renderPbrEmissives(std::vector<LLDrawInfo*>& emissives)
     for (LLDrawInfo* draw : emissives)
     {
         llassert(draw->mGLTFMaterial);
-        LLGLDisable cull_face(draw->mGLTFMaterial->mDoubleSided ? GL_CULL_FACE : 0);
+        // <FS:Trish> Face culling stays off across consecutive double sided draws (fsdrawpoolalpha.cpp)
+        fs_double_sided_cull(draw, double_sided_cull);
         draw->mGLTFMaterial->bind(draw->mTexture);
         draw->mVertexBuffer->setBuffer();
         draw->mVertexBuffer->drawRange(LLRender::TRIANGLES, draw->mStart, draw->mEnd, draw->mCount, draw->mOffset);
@@ -574,6 +587,7 @@ void LLDrawPoolAlpha::renderRiggedPbrEmissives(std::vector<LLDrawInfo*>& emissiv
         }
 
         LLGLDisable cull_face(draw->mGLTFMaterial->mDoubleSided ? GL_CULL_FACE : 0);
+        fs_double_sided_cull(draw, double_sided_cull);
         draw->mGLTFMaterial->bind(draw->mTexture);
         draw->mVertexBuffer->setBuffer();
         draw->mVertexBuffer->drawRange(LLRender::TRIANGLES, draw->mStart, draw->mEnd, draw->mCount, draw->mOffset);
@@ -586,11 +600,15 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged)
     bool initialized_lighting = false;
     bool light_enabled = true;
 
+    const FSAlphaNeedsGlow needs_glow(mFSWriteDepth); // <FS:Trish/> FSPerfAlphaGlowSkip (fsdrawpoolalpha.cpp)
     const LLVOAvatar* lastAvatar = nullptr;
     U64 lastMeshId = 0;
     const LLGLSLShader* lastAvatarShader = nullptr;
     bool skipLastSkin = false;
 
+    // <FS:Trish> Program switches: a program is fully bound once per pass, the switch back after a group's glow pass
+    // waits for the next draw (fsBindProgram, fsdrawpoolalpha.cpp)
+    auto fs_bind_program = [&](LLGLSLShader& shader) { fsBindProgram(shader, fs_pass_programs, fs_glow_return, fs_glow_rebind); };
     LLCullResult::sg_iterator begin;
     LLCullResult::sg_iterator end;
 
@@ -647,6 +665,7 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged)
                 }
             }
 
+            if (fsOutsideDistanceSplit(ext)) { continue; } // <FS:Trish/> FSRenderAlphaHybridOITDistance (fsdrawpoolalpha.cpp)
             static std::vector<LLDrawInfo*> emissives;
             static std::vector<LLDrawInfo*> rigged_emissives;
             static std::vector<LLDrawInfo*> pbr_emissives;
@@ -669,6 +688,10 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged)
             }
             // </FS:LO>
 
+            // <FS:Trish> Particle draws and FSRenderCheapAvatarAlpha: the group's kind, its wearer and its GPU zone (fsdrawpoolalpha.cpp)
+            const bool fs_particle_group = fs_begin_particle_group(group, depth_only, fs_particle_zone);
+            const LLVOAvatar* fs_group_avatar = nullptr;
+            const bool fs_attachment_group = fs_begin_attachment_group(group, rigged, fs_avatar_pass, fs_group_avatar, fs_attachment_zone);
             bool disable_cull = is_particle_or_hud_particle;
             LLGLDisable cull(disable_cull ? GL_CULL_FACE : 0);
 
@@ -682,6 +705,7 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged)
                     continue;
                 }
 
+                if (fs_lrp_skip_draw(fs_lrp_skip, fs_lrp_only, fs_particle_group, params)) { continue; } // <FS:Trish/> FSRenderLowResParticles (fsdrawpoolalpha.cpp)
                 LL_PROFILE_ZONE_NAMED_CATEGORY_DRAWPOOL("ra - push batch");
 
                 LLRenderPass::applyModelMatrix(params);
@@ -699,6 +723,7 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged)
                         target_shader = target_shader->mRiggedVariant;
                     }
 
+                    if (fsNoSplatProgram(wboit_phase, target_shader)) { continue; } // <FS:Trish/> FSRenderAlphaVBOIT: the program's splat copy (fsdrawpoolalpha.cpp)
                     // shader must be bound before LLGLTFMaterial::bind
                     if (current_shader != target_shader)
                     {
@@ -756,6 +781,7 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged)
                         target_shader = target_shader->mRiggedVariant;
                     }
 
+                    if (fsNoSplatProgram(wboit_phase, target_shader)) { continue; } // <FS:Trish/> FSRenderAlphaVBOIT: the program's splat copy (as above)
                     if (current_shader != target_shader)
                     {// If we need shaders, and we're not ALREADY using the proper shader, then bind it
                     // (this way we won't rebind shaders unnecessarily).
@@ -791,6 +817,8 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged)
                     }
                 }
 
+                bool hair_split = false; // <FS:Trish/> the hair split (hybrid OIT): whether this draw is drawn as core, fringe and depth (fsHairSplit)
+                if (fsHairSplit(params, hair_split)) { continue; } // <FS:Trish/> core, fringe and depth of the split draws only (fsdrawpoolalpha.cpp)
                 if (params.mAvatar && !uploadMatrixPalette(params.mAvatar, params.mSkinInfo, lastAvatar, lastMeshId, lastAvatarShader, skipLastSkin))
                 {
                     continue;
@@ -799,7 +827,8 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged)
                 bool tex_setup = TexSetup(&params, (mat != nullptr));
 
                 {
-                    gGL.blendFunc((LLRender::eBlendFactor) params.mBlendFuncSrc, (LLRender::eBlendFactor) params.mBlendFuncDst, mAlphaSFactor, mAlphaDFactor);
+                    // <FS:Trish> WBOIT accumulation keeps its additive blend for every draw (fsdrawpoolalpha.cpp)
+                    fsDrawBlendFunc(params, wboit_phase);
 
                     bool reset_minimum_alpha = false;
                     if (!LLPipeline::sImpostorRender &&
@@ -899,9 +928,10 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged)
                 // restore our alpha blend mode
                 gGL.blendFunc(mColorSFactor, mColorDFactor, mAlphaSFactor, mAlphaDFactor);
 
+                // <FS:Trish> At the next draw, if it wants this program (fs_bind_program, fsdrawpoolalpha.cpp)
                 if (lastShader && rebind)
                 {
-                    lastShader->bind();
+                    fs_defer_glow_rebind(lastShader, emissives, fs_glow_return, fs_glow_rebind);
                 }
             }
         }

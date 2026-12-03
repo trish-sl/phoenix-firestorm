@@ -33,6 +33,7 @@
 #include "llrender.h"
 #include "llvertexbuffer.h"
 #include "llrendertarget.h"
+#include "fsglslshader.h" // <FS:Trish/> FSGLStream::DirectScope, fsIndexedChannelsFor, fsBindUniformBlocks
 
 #include "hbxxh.h"
 #include "llsdserialize.h"
@@ -445,6 +446,7 @@ bool LLGLSLShader::createShader()
 
     mUsingBinaryProgram =  LLShaderMgr::instance()->loadCachedProgramBinary(this);
 
+    bool fs_result = false; if (fsSubmitIfBatching(fs_result)) { return fs_result; } // <FS:Trish/> Parallel shader compile (fsglslshader.cpp)
     if (!mUsingBinaryProgram)
     {
 #if DEBUG_SHADER_INCLUDES
@@ -1023,6 +1025,7 @@ bool LLGLSLShader::mapUniforms()
             glUniformBlockBinding(mProgramObject, UBOBlockIndex, i);
         }
     }
+    fsBindUniformBlocks(mProgramObject); // <FS:Trish/> fork blocks with fixed binding points
 
     unbind();
 
@@ -1054,6 +1057,7 @@ void LLGLSLShader::bind()
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_SHADER;
 
+    if (fsSkipPendingBind()) { return; } // <FS:Trish/> Parallel shader compile (fsglslshader.cpp)
     llassert_always(mProgramObject != 0);
 
     gGL.flush();

@@ -58,6 +58,8 @@
 // <FS:Beq> improved normals debug
 #include "llformat.h"
 #include "llselectmgr.h"
+#include "fsrender/geometry/fsspatialpartition.h" // <FS:Trish/> the fork's shadow cache notes and alpha sort check
+#include "fsrender/shadows/fsshadowcasterculling.h" // <FS:Trish/> FSPerfShadowCasterCulling
 // </FS:Beq>
 #include "rlvactions.h"     // <FS:Zi> Optionally treat @touchthis exceptions as ignore touch
 
@@ -331,7 +333,9 @@ void LLSpatialGroup::rebuildGeom()
 {
     if (!isDead())
     {
+        FSGroupRebuildNote fs_note(this); // <FS:Trish/> FSPerfShadowStaticCache: the extents before the rebuild as well
         getSpatialPartition()->rebuildGeom(this);
+        fs_note.after(); // <FS:Trish/>
 
         if (hasState(LLSpatialGroup::MESH_DIRTY))
         {
@@ -344,6 +348,7 @@ void LLSpatialGroup::rebuildMesh()
 {
     if (!isDead())
     {
+        fs_note_mesh_rebuild(this); // <FS:Trish/> FSPerfShadowStaticCache
         getSpatialPartition()->rebuildMesh(this);
     }
 }

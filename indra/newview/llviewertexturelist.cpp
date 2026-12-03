@@ -62,6 +62,8 @@
 #include "llviewerdisplay.h"
 #include "llviewerwindow.h"
 #include "llprogressview.h"
+#include "fsrender/textures/fsparalleltexture.h" // <FS:Trish/> FSPerfParallelTexturePriority
+#include "fsrender/textures/fsviewertexturelist.h" // <FS:Trish/> the fork's texture list code
 
 ////////////////////////////////////////////////////////////////////////////
 
@@ -296,6 +298,7 @@ void LLViewerTextureList::shutdown()
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_TEXTURE;
     LL_WARNS() << "Shutdown called" << LL_ENDL;
+    fsShutdownLists(); // <FS:Trish/> nothing left waiting with a reference held, textures can outlive the list from here on
     // clear out preloads
     mImagePreloads.clear();
 
@@ -902,6 +905,7 @@ void LLViewerTextureList::updateImages(F32 max_time)
     }
 
     updateImagesUpdateStats();
+    fsLogPipelineDiagnostics(max_time); // <FS:Trish/> TextureFetchPipelineDiagnostics
 }
 
 void LLViewerTextureList::clearFetchingRequests()
@@ -942,6 +946,7 @@ void LLViewerTextureList::updateImageDecodePriority(LLViewerFetchedTexture* imag
         U32 face_count = 0;
         U32 max_faces_to_check = 1024;
 
+        fs_take_precomputed_faces(fs_pre, max_vsize, on_screen, face_count); // <FS:Trish/> FSPerfParallelTexturePriority: face pass already done on workers
         // get adjusted bias based on image resolution
         LLImageGL* img = imagep->getGLTexture();
         F32 max_discard = F32(img ? img->getMaxDiscardLevel() : MAX_DISCARD_LEVEL);
@@ -1024,6 +1029,8 @@ void LLViewerTextureList::updateImageDecodePriority(LLViewerFetchedTexture* imag
             }
         }
 
+        fsNoteVisibleFirst(imagep, on_screen); // <FS:Trish/> FSTextureVisibleFirstMax
+        fs_report_serial_faces(fs_out, max_vsize, on_screen, face_count, fs_only_occluded); // <FS:Trish/> FSPerfParallelTexturePriorityVerify
         if (face_count > max_faces_to_check)
         { // this texture is used in so many places we should just boost it and not bother checking its vsize
             // this is especially important because the above is not time sliced and can hit multiple ms for a single texture
@@ -1123,6 +1130,9 @@ F32 LLViewerTextureList::updateImagesCreateTextures(F32 max_time)
 
     LLTimer create_timer;
 
+    // <FS:Trish> FSPerfTextureUploadPBO
+    bool fs_track_uploads = false;
+    fsPrepareCreateTextures(fs_track_uploads);
     while (!mCreateTextureList.empty())
     {
         // Hold a smart pointer to keep the texture alive throughout processing,
@@ -1184,6 +1194,9 @@ F32 LLViewerTextureList::updateImagesCreateTextures(F32 max_time)
         // the time limit.  If we don't downscale quickly the viewer will hit swap and may
         // freeze.
         S32 min_count = (S32)mCreateTextureList.size() / 20 + 5;
+        S32 min_count = 0;
+        S32 fs_left = 0;
+        fsDownscaleCounts(min_count, fs_left);
 
         create_timer.reset();
         while (!mDownScaleQueue.empty())
@@ -1193,10 +1206,7 @@ F32 LLViewerTextureList::updateImagesCreateTextures(F32 max_time)
 
             LLImageGL* img = image->getGLTexture();
             // don't scale down while a new texture is being created, the pending upload would replace the result
-            if (img && img->getHasGLTexture() && !image->needsCreateTexture())
-            {
-                img->scaleDown(image->getDesiredDiscardLevel());
-            }
+            fs_scale_down_queued(image, img);
 
             image->mDownScalePending = false;
             mDownScaleQueue.pop();
@@ -1277,6 +1287,10 @@ F32 LLViewerTextureList::updateImagesFetchTextures(F32 max_time)
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_TEXTURE;
 
+    // <FS:Trish> The lanes ahead of the sweep share its budget, so the timer starts here: ready requests, newly
+    // visible, visible first, the urgent scan and the fetch priority refresh (fsviewertexturelist.cpp)
+    fsServiceReadyRequests(timer, max_time);
+    const F32 last_cam_move_time = fsUpdateUrgentLanes(timer, max_time);
     typedef std::vector<LLPointer<LLViewerFetchedTexture> > entries_list_t;
     entries_list_t entries;
 
@@ -1289,6 +1303,7 @@ F32 LLViewerTextureList::updateImagesFetchTextures(F32 max_time)
 
     //update MIN_UPDATE_COUNT or 5% of other textures, whichever is greater
     update_count = llmax((U32) MIN_UPDATE_COUNT, (U32) mUUIDMap.size()/20);
+    fsLimitSweepCount(update_count, MIN_UPDATE_COUNT); // <FS:Trish/> FSPerfTextureSweepSeconds
     if (LLViewerTexture::sDesiredDiscardBias > 1.f
         && LLViewerTexture::sBiasTexturesUpdated < (U32)mUUIDMap.size())
     {
@@ -1334,6 +1349,7 @@ F32 LLViewerTextureList::updateImagesFetchTextures(F32 max_time)
         {
             updateImageDecodePriority(imagep);
             imagep->updateFetch();
+            fsUpdateSweptPriority(imagep, fs_pre);
         }
 
         if (timer.getElapsedTimeF32() > max_time)

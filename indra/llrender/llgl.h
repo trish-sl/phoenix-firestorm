@@ -141,6 +141,9 @@ public:
     void getGLInfo(LLSD& info);
 
     void asLLSD(LLSD& info);
+    // Firestorm's part of initExtensions() (fsgl.cpp)
+    void fsInitExtensions();
+    void fsCheckDSAEntryPoints();
 
     // In ALL CAPS
     std::string mGLVendor;

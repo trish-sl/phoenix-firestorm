@@ -1,0 +1,59 @@
+/**
+ * @file fsvertexbuffermembers.h
+ * @brief The fork's LLVertexBuffer members, kept out of llvertexbuffer.h. That header includes this file once, as the last
+ * thing in the LLVertexBuffer class body, just before its closing brace. No include guard: it is only ever
+ * included there, inside the class, so it must not be included anywhere else.
+ *
+ * $LicenseInfo:firstyear=2026&license=fsviewerlgpl$
+ * Phoenix Firestorm Viewer Source Code
+ * Copyright (C) 2026, The Phoenix Firestorm Project, Inc.
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation;
+ * version 2.1 of the License only.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ *
+ * The Phoenix Firestorm Project, Inc., 1831 Oakwood Drive, Fairmont, Minnesota 56031-3225 USA
+ * http://www.firestormviewer.org
+ * $/LicenseInfo$
+ */
+
+// Included inside class LLVertexBuffer (llvertexbuffer.h), once, at the end of the class body: no include guard.
+
+public:
+    // Parallel geometry (FSPerfParallelGeometry, newview/fsparallelgeometry.cpp).
+
+    // FSPerfVertexArrayObjects: a buffer drawn more than once keeps vertex array
+
+    // Changes whenever vertex data is written (the GPU-driven draws' arena copies);
+    // it is drawn from one counter for all buffers, so a new buffer at a freed buffer's address
+    // never repeats the old value.
+
+protected:
+    // FSPerfGeometryStore: the slice (no chunk: a stock buffer), and the byte offset of index 0 in the
+    bool    fsAllocateBufferStore(U32 nverts, U32 nindices, bool& result); // allocateBuffer(): true when handled, result says how
+    bool    fsFlushVBO(GLenum target, U32 start, U32 end, void* data, U8* dst); // flush_vbo(): true when nothing below applies
+    bool    fsDrawRange(U32 mode, U32 start, U32 end, U32 count, U32 indices_offset) const; // drawRange(): true when drawn here
+
+    mutable void* mFSArenaEntry[FS_ARENA_SLOTS] = {};   // see getFSArenaEntry()
+    mutable U32   mFSArenaEpoch[FS_ARENA_SLOTS] = {}; // see getFSArenaEntry()
+
+    // FSPerfVertexArrayObjects
+    static void fsDeleteDeadVAOs();     // setBuffer(): the objects of buffers destroyed off the main thread
+    void    fsBindForUpload(GLenum target); // flush_vbo() without DSA: never upload into a buffer's own object
+    bool    fsSetBufferVAO(U32 data_mask); // setBuffer(): true when the buffer's own object is bound
+
+private:
+    U8* fsRecordMap(S32 type, U32 index, S32 count); // see FSMapRecorder
+
+public:
+    // Vertex memory held outside the pool (the GPU-driven draw arenas, fsgddarena.cpp):

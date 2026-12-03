@@ -27,6 +27,15 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "llappviewer.h"
+#include "fsrender/core/fsrenderthread.h" // <FS:Trish/> FSRenderThread
+#include "fsrender/debug/fssettingstuner.h" // <FS:Trish/> Suggest settings
+#include "fsrender/budget/fslighterwhilemoving.h" // <FS:Trish/> FSRenderMovingRebuildBudget
+#include "fsrender/avatars/fsavatarcostlog.h" // <FS:Trish/> FSRenderGPUTimings
+#include "fsrender/transparency/fsparticlerender.h" // <FS:Trish/> FSRenderGPUTimings: the particle line
+#include "fsrender/transparency/fsavataralpha.h" // <FS:Trish/> FSRenderGPUTimings: the avatar alpha line
+#include "fsrender/avatars/fsavatartribudget.h" // <FS:Trish/> FSRenderAvatarTriangleBudget
+#include "fsrender/debug/fsgpuworkdiag.h" // <FS:Trish/> FSDiagnosticsGPUWork
+// <FS:Trish> Native desktop pop-out windows for floaters
 
 // Viewer includes
 #include "llversioninfo.h"
@@ -192,6 +201,10 @@
 #include "llworkerthread.h"
 #include "lltexturecache.h"
 #include "lltexturefetch.h"
+#include "fsrender/geometry/fsvolumeprebuild.h" // <FS:Trish/> FSPerfThreadedGeometry
+#include "fsrender/geometry/fsmeshlodrebuild.h" // <FS:Trish/> FSMeshLODRebuild
+#include "fsrender/debug/fsstallwatch.h" // <FS:Trish/>
+#include "fsrender/environment/fswindfield.h" // <FS:Trish/> FSRenderWindEffects
 #include "llimageworker.h"
 #include "llevents.h"
 

@@ -1,0 +1,28 @@
+/**
+ * @file fsheroprobemanager.h
+ * @brief The fork's LLHeroProbeManager members (defined in fsheroprobemanager.cpp)
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation;
+ * version 2.1 of the License only.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ *
+#ifndef FS_HEROPROBEMANAGER_H
+#define FS_HEROPROBEMANAGER_H
+
+#include "stdtypes.h"
+
+// A face behind the mirror plane is refreshed at least this often (frames), so whatever off-mirror glossy fragment
+// might sample it is never more than a few frames out of date
+constexpr U32 FS_HERO_HIDDEN_FACE_REFRESH = 16;
+
+#endif // FS_HEROPROBEMANAGER_H

@@ -1,0 +1,78 @@
+/**
+ * @file fsreflectionmapmanagermembers.h
+ * @brief The fork's LLReflectionMapManager members, kept out of llreflectionmapmanager.h. That header includes this file once, as the last
+ * thing in the LLReflectionMapManager class body, just before its closing brace. No include guard: it is only ever
+ * included there, inside the class, so it must not be included anywhere else.
+ *
+ * $LicenseInfo:firstyear=2026&license=fsviewerlgpl$
+ * Phoenix Firestorm Viewer Source Code
+ * Copyright (C) 2026, The Phoenix Firestorm Project, Inc.
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation;
+ * version 2.1 of the License only.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ *
+ * The Phoenix Firestorm Project, Inc., 1831 Oakwood Drive, Fairmont, Minnesota 56031-3225 USA
+ * http://www.firestormviewer.org
+ * $/LicenseInfo$
+ */
+
+// Included inside class LLReflectionMapManager (llreflectionmapmanager.h), once, at the end of the class body: no include guard.
+
+public:
+    void invalidate();
+
+private:
+    friend class FSProbeBlend; // FSRenderProbeRefreshBlend
+
+
+    // Parts of update() and updateProbeFace(), defined in fsrender/lighting/fsreflectionmapmanager.cpp
+    void updateInvalidationAndCullLog();
+    void updateProbeVisibility(const LLVector4a& camera_pos);
+    void projectIrradianceSH(LLReflectionMap* probe, S32 sourceIdx);
+    void fsRunProbeFaces();
+    void fsContinueProbeUpdate();
+    void fsUpdateMissingInView();
+    void fsRefreshStaleNeighbors(LLReflectionMap* probe);
+    void fsPickSkyProbe(LLReflectionMap*& oldestProbe, bool fs_slow_sky, bool fs_probe_hold);
+    void fsFinalizeOldestProbe(LLReflectionMap*& oldestProbe, bool did_update, bool fs_probe_hold);
+    void fsBeginProbeCapture(LLReflectionMap* probe, bool fs_reuse_irradiance);
+    void fsForgetSlotOwner(LLReflectionMap* probe);
+    void fsForgetRealtimeProbe(LLReflectionMap* probe);
+    void fsRecordIrradianceCapture();
+    void fsUpdateLocalProbeFace(LLReflectionMap* probe, U32 face);
+    void fsSyncProbesToViewerObjects();
+    void fsOnHardReset();
+    void fsCleanup();
+    // update(): the scheduling options for this frame, the environment version and the irradiance log brought up to date
+    struct FSProbeScheduling
+    {
+        bool skip_unchanged;        // FSPerfProbeSkipUnchanged
+        F32 fs_max_stale;           // FSPerfProbeMaxStaleSeconds
+        bool fs_reuse_irradiance;   // FSPerfProbeReuseIrradiance
+        bool fs_slow_sky;           // FSPerfProbeSlowSky
+    };
+    FSProbeScheduling fsSchedulingOptions();
+    // update(): true while an unreferenced automatic probe whose octree group was just torn waits for its rebuild
+    bool fsOrphanGrace(LLReflectionMap* probe);
+    // getReflectionMaps(): true (no maps handed out) while the default probe has no new maps
+    bool fsDefaultProbePending(std::vector<LLReflectionMap*>& maps);
+    // registerSpatialGroup(): an orphaned probe of a group rebuilt over the same octree node, adopted; nullptr if none
+    LLReflectionMap* fsAdoptOrphan(LLSpatialGroup* group, const LLVector4a& center);
+
+
+    bool mFSUrgentProbeUpdate = false; // refresh invalidated lighting without the normal throttle
+
+    // Face edge length the SH projection integrates over. Nine coefficients hold nothing a 16x16 face can't,
+    // and the mip it reads is already a box-filtered average of the finer ones.
+    U32 mSHProjectionRes = 16;

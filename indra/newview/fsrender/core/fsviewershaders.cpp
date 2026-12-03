@@ -1,0 +1,1119 @@
+/**
+ * @file fsviewershaders.cpp
+ * @brief The fork's shader programs, permutations and load steps, called from LLViewerShaderMgr
+ * (llviewershadermgr.cpp), which keeps one call per step. Moved out of that file so a rewrite of
+ * Linden's shader loading leaves a short list of hook points to find again.
+#include "llviewerprecompiledheaders.h"
+
+#include "fsrender/core/fsviewershaders.h"
+
+#include "llviewershadermgr.h"
+#include "llenvironment.h"
+#include "llviewercamera.h"
+#include "pipeline.h"
+#include "llvertexbuffer.h"
+#include "llfile.h"
+#include "lldiriterator.h"
+#include "hbxxh.h"
+
+#include "fsreversez.h"
+#include "fstaajitter.h"
+#include "fsrender/post/fsjitter.h"
+#include "fsrender/post/fsfsr.h"
+#include "fsrender/core/fsrenderlifecycle.h"
+#include "fsrender/lighting/fslightcaustics.h"
+#include "fsrender/environment/fsvolumetricfog.h"
+#include "fsrender/environment/fsaerialperspective.h"
+#include "fsrender/shadows/fsphotoshadows.h"
+#include "fsrender/post/fslensflare.h"
+#include "fsrender/lighting/fspointlightbatch.h"
+#include "fsrender/lighting/fsclusteredlights.h"
+#include "fsrender/shadows/fspointlightshadows.h"
+#include "fsrender/environment/fswindfield.h"
+#include "fsrender/lighting/fsspotlightbatch.h"
+#include "fsrender/gpudriven/fsgpudrivenmaterials.h"
+#include "fsrender/gpudriven/fsgpudrivendraws.h"
+#include "fsrender/shadows/fsshadowdepthfit.h"
+#include "fsrender/shadows/fsscreenspaceshadows.h"
+#include "fsrender/lighting/fstiledsoften.h"
+#include "fsrender/lighting/fsprobeblend.h"
+#include "fsrender/lighting/fsproberelight.h"
+#include "fsrender/shadows/fsshadowsinglepass.h"
+#include "fsrender/transparency/fssoftparticles.h"
+#include "fsrender/transparency/fslowresparticles.h"
+#include "fsrender/avatars/fsavatarocclusion.h"
+
+using std::make_pair;
+
+
+bool LLViewerShaderMgr::sRiggedLocalOrigin = false;
+
+// The fork's programs and flags from loadShadersDeferred (extern in fsshaderprograms.h)
+LLGLSLShader            gFSBatchedPointLightProgram; // instanced point lights
+LLGLSLShader            gFSBatchedSpotLightProgram; // instanced unshadowed spotlights
+LLGLSLShader            gFSDeferredSkinnedAlphaNoDiscardProgram; // FSRenderAlphaRiggedNoDiscard
+
+// Sun rays, bloom and lens effects
+LLGLSLShader            gFSUnderwaterRaysProgram; // Underwater light rays
+LLGLSLShader            gFSVolumetricCompositeProgram; // FSRenderMergePostPasses
+LLGLSLShader            gFSSpotVolumetricTemporalProgram; // FSRenderSpotVolumetricTemporal
+LLGLSLShader            gFSDustMotesProgram; // Dust motes
+LLGLSLShader            gFSBloomStreakProgram; // Anamorphic streaks
+LLGLSLShader            gFSDualFilterDownProgram; // FSRenderDualFilterBlur
+LLGLSLShader            gFSDualFilterUpProgram; // FSRenderDualFilterBlur
+LLGLSLShader            gFSPointShadowAtlasProgram; // FSRenderLocalLightShadowDebug
+LLGLSLShader            gFSDynResUpscaleProgram; // Dynamic resolution
+LLGLSLShader            gFSNISUpscaleProgram; // NVIDIA Image Scaling
+LLGLSLShader            gFSSkinSSSProgram;
+LLGLSLShader            gFSGTAOHalfProgram; // Half-resolution GTAO
+// GCP: screen-space reflections
+LLGLSLShader            gFSIndirectHalfProgram; // FSRenderBentNormals, FSRenderSSGI
+LLGLSLShader            gFSIndirectTemporalProgram;
+
+// Weighted blended order-independent transparency
+bool                    gFSAlphaHybridOITShaders = false; // and with FS_HAIR, rigged and not (FSRenderAlphaHybridOIT)
+bool                    gFSAlphaVBOITShaders = false;  // and with FS_VBOIT and fsVBOITF.glsl (FSRenderAlphaVBOIT)
+LLGLSLShader            gFSWBOITGlassCompositeProgram; // FSRenderAlphaGlassScattering: the composite with FS_GLASS
+
+// Coloured shadows: translucent casters into the sun cascades' colour maps
+
+// llviewershadermgr.cpp's own helpers, under the names the moved code uses
+static bool make_rigged_variant(LLGLSLShader& shader, LLGLSLShader& riggedShader)
+{
+    return fs_make_rigged_variant(shader, riggedShader);
+}
+
+static void add_common_permutations(LLGLSLShader* shader)
+{
+    fs_add_common_permutations(shader);
+}
+
+// FSRenderColoredShadows with sun shadows, as fsBeginDeferredShaders found it
+static bool sFSUseColoredShadow = false;
+
+// Coloured shadows (FSRenderColoredShadows): the programs that draw alpha-blended
+
+// FSRenderShadowSlopeBias: the deferred sun programs give the sun shadow lookup the
+void fs_add_shadow_slope_bias(LLGLSLShader& shader)
+
+// Cloud shadows: an extra term of the deferred sun shadow, in
+void add_sun_shadow_extras(LLGLSLShader& shader)
+
+// Half-resolution GTAO (FSRenderGTAOHalfRes): builds the pass that evaluates GTAO
+
+// Specular AA: the tunable roughness filter (fsSpecularAAF.glsl) for the G-buffer
+void add_specular_aa(LLGLSLShader* shader)
+
+// Terrain anti-tiling (FSRenderTerrainAntiTiling): 0 off, 1 macro variation, 2 hex tiling
+void add_terrain_anti_tiling(LLGLSLShader* shader)
+{
+    }
+}
+
+// Bicubic upsampling (FSRenderBicubicUpsample): the cubic filters of fsBicubicF.glsl for
+void add_bicubic(LLGLSLShader* shader)
+
+// Soft particles (FSRenderSoftParticles): the depth fade (fsSoftParticlesF.glsl) for the
+void add_soft_particles(LLGLSLShader* shader)
+
+// FSRenderAlphaVBOIT (fsvboit.cpp): every program that gets FS_WBOIT gets FS_VBOIT and the transmittance
+void add_fs_vboit(LLGLSLShader& shader)
+
+// FS_HAIR goes on the rigged world alpha shaders, and the static shader keeps it too (make_rigged_variant copies
+bool fs_use_fs_hair()
+{
+    return gFSAlphaHybridOITShaders || fs_plain_core_prepass_shaders(); // FSRenderAlphaVBOIT on its own: the hybrid's shaders
+}
+
+bool make_rigged_variant_fs_hair(LLGLSLShader& shader, LLGLSLShader& riggedShader)
+{
+    const bool hair = fs_use_fs_hair();
+    const bool hybrid = gFSAlphaHybridOITShaders;
+        add_fs_vboit(shader); // FSRenderAlphaVBOIT
+    FSVBOIT::noteSplatSource(riggedShader); // FSRenderAlphaVBOIT: its splat copy, with the hybrid OIT
+    if (hybrid)
+    {
+        shader.removePermutation("FS_WBOIT");
+        shader.removePermutation("FS_VBOIT"); // FSRenderAlphaVBOIT
+    }
+    return success;
+}
+
+// Avatar skin lighting in the deferred light passes (fsSkinUtil.glsl), on the avatar
+void fs_add_skin_lighting(LLGLSLShader& shader, bool sun)
+{
+
+// Projector shadow slots past the first two (FSRenderSpotShadowCount above 2) are
+void fs_add_spot_shadow_extra(LLGLSLShader& shader)
+
+
+// Shadow maps of the local point lights (FSRenderLocalLightShadows): the local light
+void fs_add_local_light_shadows(LLGLSLShader& shader)
+
+// Hash sorted relative names and contents, including shared GLSL helpers. Run once
+// per reload so same-version developer edits cannot reuse stale program binaries.
+bool hashShaderSources(HBXXH128& hash, const std::string& root, const std::string& relative)
+{
+    const std::string directory = root + relative;
+    if (!LLFile::isdir(directory))
+    {
+        return false;
+    }
+    LLDirIterator iterator(directory, "*");
+    std::vector<std::string> names;
+    std::string name;
+    while (iterator.next(name))
+    {
+        if (name != "." && name != "..")
+        {
+            names.push_back(name);
+        }
+    }
+    std::sort(names.begin(), names.end());
+    for (const auto& entry : names)
+    {
+        const std::string path = directory + entry;
+        if (LLFile::isdir(path))
+        {
+            if (!hashShaderSources(hash, root, relative + entry + "/"))
+            {
+                return false;
+            }
+        }
+        else if (entry.size() >= 5 && entry.compare(entry.size() - 5, 5, ".glsl") == 0)
+        {
+            LLFILE* file = LLFile::fopen(path, LLFILE_MODE("rb"));
+            if (!file)
+            {
+                return false;
+            }
+            hash.update(relative + entry);
+            char buffer[8192];
+            size_t count;
+            while ((count = fread(buffer, 1, sizeof(buffer), file)) > 0)
+            {
+                hash.update(buffer, count);
+            }
+            const bool failed = ferror(file) != 0;
+            fclose(file);
+            if (failed)
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// A required shader phase failed: when a shader option changed since the last good load
+// (or, at startup, an FS shader option is on), some drivers (e.g. AMD) may reject its code. Put
+// those options back and let the caller load everything again, instead of exiting. Returns true
+// when the caller should retry; each retry reverts more, so this ends.
+bool fsRecoverFromShaderFailure(const char* phase)
+{
+    return fs_revert_shader_settings_after_failure(phase);
+}
+
+// ---- loadBasicShaders ----
+
+void fsAddSkinningDefines(std::map<std::string, std::string>& attribs)
+{
+    LLVertexBuffer::invalidateAttributeSetup();
+
+}
+
+void fsAddGlobalDefines(std::map<std::string, std::string>& attribs)
+{
+    // The sun shadow ones apply with sun shadows (RenderShadowDetail 1 and up), as SUN_SHADOW does
+    if (gSavedSettings.getS32("RenderShadowDetail") >= 1)
+    {
+        // Fewer shadow lookups away from shadow edges
+        if (gSavedSettings.getBOOL("FSRenderShadowFastFilter"))
+        {
+            attribs["FS_SHADOW_FAST_PCF"] = "1";
+        }
+        // Smoother sun shadow edges: a 4x4 tent of hardware comparisons
+        if (gSavedSettings.getBOOL("FSRenderShadowSmoothPCF"))
+        {
+            attribs["FS_SHADOW_SMOOTH_PCF"] = "1";
+        }
+
+        // Smooth sun shadow fade at the far end of the range and dithered cascade
+        // transitions (fsShadowFadeF.glsl). The fade's share of the range (FSRenderShadowFadeLength)
+        // is the uniform fs_shadow_fade_length, so changing it does not rebuild the shaders.
+        static LLCachedControl<bool> smooth_fade(gSavedSettings, "FSRenderShadowSmoothFade", false);
+        if (smooth_fade)
+        {
+            attribs["FS_SHADOW_EDGE_FADE"] = "1";
+        }
+    }
+
+    // With mirrors (RenderMirrors), as HERO_PROBES
+    if (gSavedSettings.getBOOL("RenderMirrors"))
+    {
+        // Flat mirrors read a planar view (fsmirrorplanar.cpp)
+    }
+
+    // Terrain anti-tiling (fsTerrainAntiTilingF.glsl): a global define because the shared
+    // pbrterrainUtilF.glsl reads it. 1 macro variation, 2 hex tiling; strength, hex distance and
+    // rotation are the uniform fs_terrain_anti_tiling (uploadValueUniforms).
+    const S32 fs_anti_tiling = fs_terrain_anti_tiling_mode();
+    if (fs_anti_tiling > 0)
+    {
+        attribs["FS_TERRAIN_ANTI_TILING"] = llformat("%d", fs_anti_tiling);
+    }
+
+    // Skin SSS: avatar g-buffer writers mark their pixels, see LLShaderMgr::loadShaderFile
+    static LLCachedControl<bool> fs_skin_sss(gSavedSettings, "FSRenderSkinSSS", false);
+    if (fs_skin_sss)
+    {
+        attribs["FS_SKIN_SSS"] = "1";
+    }
+    static LLCachedControl<bool> fs_foliage(gSavedSettings, "FSRenderFoliage", false);
+    if (fs_foliage)
+    {
+        attribs["FS_FOLIAGE"] = "1";
+    }
+    // Alpha test that holds up at a distance: alpha masked G-buffer and shadow shaders scale the
+    // alpha they test by the mip level (FS_ALPHA_SCALE, see LLShaderMgr::loadShaderFile). The
+    // strength is the uniform fs_alpha_coverage (uploadValueUniforms).
+    static LLCachedControl<bool> fs_alpha_coverage(gSavedSettings, "FSRenderAlphaCoverage", false);
+    if (fs_alpha_coverage)
+    {
+        attribs["FS_ALPHA_COVERAGE"] = "1";
+    }
+
+    // Exponential height fog (fsHeightFogF.glsl), attached next to waterFogF.glsl
+    // (LLShaderMgr::attachShaderFeatures) so the haze pass and forward alpha share it. Its values
+    // are uniforms (fs_upload_height_fog_uniforms).
+    static LLCachedControl<bool> fs_height_fog(gSavedSettings, "FSRenderHeightFog", false);
+    if (fs_height_fog)
+    {
+        attribs["FS_HEIGHT_FOG"] = "1";
+    }
+
+    // FSRenderVolumetricFog: near the main camera the height fog takes its colour from a froxel grid
+    // (fsHeightFogF.glsl, fsvolumetricfog.cpp). Needs OpenGL 4.3, from which the programs get GLSL 4.20 and with
+    // it the layout binding of the grid's sampler. Its values are uniforms.
+    if (fs_height_fog && FSVolumetricFog::wanted())
+    {
+        attribs["FS_VOLUMETRIC_FOG"] = "1";
+    }
+
+    // FSRenderAerialPerspectiveLUT: the haze pass and the forward alpha read the sky's haze from a table
+    // baked once per frame (fsAerialPerspectiveF.glsl, fsaerialperspective.cpp). Needs OpenGL 4.3, from which the
+    // programs get GLSL 4.20 and with it the layout binding of the table's sampler.
+    if (FSAerialPerspective::wanted())
+    {
+        attribs["FS_AERIAL_LUT"] = "1";
+    }
+
+    // Multiple-scattering energy compensation (deferredUtil.glsl pbrIbl and pbrPunctual): a
+    // global define because the shared deferredUtil.glsl reads it
+    static LLCachedControl<bool> fs_multiscatter(gSavedSettings, "FSRenderMultiscatter", false);
+    if (fs_multiscatter)
+    {
+        attribs["FS_MULTISCATTER"] = "1";
+    }
+
+    // FSRenderPhysicalLights: inverse-square local light falloff and sphere light highlights
+    // (deferredUtil.glsl calcLegacyDistanceAttenuation, fsSphereLight); a global define because every light
+    // shader, the forward alpha and the volumetric fog share the falloff
+    static LLCachedControl<bool> fs_physical_lights(gSavedSettings, "FSRenderPhysicalLights", false);
+    if (fs_physical_lights)
+    {
+        attribs["FS_PHYSICAL_LIGHTS"] = "1";
+    }
+
+    // Reverse-Z depth (FSRenderReverseZ, fsreversez.h): every shader object gets REVERSE_Z
+    // (LLShaderMgr::loadShaderFile). Decided here, while the shaders and the render targets are unloaded,
+    // so both are made again for it; without glClipControl it stays off.
+    static LLCachedControl<bool> fs_reverse_z(gSavedSettings, "FSRenderReverseZ", false);
+    FSReverseZ::setEnabled(fs_reverse_z && FSReverseZ::supported());
+    if (FSReverseZ::enabled())
+    {
+        attribs["REVERSE_Z"] = "1";
+    }
+
+    // FSRenderFSR: while its jitter is on, the material shaders sample with a texture LOD bias
+    // (FSFSR::lodBias, LLShaderMgr::loadShaderFile, fstaajitter.h). A uniform, 0 outside the jittered passes.
+    const bool fs_jitter_lod = FSFSR::configured();
+    if (fs_jitter_lod)
+    {
+        attribs["FS_JITTER_LOD_BIAS"] = "1";
+    }
+    FSTAAJitter::setLodBiasCompiled(fs_jitter_lod);
+
+    LLGLSLShader::sFSHeightFog = attribs.count("FS_HEIGHT_FOG") != 0;
+}
+
+void fsLoadSkinObjectVariants(LLViewerShaderMgr& mgr, std::map<std::string, std::string>& attribs)
+{
+        const GLuint stock_skin = mgr.mVertexShaderObjects["avatar/objectSkinV.glsl"];
+        const GLuint gdd_skin = mgr.loadShaderFile("avatar/objectSkinV.glsl", level, GL_VERTEX_SHADER, &gdd_attribs);
+        mgr.mVertexShaderObjects["avatar/objectSkinV.glsl"] = stock_skin;
+        if (gdd_skin)
+        {
+            mgr.mVertexShaderObjects[LLShaderMgr::FS_GDD_SKIN_OBJECT] = gdd_skin;
+        }
+        else
+        {
+                               << "meshes are drawn as before" << LL_ENDL;
+        }
+    }
+}
+
+// ---- loadShadersWater ----
+
+// Shoreline foam, interactive ripples, shore swells and sun glints on the water programs. Under water: the
+// foam and the ripples only.
+void fs_add_water_features(LLGLSLShader& shader, bool underwater)
+{
+    // Shoreline foam needs the scene depth behind the water, so transparent water
+    static LLCachedControl<bool> water_glints(gSavedSettings, "FSRenderSunGlints", false); // Sun glints
+    // Interactive ripples
+    static LLCachedControl<bool> shore_swells(gSavedSettings, "FSRenderShoreSwells", false); // Shore swells
+
+    // Shoreline foam
+    if (water_foam)
+    {
+        shader.mShaderFiles.push_back(make_pair("environment/fsWaterFoamF.glsl", GL_FRAGMENT_SHADER));
+        shader.addPermutation("FS_WATER_FOAM", "1");
+    }
+
+    // Interactive ripples
+    if (water_ripples)
+    {
+        shader.mShaderFiles.push_back(make_pair("environment/fsWaterRipplesF.glsl", GL_FRAGMENT_SHADER));
+        shader.addPermutation("FS_WATER_RIPPLES", "1");
+    }
+
+    if (underwater)
+    {
+        return; // no swells or glints under the surface
+    }
+
+    // Shore swells, whose breaking foam takes the shoreline foam's look
+    if (shore_swells)
+    {
+        shader.mShaderFiles.push_back(make_pair("environment/fsShoreSwellsF.glsl", GL_FRAGMENT_SHADER));
+        shader.addPermutation("FS_SHORE_SWELLS", "1");
+        if (!water_foam)
+        {
+            shader.mShaderFiles.push_back(make_pair("environment/fsWaterFoamF.glsl", GL_FRAGMENT_SHADER));
+        }
+    }
+
+    // Sun glints
+    if (water_glints)
+    {
+        shader.mShaderFiles.push_back(make_pair("environment/fsWaterGlintF.glsl", GL_FRAGMENT_SHADER));
+        shader.addPermutation("FS_WATER_GLINTS", "1");
+    }
+}
+
+// ---- loadShadersDeferred, in the order it calls them ----
+
+bool fsBeginDeferredShaders(bool use_sun_shadow)
+{
+    // WBOIT accumulation, for the hybrid OIT's fringe: the non-rigged world alpha shaders get a second,
+    // Coloured shadows, sun shadows only
+    const bool use_colored_shadow = use_sun_shadow && gSavedSettings.getBOOL("FSRenderColoredShadows");
+    gFSColoredShadowShaders = false;
+    sFSUseColoredShadow = use_colored_shadow;
+    return use_wboit;
+}
+
+void fsUnloadDeferredPrograms()
+{
+    gFSBatchedPointLightProgram.unload();
+    gFSClusteredLightProgram.unload();
+    gFSVolumetricFogInjectProgram.unload(); // FSRenderVolumetricFog
+    gFSAerialPerspectiveBakeProgram.unload(); // FSRenderAerialPerspectiveLUT
+    gFSBatchedSpotLightProgram.unload();
+    gFSGTAOHalfProgram.unload(); // Half-resolution GTAO
+    // GCP: screen-space reflections
+    gScreenSpaceReflTraceProgram.unload();
+    gFSIndirectHalfProgram.unload();
+    gFSIndirectTemporalProgram.unload();
+    gFSDeferredSkinnedAlphaNoDiscardProgram.unload();
+    // Sun rays, bloom and lens effects
+    gFSSunRaysProgram.unload();
+    gFSSunRaysCompositeProgram.unload();
+    gFSUnderwaterRaysProgram.unload(); // Underwater light rays
+    gFSSpotVolumetricProgram.unload();
+    gFSSpotVolumetricCompositeProgram.unload();
+    gFSVolumetricCompositeProgram.unload(); // FSRenderMergePostPasses
+    gFSSpotVolumetricTemporalProgram.unload();
+    gFSPointLightScatterProgram.unload(); // point lights glowing in fog
+    gFSDustMotesProgram.unload(); // Dust motes
+    gFSBloomPrefilterProgram.unload();
+    gFSBloomDownProgram.unload();
+    gFSBloomUpProgram.unload();
+    gFSBloomStreakProgram.unload(); // Anamorphic streaks
+    gFSDualFilterDownProgram.unload(); // FSRenderDualFilterBlur
+    gFSDualFilterUpProgram.unload(); // FSRenderDualFilterBlur
+    gFSLensDirtProgram.unload();
+    gFSLensEffectsProgram.unload();
+    // FSRenderLensFlareHQ
+    gFSLensFlareStateProgram.unload();
+    gFSLensFlarePickProgram.unload();
+    gFSLensFlareSelectProgram.unload();
+    gFSLensFlarePrepareProgram.unload();
+    gFSAvatarMatteProgram.unload();
+    gFSPointShadowAtlasProgram.unload(); // FSRenderLocalLightShadowDebug
+    gFSDynResUpscaleProgram.unload(); // Dynamic resolution
+    gFSNISUpscaleProgram.unload(); // NVIDIA Image Scaling
+    // FSRenderPhotoShadows
+    gFSPhotoShadowAccumProgram.unload();
+    gFSPhotoShadowApplyProgram.unload();
+    gFSJitterOverlayDepthProgram.unload(); // FSRenderFSR's jitter
+    gFSJitterDepthCopyProgram.unload(); // FSRenderFSR's jitter
+    gFSSkinSSSProgram.unload();
+    gFSGTAOHalfProgram.unload(); // Half-resolution GTAO
+    // GCP: screen-space reflections
+    gScreenSpaceReflTraceProgram.unload();
+    gSSRWaterProgram.unload();
+    gHiZReduceProgram.unload();
+    gFSIndirectHalfProgram.unload();
+    gFSIndirectTemporalProgram.unload();
+    // WBOIT
+    gFSWBOITCompositeProgram.unload();
+    gFSWBOITGlassCompositeProgram.unload(); // FSRenderAlphaGlassScattering
+    gFSAlphaWBOITShaders = false;
+    gFSAlphaHybridOITShaders = false;
+    gFSAlphaVBOITShaders = false;
+    FSVBOIT::clearSplatPrograms();
+    FSLowResParticles::unloadShaders(); // FSRenderLowResParticles
+    unload_fs_colored_shadow_casters();
+    fsUnloadShadowSinglePassShaders();
+}
+
+bool fs_create_light_program(LLShaderMgr& mgr, LLGLSLShader& shader)
+{
+    if (!shader.mDefines.count("FS_POINT_SHADOW_MAP"))
+    {
+        return shader.createShader();
+    }
+    {
+}
+
+void fsLoadBatchedPointLights(LLViewerShaderMgr& mgr, bool success)
+{
+    // Instanced point lights, built only while FSPerfBatchedLocalLights is on.
+    // A failed build is not fatal: the pipeline keeps the stock per-light path.
+    static LLCachedControl<bool> fs_batched_lights(gSavedSettings, "FSPerfBatchedLocalLights", false);
+    if (success && fs_batched_lights)
+    {
+        gFSBatchedPointLightProgram.mName = "FS Batched Point Light Shader";
+        gFSBatchedPointLightProgram.mFeatures.isDeferred = true;
+        gFSBatchedPointLightProgram.mFeatures.hasFullGBuffer = true;
+        gFSBatchedPointLightProgram.mFeatures.hasShadows = true;
+        gFSBatchedPointLightProgram.mFeatures.hasSrgb = true;
+
+        gFSBatchedPointLightProgram.mShaderFiles.clear();
+        gFSBatchedPointLightProgram.mShaderFiles.push_back(make_pair("deferred/fsBatchedPointLightV.glsl", GL_VERTEX_SHADER));
+        gFSBatchedPointLightProgram.mShaderFiles.push_back(make_pair("deferred/pointLightF.glsl", GL_FRAGMENT_SHADER));
+        gFSBatchedPointLightProgram.mShaderLevel = mgr.mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED];
+
+        gFSBatchedPointLightProgram.clearPermutations();
+        gFSBatchedPointLightProgram.addPermutation("FS_BATCHED_LIGHTS", "1");
+
+        add_common_permutations(&gFSBatchedPointLightProgram);
+        fs_add_skin_lighting(gFSBatchedPointLightProgram, false);
+
+        {
+    }
+}
+
+void fsLoadClusteredLights(LLViewerShaderMgr& mgr, bool success)
+{
+    // Clustered point lights (FSRenderClusteredLights): the multi light program's maths
+    // over each pixel's cluster of lights. Optional: if it fails to build, the stock passes stay.
+    if (success)
+    {
+        gFSClusteredLightProgram.mName = "FS Clustered Light Shader";
+        gFSClusteredLightProgram.mFeatures.isDeferred = true;
+        gFSClusteredLightProgram.mFeatures.hasFullGBuffer = true;
+        gFSClusteredLightProgram.mFeatures.hasShadows = true;
+        gFSClusteredLightProgram.mFeatures.hasSrgb = true;
+
+        gFSClusteredLightProgram.clearPermutations();
+        gFSClusteredLightProgram.mShaderFiles.clear();
+        gFSClusteredLightProgram.mShaderFiles.push_back(make_pair("deferred/multiPointLightV.glsl", GL_VERTEX_SHADER));
+        gFSClusteredLightProgram.mShaderFiles.push_back(make_pair("deferred/fsClusteredLightF.glsl", GL_FRAGMENT_SHADER));
+        // the light loop, shared with the tiled sun light pass (FSPerfTiledClusteredLights)
+        gFSClusteredLightProgram.mShaderFiles.push_back(make_pair("deferred/fsClusteredLightUtilF.glsl", GL_FRAGMENT_SHADER));
+        gFSClusteredLightProgram.mShaderLevel = mgr.mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED];
+
+        add_common_permutations(&gFSClusteredLightProgram);
+        fs_add_skin_lighting(gFSClusteredLightProgram, false);
+        fs_add_local_light_shadows(gFSClusteredLightProgram); // the local light shadow maps
+
+        {
+    }
+}
+
+void fsLoadBatchedSpotLights(LLViewerShaderMgr& mgr, bool success)
+{
+    // Instanced unshadowed spotlights, built only while FSPerfBatchedSpotLights is on.
+    // Shadowed projectors stay with the two programs above, so this one takes none of their
+    // shadow permutations. A failed build is not fatal: the pipeline keeps the stock path.
+    static LLCachedControl<bool> fs_batched_spots(gSavedSettings, "FSPerfBatchedSpotLights", false);
+    if (success && fs_batched_spots)
+    {
+        gFSBatchedSpotLightProgram.mName = "FS Batched SpotLight Shader";
+        gFSBatchedSpotLightProgram.mFeatures.hasSrgb = true;
+        gFSBatchedSpotLightProgram.mFeatures.isDeferred = true;
+        gFSBatchedSpotLightProgram.mFeatures.hasFullGBuffer = true;
+        gFSBatchedSpotLightProgram.mFeatures.hasShadows = true;
+
+        gFSBatchedSpotLightProgram.clearPermutations();
+        gFSBatchedSpotLightProgram.mShaderFiles.clear();
+        gFSBatchedSpotLightProgram.mShaderFiles.push_back(make_pair("deferred/fsBatchedSpotLightV.glsl", GL_VERTEX_SHADER));
+        gFSBatchedSpotLightProgram.mShaderFiles.push_back(make_pair("deferred/fsBatchedSpotLightF.glsl", GL_FRAGMENT_SHADER));
+        gFSBatchedSpotLightProgram.mShaderLevel = mgr.mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED];
+
+        add_common_permutations(&gFSBatchedSpotLightProgram);
+        fs_add_skin_lighting(gFSBatchedSpotLightProgram, false);
+
+        {
+    }
+}
+
+void fs_add_sun_program_extras(LLViewerShaderMgr& mgr, bool use_ao)
+{
+    // GTAO in place of the SSAO estimator, slice count compiled in
+    static LLCachedControl<bool> fs_gtao(gSavedSettings, "FSRenderGTAO", false);
+    static LLCachedControl<S32> fs_gtao_slices(gSavedSettings, "FSRenderGTAOSlices", 2);
+    if (use_ao && fs_gtao)
+    {
+        gDeferredSunProgram.addPermutation("FS_GTAO", "1");
+        gDeferredSunProgram.addPermutation("FS_GTAO_SLICES", llformat("%d", llclamp((S32)fs_gtao_slices, 1, 4)));
+        // the full-resolution GTAO, or the upsample of the half-resolution pass
+        gDeferredSunProgram.mShaderFiles.push_back(make_pair(fs_load_gtao_half(mgr.mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED], llclamp((S32)fs_gtao_slices, 1, 4)), GL_FRAGMENT_SHADER));
+    }
+    else
+    {
+        gFSGTAOHalfProgram.unload();
+    }
+    // FSRenderCreaseAO: short range occlusion of corners and creases, on top of GTAO or SSAO
+    static LLCachedControl<bool> fs_crease_ao(gSavedSettings, "FSRenderCreaseAO", false);
+    if (use_ao && fs_crease_ao)
+    {
+        gDeferredSunProgram.mShaderFiles.push_back(make_pair("deferred/fsCreaseAOF.glsl", GL_FRAGMENT_SHADER));
+        gDeferredSunProgram.addPermutation("FS_CREASE_AO", "1");
+    }
+}
+
+void fsLoadColoredShadowCasters(LLViewerShaderMgr& mgr, bool success)
+{
+    // Coloured shadows: the caster programs first, the soften program samples their maps
+    unload_fs_colored_shadow_casters();
+    if (success && sFSUseColoredShadow)
+    {
+        gFSColoredShadowShaders = load_fs_colored_shadow_casters(mgr.mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED]);
+    }
+}
+
+bool fsCreateSoftenProgram(LLViewerShaderMgr& mgr)
+{
+    // Water caustics, linked in only when enabled
+    static LLCachedControl<bool> water_caustics(gSavedSettings, "FSRenderWaterCaustics", false);
+    if (water_caustics)
+    {
+        gDeferredSoftenProgram.mShaderFiles.push_back(make_pair("deferred/fsCausticsF.glsl", GL_FRAGMENT_SHADER));
+        gDeferredSoftenProgram.addPermutation("FS_WATER_CAUSTICS", "1");
+    }
+    // FSRenderLightCaustics: sunlight reflected by smooth surfaces (fslightcaustics.cpp)
+    if (FSLightCaustics::enabled())
+    {
+        gDeferredSoftenProgram.addPermutation("FS_LIGHT_CAUSTICS", "1");
+    }
+    // Wet shoreline band, likewise
+    static LLCachedControl<bool> wet_shore(gSavedSettings, "FSRenderWetShore", false);
+    if (wet_shore)
+    {
+        gDeferredSoftenProgram.mShaderFiles.push_back(make_pair("deferred/fsWetShoreF.glsl", GL_FRAGMENT_SHADER));
+        gDeferredSoftenProgram.addPermutation("FS_WET_SHORE", "1");
+    }
+
+    // Bent normals and screen-space indirect light: found at half resolution
+    // beforehand (fsIndirectHalfF.glsl), blended with the last frames (fsIndirectTemporalF.glsl),
+    // and upsampled by the soften pass (FS_INDIRECT)
+    gFSIndirectHalfProgram.unload();
+    gFSIndirectTemporalProgram.unload();
+    static LLCachedControl<bool> bent_normals(gSavedSettings, "FSRenderBentNormals", false);
+    static LLCachedControl<bool> ssgi_setting(gSavedSettings, "FSRenderSSGI", false);
+    // The bounced light is read from the last frame's image (mSceneMap), which is only kept
+    // with screen-space reflections on; without it the pass would read an empty texture
+    const bool ssgi = ssgi_setting && gSavedSettings.getBOOL("RenderScreenSpaceReflections");
+    // The soften pass then calls sampleReflectionProbesFS, which only the class 3 reflectionProbeF.glsl has: it is
+    // attached with reflections on (loadBasicShaders), whatever hasReflectionProbes says
+    if ((bent_normals || ssgi) && gDeferredSoftenProgram.mFeatures.hasReflectionProbes &&
+        gSavedSettings.getBOOL("RenderReflectionsEnabled") && gGLManager.mGLVersion > 3.99f)
+    {
+        gFSIndirectHalfProgram.mName = "FS Indirect Half Resolution";
+        gFSIndirectHalfProgram.mFeatures = gDeferredSoftenProgram.mFeatures;
+        gFSIndirectHalfProgram.mShaderFiles.clear();
+        gFSIndirectHalfProgram.clearPermutations();
+        add_common_permutations(&gFSIndirectHalfProgram);
+        gFSIndirectHalfProgram.mShaderFiles.push_back(make_pair("deferred/postDeferredNoTCV.glsl", GL_VERTEX_SHADER));
+        gFSIndirectHalfProgram.mShaderFiles.push_back(make_pair("deferred/fsIndirectHalfF.glsl", GL_FRAGMENT_SHADER));
+        if (ssgi)
+        {
+            gFSIndirectHalfProgram.addPermutation("FS_SSGI", "1");
+        }
+        // FSRenderVisibilityBitmask: occlusion by sectors filled between each sample's front and back face
+        static LLCachedControl<bool> vis_bitmask(gSavedSettings, "FSRenderVisibilityBitmask", false);
+        if (vis_bitmask)
+        {
+            gFSIndirectHalfProgram.addPermutation("FS_IND_VISBITS", "1");
+        }
+        // FSRenderGTAOFromSSGI: the walk also writes the half-resolution GTAO the sun program's upsample reads, in
+        // place of the separate pass (fs_render_gtao_from_indirect). Only when the sun program was built with that
+        // upsample (FSRenderGTAO, FSRenderGTAOHalfRes), whose pass then stays built as the fallback. The walk takes
+        // at least GTAO's slice count.
+        static LLCachedControl<bool> gtao_from_ssgi(gSavedSettings, "FSRenderGTAOFromSSGI", true);
+        static LLCachedControl<S32> gtao_slices(gSavedSettings, "FSRenderGTAOSlices", 2);
+        const bool gtao_fold = gtao_from_ssgi && gDeferredSunProgram.isComplete() && gDeferredSunProgram.mDefines.count("FS_GTAO") &&
+                               gFSGTAOHalfProgram.isComplete();
+        if (gtao_fold)
+        {
+            gFSIndirectHalfProgram.addPermutation("FS_IND_AO", "1");
+            gFSIndirectHalfProgram.addPermutation("FS_IND_SLICES", llformat("%d", llclamp((S32)gtao_slices, 2, 4)));
+        }
+        gFSIndirectHalfProgram.mShaderLevel = gDeferredSoftenProgram.mShaderLevel;
+
+        gFSIndirectTemporalProgram.mName = "FS Indirect Temporal";
+        gFSIndirectTemporalProgram.mFeatures.isDeferred = false;
+        gFSIndirectTemporalProgram.mShaderFiles.clear();
+        gFSIndirectTemporalProgram.clearPermutations();
+        gFSIndirectTemporalProgram.mShaderFiles.push_back(make_pair("deferred/postDeferredNoTCV.glsl", GL_VERTEX_SHADER));
+        gFSIndirectTemporalProgram.mShaderFiles.push_back(make_pair("deferred/fsIndirectTemporalF.glsl", GL_FRAGMENT_SHADER));
+        gFSIndirectTemporalProgram.mShaderLevel = mgr.mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED];
+
+        add_bicubic(&gFSIndirectTemporalProgram);
+        // unload() clears the files, defines and features, so the retry below puts them back
+        const auto indirect_files = gFSIndirectHalfProgram.mShaderFiles;
+        const auto indirect_defines = gFSIndirectHalfProgram.mDefines;
+        const LLShaderFeatures indirect_features = gFSIndirectHalfProgram.mFeatures;
+        bool indirect_built = gFSIndirectHalfProgram.createShader();
+        if (!indirect_built && gtao_fold)
+        {
+            // without the GTAO output, which the separate GTAO pass then makes
+            LL_WARNS("ShaderLoading") << "FS indirect half resolution failed to build with GTAO, retrying without it" << LL_ENDL;
+            gFSIndirectHalfProgram.unload();
+            gFSIndirectHalfProgram.mShaderFiles = indirect_files;
+            gFSIndirectHalfProgram.mDefines = indirect_defines;
+            gFSIndirectHalfProgram.mFeatures = indirect_features;
+            gFSIndirectHalfProgram.removePermutation("FS_IND_AO");
+            gFSIndirectHalfProgram.removePermutation("FS_IND_SLICES");
+            indirect_built = gFSIndirectHalfProgram.createShader();
+        }
+        if (indirect_built && gFSIndirectTemporalProgram.createShader())
+        {
+            gDeferredSoftenProgram.addPermutation("FS_INDIRECT", "1");
+        }
+        else
+        {
+            LL_WARNS("ShaderLoading") << "FS bent normals and indirect light failed to build, turned off" << LL_ENDL;
+            gFSIndirectHalfProgram.unload();
+            gFSIndirectTemporalProgram.unload();
+        }
+    }
+
+    // Avatar skin lighting, before the coloured shadow file, which the fallback below pops
+    fs_add_skin_lighting(gDeferredSoftenProgram, true);
+
+    // Coloured shadows: sunlight through translucent casters
+    if (gFSColoredShadowShaders)
+    {
+        gDeferredSoftenProgram.addPermutation("FS_COLORED_SHADOW", "1");
+        gDeferredSoftenProgram.mShaderFiles.push_back(make_pair("deferred/fsColoredShadowF.glsl", GL_FRAGMENT_SHADER));
+    }
+    // unload() below clears the files, permutations and features: keep them to rebuild from
+    const auto soften_files = gDeferredSoftenProgram.mShaderFiles;
+    const auto soften_defines = gDeferredSoftenProgram.mDefines;
+    const LLShaderFeatures soften_features = gDeferredSoftenProgram.mFeatures;
+    const S32 soften_level = gDeferredSoftenProgram.mShaderLevel;
+    bool success = gDeferredSoftenProgram.createShader();
+    if (!success && gFSColoredShadowShaders)
+    {   // e.g. out of texture units: build it as before and leave coloured shadows off
+        LL_WARNS("ShaderLoading") << "Deferred Soften Shader failed to build with coloured shadows, building it without" << LL_ENDL;
+        unload_fs_colored_shadow_casters();
+        gDeferredSoftenProgram.unload();
+        // unload() empties the files, defines and features, so put them back before removing the
+        // coloured shadow permutation.
+        gDeferredSoftenProgram.mShaderFiles = soften_files;
+        gDeferredSoftenProgram.mDefines = soften_defines;
+        gDeferredSoftenProgram.mFeatures = soften_features;
+        gDeferredSoftenProgram.mShaderLevel = soften_level;
+        gDeferredSoftenProgram.removePermutation("FS_COLORED_SHADOW");
+        gDeferredSoftenProgram.mShaderFiles.pop_back(); // fsColoredShadowF.glsl, pushed last above
+        success = gDeferredSoftenProgram.createShader();
+    }
+    return success;
+}
+
+void fs_add_haze_extras()
+{
+    // Height fog over opaque pixels and the sky (fsHeightFogF.glsl, linked by the global define)
+    if (LLGLSLShader::sGlobalDefines.count("FS_HEIGHT_FOG"))
+    {
+        gHazeProgram.addPermutation("FS_HEIGHT_FOG", "1");
+    }
+    // FSRenderAerialPerspectiveLUT: the haze from the main view's table (fsAerialPerspectiveF.glsl)
+    if (LLGLSLShader::sGlobalDefines.count("FS_AERIAL_LUT"))
+    {
+        gHazeProgram.addPermutation("FS_AERIAL_LUT", "1");
+    }
+}
+
+void fsLoadFogPrograms(LLViewerShaderMgr& mgr, bool success)
+{
+    // FSRenderVolumetricFog: the froxel grid's inject pass (fsVolumetricFogInjectF.glsl), with the
+    // haze's atmospherics and height fog so the grid is lit by the same code. Optional: one that fails to build
+    // leaves the plain height fog.
+    gFSVolumetricFogInjectProgram.unload();
+    if (success && LLGLSLShader::sGlobalDefines.count("FS_VOLUMETRIC_FOG"))
+    {
+        gFSVolumetricFogInjectProgram.mName = "FS Volumetric Fog Inject";
+        gFSVolumetricFogInjectProgram.mShaderFiles.clear();
+        gFSVolumetricFogInjectProgram.mFeatures.hasSrgb                = true;
+        gFSVolumetricFogInjectProgram.mFeatures.calculatesAtmospherics = true;
+        gFSVolumetricFogInjectProgram.mFeatures.hasAtmospherics        = true;
+        gFSVolumetricFogInjectProgram.mFeatures.hasGamma               = true;
+        gFSVolumetricFogInjectProgram.mFeatures.isDeferred             = true;
+        gFSVolumetricFogInjectProgram.clearPermutations();
+        gFSVolumetricFogInjectProgram.mShaderFiles.push_back(make_pair("deferred/softenLightV.glsl", GL_VERTEX_SHADER));
+        gFSVolumetricFogInjectProgram.mShaderFiles.push_back(make_pair("deferred/fsVolumetricFogInjectF.glsl", GL_FRAGMENT_SHADER));
+        add_common_permutations(&gFSVolumetricFogInjectProgram);
+        gFSVolumetricFogInjectProgram.addPermutation("FS_HEIGHT_FOG", "1");
+        gFSVolumetricFogInjectProgram.mShaderLevel = mgr.mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED];
+        if (!gFSVolumetricFogInjectProgram.createShader())
+        {
+            LL_WARNS("ShaderLoading") << "FS Volumetric Fog Inject failed to build, the height fog stays plain" << LL_ENDL;
+            gFSVolumetricFogInjectProgram.unload();
+        }
+    }
+
+    // FSRenderAerialPerspectiveLUT: the bake pass of the haze's table (fsAerialPerspectiveBakeF.glsl),
+    // with the haze's atmospherics so the table holds exactly what the haze pass computes. Optional: one that fails
+    // to build leaves the haze per pixel.
+    gFSAerialPerspectiveBakeProgram.unload();
+    if (success && LLGLSLShader::sGlobalDefines.count("FS_AERIAL_LUT"))
+    {
+        gFSAerialPerspectiveBakeProgram.mName = "FS Aerial Perspective Bake";
+        gFSAerialPerspectiveBakeProgram.mShaderFiles.clear();
+        gFSAerialPerspectiveBakeProgram.mFeatures.hasSrgb                = true;
+        gFSAerialPerspectiveBakeProgram.mFeatures.calculatesAtmospherics = true;
+        gFSAerialPerspectiveBakeProgram.mFeatures.hasAtmospherics        = true;
+        gFSAerialPerspectiveBakeProgram.mFeatures.hasGamma               = true;
+        gFSAerialPerspectiveBakeProgram.mFeatures.isDeferred             = true;
+        gFSAerialPerspectiveBakeProgram.clearPermutations();
+        gFSAerialPerspectiveBakeProgram.mShaderFiles.push_back(make_pair("deferred/softenLightV.glsl", GL_VERTEX_SHADER));
+        gFSAerialPerspectiveBakeProgram.mShaderFiles.push_back(make_pair("deferred/fsAerialPerspectiveBakeF.glsl", GL_FRAGMENT_SHADER));
+        add_common_permutations(&gFSAerialPerspectiveBakeProgram);
+        gFSAerialPerspectiveBakeProgram.mShaderLevel = mgr.mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED];
+        if (!gFSAerialPerspectiveBakeProgram.createShader())
+        {
+            LL_WARNS("ShaderLoading") << "FS Aerial Perspective Bake failed to build, the haze stays per pixel" << LL_ENDL;
+            gFSAerialPerspectiveBakeProgram.unload();
+        }
+    }
+}
+
+void fsLoadShadowCasterExtras(LLViewerShaderMgr& mgr, bool success, bool use_sun_shadow)
+{
+    // FSPerfShadowSinglePass: single pass copies of the sun shadow caster programs. Optional,
+    // a failure leaves the cascades on their own passes.
+    fsUnloadShadowSinglePassShaders();
+    if (success)
+    {
+        fsLoadShadowSinglePassShaders(mgr.mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED], use_sun_shadow);
+    }
+    {
+        fsGDDLoadShaders(mgr.mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED], use_sun_shadow);
+    }
+    else
+    {
+        fsGDDUnloadShaders();
+    }
+}
+
+void fsLoadPostPrograms(LLViewerShaderMgr& mgr, bool success, bool use_wboit)
+{
+    // Sun rays, bloom and lens effects. Each is optional: one that fails to build
+    // leaves its effect off (the pipeline checks isComplete()) instead of failing the deferred
+    // renderer.
+    if (success)
+    {
+        struct FSPostShader
+        {
+            LLGLSLShader* mShader;
+            const char* mName;
+            const char* mFile;
+            bool mDeferred;
+        };
+        const FSPostShader fs_post_shaders[] = {
+            { &gFSSunRaysProgram,          "FS Sun Rays",           "deferred/fsSunRaysF.glsl",          true },
+            { &gFSSunRaysCompositeProgram, "FS Sun Rays Composite", "deferred/fsSunRaysCompositeF.glsl", true },
+            { &gFSUnderwaterRaysProgram,   "FS Underwater Rays",    "deferred/fsUnderwaterRaysF.glsl",   true }, // Underwater light rays
+            { &gFSSpotVolumetricProgram,   "FS Spot Volumetric",    "deferred/fsSpotVolumetricF.glsl",   true },
+            { &gFSSpotVolumetricCompositeProgram, "FS Spot Volumetric Composite", "deferred/fsSpotVolumetricCompositeF.glsl", true },
+            { &gFSVolumetricCompositeProgram, "FS Volumetric Composite", "deferred/fsVolumetricCompositeF.glsl", true }, // FSRenderMergePostPasses
+            { &gFSSpotVolumetricTemporalProgram, "FS Spot Volumetric Temporal", "deferred/fsSpotVolumetricTemporalF.glsl", false },
+            { &gFSPointLightScatterProgram, "FS Point Light Scatter", "deferred/fsPointLightScatterF.glsl", true }, // point lights glowing in fog
+            { &gFSDustMotesProgram,        "FS Dust Motes",         "deferred/fsDustMotesF.glsl",        true }, // Dust motes
+            { &gFSBloomPrefilterProgram,   "FS Bloom Prefilter",    "deferred/fsBloomPrefilterF.glsl",   false },
+            { &gFSBloomDownProgram,        "FS Bloom Downsample",   "deferred/fsBloomDownF.glsl",        false },
+            { &gFSBloomUpProgram,          "FS Bloom Upsample",     "deferred/fsBloomUpF.glsl",          false },
+            { &gFSBloomStreakProgram,      "FS Bloom Streak",       "deferred/fsBloomStreakF.glsl",      false }, // Anamorphic streaks
+            // FSRenderDualFilterBlur: the bloom chain and the SSR mip chain
+            // FSRenderLensFlareHQ
+            { &gFSPointShadowAtlasProgram, "FS Point Shadow Atlas", "deferred/fsPointShadowAtlasF.glsl", false }, // FSRenderLocalLightShadowDebug
+            { &gFSDynResUpscaleProgram,    "FS Dynamic Resolution Upscale", "deferred/fsDynResUpscaleF.glsl", false },
+            // FSRenderPhotoShadows: the blend of the sun shadow over frames, and its write back
+            if (post.mShader == &gFSDynResUpscaleProgram || post.mShader == &gFSLensEffectsProgram)
+            {
+                post.mShader->mShaderFiles.push_back(make_pair("deferred/fsDebandF.glsl", GL_FRAGMENT_SHADER)); // Debanding dither
+            }
+            if (post.mShader == &gFSUnderwaterRaysProgram)
+            {
+                post.mShader->mShaderFiles.push_back(make_pair("deferred/fsCausticsF.glsl", GL_FRAGMENT_SHADER)); // the caustic pattern
+            }
+            if (post.mShader == &gFSSunRaysCompositeProgram || post.mShader == &gFSSpotVolumetricCompositeProgram ||
+                post.mShader == &gFSVolumetricCompositeProgram || post.mShader == &gFSSpotVolumetricTemporalProgram)
+            {
+                add_bicubic(post.mShader); // reduced resolution upsample, history fetch
+            }
+            post.mShader->mShaderLevel = mgr.mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED];
+            if (!post.mShader->createShader())
+            {
+                LL_WARNS("ShaderLoading") << post.mName << " failed to build, that effect stays off" << LL_ENDL;
+                post.mShader->unload();
+            }
+        }
+    }
+
+    // NVIDIA Image Scaling upscaler, built only while FSRenderUpscaler selects it.
+    // Optional: without it the present falls back to the stock upscale.
+    gFSNISUpscaleProgram.unload();
+    static LLCachedControl<S32> fs_upscaler(gSavedSettings, "FSRenderUpscaler", 0);
+    if (success && fs_upscaler == 1)
+    {
+        gFSNISUpscaleProgram.mName = "FS NIS Upscale";
+        gFSNISUpscaleProgram.mFeatures.isDeferred = false;
+        gFSNISUpscaleProgram.mShaderFiles.clear();
+        gFSNISUpscaleProgram.clearPermutations();
+        gFSNISUpscaleProgram.mShaderFiles.push_back(make_pair("deferred/postDeferredNoTCV.glsl", GL_VERTEX_SHADER));
+        gFSNISUpscaleProgram.mShaderFiles.push_back(make_pair("deferred/fsNISUpscaleF.glsl", GL_FRAGMENT_SHADER));
+        gFSNISUpscaleProgram.mShaderFiles.push_back(make_pair("deferred/fsDebandF.glsl", GL_FRAGMENT_SHADER)); // Debanding dither
+        gFSNISUpscaleProgram.mShaderLevel = mgr.mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED];
+        if (!gFSNISUpscaleProgram.createShader())
+        {
+            LL_WARNS("ShaderLoading") << "FS NIS Upscale failed to build, the stock upscale is used" << LL_ENDL;
+            gFSNISUpscaleProgram.unload();
+        }
+    }
+
+    // Skin SSS blur, built only with the avatar g-buffer marking (FS_SKIN_SSS) on.
+    // Optional: without it the effect stays off.
+    gFSSkinSSSProgram.unload();
+    if (success && LLGLSLShader::sGlobalDefines.count("FS_SKIN_SSS"))
+    {
+        gFSSkinSSSProgram.mName = "FS Skin SSS";
+        gFSSkinSSSProgram.mFeatures.isDeferred = true;
+        gFSSkinSSSProgram.mShaderFiles.clear();
+        gFSSkinSSSProgram.clearPermutations();
+        gFSSkinSSSProgram.mShaderFiles.push_back(make_pair("deferred/postDeferredNoTCV.glsl", GL_VERTEX_SHADER));
+        gFSSkinSSSProgram.mShaderFiles.push_back(make_pair("deferred/fsSkinSSSF.glsl", GL_FRAGMENT_SHADER));
+        gFSSkinSSSProgram.mShaderFiles.push_back(make_pair("deferred/fsSkinUtil.glsl", GL_FRAGMENT_SHADER)); // which pixels are skin
+        gFSSkinSSSProgram.mShaderLevel = mgr.mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED];
+        static LLCachedControl<bool> detect_material(gSavedSettings, "FSRenderSkinDetectMaterial", false);
+        if (detect_material)
+        {
+            gFSSkinSSSProgram.addPermutation("FS_SKIN_DETECT_MATERIAL", "1"); // material score, fsSkinUtil.glsl
+        }
+        // Skin polish (GPU Gems 3 ch. 14), see fsSkinSSSF.glsl. The colour bleed amount is the
+        // uniform fs_skin_albedo_split (fs_render_skin_sss).
+        static LLCachedControl<bool> albedo_split(gSavedSettings, "FSRenderSkinAlbedoSplit", false);
+        static LLCachedControl<bool> energy(gSavedSettings, "FSRenderSkinEnergy", false);
+        static LLCachedControl<bool> tap_lod(gSavedSettings, "FSRenderSkinTapLOD", false);
+        if (albedo_split)
+        {
+            gFSSkinSSSProgram.addPermutation("FS_SKIN_ALBEDO_SPLIT", "1");
+        }
+        if (energy)
+        {
+            gFSSkinSSSProgram.addPermutation("FS_SKIN_ENERGY", "1");
+        }
+        if (tap_lod)
+        {
+            gFSSkinSSSProgram.addPermutation("FS_SKIN_TAP_LOD", "1");
+        }
+        if (!gFSSkinSSSProgram.createShader())
+        {
+            LL_WARNS("ShaderLoading") << "FS Skin SSS failed to build, that effect stays off" << LL_ENDL;
+            gFSSkinSSSProgram.unload();
+        }
+    }
+
+    // WBOIT composite. Optional like the post effects: without it, alpha stays sorted.
+    gFSWBOITCompositeProgram.unload();
+    if (success && use_wboit)
+    {
+        gFSWBOITCompositeProgram.mName = "FS WBOIT Composite";
+        gFSWBOITCompositeProgram.mShaderFiles.clear();
+        gFSWBOITCompositeProgram.clearPermutations();
+        gFSWBOITCompositeProgram.mShaderFiles.push_back(make_pair("deferred/postDeferredNoTCV.glsl", GL_VERTEX_SHADER));
+        gFSWBOITCompositeProgram.mShaderFiles.push_back(make_pair("deferred/fsWBOITCompositeF.glsl", GL_FRAGMENT_SHADER));
+        gFSWBOITCompositeProgram.mShaderLevel = mgr.mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED];
+        if (gFSWBOITCompositeProgram.createShader())
+        {
+            gFSAlphaWBOITShaders = true;
+            gFSAlphaVBOITShaders = sFSUseVBOIT && sFSVBOITSplatReady; // FSRenderAlphaVBOIT, with its splat programs
+        }
+        else
+        {
+            LL_WARNS("ShaderLoading") << "FS WBOIT Composite failed to build, transparency stays sorted" << LL_ENDL;
+            gFSWBOITCompositeProgram.unload();
+        }
+    }
+
+    // FSRenderLowResParticles: its depth, mask and composite programs. Optional: without them
+    // particles stay at full resolution.
+    FSLowResParticles::loadShaders(success, mgr.mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED]);
+
+    // FSRenderAlphaGlassScattering: the composite that also tints, refracts and blurs the scene behind
+    // glass. Built with the plain one whatever the setting, so toggling it needs no rebuild; without it, the
+    // glass is accumulated as plain WBOIT.
+    gFSWBOITGlassCompositeProgram.unload();
+    if (success && gFSAlphaWBOITShaders)
+    {
+        gFSWBOITGlassCompositeProgram.mName = "FS WBOIT Glass Composite";
+        gFSWBOITGlassCompositeProgram.mShaderFiles.clear();
+        gFSWBOITGlassCompositeProgram.clearPermutations();
+        gFSWBOITGlassCompositeProgram.mShaderFiles.push_back(make_pair("deferred/postDeferredNoTCV.glsl", GL_VERTEX_SHADER));
+        gFSWBOITGlassCompositeProgram.mShaderFiles.push_back(make_pair("deferred/fsWBOITCompositeF.glsl", GL_FRAGMENT_SHADER));
+        gFSWBOITGlassCompositeProgram.mShaderLevel = mgr.mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED];
+        gFSWBOITGlassCompositeProgram.addPermutation("FS_GLASS", "1");
+        if (!gFSWBOITGlassCompositeProgram.createShader())
+        {
+            LL_WARNS("ShaderLoading") << "FS WBOIT Glass Composite failed to build, glass stays plain WBOIT" << LL_ENDL;
+            gFSWBOITGlassCompositeProgram.unload();
+        }
+    }
+}
+
+void fsLoadSSRAndOnDemandPrograms(LLViewerShaderMgr& mgr, bool success)
+{
+    // GCP: the screen-space reflection programs. Built only with screen-space reflections
+    // on, which rebuilds the shaders when it changes. Not fatal: if one fails, the pipeline skips
+    // the passes that need it and the reflection probes show alone.
+    gScreenSpaceReflTraceProgram.unload();
+            gHiZReduceProgram.mShaderLevel = mgr.mShaderLevel[LLViewerShaderMgr::SHADER_INTERFACE];
+
+    // Optional programs, built on first use
+}
+
+// ---- updateShaderUniforms ----
+
+void fsUpdateShaderUniforms(LLGLSLShader* shader)
+{
+    // Specular AA strength and threshold. LLEnvironment marks every listed program and
+    }
+
+    LLViewerShaderMgr::uploadValueUniforms(*shader);
+}
+
+// Specular occlusion and normal-map micro-shadow strengths for deferredUtil.glsl
+    // Chan 2018 material models (deferredUtil.glsl, pbropaqueF.glsl): the multiple-scattering diffuse
+
+    // Jimenez and Petersen 2023 (deferredUtil.glsl): the smooth terminator (strength, length) and the
+
+    // FSRenderEONDiffuse (deferredUtil.glsl fsDiffuseBase, fsEONAmbientScale): the energy-preserving
+    }
+}
+
+// Exponential height fog (FSRenderHeightFog, fsHeightFogF.glsl). Every value is a
+
+// Setting values the shared shader objects read as uniforms rather than global
+
+// The shadow, GPU-driven and other programs outside mShaderList only take the value
+
+// setShaders, where a load phase failed: true when the new shader settings were reverted and the shaders loaded again
+bool fs_retry_after_failed_load(LLViewerShaderMgr& mgr, const char* phase, bool& reentrance)
+{
+    // Shader settings revert on a failed load: retry without the new options rather than exit
+    if (fsRecoverFromShaderFailure(phase))
+    {
+        reentrance = false;
+        mgr.setShaders();
+        return true;
+    }
+    return false;
+}
+
+// loadShadersDeferred, the rigged material programs
+void fs_add_rigged_material_permutations(LLGLSLShader& shader, U32 alpha_mode)
+{
+                // The hair split, blended alpha mode only
+                if (alpha_mode == LLMaterial::DIFFUSE_ALPHA_MODE_BLEND && fs_use_fs_hair())
+                {
+                    shader.addPermutation("FS_HAIR", "1");
+                    shader.addPermutation("FS_WBOIT", "1");
+                    add_fs_vboit(shader); // FSRenderAlphaVBOIT
+                }
+}
+
+// loadShadersDeferred, the material programs that aren't rigged
+void fs_add_material_permutations(LLGLSLShader& shader, U32 alpha_mode, bool use_wboit)
+{
+                // WBOIT, blended alpha mode only
+                    shader.addPermutation("FS_WBOIT", "1");
+                    add_fs_vboit(shader); // FSRenderAlphaVBOIT
+                }
+                {
+                    shader.addPermutation("FS_HAIR", "1");
+                }
+}
+
+// loadShadersDeferred, the alpha programs, after HAS_SKIN
+void fs_add_alpha_split_permutations(LLGLSLShader* shader, bool rigged, bool hud, bool no_discard)
+{
+            if (rigged)
+            {
+                // The hair split. The no discard program is never bound in the hair passes (nor the
+                {
+                    shader->addPermutation("FS_HAIR", "1");
+                }
+            }
+            {
+                shader->addPermutation("FS_HAIR", "1");
+            }
+}
+
+// loadShadersDeferred, the alpha programs, after IS_HUD
+void fs_add_alpha_pass_permutations(LLGLSLShader* shader, bool rigged, bool hud, bool no_discard, bool use_wboit)
+{
+            // WBOIT
+            }
+            // Soft particles
+            if (!hud && !rigged)
+            {
+                add_soft_particles(shader);
+            }
+}
+
+// loadShadersDeferred, the alpha programs: builds the optional no discard program. True when it failed to build
+// (unloaded, its draws take the stock rigged program)
+bool fs_no_discard_program_failed(LLGLSLShader* shader, bool no_discard)
+{
+            // The no discard program is optional: without it its draws take the stock rigged program
+                    return true;
+                }
+            }
+            return false;
+}

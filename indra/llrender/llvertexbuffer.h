@@ -346,6 +346,7 @@ public:
     static U32 sGLRenderIndices;
     static U32 sLastMask;
     static U32 sVertexCount;
+    #include "fsvertexbuffermembers.h" // <FS:Trish/> the fork's LLVertexBuffer members, inside the class
 };
 
 #if LL_PROFILER_ENABLE_RENDER_DOC

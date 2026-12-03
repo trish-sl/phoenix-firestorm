@@ -26,6 +26,7 @@
 
 #include "llviewerprecompiledheaders.h"
 #include "llviewerwindow.h"
+#include "fsrender/lighting/fsmirrorplanar.h" // <FS:Trish/>
 
 
 // system library includes
@@ -234,6 +235,8 @@
 #include "llnetmap.h"
 #include "lggcontactsets.h"
 #include "fspanellogin.h"
+#include "fsrender/budget/fsdynamicresolution.h" // <FS:Trish/> Dynamic resolution
+#include "fsrender/core/fsviewerwindow.h" // <FS:Trish/>
 
 #include "lltracerecording.h"
 
@@ -2317,7 +2320,10 @@ LLViewerWindow::LLViewerWindow(const Params& p)
 
     // Init the image list.  Must happen after GL is initialized and before the images that
     // LLViewerWindow needs are requested, as well as before LLViewerMedia starts updating images.
-    LLImageGL::initClass(mWindow, LLViewerTexture::MAX_GL_IMAGE_CATEGORY, false, gSavedSettings.getBOOL("RenderGLMultiThreadedTextures"), gSavedSettings.getBOOL("RenderGLMultiThreadedMedia"));
+    // <FS:Trish>
+    // LLImageGL::initClass(mWindow, LLViewerTexture::MAX_GL_IMAGE_CATEGORY, false, gSavedSettings.getBOOL("RenderGLMultiThreadedTextures"), gSavedSettings.getBOOL("RenderGLMultiThreadedMedia"));
+    FSViewerWindow::initImageGL(mWindow); // threaded texture and media uploads: fsrender/core/fsviewerwindow.cpp
+    // </FS:Trish>
     gTextureList.init();
     LLViewerTextureManager::init() ;
     gBumpImageList.init();
@@ -6368,6 +6374,7 @@ bool LLViewerWindow::rawSnapshot(LLImageRaw *raw, S32 image_width, S32 image_hei
         return false;
     }
 
+    FSViewerWindow::avatarsOnlyRequest(avatars_only, type, show_ui, show_hud);
     //check if there is enough memory for the snapshot image
     if(image_width * image_height > (1 << 22)) //if snapshot image is larger than 2K by 2K
     {
@@ -6495,6 +6502,7 @@ bool LLViewerWindow::rawSnapshot(LLImageRaw *raw, S32 image_width, S32 image_hei
             snapshot_width  = (S32)(ratio * image_width) ;
             snapshot_height = (S32)(ratio * image_height) ;
             scale_factor = llmax(1.0f, 1.0f / ratio) ;
+            FSViewerWindow::warnTiledSnapshot(scale_factor, image_width, image_height); // <FS:Trish/> tiled fallback notice
         }
     }
 
@@ -6537,6 +6545,7 @@ bool LLViewerWindow::rawSnapshot(LLImageRaw *raw, S32 image_width, S32 image_hei
         return false;
     }
 
+    FSViewerWindow::avatarsOnlyBegin(raw, avatar_alpha, avatars_only);
     bool high_res = scale_factor >= 2.f; // Font scaling is slow, only do so if rez is much higher
     if (high_res && show_ui)
     {
@@ -6577,6 +6586,9 @@ bool LLViewerWindow::rawSnapshot(LLImageRaw *raw, S32 image_width, S32 image_hei
             if (read_width && read_height)
             {
                 const U32 subfield = subimage_x+(subimage_y*llceil(scale_factor));
+                FSViewerWindow::avatarsOnlyTilePasses(avatars_only, avatars_only_old_occlusion, do_rebuild, scale_factor, subfield); // <FS:Trish/> Avatars only snapshot
+                FSViewerWindow::reflectionTilePass(avatars_only, type, do_rebuild, scale_factor, subfield); // <FS:Trish/> screen-space reflections
+                FSViewerWindow::photoShadowTilePasses(avatars_only, do_rebuild, scale_factor, subfield); // <FS:Trish/> FSRenderPhotoShadows
                 display(do_rebuild, scale_factor, subfield, true);
 
                 if (!LLPipeline::sRenderDeferred)
@@ -6685,6 +6697,7 @@ bool LLViewerWindow::rawSnapshot(LLImageRaw *raw, S32 image_width, S32 image_hei
     gSnapshotNoPost = false;
     gDepthDirty = true;
 
+    FSViewerWindow::avatarsOnlyEnd(raw, avatar_alpha, avatars_only, avatars_only_old_occlusion); // <FS:Trish/> Avatars only snapshot: the matte
     // POST SNAPSHOT
     if (!gPipeline.hasRenderDebugFeatureMask(LLPipeline::RENDER_DEBUG_FEATURE_UI))
     {
@@ -6953,6 +6966,7 @@ bool LLViewerWindow::cubeSnapshot(const LLVector3& origin, LLCubeMapArray* cubea
     {
         // set up camera to look in each direction
         camera->lookDir(look_dirs[i], look_upvecs[i]);
+        FSViewerWindow::cubeLookDir(camera, fs_planar_view, look_dirs[i], look_upvecs[i]);
 
         // turning this flag off here prohibits the screen swap
         // to present the new page to the viewer - this stops

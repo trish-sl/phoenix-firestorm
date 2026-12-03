@@ -368,6 +368,7 @@ void LLReflectionMap::doOcclusion(const LLVector4a& eye)
         return;
     }
 
+    if (fsSkipOcclusionOutOfFrustum(in_frustum)) { return; } // <FS:Trish/>
     if (mOcclusionQuery == 0)
     { // no query was previously issued, allocate one and issue
         LL_PROFILE_ZONE_NAMED_CATEGORY_PIPELINE("rmdo - glGenQueries");
@@ -382,15 +383,19 @@ void LLReflectionMap::doOcclusion(const LLVector4a& eye)
         glGetQueryObjectuiv(mOcclusionQuery, GL_QUERY_RESULT_AVAILABLE, &result);
 
         if (result > 0)
+        fsCheckOcclusionAvailable(result, fs_ready, fs_result, do_query);
         {
             do_query = true;
             glGetQueryObjectuiv(mOcclusionQuery, GL_QUERY_RESULT, &result);
             mOccluded = result == 0;
+            // <FS:Trish> Cull only once every result for a while has said occluded (fsApplyOcclusionResult)
+            fsApplyOcclusionResult(result);
             mOcclusionPendingFrames = 0;
         }
         else
         {
             mOcclusionPendingFrames++;
+            fsDiscardStaleOcclusion(); // <FS:Trish/> If we reach here, the result is most likely from an old frame, likely needs to be discarded
         }
     }
 

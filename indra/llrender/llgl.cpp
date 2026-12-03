@@ -34,6 +34,7 @@
 #include "llsys.h"
 
 #include "llgl.h"
+#include "fsgl.h" // <FS:Trish/> FSRenderThread, FSRenderReverseZ, parallel shader compile
 #include "llglstates.h"
 #include "llrender.h"
 
@@ -1651,6 +1652,7 @@ void LLGLManager::initExtensions()
     glGetIntegerv(GL_MAX_ELEMENTS_INDICES, (GLint*) &mGLMaxIndexRange);
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, (GLint*) &mGLMaxTextureSize);
 
+    fsInitExtensions(); // <FS:Trish/> Firestorm extensions and entry points, fsgl.cpp
     mInited = true;
 
 #if LL_GL_FUNC_POINTER
@@ -2341,6 +2343,7 @@ void LLGLManager::initExtensions()
     glGetnUniformuiv = (PFNGLGETNUNIFORMUIVPROC)LL_GET_PROC_ADDRESS("glGetnUniformuiv");
     glReadnPixels = (PFNGLREADNPIXELSPROC)LL_GET_PROC_ADDRESS("glReadnPixels");
     glTextureBarrier = (PFNGLTEXTUREBARRIERPROC)LL_GET_PROC_ADDRESS("glTextureBarrier");
+    fsCheckDSAEntryPoints(); // <FS:Trish/> OpenGL DSA, fsgl.cpp
 
     // GL_VERSION_4_6
     if (mGLVersion < 4.59f)

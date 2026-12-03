@@ -236,6 +236,7 @@ protected:
     bool                mHasMipMaps;
 
     void debugTextureUnit(void);
+    #include "fstexunitmembers.h" // <FS:Trish/> the fork's LLTexUnit members, inside the class
 };
 
 class LLLightState
@@ -541,6 +542,7 @@ private:
 
     std::unordered_map<U64, LLVBCache> mVBCache;
     std::list<LLVertexBufferData>* mBufferDataList = nullptr;
+    #include "fsrendermembers.h" // <FS:Trish/> the fork's LLRender members, inside the class
 };
 
 extern F32 gGLModelView[16];

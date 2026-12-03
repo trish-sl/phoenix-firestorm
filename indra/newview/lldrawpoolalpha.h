@@ -30,6 +30,7 @@
 #include "lldrawpool.h"
 #include "llrender.h"
 #include "llframetimer.h"
+#include "fsrender/gpudriven/fsgpudrivenalpha.h" // <FS:Trish/> EFSGDDAlphaPass
 
 class LLFace;
 class LLColor4;
@@ -96,6 +97,7 @@ private:
 
     // if true, we're executing a rigged render pass
     bool mRigged = false;
+    #include "fsrender/transparency/fsdrawpoolalphamembers.h" // <FS:Trish/> the fork's LLDrawPoolAlpha members, inside the class
 };
 
 #endif // LL_LLDRAWPOOLALPHA_H

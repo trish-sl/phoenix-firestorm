@@ -28,6 +28,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "llviewertexture.h"
+#include "fsrender/textures/fsviewertexture.h" // <FS:Trish/>
 
 // Library includes
 #include "llmath.h"
@@ -53,6 +54,8 @@
 #include "llviewercontrol.h"
 #include "pipeline.h"
 #include "llappviewer.h"
+#include "fsrender/budget/fslighterwhilemoving.h" // <FS:Trish/> FSRenderMovingTextureBiasHold
+#include "fsrender/textures/fstexturerelease.h" // <FS:Trish/> FSTextureReleaseFaceless
 #include "llface.h"
 #include "llviewercamera.h"
 #include "lltextureentry.h"
@@ -384,6 +387,7 @@ void LLViewerTextureManager::init()
         LLViewerTexture::sNullImagep = LLViewerTextureManager::getLocalTexture(raw.get(), true);
     }
 
+    fsInitNeutralORMImage(); // <FS:Trish/> LL #5701: PBR neutral ORM texture
     const S32 dim = 128;
     LLPointer<LLImageRaw> image_raw = new LLImageRaw(dim,dim,3);
     U8* data = image_raw->getData();
@@ -541,6 +545,7 @@ void LLViewerTexture::updateClass()
     // can negatively impact performance, so leave 20% of a breathing room for
     // 'bias' calculation to kick in.
     F32 target = llmax(llmin(budget - 512.f, budget * 0.8f), MIN_VRAM_BUDGET);
+    fsUpdateLiveVRAM(used, target, max_vram_budget_enabled); // <FS:Trish/> FSTextureUseLiveVRAM: the target from the GPU's own figures
     sFreeVRAMMegabytes = llmax(target - used, 0.f);
     sTargetVRAMMegabytes = target; // <FS:Ansariel> Better texture memory diagnostics
 
@@ -576,6 +581,7 @@ void LLViewerTexture::updateClass()
 
     was_low = is_low;
 
+    fsReleaseOffscreenOnPagingStart(); // <FS:Trish/> FSTextureVRAMPagingFloorMB: paging just began, textures off screen go at once
     if (is_low)
     {
         // ramp up discard bias over time to free memory
@@ -613,6 +619,8 @@ void LLViewerTexture::updateClass()
             sDesiredDiscardBias -= decrement * gFrameIntervalSeconds;
         }
     }
+    fsSettleFloor(fs_bias_in, recent_teleport, is_low, over_pct); // <FS:Trish/> settle floor: lowering stops where the bias had to rise again
+    fsUpdateTexturePressure(over_pct); // <FS:Trish/> FSObjectRetentionFollowsTextureBudget
 
     // set to max discard bias if the window has been backgrounded for a while
     static F32 last_desired_discard_bias = 1.f;
@@ -653,6 +661,9 @@ void LLViewerTexture::updateClass()
 
     sDesiredDiscardBias = llclamp(sDesiredDiscardBias, 1.f, 4.f);
     if (last_texture_update_count_bias < sDesiredDiscardBias)
+    F32 max_bias;
+    fsClampDiscardBias(max_bias);
+    fsApplyBiasStep(s_bias_state, max_bias, fs_hold_bias, was_backgrounded, fs_bias_held); // <FS:Trish/> textures see the bias in steps
     {
         // bias increased, reset texture update counter to
         // let updates happen at an increased rate.
@@ -668,6 +679,8 @@ void LLViewerTexture::updateClass()
         last_texture_update_count_bias = sDesiredDiscardBias;
     }
 
+    fsLogViewSwitches(); // <FS:Trish/> camera mode changes and teleports logged with the video memory state
+    fsUpdateTextureInflow(); // <FS:Trish/> FSPerfTextureUploadFullRoomMB: decoded textures reach the GPU as the room allows
     LLViewerTexture::sFreezeImageUpdates = false;
 }
 
@@ -835,6 +848,7 @@ LLViewerTexture::~LLViewerTexture()
 void LLViewerTexture::init(bool firstinit)
 {
     mMaxVirtualSize = 0.f;
+    fsInitSceneStats(); // <FS:Trish/> scene (face) demand and explicit demand tracked apart
     mMaxVirtualSizeResetInterval = 1;
     mMaxVirtualSizeResetCounter = mMaxVirtualSizeResetInterval;
     mParcelMedia = NULL;
@@ -979,6 +993,7 @@ void LLViewerTexture::addTextureStats(F32 virtual_size, bool needs_gltexture) co
 
     virtual_size = llmin(virtual_size, LLViewerFetchedTexture::sMaxVirtualSize);
 
+    fsAddExplicitTextureStats(virtual_size); // <FS:Trish/> explicit demand (UI, projectors, etc.), a 2 s peak kept apart from the faces'
     if (virtual_size > mMaxVirtualSize)
     {
         mMaxVirtualSize = virtual_size;
@@ -988,6 +1003,7 @@ void LLViewerTexture::addTextureStats(F32 virtual_size, bool needs_gltexture) co
 void LLViewerTexture::resetTextureStats()
 {
     mMaxVirtualSize = 0.0f;
+    fsResetSceneStats(); // <FS:Trish/> scene and explicit demand
     mMaxVirtualSizeResetCounter = 0;
 }
 
@@ -1017,6 +1033,7 @@ void LLViewerTexture::addFace(U32 ch, LLFace* facep)
     facep->setIndexInTex(ch, mNumFaces[ch]);
     mNumFaces[ch]++;
     mLastFaceListUpdateTimer.reset();
+    fsNoteTextureRole(ch); // <FS:Trish/> FSRenderTextureCompress: what it is used as
 }
 
 //virtual
@@ -1366,6 +1383,7 @@ void LLViewerFetchedTexture::loadFromFastCache()
     {
         return; //no need to access the fast cache.
     }
+    if (fsLoadFromFastCacheOnDiskThread()) { return; } // <FS:Trish/> FSPerfDiskThread: read on the disk thread, applied on the main thread
     mInFastCacheList = false;
 
     add(LLTextureFetch::sCacheAttempt, 1.0);
@@ -1771,6 +1789,7 @@ void LLViewerFetchedTexture::scheduleCreateTexture()
 #endif
             mNeedsCreateTexture = true;
             auto mainq = LLImageGLThread::sEnabledTextures ? mMainQueue.lock() : nullptr;
+            fsNoteThreadUpload(mainq);
             if (mainq)
             {
                 ref();
@@ -1874,6 +1893,7 @@ void LLViewerFetchedTexture::processTextureStats()
     llassert(!gCubeSnapshot);  // should only be called when the main camera is active
     llassert(!LLPipeline::sShadowRender);
 
+    if (fsProcessNameTagTextureStats()) { return; } // <FS:Trish/> a nametag portrait needs the original texture
     if(mFullyLoaded)
     {
         if(mDesiredDiscardLevel > mMinDesiredDiscardLevel)//need to load more
@@ -2098,6 +2118,7 @@ bool LLViewerFetchedTexture::processFetchResults(S32& desired_discard, S32 curre
     if (!mIsFetching)
     {
         if ((decode_priority > 0)
+            fsOnTransientFetchFailure(); // left as it was, with a back-off for refused requests
             && (mRawDiscardLevel < 0 || mRawDiscardLevel == INVALID_DISCARD_LEVEL)
             && mFetchState > 1) // 1 - initial, make sure fetcher did at least something
         {
@@ -2243,13 +2264,15 @@ bool LLViewerFetchedTexture::updateFetch()
             if (decode_priority > 0.0f || mStopFetchingTimer.getElapsedTimeF32() > MAX_HOLD_TIME)
             {
                 mStopFetchingTimer.reset();
-                LLAppViewer::getTextureFetch()->updateRequestPriority(mID, decode_priority);
+                // <FS:Trish> Only a change the fetch order cares about, never waiting on a busy worker (fsUpdateRequestPriority)
+                fsUpdateRequestPriority(decode_priority);
             }
         }
     }
 
     desired_discard = llmin(desired_discard, getMaxDiscardLevel());
 
+    fsApplyDiscardLevelOverride(desired_discard); // <FS:Trish/> TextureDiscardLevel, moved here from the request below so the comparisons use it
     bool make_request = true;
     if (decode_priority <= 0)
     {
@@ -3074,6 +3097,7 @@ void LLViewerFetchedTexture::readbackRawImage()
     if (mGLTexturep.notNull() && mGLTexturep->getTexName() != 0 &&
         (mRawImage.isNull() || mRawImage->getWidth() < mGLTexturep->getWidth() || mRawImage->getHeight() < mGLTexturep->getHeight() ))
     {
+            fsQueueReadback();
         if (mRawImage.isNull())
         {
             sRawCount++;
@@ -3215,6 +3239,7 @@ void LLViewerLODTexture::processTextureStats()
         // If the image has not been significantly visible in a while, we don't want it
         mDesiredDiscardLevel = llmin(mMinDesiredDiscardLevel, (S8)(MAX_DISCARD_LEVEL + 1));
         mDesiredDiscardLevel = llmin(mDesiredDiscardLevel, (S32)mLoadedCallbackDesiredDiscardLevel);
+        fsShrinkOffscreenTexture(fs_release_faceless); // <FS:Trish/> faceless textures shrunk instead of destroyed, FSTextureReleaseFaceless
     }
     else if (!mFullWidth  || !mFullHeight)
     {
@@ -3248,6 +3273,8 @@ void LLViewerLODTexture::processTextureStats()
         }
 
         discard_level = floorf(discard_level);
+        // <FS:Trish> A deadband on the drop side only, and FSTextureDiscardRoundNearest (fsRoundDiscardLevel)
+        fsRoundDiscardLevel(discard_level);
 
         F32 min_discard = 0.f;
         if (mFullWidth > max_tex_res || mFullHeight > max_tex_res)

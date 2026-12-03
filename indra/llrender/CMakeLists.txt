@@ -10,6 +10,14 @@ include(LLImage)
 include(LLWindow)
 
 set(llrender_SOURCE_FILES
+    fsgl.cpp # <FS:Trish/> the fork's llgl.cpp code
+    fsglslshader.cpp # <FS:Trish/> the fork's llglslshader.cpp code
+    fsimagegl.cpp # <FS:Trish/> the fork's llimagegl.cpp code
+    fsrender.cpp # <FS:Trish/> the fork's llrender.cpp code
+    fsrendertarget.cpp # <FS:Trish/> the fork's llrendertarget.cpp code
+    fsshadermgr.cpp # <FS:Trish/> the fork's llshadermgr.cpp code
+    fstaajitter.cpp # <FS:Trish/> FSR camera jitter
+    fsvertexbuffer.cpp # <FS:Trish/> the fork's llvertexbuffer.cpp code
     llcubemap.cpp
     llcubemaparray.cpp
     llfontbitmapcache.cpp
@@ -36,6 +44,21 @@ set(llrender_SOURCE_FILES
     )
     
 set(llrender_HEADER_FILES
+    fsgl.h # <FS:Trish/> the fork's llgl.cpp code
+    fsglslshader.h # <FS:Trish/> the fork's llglslshader.cpp code
+    fsimagegl.h # <FS:Trish/> the fork's llimagegl.cpp code
+    fsrender.h # <FS:Trish/> the fork's llrender.cpp code
+    fsrendertarget.h # <FS:Trish/> the fork's llrendertarget.cpp code
+    fsshadermgr.h # <FS:Trish/> the fork's llshadermgr.cpp code
+    fstaajitter.h # <FS:Trish/> FSR camera jitter
+    fsvertexbuffer.h # <FS:Trish/> the fork's llvertexbuffer.cpp code
+    fsglslshadermembers.h # <FS:Trish/> the fork's LLGLSLShader members, included inside the class
+    fsimageglmembers.h # <FS:Trish/> the fork's LLImageGL members, included inside the class
+    fsrendermembers.h # <FS:Trish/> the fork's LLRender members, included inside the class
+    fsrendertargetmembers.h # <FS:Trish/> the fork's LLRenderTarget members, included inside the class
+    fsshadermgrmembers.h # <FS:Trish/> the fork's LLShaderMgr members, included inside the class
+    fstexunitmembers.h # <FS:Trish/> the fork's LLTexUnit members, included inside the class
+    fsvertexbuffermembers.h # <FS:Trish/> the fork's LLVertexBuffer members, included inside the class
     CMakeLists.txt
 
     llcubemap.h

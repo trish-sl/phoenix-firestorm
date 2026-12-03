@@ -342,6 +342,7 @@ public:
 //End of definitions for texture auditing use only
 //****************************************************************************************************
 
+    #include "fsimageglmembers.h" // <FS:Trish/> the fork's LLImageGL members, inside the class
 };
 
 class LLImageGLThread : public LLSimpleton<LLImageGLThread>, LL::ThreadPool

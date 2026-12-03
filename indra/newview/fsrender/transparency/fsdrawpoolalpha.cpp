@@ -1,0 +1,531 @@
+/**
+ * @file fsdrawpoolalpha.cpp
+ * @brief LLDrawPoolAlpha's Firestorm passes (order independent transparency, the core prepasses, low
+ * resolution particles) and the lazy preparation of its programs, kept out of lldrawpoolalpha.cpp.
+#include "llviewerprecompiledheaders.h"
+
+#include "fsrender/transparency/fsdrawpoolalpha.h"
+
+#include "lldrawpoolalpha.h"
+
+#include "llglheaders.h"
+#include "llviewercontrol.h"
+#include "llfasttimer.h"
+#include "llrender.h"
+#include "llglstates.h"
+
+#include "lldrawable.h"
+#include "llface.h"
+#include "llfetchedgltfmaterial.h"
+#include "llviewercamera.h"
+#include "pipeline.h"
+#include "llviewershadermgr.h"
+#include "llviewerregion.h"
+#include "lldrawpoolwater.h"
+#include "fsrender/transparency/fsvboit.h" // FSRenderAlphaVBOIT
+#include "fsrender/transparency/fslowresparticles.h" // FSRenderLowResParticles
+#include "fsreversez.h" // FSRenderAlphaCorePrepass: its depth offset
+#include "fsrender/post/fsjitter.h" // FSRenderFSR: "Highlight Transparent" held back from the jittered alpha pass
+#include "fsrender/transparency/fsavataralpha.h" // FSRenderCheapAvatarAlpha
+#include "fsrender/transparency/fsparticlerender.h" // particle draws
+
+#include <algorithm> // std::find
+#include <vector>
+
+extern bool gCubeSnapshot;
+
+// Lazy preparation: renderPostDeferred marks the alpha programs with the pass number, and each is prepared
+// (prepare_alpha_shader, same water sign) at its first bind in the pass instead of all ~86 up front. The PBR alpha
+// program is still prepared up front: the material preview (llgltfmaterialpreviewmgr.cpp) reads it with these uniforms.
+U32 sFSPrepPass = 0;         // the pass in progress, 0 outside one
+U32 sFSPrepPassCounter = 0;
+F32 sFSPrepWaterSign = 1.f;
+
+void fs_mark_for_prepare(LLGLSLShader* shader)
+void fs_prepare_on_bind(LLGLSLShader& shader, bool deferredEnvironment)
+
+void fs_mark_gdd_alpha_programs_for_prepare()
+{
+    static std::vector<LLGLSLShader*> fs_gdd_programs;
+    fs_gdd_programs.clear();
+    fsGDDAlphaPrograms(fs_gdd_programs);
+    fsGDDAlphaSplatPrograms(fs_gdd_programs);
+    FSVBOIT::splatPrograms(fs_gdd_programs);
+    for (LLGLSLShader* shader : fs_gdd_programs)
+    {
+        fs_mark_for_prepare(shader);
+    }
+}
+
+// Whether renderAlpha would draw any group of this pass: the same rejection test it applies
+bool fs_alpha_groups_on_side(bool above_water)
+
+// FSRenderAlphaGlassScattering: renderHybridOIT moves glass-like fragments from its core pass to its fringe
+static bool sFSGlassSplit = false;
+
+// The output of the non-rigged alpha programs (built with FS_WBOIT while the hybrid OIT or VBOIT is on), as
+// FSVBOIT::EOutput: stock colour, the WBOIT terms, the VBOIT splat (set on the splat programs, which hold its image
+
+    }
+
+    for (LLGLSLShader* stock : shaders)
+    {
+        // FSRenderAlphaVBOIT: or its splat program
+        LLGLSLShader* shader = fs_target(stock);
+        if (shader && shader->isComplete())
+        {
+            // FSRenderAlphaVBOIT: a splat program isn't in the shader list LLEnvironment marks dirty every
+            if (vboit)
+            {
+            }
+        }
+        // the hybrid OIT accumulates the rigged fringe too, with the splat program in the splat
+        if (rigged && rigged != shader && rigged->isComplete())
+        {
+            rigged->mUniformsDirty = rigged->mUniformsDirty || splat; // FSRenderAlphaVBOIT, as above
+            if (vboit)
+            {
+            }
+        }
+    }
+
+    // FSRenderAlphaVBOIT: the multi-draw copies, non-rigged, and rigged in the hybrid OIT
+            if (vboit)
+            {
+            }
+        }
+    }
+
+}
+
+// FSRenderAlphaVBOIT (fsvboit.cpp): the splat and its integration ahead of the WBOIT accumulation, which
+        {
+            static const GLenum two_buffers[] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1 };
+            glDrawBuffers(2, two_buffers);
+        }
+        forwardRender(true, WBOIT_ACCUMULATE);
+        if (fs_two_buffers && LLRenderTarget::getCurrentBoundTarget() == &gPipeline.mWBOITTarget)
+        {
+            static const GLenum three_buffers[] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2 };
+            if (mode & FS_GLASS_WRITE)
+            {
+            }
+        }
+    }
+
+    if (at_cut)
+    {
+        setHairOpaqueAtCut(true);
+    }
+    if (rigged)
+    {
+        forwardRender(true);
+    }
+    if (at_cut)
+    {
+    mHairPass = pass;
+}
+
+
+    static std::vector<LLGLSLShader*> all;
+    all.clear();
+    for (LLGLSLShader* shader : shaders)
+    {
+        }
+    }
+    fsGDDAlphaPrograms(all);
+
+    out.clear();
+
+    static std::vector<LLGLSLShader*> programs;
+    fsHairPrograms(programs);
+        }
+    }
+
+}
+
+void LLDrawPoolAlpha::setHairOpaqueAtCut(bool at_cut)
+{
+    static LLStaticHashedString fs_hair_opaque_at_cut("fs_hair_opaque_at_cut");
+
+    static std::vector<LLGLSLShader*> programs;
+    fsHairPrograms(programs);
+    for (LLGLSLShader* variant : programs)
+
+// Hybrid order-independent transparency (FSRenderAlphaHybridOIT). Sorting by object can't
+    {
+    if (vboit_only)
+    {
+
+    {
+        LL_PROFILE_GPU_ZONE("alpha oit far");
+        forwardRender(true);
+        forwardRender(false);
+        mFSDistanceSplit = FS_SPLIT_NEAR;
+        setHairUniforms(threshold, false);
+            LL_PROFILE_GPU_ZONE("alpha oit core");
+            mHairPass = HAIR_CORE;
+            forwardRender(true);
+            forwardRender(false);
+        }
+
+    setHairUniforms(threshold, true);
+    // FSRenderAlphaGlassScattering
+    if (sFSGlassSplit)
+    {
+        sFSGlassSplit = false;
+        setGlassUniforms(FS_GLASS_OFF);
+    }
+    mFSHybridOIT = false;
+    mFSDistanceSplit = FS_SPLIT_ALL;    // FSRenderAlphaHybridOITDistance
+    return true;
+}
+
+// FSRenderLowResParticles (fslowresparticles.h): the particle draws the pool's passes skipped (mFSLowRes
+// SKIP), into the low resolution layer, composited over the screen, then drawn again at full resolution on the edge
+// pixels. Without the layer, or when it can't be composited, they are drawn at full resolution here instead, over the
+// pool's other alpha, as the stock pass draws them otherwise.
+void LLDrawPoolAlpha::renderLowResParticles()
+{
+    LL_PROFILE_ZONE_SCOPED_CATEGORY_DRAWPOOL;
+
+    const U32 mask = getVertexDataMask() | LLVertexBuffer::MAP_TEXTURE_INDEX | LLVertexBuffer::MAP_TANGENT |
+        LLVertexBuffer::MAP_TEXCOORD1 | LLVertexBuffer::MAP_TEXCOORD2;
+
+    // As forwardRender sets up a non-rigged colour pass of this pool that writes no depth; the layer pass changes
+    // the blend function of each draw (renderAlpha)
+    auto draw_particles = [&](FSLowResParticles::EMode mode)
+    {
+        mFSLowRes = mode;
+        gPipeline.enableLightsDynamic();
+        LLGLSPipelineAlpha gls_pipeline_alpha;
+        gGL.setColorMask(true, true);
+        LLGLDepthTest depth(GL_TRUE, GL_FALSE);
+        mFSWriteDepth = false;
+        mColorSFactor = LLRender::BF_SOURCE_ALPHA;
+        mColorDFactor = LLRender::BF_ONE_MINUS_SOURCE_ALPHA;
+        mAlphaSFactor = LLRender::BF_ZERO;
+        mAlphaDFactor = LLRender::BF_ONE_MINUS_SOURCE_ALPHA;
+        gGL.blendFunc(mColorSFactor, mColorDFactor, mAlphaSFactor, mAlphaDFactor);
+        renderAlpha(mask, false, false, WBOIT_OFF);
+        gGL.setColorMask(true, false);
+    };
+
+    bool composited = false;
+    if (FSLowResParticles::beginLayer())
+    {
+        {
+            LL_PROFILE_GPU_ZONE("particles low res");
+            draw_particles(FSLowResParticles::LAYER);
+        }
+        FSLowResParticles::endLayer();
+
+        bool edge = false;
+        {
+            LL_PROFILE_GPU_ZONE("particles composite");
+            edge = FSLowResParticles::beginEdge();
+        }
+        if (edge)
+        {
+            {
+                LL_PROFILE_GPU_ZONE("particles edges");
+                draw_particles(FSLowResParticles::EDGE);
+            }
+            FSLowResParticles::endEdge();
+            composited = true;
+        }
+    }
+
+    if (!composited)
+    {
+        // on the screen, depth tested against the scene: the stock draws
+        draw_particles(FSLowResParticles::EDGE);
+    }
+
+    mFSLowRes = FSLowResParticles::OFF;
+}
+
+// The rest of this file holds parts of LLDrawPoolAlpha's passes, moved out of lldrawpoolalpha.cpp and called from there.
+
+// Soft particles (FSRenderSoftParticles): set by renderAlpha for the group being drawn, read
+bool sFSSoftOn = false;      // the setting, for this renderAlpha call
+bool sFSSoftGroup = false;   // the group is in-world particles and the pass can fade them
+
+// renderPostDeferred, before its passes
+void LLDrawPoolAlpha::fsBeginLowResParticles()
+{
+    // FSRenderLowResParticles (fslowresparticles.h): the post-water pool of the main view leaves the
+}
+
+// forwardRender: whether the pass writes depth, by its WBOIT phase and hair pass
+void LLDrawPoolAlpha::fsPassDepthWrites(bool& write_depth, EWBOITPhase wboit_phase)
+{
+    // WBOIT: overlapping accumulated layers must not reject each other, their depth
+
+    // The hair split (hybrid OIT, core prepasses): the fringe tests against the cores' depth without writing its own;
+}
+
+// forwardRender, in place of renderDebugAlpha()
+void LLDrawPoolAlpha::fsRenderDebugAlpha()
+{
+    // FSRenderFSR: the main view draws it after FSR's reactive mask (fs_render_held_overlays)
+    //renderDebugAlpha();
+    if (FSJitter::deferringOverlays() && !LLPipeline::sRenderingHUDs)
+    {
+        if (sShowDebugAlpha)
+        {
+            FSJitter::noteDebugAlphaDeferred();
+        }
+    }
+    else
+    {
+        renderDebugAlpha();
+    }
+}
+
+// renderPbrEmissives and renderRiggedPbrEmissives, in place of
+// LLGLDisable cull_face(draw->mGLTFMaterial->mDoubleSided ? GL_CULL_FACE : 0);
+void fs_double_sided_cull(LLDrawInfo* draw, std::optional<LLGLDisable>& double_sided_cull)
+{
+    // Face culling stays off across consecutive double sided draws instead of
+    // being switched off and back on around each of them
+    if (draw->mGLTFMaterial->mDoubleSided != double_sided_cull.has_value())
+    {
+        if (draw->mGLTFMaterial->mDoubleSided)
+        {
+            double_sided_cull.emplace(GL_CULL_FACE);
+        }
+        else
+        {
+            double_sided_cull.reset();
+        }
+    }
+}
+
+EFSGDDAlphaPass LLDrawPoolAlpha::fsGDDAlphaPassKind(bool depth_only, EWBOITPhase wboit_phase)
+{
+    return fs_gdd_kind;
+}
+
+// renderAlpha, each draw's blend function
+void LLDrawPoolAlpha::fsDrawBlendFunc(LLDrawInfo& params, EWBOITPhase wboit_phase)
+{
+    // WBOIT accumulation keeps its additive blend for every draw
+    //gGL.blendFunc((LLRender::eBlendFactor) params.mBlendFuncSrc, (LLRender::eBlendFactor) params.mBlendFuncDst, mAlphaSFactor, mAlphaDFactor);
+                      LLRender::BF_ZERO, (LLRender::eBlendFactor) params.mBlendFuncDst);
+    }
+    else
+    {
+        gGL.blendFunc((LLRender::eBlendFactor) params.mBlendFuncSrc, (LLRender::eBlendFactor) params.mBlendFuncDst, mAlphaSFactor, mAlphaDFactor);
+    }
+}
+
+// The end of renderAlpha's loop over the groups
+void fs_end_alpha_pass(bool fs_gdd)
+{
+    if (fs_gdd)
+    {
+        fsGDDAlphaEndPass();
+    }
+
+    // FSRenderCheapAvatarAlpha: no program keeps an avatar's flag past this pass (the rigged and
+}
+
+// renderPostDeferred, after the water clip test
+bool LLDrawPoolAlpha::fsSkipEmptyPreWaterPool()
+{
+    // The pre-water pool draws only what reaches below the water plane (above it, under
+        gPipeline.enableLightsDynamic();
+        gGL.setColorMask(true, false);
+        return true;
+    }
+    return false;
+}
+
+// renderAlpha, FSPerfAlphaGlowSkip
+FSAlphaNeedsGlow::FSAlphaNeedsGlow(const bool& write_depth) : mFSWriteDepth(write_depth)
+{
+    // FSPerfAlphaGlowSkip: a draw whose faces all have no glow adds nothing in the glow
+    glow_skip = glow_skip_setting;
+}
+
+bool FSAlphaNeedsGlow::operator()(const LLDrawInfo& draw) const
+{
+    return !(glow_skip && draw.mFSGlowFree && (draw.mAvatar.notNull() || !mFSWriteDepth));
+}
+
+// renderAlpha's fs_bind_program
+// The pass's probe and SSR uniforms don't change within a pass, so a program gets them at its first bind in the pass
+// and only its textures after that. The switch back after a group's glow pass waits for the next draw, which often
+// wants another program anyway.
+// fs_glow_rebind: the glow pass of a soft particle group puts the scene depth on the last texture unit (FSSoftParticles::apply),
+// past every alpha program's own samplers. Only an interrupted program whose samplers reach that unit would need
+// its textures back on their units, not only the program (set where the glow pass ends).
+void LLDrawPoolAlpha::fsBindProgram(LLGLSLShader& shader, std::vector<LLGLSLShader*>& fs_pass_programs, LLGLSLShader*& fs_glow_return,
+                                    bool& fs_glow_rebind)
+{
+    fs_prepare_on_bind(shader, true); // the pass's preparation, at the program's first bind in it
+    {   // as the stock rebind after the glow pass: its textures are still on their units
+        fs_glow_return = nullptr;
+        shader.bind();
+        return;
+    }
+    {
+        FSLowResParticles::noteProgram(shader);
+    }
+}
+
+// renderAlpha, before its loop over the groups
+LLDrawPoolAlpha::FSGDDAlphaPassFlags LLDrawPoolAlpha::fsGDDAlphaPassFlags(bool depth_only, bool rigged, EWBOITPhase wboit_phase, bool fs_lrp_only,
+                                                                          F32 MINIMUM_ALPHA)
+{
+    EFSGDDAlphaPass fs_gdd_kind = fsGDDAlphaPassKind(depth_only, wboit_phase); // (fsdrawpoolalpha.cpp)
+    return { fs_no_discard, fs_accumulated_only, fs_gdd, fs_gdd_glow };
+}
+
+// renderAlpha, per group, after the water side test
+bool LLDrawPoolAlpha::fsOutsideDistanceSplit(const LLVector4a* ext)
+{
+    // FSRenderAlphaHybridOITDistance: the near groups or the far ones, by the distance from the camera
+    // to the group's box
+    if (mFSDistanceSplit != FS_SPLIT_ALL)
+    {
+        LLVector4a cam;
+        cam.load3(LLViewerCamera::getInstance()->getOrigin().mV);
+        LLVector4a closest;
+        closest.setMax(ext[0], cam);
+        closest.setMin(closest, ext[1]);
+        LLVector4a delta;
+        delta.setSub(closest, cam);
+        const bool is_far = delta.getLength3().getF32() > mFSSplitDistance;
+        if (is_far != (mFSDistanceSplit == FS_SPLIT_FAR))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// renderAlpha, per group
+bool fs_begin_particle_group(LLSpatialGroup* group, bool depth_only, std::optional<LLFSGPUZone::Scope>& fs_particle_zone)
+{
+    // Particle draws (fsparticlerender.cpp): in-world particles tell the legacy alpha
+    // program what it may skip, and with FSRenderGPUTimings on the group's draws and glow are a
+    // GPU zone of their own
+    const bool fs_particle_group = group->getSpatialPartition()->mPartitionType == LLViewerRegion::PARTITION_PARTICLE;
+    if (fs_particle_group && FSParticleRender::openZone())
+    {
+        fs_particle_zone.emplace("alpha particles");
+    }
+    if (fs_particle_group && !depth_only)
+    {
+        FSParticleRender::noteGroup(group);
+    }
+    return fs_particle_group;
+}
+
+// renderAlpha, before its loop over the groups
+// renderAlpha, per group
+bool fs_begin_attachment_group(LLSpatialGroup* group, bool rigged, bool fs_avatar_pass, const LLVOAvatar*& fs_group_avatar,
+                               std::optional<LLFSGPUZone::Scope>& fs_attachment_zone)
+{
+    // FSRenderCheapAvatarAlpha: the wearer of a group of non-rigged attachments (a rigged draw
+    // names its avatar itself); with GPU timings on, such a group is part of the zone "alpha avatars"
+    const bool fs_attachment_group = !rigged && group->getSpatialPartition()->mPartitionType == LLViewerRegion::PARTITION_AVATAR;
+    fs_group_avatar = fs_attachment_group && (fs_avatar_pass || FSAvatarAlpha::statsOn()) ?
+        FSAvatarAlpha::groupAvatar(group) : nullptr;
+    if (fs_attachment_group && FSAvatarAlpha::openZone())
+    {
+        fs_attachment_zone.emplace("alpha avatars");
+    }
+    return fs_attachment_group;
+}
+
+// renderAlpha, per group, before its draws
+bool fs_gdd_begin_group(bool fs_gdd, bool is_particle_or_hud_particle, const std::vector<LLPointer<LLDrawInfo>>& draw_info,
+                        const LLVOAvatar*& lastAvatar, const LLGLSLShader*& lastAvatarShader)
+{
+    // The GPU-driven alpha pass: which of the group's draws go into multi-draws, uploaded. Not
+    // particles: their buffers are rebuilt every frame, the arena would copy them every frame.
+    bool fs_gdd_group = false;
+    if (fs_gdd && !is_particle_or_hud_particle)
+    {
+        bool palettes_moved = false;
+        fs_gdd_group = fsGDDAlphaBeginGroup(draw_info, palettes_moved);
+        if (palettes_moved)
+        {   // the palette range uploadMatrixPalette would keep for the next rigged draw is in storage that is gone
+            lastAvatar = nullptr;
+            lastAvatarShader = nullptr;
+        }
+    }
+    else if (fs_gdd)
+    {
+        fsGDDAlphaNoteParticles(draw_info.size()); // FSPerfGPUDrivenAlphaStats
+    }
+    return fs_gdd_group;
+}
+
+// renderAlpha, per draw
+bool fs_lrp_skip_draw(bool fs_lrp_skip, bool fs_lrp_only, bool fs_particle_group, const LLDrawInfo& params)
+{
+    // FSRenderLowResParticles: a particle draw whose blend function the layer can hold is left
+    // out of the pool's colour passes (glow included), and only such draws go into the layer and edge passes
+    if (fs_lrp_skip || fs_lrp_only)
+    {
+        const bool fs_layer_draw = fs_particle_group && FSLowResParticles::layerDraw(params.mBlendFuncSrc, params.mBlendFuncDst);
+        if (fs_layer_draw == fs_lrp_skip)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// renderAlpha, per draw, once its program is picked
+bool LLDrawPoolAlpha::fsNoSplatProgram(EWBOITPhase wboit_phase, LLGLSLShader*& target_shader)
+{
+    // FSRenderAlphaVBOIT: the splat draws with the program's splat copy, the only one
+    // holding the splat's image atomics; a program without one adds nothing to the splat
+    if (wboit_phase == WBOIT_SPLAT)
+    {
+        target_shader = FSVBOIT::splatProgram(target_shader);
+}
+
+#define current_shader (LLGLSLShader::sCurBoundShaderPtr) // as lldrawpoolalpha.cpp has it
+
+// renderAlpha, per draw, once its program is bound
+bool LLDrawPoolAlpha::fsHairSplit(LLDrawInfo& params, bool& hair_split)
+{
+    // The hair split: only plain source-over draws with an FS_HAIR program are split into core, fringe
+    // and depth; the rest are drawn once, stock, in the core pass
+    if (mHairPass != HAIR_OFF)
+    {
+        static LLStaticHashedString fs_hair_pass("fs_hair_pass");
+        const bool hair_shader = current_shader && current_shader->getUniformLocation(fs_hair_pass) >= 0;
+        hair_split = hair_shader &&
+            params.mBlendFuncSrc == LLRender::BF_SOURCE_ALPHA &&
+            params.mBlendFuncDst == LLRender::BF_ONE_MINUS_SOURCE_ALPHA;
+        if (!hair_split && mHairPass != HAIR_CORE)
+        {
+            return true;
+        }
+        if (hair_shader)
+        {
+            current_shader->uniform1i(fs_hair_pass, hair_split ? (S32)mHairPass : (S32)HAIR_OFF);
+        }
+    }
+    return false;
+}
+
+#undef current_shader
+
+// renderAlpha, after a group's glow pass, in place of the stock rebind of the program it interrupted
+void fs_defer_glow_rebind(LLGLSLShader* lastShader, const std::vector<LLDrawInfo*>& emissives, LLGLSLShader*& fs_glow_return,
+                          bool& fs_glow_rebind)
+{
+    fs_glow_return = lastShader;
+    // renderEmissives bound the soft particle depth, on the last unit (as FSSoftParticles::apply
+    // picks it): a full rebind only when the interrupted program's own samplers reach that unit
+    const S32 fs_soft_unit = llmin(gGLManager.mNumTextureImageUnits, (S32)LL_NUM_TEXTURE_LAYERS) - 1;
+    fs_glow_rebind = sFSSoftGroup && !emissives.empty() && lastShader->mActiveTextureChannels > fs_soft_unit;
+}

@@ -185,6 +185,7 @@ private:
     LLPointer<LLUIImage> mRoundedRectImgp;
     LLPointer<LLUIImage> mRoundedRectTopImgp;
 
+    bool fsUpdatePillSize(S32 start_segment, F32& width); // updateSize for a pill: true if it sized the tag
     static bool    sDisplayText ;
     static std::set<LLPointer<LLHUDNameTag> > sTextObjects;
     static std::vector<LLPointer<LLHUDNameTag> > sVisibleTextObjects;

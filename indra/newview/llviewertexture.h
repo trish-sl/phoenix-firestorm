@@ -255,6 +255,7 @@ public:
     static LLPointer<LLViewerTexture> sNullImagep; // Null texture for non-textured objects.
     static LLPointer<LLViewerTexture> sBlackImagep; // Texture to show NOTHING (pure black)
     static LLPointer<LLViewerTexture> sCheckerBoardImagep;  // Texture to show NOTHING (pure black)
+    #include "fsrender/textures/fsviewertexturemembers.h" // <FS:Trish/> the fork's LLViewerTexture members, inside the class
 };
 
 
@@ -540,6 +541,7 @@ public:
 // [SL:KB] - Patch: Render-TextureToggle (Catznip-4.0)
     static LLPointer<LLViewerFetchedTexture> sDefaultDiffuseImagep;
 // [/SL:KB]
+    #include "fsrender/textures/fsfetchedtexturemembers.h" // <FS:Trish/> the fork's LLViewerFetchedTexture members, inside the class
 };
 
 //
@@ -564,6 +566,8 @@ public:
 
 private:
     void init(bool firstinit) ;
+    void fsShrinkOffscreenTexture(bool fs_release_faceless); // <FS:Trish/> processTextureStats: off screen textures shrunk (fsrender/textures/fsviewertexture.cpp)
+    void fsRoundDiscardLevel(F32& discard_level); // <FS:Trish/> processTextureStats: the drop deadband (fsrender/textures/fsviewertexture.cpp)
 };
 
 //

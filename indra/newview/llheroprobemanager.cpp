@@ -41,6 +41,8 @@
 #include "llviewerwindow.h"
 #include "llviewerjoystick.h"
 #include "llviewermediafocus.h"
+#include "fsrender/lighting/fsmirrorplanar.h" // <FS:Trish/>
+#include "fsrender/lighting/fsheroprobemanager.h" // <FS:Trish/>
 
 extern bool gCubeSnapshot;
 extern bool gTeleportDisplay;
@@ -282,6 +284,8 @@ void LLHeroProbeManager::renderProbes()
             LL_PROFILE_ZONE_NUM(rate);
 
             bool dynamic = mNearestHero->getReflectionProbeIsDynamic() && sDetail() > 0;
+            constexpr U32 HIDDEN_FACE_REFRESH = FS_HERO_HIDDEN_FACE_REFRESH;
+            const U32 hidden_mask = fsUpdateHiddenFaces(rate); // FSPerfHeroProbeSkipHiddenFaces, fsheroprobemanager.cpp
             for (U32 i = 0; i < 6; ++i)
             {
                 if ((gFrameCount % rate) == (i % rate))

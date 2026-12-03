@@ -49,6 +49,7 @@
 #include "llmenugl.h"
 #include "pipeline.h"
 #include <boost/tokenizer.hpp>
+#include "fsrender/post/fshudnametag.h" // <FS:Trish/> pill style name tags
 
 
 const F32 SPRING_STRENGTH = 0.7f;
@@ -722,6 +723,7 @@ void LLHUDNameTag::updateSize()
         return;
     }
 
+    if (fsUpdatePillSize(start_segment, width)) { return; } // <FS:Trish/> Pill style: less padding, round ends, room for the picture or the range dot
     width += HORIZONTAL_PADDING;
     height += VERTICAL_PADDING;
 
@@ -739,6 +741,7 @@ void LLHUDNameTag::updateAll()
     // and add them to the visible set if they are on screen and close enough
     sVisibleTextObjects.clear();
 
+    fsNameTagPortraitsIdle(); // <FS:Trish/> Pill style name tags: ask for the next profile picture
     TextObjectIterator text_it;
     for (text_it = sTextObjects.begin(); text_it != sTextObjects.end(); ++text_it)
     {

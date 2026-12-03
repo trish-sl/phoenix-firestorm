@@ -275,12 +275,14 @@ private:
     bool mReset = false;
 
     float mResetFade = 1.f;
-    float mGlobalFadeTarget = 1.f;
+    // <FS:Trish> Port Alchemy PBR BRDF and occlusion corrections
+    //float mGlobalFadeTarget = 1.f;
+    // </FS:Trish>
 
     // if true, only update the default probe
     bool mPaused = false;
     F32 mResumeTime = 0.f;
 
     ReflectionProbeData mProbeData;
+    #include "fsrender/lighting/fsreflectionmapmanagermembers.h" // <FS:Trish/> the fork's LLReflectionMapManager members, inside the class
 };
-

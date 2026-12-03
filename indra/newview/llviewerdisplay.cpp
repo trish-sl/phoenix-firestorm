@@ -27,6 +27,9 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "llviewerdisplay.h"
+#include "fsrender/lighting/fsmirrorplanar.h" // <FS:Trish/>
+#include "fsrender/core/fsframedata.h" // <FS:Trish/> render-architecture
+#include "fsrender/core/fsframehooks.h" // <FS:Trish/> render-architecture
 
 #include "fsyspath.h"
 #include "hexdump.h"
@@ -94,6 +97,9 @@
 // [/RLVa:KB]
 #include "llpresetsmanager.h"
 #include "fsdata.h"
+#include "fsrender/budget/fsdynamicresolution.h" // <FS:Trish/> Dynamic resolution
+#include "fsrender/core/fsviewerdisplay.h" // <FS:Trish/> render phase timers, fork steps of the frame
+#include "fsrender/post/fsuicap.h" // <FS:Trish/> FSRenderUICap
 
 // <FS:PP> Render chat range spheres in 3D world
 #include "lfsimfeaturehandler.h"
@@ -503,6 +509,8 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
     LLPerfStats::RecordSceneTime T (LLPerfStats::StatType_t::RENDER_DISPLAY); // render time capture - This is the main stat for overall rendering.
 
     LLViewerCamera& camera = LLViewerCamera::instance(); // <FS:Ansariel> Factor out calls to getInstance
+
+    FSViewerDisplay::beginDisplay(); // <FS:Trish/> FSRenderFSRFrameGen, FSRenderFSR
 
     if (gWindowResized)
     { //skip render on frames where window has been resized
@@ -941,6 +949,7 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
         LLViewerCamera::sCurCameraID = LLViewerCamera::CAMERA_WORLD;
         LLPipeline::sUnderWaterRender = LLViewerCamera::getInstance()->cameraUnderWater();
         gPipeline.updateCull(*LLViewerCamera::getInstance(), result);
+        FSViewerDisplay::updateCull(result);
         stop_glerror();
 
         LLGLState::checkStates();
@@ -967,6 +976,9 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
                   //try to generate a shadow before the first frame is through
                     gPipeline.generateSunShadow(*LLViewerCamera::getInstance());
                 }
+                // </FS:Trish>
+                FSFrameHooks::run(FSFramePoint::AfterShadows, gPipeline, FSFrameData::get().mActive); // <FS:Trish/> render-architecture
+
 
                 LLVertexBuffer::unbind();
 
@@ -977,6 +989,7 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
                 glViewport(0,0,512,512);
 
                 LLVOAvatar::updateImpostors();
+                FSViewerDisplay::updateImpostors(); // FSRenderSceneImpostors too
 
                 set_current_projection(proj);
                 set_current_modelview(mod);
@@ -1017,6 +1030,7 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
                 LL_PROFILE_ZONE_NAMED_CATEGORY_DISPLAY("List");
                 F32 max_image_decode_time = 0.050f*gFrameIntervalSeconds.value(); // 50 ms/second decode time
                 max_image_decode_time = llclamp(max_image_decode_time, 0.002f, 0.005f ); // min 2ms/frame, max 5ms/frame)
+                FSViewerDisplay::adjustImageDecodeTime(max_image_decode_time); // <FS:Trish/>
                 gTextureList.updateImages(max_image_decode_time);
             }
 
@@ -1152,6 +1166,8 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
             static LLCachedControl<bool> render_depth_pre_pass(gSavedSettings, "RenderDepthPrePass", false);
             if (render_depth_pre_pass)
             {
+                FSFrameData::captureCamera(); // <FS:Trish/> render-architecture: the camera as culling saw it
+                FSJitter::JitterScope fs_jitter(true); // <FS:Trish/> FSRenderFSR: the same jitter as the G-buffer it lays depth for
                 gGL.setColorMask(false, false);
 
                 constexpr U32 types[] = {
@@ -1172,6 +1188,7 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
             }
 
             gGL.setColorMask(true, true);
+            FSViewerDisplay::beginGBuffer(); // <FS:Trish/> Weather: the camera of the main G-buffer
             gPipeline.renderGeomDeferred(*LLViewerCamera::getInstance(), true);
         }
 
@@ -1194,6 +1211,8 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
 
         if (LLPipeline::sRenderDeferred)
         {
+            FSViewerDisplay::renderSSR(); // <FS:Trish/> GCP: the screen-space reflections, before the lighting reads them
+            FSFrameHooks::run(FSFramePoint::BeforeLighting, gPipeline, FSFrameData::get().mActive); // <FS:Trish/> render-architecture
             gPipeline.renderDeferredLighting();
         }
 
@@ -1209,6 +1228,7 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
         {
             render_ui();
             swap();
+            FSViewerDisplay::renderUIAndSwap();
         }
 
 
@@ -1408,7 +1428,8 @@ void display_cube_face()
 
     LLViewerCamera::sCurCameraID = LLViewerCamera::CAMERA_WORLD;
 
-    gPipeline.renderGeomDeferred(*LLViewerCamera::getInstance());
+    // <FS:Trish> FSPerfProbeRelight: a probe face whose scene hasn't changed reuses its stored G-buffer
+    FSViewerDisplay::renderCubeFaceGeom();
 
     gPipeline.mRT->deferredScreen.flush();
 
@@ -1664,6 +1685,7 @@ void render_ui(F32 zoom_factor, int subfield)
 
     // apply gamma correction and post effects
     gPipeline.renderFinalize();
+    FSViewerDisplay::renderFinalize(); // Dynamic resolution: ends the GPU timing after it
 
     {
         LLGLState::checkStates();
@@ -1671,6 +1693,7 @@ void render_ui(F32 zoom_factor, int subfield)
 
         LL_PROFILE_ZONE_NAMED_CATEGORY_UI("HUD");
     render_hud_elements();
+    FSViewerDisplay::renderHUDElements(); // FSRenderFSRFrameGen: afterWorldOverlays
 // [RLVa:KB] - Checked: RLVa-2.2 (@setoverlay)
         if (RlvActions::hasBehaviour(RLV_BHVR_SETOVERLAY))
         {
@@ -1679,6 +1702,7 @@ void render_ui(F32 zoom_factor, int subfield)
 // [/RLVa:KB]
         LLGLState::checkStates();
         render_hud_attachments();
+        FSViewerDisplay::renderHUDAttachments();
 
         LLGLState::checkStates();
 
@@ -1713,6 +1737,7 @@ void render_ui(F32 zoom_factor, int subfield)
         {
             LL_PROFILE_ZONE_NAMED_CATEGORY_UI("UI 2D"); //LL_RECORD_BLOCK_TIME(FTM_RENDER_UI_2D);
             LLHUDObject::renderAll();
+            FSViewerDisplay::renderHUDObjects();
             render_ui_2d();
         }
         // <FS:Beq> FIRE-33239 - particles do not sie when UI is disabled
@@ -1743,6 +1768,7 @@ void swap()
     if (gDisplaySwapBuffers)
     {
         gViewerWindow->getWindow()->swapBuffers();
+        FSViewerDisplay::afterSwap(); // <FS:Trish/> FSRenderMaxFramesQueued
     }
     gDisplaySwapBuffers = true;
 }
@@ -1909,6 +1935,7 @@ void render_ui_3d()
     {
         // Render debugging beacons.
         gObjectList.renderObjectBeacons();
+        FSViewerDisplay::renderObjectBeacons();
         gObjectList.resetObjectBeacons();
         gSky.addSunMoonBeacons();
     }

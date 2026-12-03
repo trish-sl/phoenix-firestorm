@@ -33,6 +33,7 @@
 #include "llviewertexture.h"
 #include "llui.h"
 #include <list>
+#include <unordered_map> // <FS:Trish/> mFSUUIDIndex (fsviewertexturelistmembers.h)
 #include <unordered_set>
 #include "lluiimage.h"
 
@@ -252,6 +253,7 @@ private:
     static S32 sNumImages;
     static void (*sUUIDCallback)(void**, const LLUUID &);
     LOG_CLASS(LLViewerTextureList);
+    #include "fsrender/textures/fsviewertexturelistmembers.h" // <FS:Trish/> the fork's LLViewerTextureList members, inside the class
 };
 
 class LLUIImageList : public LLImageProviderInterface, public LLSingleton<LLUIImageList>

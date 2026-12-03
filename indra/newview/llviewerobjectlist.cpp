@@ -90,6 +90,8 @@
 #include <iterator>
 #include <tuple> // <FS:Beq/> FIRE-30694 DeadObject Spamming cleanup
 #include "fsassetblacklist.h"
+#include "fsrender/avatars/fsparallelavatar.h" // <FS:Trish/> FSPerfParallelAvatarUpdate
+#include "fsrender/avatars/fsanimationlod.h" // <FS:Trish/> FSPerfAnimationLOD
 #include "fsfloaterimport.h"
 #include "fscommon.h"
 #include "llfloaterreg.h"

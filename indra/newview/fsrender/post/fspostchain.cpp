@@ -1,0 +1,403 @@
+/**
+ * @file fspostchain.cpp
+ * @brief The post processing chain of the main view, stage by stage (see fspostchain.h).
+ * The code is LLPipeline::renderFinalize's (Linden Lab, with Firestorm's and Trishstorm's changes), split into stages.
+ *
+ * $LicenseInfo:firstyear=2005&license=viewerlgpl$
+ * Second Life Viewer Source Code
+ * Copyright (C) 2010, Linden Research, Inc.
+ * Phoenix Firestorm Viewer Source Code
+ * Copyright (C) 2026, The Phoenix Firestorm Project, Inc.
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation;
+ * version 2.1 of the License only.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ *
+ * Linden Research, Inc., 945 Battery Street, San Francisco, CA  94111  USA
+ * $/LicenseInfo$
+ */
+
+#include "llviewerprecompiledheaders.h"
+
+#include "fsrender/core/pipeline_internal.h"
+#include "fsrender/post/fspostchain.h"
+#include "fsrender/post/fsfsr.h" // FSRenderFSR
+#include "fsrender/core/fsframehooks.h"
+
+// static
+void FSPostChain::render(LLPipeline& pipe)
+{
+    llassert(!gCubeSnapshot);
+    LLVertexBuffer::unbind();
+    LLGLState::checkStates();
+
+    pipe.assertInitialized();
+
+    LL_RECORD_BLOCK_TIME(FTM_RENDER_BLOOM);
+    LL_PROFILE_GPU_ZONE("renderFinalize");
+
+    gGL.color4f(1, 1, 1, 1);
+    LLGLDepthTest depth(GL_FALSE);
+    LLGLDisable blend(GL_BLEND);
+    LLGLDisable cull(GL_CULL_FACE);
+
+    pipe.enableLightsFullbright();
+
+    gGL.setColorMask(true, true);
+    glClearColor(0, 0, 0, 0);
+
+    FSPostChain chain(pipe);
+    chain.run();
+}
+
+void FSPostChain::run()
+{
+    static LLCachedControl<bool> has_hdr(gSavedSettings, "RenderHDREnabled", true);
+    mHDR = gGLManager.mGLVersion > 4.05f && has_hdr();
+
+    mPipe.mLensDoF.mActive = false; // renderDoF sets it again when depth of field runs
+    mPipe.mFSNoPost = fs_tonemap_no_post(); // bloom is skipped when tonemap won't read it
+
+    // Avatars only snapshot. These passes reuse the exposure and the SSR history of the
+    mAvatarPass = (mHDR && LLPipeline::isAvatarOnlyRender()) ? LLPipeline::sAvatarOnlyPass : (S32)LLPipeline::AVATAR_ONLY_OFF;
+    mAvatarsOnly = mAvatarPass != LLPipeline::AVATAR_ONLY_OFF;
+    if (mAvatarPass == LLPipeline::AVATAR_ONLY_ALPHA)
+    {
+        mPipe.presentAvatarOnlyAlpha();
+        return;
+    }
+
+    mCASLate = false; // FSRenderCASAfterAA, decided with the tone mapping below
+    sFSTonemapVignette = false; // FSRenderVignetteInTonemap, the same
+    if (mHDR)
+    {
+        prepareHDRScene();
+        toneMap();
+    }
+    else
+    {
+        // Weather: without HDR, before the gamma correction; never in an avatars only render
+        mPipe.gammaCorrect(&mPipe.mRT->screen, &mPipe.mPostPingMap);
+    }
+
+    LLVertexBuffer::unbind();
+
+    glowAndDepthOfField();
+    antiAlias();
+    FSFrameHooks::run(FSFramePoint::PostAfterAntiAlias, mPipe, FSFrameData::get().mActive && !mAvatarsOnly, &mSource, &mTarget);
+    finishingEffects();
+    FSFrameHooks::run(FSFramePoint::PostAfterFinishing, mPipe, FSFrameData::get().mActive && !mAvatarsOnly, &mSource, &mTarget);
+    visualize();
+    present();
+    FSFrameHooks::run(FSFramePoint::AfterPresent, mPipe, FSFrameData::get().mActive && !mAvatarsOnly);
+    overlays();
+
+    LLVertexBuffer::unbind();
+
+    LLGLState::checkStates();
+
+    // flush calls made to "addTrianglesDrawn" so far to stats machinery
+    mPipe.recordTrianglesDrawn();
+}
+
+void FSPostChain::prepareHDRScene()
+{
+    LLPipeline& pipe = mPipe;
+    // Avatars only snapshot
+    //copyScreenSpaceReflections(&mRT->screen, &mSceneMap);
+    mToneMapSource = &pipe.mRT->screen;
+    if (mAvatarsOnly)
+    {
+        pipe.mBloomLevelCount = 0;
+        if (mAvatarPass == LLPipeline::AVATAR_ONLY_BLACK)
+        {
+            const U32 width = pipe.mRT->screen.getWidth();
+            const U32 height = pipe.mRT->screen.getHeight();
+            if (!pipe.mAvatarOnlyBlack.isComplete() || pipe.mAvatarOnlyBlack.getWidth() != width || pipe.mAvatarOnlyBlack.getHeight() != height)
+            {
+                pipe.mAvatarOnlyBlack.release();
+                pipe.mAvatarOnlyBlack.allocate(width, height, GL_RGBA16F);
+            }
+            if (pipe.mAvatarOnlyBlack.isComplete())
+            {
+                pipe.mAvatarOnlyBlack.copyContents(pipe.mRT->screen, 0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+            }
+        }
+        else if (pipe.renderAvatarOnlyMatte())
+        {
+            mToneMapSource = &pipe.mAvatarOnlyColor;
+        }
+        return;
+    }
+
+    // every jittered frame, recorded: the steadied depth for the draws after the present (FSJitter::PresentedDepthScope),
+    // built by the first of them that draws against it
+    if (FSJitter::frameActive())
+    {
+        // from the depth the present will write (the same test as there): the depth before alpha
+        // when name tags ignore alpha, what the outlines were tested against before
+                                          pipe.mRT->screen.getWidth(), pipe.mRT->screen.getHeight(), pipe.mScreenTriangleVB);
+    }
+    if (fs_held_overlays)
+    {
+        pipe.pushRenderTypeMask();
+        memcpy(pipe.mRenderTypeEnabled, sFSHeldOverlayRenderTypes, sizeof(pipe.mRenderTypeEnabled));
+        fs_render_held_overlays(pipe, fs_held_debug_alpha);
+        pipe.popRenderTypeMask();
+    }
+    // GCP: the scene the next frame's screen-space reflections trace, and its Hi-Z
+    // pyramid. The scene staged before the post-water alpha, not mRT->screen (see there).
+    pipe.copyScreenSpaceReflections(&pipe.mRT->screen, &pipe.mSceneMap);
+    pipe.buildHiZBuffer();
+
+    pipe.renderBloom();
+
+    // With a fixed exposure range the exposure shader's target doesn't depend on luminance
+    //generateLuminance(&mRT->screen, &mLuminanceMap);
+    {
+
+    // HDR scene with this frame's exposure, for the lens effects pass to draw the flare from
+    FSLensFlare::measureSun(pipe.mRT->screen, pipe.mRT->deferredScreen, pipe.mExposureMap, pipe.mScreenTriangleVB);
+}
+
+void FSPostChain::toneMap()
+{
+    LLPipeline& pipe = mPipe;
+    static LLCachedControl<F32> cas_sharpness(gSavedSettings, "RenderCASSharpness", 0.4f);
+    // Avatars only snapshot: sharpening would ring against the black background
+    //bool apply_cas = cas_sharpness != 0.0f && gCASProgram.isComplete() && gCASLegacyGammaProgram.isComplete();
+    //tonemap(&mRT->screen, apply_cas ? &mRT->deferredLight : &mPostPingMap, !apply_cas);
+    bool apply_cas = !mAvatarsOnly && cas_sharpness != 0.0f && gCASProgram.isComplete() && gCASLegacyGammaProgram.isComplete();
+    apply_cas = apply_cas && !FSDynamicResolution::upscalerReplacesCAS(&pipe.mRT->screen); // NIS present sharpens instead
+    // FSRenderCASAfterAA: sharpen after anti-aliasing (below), so CAS doesn't harden the
+    // stair steps the anti-aliasing then has to fight; the tone mapper writes the post buffer itself
+    static LLCachedControl<bool> cas_after_aa(gSavedSettings, "FSRenderCASAfterAA", false);
+    // FSRenderVignetteInTonemap: only where the tone mapper writes the display encoded image and
+    // nothing that should come before the vignette runs between (RLVa's sphere runs after lens effects).
+    // CAS sharpening before anti-aliasing would take the tone mapper's output: with the vignette there, it
+    // sharpens after anti-aliasing instead (the vignette did nothing with CAS on, its default).
+    static LLCachedControl<bool> vignette_in_tonemap(gSavedSettings, "FSRenderVignetteInTonemap", false);
+    const bool fs_vignette_wanted = vignette_in_tonemap && !mAvatarsOnly && LLPipeline::RenderVignette.mV[0] > 0.f &&
+                                    !RlvActions::hasBehaviour(RLV_BHVR_SETSPHERE);
+    mCASLate = apply_cas && (cas_after_aa || fs_vignette_wanted);
+    apply_cas = apply_cas && !mCASLate;
+    sFSTonemapVignette = fs_vignette_wanted && !apply_cas;
+
+    if (apply_cas)
+    {
+        // Gamma Corrects
+    }
+}
+
+void FSPostChain::glowAndDepthOfField()
+{
+    LLPipeline& pipe = mPipe;
+    // Avatars only snapshot: no glow
+    //generateGlow(&mPostPingMap);
+    if (!mAvatarsOnly)
+    {
+        pipe.generateGlow(&pipe.mPostPingMap);
+    }
+
+    mSource = &pipe.mPostPingMap;
+    mTarget = &pipe.mPostPongMap;
+
+    // Skipped with glow off: it would only add a cleared buffer
+    {
+    }
+    glViewport(gGLViewport[0], gGLViewport[1], gGLViewport[2], gGLViewport[3]);
+    if((LLPipeline::RenderDepthOfFieldInEditMode || !LLToolMgr::getInstance()->inBuildMode()) &&
+        LLPipeline::RenderDepthOfField &&
+        !gCubeSnapshot &&
+        !mAvatarsOnly) // Avatars only snapshot
+    {
+        pipe.renderDoF(mSource, mTarget);
+        std::swap(mSource, mTarget);
+    }
+}
+
+void FSPostChain::antiAlias()
+{
+    LLPipeline& pipe = mPipe;
+    // Avatars only snapshot: anti-aliasing would blend the edges with the black background
+    // if (RenderFSAAType == 1)
+    if (mAvatarsOnly || FSFSR::frameActive()) // FSRenderFSR: anti-aliases itself
+    {
+    }
+    else if (LLPipeline::RenderFSAAType == 1)
+    {
+        pipe.applyFXAA(mSource, mTarget);
+        std::swap(mSource, mTarget);
+    }
+    else if (LLPipeline::RenderFSAAType == 2)
+    {
+        pipe.generateSMAABuffers(mSource);
+        pipe.applySMAA(mSource, mTarget);
+        std::swap(mSource, mTarget);
+    }
+
+    // FSRenderCASAfterAA: sharpen the anti-aliased image
+    if (mCASLate)
+    {
+        sFSCASLate = true;
+        pipe.applyCAS(mSource, mTarget);
+        sFSCASLate = false;
+        std::swap(mSource, mTarget);
+    }
+}
+
+void FSPostChain::finishingEffects()
+{
+    LLPipeline& pipe = mPipe;
+    // <FS:Beq> Restore shader post proc for Vignette
+    LLRenderTarget* auxActiveBuffer = mSource;
+    // Use whichever ping/pong buffer isn't the source, it depends on glow and DoF
+    LLRenderTarget* auxTargetBuffer = LLPipeline::RenderFSAAType ? &pipe.mRT->screen : (mSource == &pipe.mPostPingMap ? &pipe.mPostPongMap : &pipe.mPostPingMap);
+    // A frame point replaced the chain's image with one of its own (FSR's window sized upscale):
+    sFSFoldVignette = !mAvatarsOnly && fs_merge_post_passes() && LLPipeline::RenderVignette.mV[0] > 0.f &&
+                      !RlvActions::hasBehaviour(RLV_BHVR_SETSPHERE) &&
+                      !sFSTonemapVignette; // FSRenderVignetteInTonemap: done already
+    if (sFSFoldVignette)
+    {
+        // The lens effects pass stores its image in its target, the vignette pass reads it back and stores its own
+        // in the lens effects' source: the merged pass rounds as those 8 bit targets would. A 16 bit float one in
+        // between rounds less than the 8 bit output does.
+        auto levels = [&pipe](LLRenderTarget* target)
+        {
+            return ((target == &pipe.mPostPingMap || target == &pipe.mPostPongMap) && fs_post_chain_8bit()) ? 255.f : 0.f;
+        };
+        sFSVignetteQuantize[0] = levels(auxTargetBuffer);
+        sFSVignetteQuantize[1] = sFSVignetteQuantize[0] > 0.f ? 0.f : levels(auxActiveBuffer); // it writes to the target itself
+    }
+    bool fs_vignette_done = sFSTonemapVignette; // FSRenderVignetteInTonemap
+    // Lens effects, on the anti-aliased image so the aberration and grain stay crisp
+    if (!mAvatarsOnly && pipe.renderLensEffects(auxActiveBuffer, auxTargetBuffer))
+    {
+        std::swap(auxActiveBuffer, auxTargetBuffer);
+        fs_vignette_done = fs_vignette_done || sFSFoldVignette; // FSRenderMergePostPasses (or FSRenderVignetteInTonemap)
+    }
+    sFSFoldVignette = false; // FSRenderMergePostPasses
+// [RLVa:KB] - @setsphere
+    if (RlvActions::hasBehaviour(RLV_BHVR_SETSPHERE))
+    {
+        LLShaderEffectParams params(auxActiveBuffer, auxTargetBuffer, false);
+        LLVfxManager::instance().runEffect(EVisualEffect::RlvSphere, &params);
+        // flip the buffers round
+        auxActiveBuffer = params.m_pDstBuffer;
+        auxTargetBuffer = params.m_pSrcBuffer;
+    }
+// [/RLVa:KB]
+
+    // Avatars only snapshot: a vignette would darken the avatars toward the corners
+    if (!mAvatarsOnly && !fs_vignette_done && pipe.renderVignette(auxActiveBuffer, auxTargetBuffer)) // FSRenderMergePostPasses: unless the lens effects did it
+    {
+        std::swap(auxActiveBuffer, auxTargetBuffer);
+    };
+    // </FS:Beq>
+    // <FS:Beq> new shader for snapshot frame helper
+    // Avatars only snapshot
+    if (!mAvatarsOnly && pipe.renderSnapshotFrame(auxActiveBuffer, auxTargetBuffer))
+    {
+        std::swap(auxActiveBuffer, auxTargetBuffer);
+    };
+
+    mSource = auxActiveBuffer;
+    mTarget = auxTargetBuffer; // the free one, for the passes at PostAfterFinishing
+    // </FS:Beq>
+}
+
+void FSPostChain::visualize()
+{
+    LLPipeline& pipe = mPipe;
+    if (LLPipeline::RenderBufferVisualization > -1)
+    {
+        switch (LLPipeline::RenderBufferVisualization)
+        {
+        case 0:
+        case 1:
+        case 2:
+        case 3:
+            pipe.visualizeBuffers(&pipe.mRT->deferredScreen, mSource, LLPipeline::RenderBufferVisualization);
+            break;
+        case 4:
+            pipe.visualizeBuffers(&pipe.mLuminanceMap, mSource, 0);
+            break;
+        case 5:
+        {
+            if (LLPipeline::RenderFSAAType > 0)
+            {
+                pipe.visualizeBuffers(&pipe.mFXAAMap, mSource, 0);
+            }
+            break;
+        }
+        case 6:
+        {
+            if (LLPipeline::RenderFSAAType == 2)
+            {
+                pipe.visualizeBuffers(&pipe.mSMAABlendBuffer, mSource, 0);
+            }
+            break;
+        }
+        default:
+            break;
+        }
+    }
+
+    gFSPointLightShadows.drawDebugAtlas(mSource, pipe.mScreenTriangleVB); // FSRenderLocalLightShadowDebug 2 and up
+}
+
+void FSPostChain::present()
+{
+    LLPipeline& pipe = mPipe;
+    // Present the screen target.
+
+    // Avatars only snapshot: no dither noise, the colour has to line up with the matte
+    LLGLSLShader& present_noise = (fs_deband_enabled() && fs_post_chain_8bit() && !FSFSR::frameActive()) ? gDeferredPostNoDoFProgram : gDeferredPostNoDoFNoiseProgram;
+    LLGLSLShader& present_shader = mAvatarsOnly ? gDeferredPostNoDoFProgram : FSDynamicResolution::presentShader(present_noise, mSource);
+    fs_set_deband(present_shader, true);
+
+    // Whatever is last in the above post processing chain should _always_ be rendered directly here.  If not, expect problems.
+    present_shader.bindTexture(LLShaderMgr::DEFERRED_DIFFUSE, mSource);
+
+    present_shader.uniform2f(LLShaderMgr::DEFERRED_SCREEN_RES, (GLfloat)mSource->getWidth(), (GLfloat)mSource->getHeight());
+
+    {
+        LLGLDepthTest depth_test(GL_TRUE, GL_TRUE, GL_ALWAYS);
+        pipe.mScreenTriangleVB->setBuffer();
+        pipe.mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
+    }
+
+    present_shader.unbind();
+}
+
+void FSPostChain::overlays()
+{
+    LLPipeline& pipe = mPipe;
+    gGL.setSceneBlendType(LLRender::BT_ALPHA);
+
+    pipe.renderSnapshotGuidesOverlay(); // <FS:Beq/> Render snapshot guides as part of UI
+    pipe.renderFocusPoint(); // <FS:Beq/> FIRE-32023 render focus point
+
+    if (pipe.hasRenderDebugMask(LLPipeline::RENDER_DEBUG_PHYSICS_SHAPES))
+    {
+        FSJitter::PresentedDepthScope fs_jitter_depth; // FSRenderFSR: tested against the steadied depth, not the jittered one
+        pipe.renderPhysicsDisplay();
+    }
+
+    /*if (LLRenderTarget::sUseFBO && !gCubeSnapshot)
+    { // copy depth buffer from mRT->screen to framebuffer
+        LLRenderTarget::copyContentsToFramebuffer(mRT->screen, 0, 0, mRT->screen.getWidth(), mRT->screen.getHeight(), 0, 0,
+                                                  mRT->screen.getWidth(), mRT->screen.getHeight(),
+                                                  GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT, GL_NEAREST);
+    }*/
+}

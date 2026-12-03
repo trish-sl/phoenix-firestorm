@@ -1,0 +1,658 @@
+/**
+ * @file fsvertexbuffer.cpp
+ * @brief Firestorm additions to LLVertexBuffer: the worker-thread frees of the VBO pool, the vertex memory
+#include "linden_common.h"
+
+#include "fsvertexbuffer.h"
+
+#include "llfasttimer.h"
+#include "llvertexbuffer.h"
+#include "llformat.h"   // FSPerfGeometryStoreVerify
+#include "llglheaders.h"
+#include "llglslshader.h"
+#include "llmath.h"
+#include "llthread.h"   // on_main_thread
+#include "workqueue.h"  // pool frees on a worker thread
+
+#include <atomic>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+// FSPerfPooledAllocator: the CPU copies freed or allocated here are llvertexbuffer.cpp's, which come from the block
+// pool (the same redirect as there): the pairs stay matched across both files.
+
+// CPU copies the pool lets go of are freed on a worker thread. A pool entry's copy can be megabytes:
+FSFreeLater::~FSFreeLater()
+{
+    if (mBlocks.empty())
+    {
+        return;
+    }
+    LL::WorkQueue::ptr_t queue = LL::WorkQueue::getInstance("General");
+    if (queue)
+    {
+        auto owned = std::make_shared<std::vector<U8*>>(std::move(mBlocks));
+        if (queue->post([owned]() { for (U8* block : *owned) { ll_aligned_free_16(block); } }))
+        {
+            return;
+        }
+        mBlocks = std::move(*owned);
+    }
+    for (U8* block : mBlocks)
+    {
+        ll_aligned_free_16(block);
+    }
+}
+
+//static
+// fsAddExternalBytes
+std::atomic<S64> sFSExternalBytes{ 0 };
+}
+
+void LLVertexBuffer::fsNoteArenaDeath()
+{
+    bool copied = false;
+    for (U32 slot = 0; slot < FS_ARENA_SLOTS; ++slot)
+    {
+        copied = copied || mFSArenaEntry[slot] != nullptr;
+    }
+    if (!copied)
+    {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(sFSDeadArenaMutex);
+    if (sFSDeadArenaRing.size() != FS_DEAD_RING)
+    {
+        sFSDeadArenaRing.resize(FS_DEAD_RING);
+    }
+    sFSDeadArenaRing[(size_t)(sFSDeadArenaWritten % FS_DEAD_RING)] = { this, mFSContentSerial };
+    ++sFSDeadArenaWritten;
+}
+
+//static
+void LLVertexBuffer::fsTakeArenaDeaths(U64& read, std::vector<FSDeadBuffer>& out)
+{
+    out.clear();
+    std::lock_guard<std::mutex> lock(sFSDeadArenaMutex);
+    if (read > sFSDeadArenaWritten || sFSDeadArenaWritten - read > FS_DEAD_RING)
+    {   // fell behind (or the first read): only what the ring still holds
+        read = sFSDeadArenaWritten > FS_DEAD_RING ? sFSDeadArenaWritten - FS_DEAD_RING : 0;
+    }
+    out.reserve((size_t)(sFSDeadArenaWritten - read));
+    for (; read < sFSDeadArenaWritten; ++read)
+    {
+        out.push_back(sFSDeadArenaRing[(size_t)(read % FS_DEAD_RING)]);
+    }
+}
+
+// FSPerfVertexArrayObjects
+bool LLVertexBuffer::sFSVAOEnabled = false;
+U32 LLVertexBuffer::sFSDefaultVAO = 0;
+U32 LLVertexBuffer::sFSBoundVAO = 0;
+U32 LLVertexBuffer::sFSDefaultIndices = 0;
+U32 LLVertexBuffer::sFSVAOGenerationNow = 1;
+U32 LLVertexBuffer::sFSFrame = 1;
+U32 LLVertexBuffer::sFSVAOClock = 0;
+
+namespace
+{
+    // Objects of buffers destroyed off the main thread, deleted on it at the next setBuffer()
+    std::mutex sFSDeadVAOMutex;
+    std::vector<U32> sFSDeadVAOs;
+    std::atomic<bool> sFSHaveDeadVAOs{ false };
+}
+
+//static
+void LLVertexBuffer::fsSetVAOEnabled(bool enabled)
+{
+    ++sFSFrame;
+    // not on Apple, where unmapping a buffer replaces its GL names
+    sFSVAOEnabled = enabled && sFSDefaultVAO != 0 && !gGLManager.mIsApple;
+    if (!sFSVAOEnabled)
+    {
+        fsUseDefaultVAO();
+    }
+}
+
+//static
+void LLVertexBuffer::fsSetDefaultVAO(U32 vao)
+{
+    sFSDefaultVAO = vao;
+    sFSBoundVAO = vao;
+    sFSDefaultIndices = 0;
+    ++sFSVAOGenerationNow; // objects made in an earlier context are gone with it
+    std::lock_guard<std::mutex> lock(sFSDeadVAOMutex);
+    sFSDeadVAOs.clear();
+    sFSHaveDeadVAOs = false;
+}
+
+//static
+void LLVertexBuffer::fsBindDefaultVAO()
+{
+    glBindVertexArray(sFSDefaultVAO);
+    sFSBoundVAO = sFSDefaultVAO;
+    sGLRenderIndices = sFSDefaultIndices; // the index binding is the object's own
+    // The global object's attribute pointers may belong to another buffer than the one bound
+    // last (building an object binds its buffer): force the next setBuffer to set them up
+    sGLRenderBuffer = 0;
+    invalidateAttributeSetup(); // setupVertexBuffer() also ran inside the buffer's own object
+}
+
+//static
+void LLVertexBuffer::fsForgetDeletedBuffer(U32 name)
+{
+    if (!name)
+    {
+        return;
+    }
+    // GL unbinds a deleted buffer from GL_ARRAY_BUFFER and from the bound vertex array object
+    if (sGLRenderBuffer == name)
+    {
+        sGLRenderBuffer = 0;
+    }
+    if (sGLRenderIndices == name)
+    {
+        sGLRenderIndices = 0;
+    }
+    // Other vertex array objects keep the orphan attached, under a name glGenBuffers may hand out
+    // again: what the global one holds is unknown, so the next setBuffer() binds its indices
+    // whatever they are. (Not done by binding the global object first: code between a
+    // setBuffer() and its draw may free a buffer, and that draw needs the object it set up.)
+    if (sFSBoundVAO != sFSDefaultVAO && sFSDefaultIndices == name)
+    {
+        sFSDefaultIndices = U32_MAX;
+    }
+}
+
+void LLVertexBuffer::fsReleaseVAOs()
+{
+    const bool live = mFSVAOGeneration == sFSVAOGenerationNow;
+    for (FSVAO& v : mFSVAO)
+    {
+        if (v.mVAO && live)
+        {
+            if (on_main_thread())
+            {
+                if (sFSBoundVAO == v.mVAO)
+                {
+                    fsBindDefaultVAO();
+                }
+                glDeleteVertexArrays(1, &v.mVAO);
+            }
+            else
+            {
+                std::lock_guard<std::mutex> lock(sFSDeadVAOMutex);
+                sFSDeadVAOs.push_back(v.mVAO);
+                sFSHaveDeadVAOs = true;
+            }
+        }
+        v = FSVAO();
+    }
+    mFSUses = 0;
+}
+
+// static
+void LLVertexBuffer::fsDeleteDeadVAOs()
+{
+    if (sFSHaveDeadVAOs)
+    {
+        std::vector<U32> dead;
+        {
+            std::lock_guard<std::mutex> lock(sFSDeadVAOMutex);
+            dead.swap(sFSDeadVAOs);
+            sFSHaveDeadVAOs = false;
+        }
+        for (U32 vao : dead)
+        {
+            if (sFSBoundVAO == vao)
+            {
+                fsBindDefaultVAO();
+            }
+            glDeleteVertexArrays(1, &vao);
+        }
+    }
+}
+// see getFSContentSerial(). Atomic: buffers are made and filled on worker threads too
+std::atomic<U32> sFSNextContentSerial{ 0 };
+U32 LLVertexBuffer::sFSInstanceCount = 0; // FSPerfShadowSinglePass
+
+//
+// Which buffers go in the store. LLVertexBuffer has no usage hint any more (LL dropped it), so this goes by
+// what the buffer is:
+//  - only while the store takes new buffers, and only on the main thread (the store's allocator and its
+//    chunks are the main thread's; buffers are made there, worker threads only fill them);
+//  - with indices: a buffer without them is drawn with glDrawArrays and is an immediate mode or stream
+//    buffer (LLRender's), rebuilt all the time;
+//  - with positions, at most 65536 vertices and 16 bit indices: what a 16 bit index can reach. A buffer that
+//    switches to 32 bit indices later (setIndexData with U32, the GLTF and terrain paint map code) leaves the
+//    store for the pool then, its contents copied along (fsStoreEvict);
+//  - a buffer that has pool storage already stays in the pool (nothing moves between them live);
+//  - a buffer in the store reallocated as one the store wouldn't take goes back to the pool with its contents,
+//    which the stock path then resizes.
+// Buffers rebuilt often (flexible objects, particles) do go in: a reallocation retires the old slice (given back
+// once its fence has signalled) and takes a new one, which costs about what the pool's reuse delay did.
+//
+// What a store buffer keeps: its CPU copy (mMappedData, mMappedIndexData) laid out exactly as the stock one, so
+// mapping, the strider accessors and the parallel geometry fill work unchanged. Uploads write each attribute's
+// part of a flushed range into that attribute's chunk buffer (fsStoreFlush). As the stock path keeps the GL
+// buffer whose size doesn't change, a reallocation keeps the vertices or indices whose size doesn't change (uploaded
+// again into the new slice from the CPU copy, which fsStoreFlush keeps whole for that).
+S32 LLVertexBuffer::fsStoreAllocate(U32 nverts, U32 nindices)
+{
+    U32 reason = FSGeometryStore::STOCK_COUNT;
+    if (!FSGeometryStore::accepting())
+    {
+        reason = FSGeometryStore::STOCK_OFF;
+    }
+    else if (!on_main_thread())
+    {
+        reason = FSGeometryStore::STOCK_THREAD;
+    }
+    else if (!nindices || !nverts)
+    {
+        reason = FSGeometryStore::STOCK_DYNAMIC;
+    }
+    else if (nverts > 65536)
+    {
+        reason = FSGeometryStore::STOCK_VERTS;
+    }
+    else if (!(mTypeMask & MAP_VERTEX) || mIndicesType != GL_UNSIGNED_SHORT)
+    {
+        reason = FSGeometryStore::STOCK_FORMAT;
+    }
+    else if (!mFSStore.mChunk && (mGLBuffer || mGLIndices || mMappedData || mMappedIndexData))
+    {
+        reason = FSGeometryStore::STOCK_HELD;
+    }
+    if (reason != FSGeometryStore::STOCK_COUNT)
+    {
+        if (mFSStore.mChunk)
+        {
+            fsStoreEvict(reason);
+        }
+        else
+        {
+            FSGeometryStore::noteStock(reason);
+        }
+        return -1;
+    }
+
+    const bool in_store = mFSStore.mChunk != nullptr;
+    U32 offsets[TYPE_MAX] = {};
+    const U32 size = calcOffsets(mTypeMask, offsets, nverts);
+    const U32 index_size = nindices * (U32)sizeof(U16);
+    {
+        if (in_store)
+        {
+            fsStoreEvict(FSGeometryStore::STOCK_FAILED);
+        }
+        else
+        {
+            FSGeometryStore::noteStock(FSGeometryStore::STOCK_FAILED);
+        }
+        return -1;
+    }
+    // as the stock path keeps the GL buffer whose size doesn't change, with its contents
+    const bool keep_verts = in_store && size == mSize;
+    const bool keep_indices = in_store && index_size == mIndicesSize;
+    if (in_store)
+    {
+        FSGeometryStore::release(mFSStore);
+    }
+    else
+    {
+        FSGeometryStore::noteStoreAllocation();
+    }
+    if (!keep_verts)
+    {
+        if (mMappedData)
+        {
+            ll_aligned_free_16(mMappedData);
+        }
+        mMappedData = (U8*)ll_aligned_malloc_16(size);
+    }
+    if (!keep_indices)
+    {
+        if (mMappedIndexData)
+        {
+            ll_aligned_free_16(mMappedIndexData);
+        }
+        mMappedIndexData = (U8*)ll_aligned_malloc_16(index_size);
+    }
+    fsReleaseVAOs(); // new storage, new layout
+    if (fsConfiguredAttributeLayoutID() == mAttributeLayoutID)
+    {
+        invalidateAttributeSetup();
+    }
+    mFSStore = slice;
+    mSize = size;
+    mIndicesSize = index_size;
+    memcpy(mOffsets, offsets, sizeof(mOffsets));
+    mNumVerts = nverts;
+    mNumIndices = nindices;
+    mGLBuffer = slice.mChunk->mVB[TYPE_VERTEX];
+    mGLIndices = slice.mChunk->mIB;
+    mFSIndexByteBase = slice.mIndex * (U32)sizeof(U16);
+    mAttributeLayoutID = fsNextAttributeLayoutID(); // unique per slice: the attribute setup cache keys on it
+    mFSContentSerial = ++sFSNextContentSerial;    // a new slice: the arenas' entries of this buffer are stale
+    if (keep_verts)
+    {
+        fsStoreFlush(GL_ARRAY_BUFFER, 0, mSize - 1, mMappedData, mMappedData);
+    }
+    if (keep_indices)
+    {
+        fsStoreFlush(GL_ELEMENT_ARRAY_BUFFER, 0, mIndicesSize - 1, mMappedIndexData, mMappedIndexData);
+    }
+    if (!mMappedData || !mMappedIndexData)
+    {
+        return 0;
+    }
+    return 1;
+}
+
+// The slice retired, the CPU copy freed: the buffer has no storage (destructor)
+void LLVertexBuffer::fsStoreFree()
+{
+    if (!mFSStore.mChunk)
+    {
+        return;
+    }
+    FSGeometryStore::release(mFSStore); // queued for the main thread when this isn't it
+    mFSStore = FSGeomSlice();
+    mFSIndexByteBase = 0;
+    if (fsConfiguredAttributeLayoutID() == mAttributeLayoutID)
+    {
+        invalidateAttributeSetup();
+    }
+    if (mMappedData)
+    {
+        ll_aligned_free_16(mMappedData);
+    }
+    if (mMappedIndexData)
+    {
+        ll_aligned_free_16(mMappedIndexData);
+    }
+    mMappedData = nullptr;
+    mMappedIndexData = nullptr;
+    mGLBuffer = 0;
+    mGLIndices = 0;
+    mSize = 0;
+    mIndicesSize = 0;
+}
+
+// Leaves the store for the pool with what it holds: pool storage of the same sizes, filled from the CPU copy
+// (fsStoreFlush keeps it whole). Then the stock path can resize it or switch it to 32 bit indices.
+void LLVertexBuffer::fsStoreEvict(U32 reason)
+{
+    if (!mFSStore.mChunk)
+    {
+        return;
+    }
+    FSGeometryStore::noteStock(reason);
+    U8* vertex_data = mMappedData;
+    U8* index_data = mMappedIndexData;
+    const U32 vertex_size = mSize;
+    const U32 index_size = mIndicesSize;
+    FSGeometryStore::release(mFSStore);
+    mFSStore = FSGeomSlice();
+    mFSIndexByteBase = 0;
+    if (fsConfiguredAttributeLayoutID() == mAttributeLayoutID)
+    {
+        invalidateAttributeSetup();
+    }
+    mMappedData = nullptr;
+    mMappedIndexData = nullptr;
+    mGLBuffer = 0;
+    mGLIndices = 0;
+    mSize = 0;
+    mIndicesSize = 0;
+    if (vertex_size)
+    {
+        genBuffer(vertex_size);
+        if (mMappedData && vertex_data)
+        {
+            memcpy(mMappedData, vertex_data, vertex_size);
+            flush_vbo(GL_ARRAY_BUFFER, 0, vertex_size - 1, mMappedData, mMappedData);
+        }
+    }
+    if (index_size)
+    {
+        genIndices(index_size);
+        if (mMappedIndexData && index_data)
+        {
+            memcpy(mMappedIndexData, index_data, index_size);
+            flush_vbo(GL_ELEMENT_ARRAY_BUFFER, 0, index_size - 1, mMappedIndexData, mMappedIndexData);
+        }
+    }
+    if (vertex_data)
+    {
+        ll_aligned_free_16(vertex_data);
+    }
+    if (index_data)
+    {
+        ll_aligned_free_16(index_data);
+    }
+}
+
+// Uploads bytes [start, end] of the CPU layout (dst: mMappedData or mMappedIndexData; data: what to send, which
+// may be the caller's own array) into the slice. A vertex range can span several attributes' regions and the
+// padding between them: each attribute's part goes to its own chunk buffer, at the slice's first vertex.
+void LLVertexBuffer::fsStoreFlush(U32 target, U32 start, U32 end, const void* data, U8* dst)
+{
+    LL_PROFILE_ZONE_SCOPED_CATEGORY_VERTEX;
+    mFSContentSerial = ++sFSNextContentSerial; // as flush_vbo: the arenas compare it
+    if (end == 0 || end < start || !data)
+    {   // as flush_vbo: the (0, 0) range is the merge loop's empty start
+        return;
+    }
+    const U8* src = (const U8*)data;
+    const U32 bytes = end - start + 1;
+    // The CPU copy stays whole: set*Data pass their own arrays, which the stock path doesn't copy (its CPU
+    // copy then goes stale). The store's evictions and kept contents are uploaded from it.
+    const U32 dst_size = target == GL_ELEMENT_ARRAY_BUFFER ? mIndicesSize : mSize;
+    if (dst && src != dst + start && end < dst_size)
+    {
+        memcpy(dst + start, src, bytes);
+    }
+    const FSGeomChunk* chunk = mFSStore.mChunk;
+    auto upload = [](U32 buffer, U32 offset, U32 size, const U8* from)
+    {
+            upload(chunk->mVB[type], mFSStore.mVertex * sTypeSize[type] + (lo - region), hi - lo, src + (lo - start));
+        }
+    }
+    if (!gGLManager.mHasDSA)
+    {
+        glBindBuffer(GL_COPY_WRITE_BUFFER, 0);
+    }
+}
+
+void LLVertexBuffer::fsAttributeLocation(AttributeType type, U32& gl_buffer, U32& offset) const
+{
+    if (mFSStore.mChunk)
+    {
+        const AttributeType held = type == TYPE_TEXTURE_INDEX ? TYPE_VERTEX : type; // the w of the position
+        gl_buffer = mFSStore.mChunk->mVB[held];
+        return;
+    }
+    gl_buffer = mGLBuffer;
+    offset = mOffsets[type];
+}
+
+// FSPerfGeometryStoreVerify: a stock draw of a store buffer must stay in its slice. Reads the CPU copy, which the
+// store keeps whole.
+void LLVertexBuffer::fsStoreCheckDraw(U32 start, U32 end, U32 count, U32 indices_offset, bool elements) const
+{
+    const FSGeomSlice& slice = mFSStore;
+    std::string bad;
+    if (slice.mVerts != mNumVerts || slice.mIndices != mNumIndices)
+    {
+        bad = llformat("slice of %u vertices and %u indices for a buffer of %u and %u", slice.mVerts, slice.mIndices, mNumVerts,
+                       mNumIndices);
+    }
+    else if (!elements)
+    {
+        if (start + count > mNumVerts)
+        {
+            bad = llformat("glDrawArrays of vertices %u to %u past its %u", start, start + count, mNumVerts);
+        }
+    }
+    else if (indices_offset + count > mNumIndices || end >= mNumVerts || start > end)
+    {
+        bad = llformat("indices %u to %u (of %u), vertex range %u to %u (of %u)", indices_offset, indices_offset + count, mNumIndices,
+                       start, end, mNumVerts);
+    }
+    else if (mMappedIndexData)
+    {
+        const U16* indices = (const U16*)mMappedIndexData + indices_offset;
+        for (U32 i = 0; i < count; ++i)
+        {
+            if (indices[i] >= mNumVerts)
+            {
+                bad = llformat("index %u at %u is past its %u vertices", indices[i], indices_offset + i, mNumVerts);
+                break;
+            }
+        }
+    }
+    if (!bad.empty())
+    {
+        FSGeometryStore::noteViolation(llformat("stock draw of buffer %p (format 0x%x, chunk %u, first vertex %u, first index %u): ",
+                                                this, mTypeMask, slice.mChunk ? slice.mChunk->mId : 0, slice.mVertex, slice.mIndex) +
+                                       bad);
+    }
+}
+
+// static
+{
+    FSGeometryStore::frame();
+    LL_PROFILE_ZONE_SCOPED_CATEGORY_VERTEX;
+}
+
+// Parallel geometry: see FSMapRecorder in llvertexbuffer.h
+std::atomic<bool> sFSMapRecordingActive{ false };
+static thread_local LLVertexBuffer::FSMapRecorder* tFSMapRecorder = nullptr;
+
+//static
+void LLVertexBuffer::fsSetMapRecordingActive(bool active)
+{
+    sFSMapRecordingActive.store(active);
+}
+
+//static
+void LLVertexBuffer::fsSetThreadMapRecorder(FSMapRecorder* recorder)
+{
+    tFSMapRecorder = recorder;
+}
+
+//static
+void LLVertexBuffer::fsReplayMap(const FSMapRecord& record)
+{
+    if (record.mType < 0)
+    {
+        record.mBuffer->mapIndexBuffer(record.mIndex, record.mCount);
+    }
+    else
+    {
+        record.mBuffer->mapVertexBuffer((AttributeType)record.mType, record.mIndex, record.mCount);
+    }
+}
+
+// Returns nullptr when the calling thread is not recording (normal path).
+U8* LLVertexBuffer::fsRecordMap(S32 type, U32 index, S32 count)
+{
+    FSMapRecorder* rec = tFSMapRecorder;
+    if (!rec)
+    {
+        return nullptr;
+    }
+    if (rec->mCount < FSMapRecorder::MAX_RECORDS)
+    {
+        rec->mRecords[rec->mCount++] = { this, type, index, count };
+    }
+    else
+    {
+        rec->mOverflow = true;
+    }
+    if (type < 0)
+    {
+        return mMappedIndexData + sizeof(U16) * index;
+    }
+    return mMappedData + mOffsets[type] + sTypeSize[type] * index;
+}
+
+// Never upload into a buffer's own object. Without DSA the upload targets the
+// bound buffer, which setBuffer() no longer binds for a buffer drawn through its own object:
+// bind it here, and leave the array tracker unset so setBuffer sets the pointers up again.
+// With DSA nothing is bound, so whichever object is bound stays.
+void LLVertexBuffer::fsBindForUpload(GLenum target)
+{
+}
+
+// FSPerfGeometryStore: setupVertexBuffer for a buffer in the store. The same formats, but each attribute
+    };
+
+    if (data_mask & MAP_NORMAL)
+    fsConfiguredAttributeLayoutID() = mAttributeLayoutID;
+    fsConfiguredAttributeBuffer() = mGLBuffer;
+    fsConfiguredAttributeMask() = data_mask;
+    STOP_GLERROR;
+}
+
+// LLVertexBuffer::setBuffer(): the buffer's own vertex array object for this attribute mask. True: bound, setBuffer()
+// is done.
+bool LLVertexBuffer::fsSetBufferVAO(U32 data_mask)
+{
+    // FSPerfVertexArrayObjects: the buffer's own object for this attribute mask
+    fsDeleteDeadVAOs();
+    if (sFSVAOEnabled && mGLBuffer)
+            return true;
+        }
+    }
+    fsUseDefaultVAO();
+    return false;
+}
+
+// gen_buffer() in llvertexbuffer.cpp: true when the name is made here, in ret.
+bool fsGenBufferRecording(U32& ret)
+{
+    // FSRenderThread: the stream serves names from its own pools, refilled ahead without waiting, in
+        return true;
+    }
+    return false;
+}
+
+// LLVertexBuffer::allocateBuffer(): true when the store took the buffer, or failed it; result says which.
+bool LLVertexBuffer::fsAllocateBufferStore(U32 nverts, U32 nindices, bool& result)
+{
+    // FSPerfGeometryStore: static buffers live in the store (fsStoreAllocate says which)
+            result = stored > 0;
+            return true;
+        }
+    }
+    return false;
+}
+
+// LLVertexBuffer::flush_vbo(): true when nothing below applies (an empty range, or a buffer in the store).
+bool LLVertexBuffer::fsFlushVBO(GLenum target, U32 start, U32 end, void* data, U8* dst)
+{
+    const U32 bytes = end - start + 1;
+    {
+        return true;
+    }
+    // FSPerfGeometryStore: into the slice, attribute by attribute; nothing below applies to it
+        return true;
+    }
+    fsBindForUpload(target); // never upload into a buffer's own object (fsvertexbuffer.cpp)
+    return false;
+}
+
+// LLVertexBuffer::drawRange(): true when the draw is made here (FSPerfShadowSinglePass).
+bool LLVertexBuffer::fsDrawRange(U32 mode, U32 start, U32 end, U32 count, U32 indices_offset) const
+{
+    // FSPerfShadowSinglePass: one instance per sun cascade
+        STOP_GLERROR;
+        return true;
+    }
+    return false;
+}

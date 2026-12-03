@@ -90,6 +90,8 @@ extern LLTrace::BlockTimerStatHandle FTM_RENDER_UI_HUD;
 extern LLTrace::BlockTimerStatHandle FTM_RENDER_UI_3D;
 extern LLTrace::BlockTimerStatHandle FTM_RENDER_UI_2D;
 
+class LLViewerCamera; // <FS:Trish/> render-architecture: LLPipeline::FSLightingFrame
+
 class LLPipeline
 {
 public:
@@ -1168,6 +1170,7 @@ public:
     static S32 RenderHeroProbeUpdateRate;
     static S32 RenderHeroProbeConservativeUpdateMultiplier;
     static bool RenderAvatarCloth;
+    #include "fsrender/core/fspipelinemembers.h" // <FS:Trish/> the fork's LLPipeline members, inside the class
 };
 
 void render_bbox(const LLVector3 &min, const LLVector3 &max);

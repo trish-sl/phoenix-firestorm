@@ -145,5 +145,5 @@ public:
     U32 mOcclusionPendingFrames = 0;
 
     ProbeType mType;
+    #include "fsrender/lighting/fsreflectionmapmembers.h" // <FS:Trish/> the fork's LLReflectionMap members, inside the class
 };
-

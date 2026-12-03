@@ -1,0 +1,431 @@
+/**
+ * @file pipeline_gbuffer.cpp
+ * @brief Rendering pipeline: HUD elements, highlights and the deferred geometry pass. Split from pipeline.cpp.
+ *
+ * $LicenseInfo:firstyear=2005&license=viewerlgpl$
+ * Second Life Viewer Source Code
+ * Copyright (C) 2010, Linden Research, Inc.
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation;
+ * version 2.1 of the License only.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ *
+ * Linden Research, Inc., 945 Battery Street, San Francisco, CA  94111  USA
+ * $/LicenseInfo$
+ */
+
+
+#include "llviewerprecompiledheaders.h"
+
+#include "fsrender/core/pipeline_internal.h"
+
+void render_hud_elements()
+{
+    LL_PROFILE_ZONE_SCOPED_CATEGORY_UI; //LL_RECORD_BLOCK_TIME(FTM_RENDER_UI);
+    gPipeline.disableLights();
+
+    LLGLSUIDefault gls_ui;
+
+    //LLGLEnable stencil(GL_STENCIL_TEST);
+    //glStencilFunc(GL_ALWAYS, 255, 0xFFFFFFFF);
+    //glStencilMask(0xFFFFFFFF);
+    //glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+
+    gUIProgram.bind();
+    gGL.color4f(1, 1, 1, 1);
+    LLGLDepthTest depth(GL_TRUE, GL_FALSE);
+
+    if (!LLPipeline::sReflectionRender && gPipeline.hasRenderDebugFeatureMask(LLPipeline::RENDER_DEBUG_FEATURE_UI))
+    {
+        // <FS:Trish> FSRenderFSR: the outlines, beacons, the measured path and the parcel lines all
+        // </FS:Trish>
+
+        // Draw the tracking overlays
+        LLTracker::render3D();
+
+        // <FS:Trish> Measuring tool: the measured path, only while the Measure window is open with a point
+        if (FSToolMeasure::sRenderInWorld)
+        {
+            FSToolMeasure::renderInWorld();
+        }
+        // </FS:Trish>
+
+        if (LLWorld::instanceExists())
+        {
+            // Show the property lines
+            LLWorld::getInstance()->renderPropertyLines();
+        }
+        LLViewerParcelMgr::getInstance()->render();
+        LLViewerParcelMgr::getInstance()->renderParcelCollision();
+    }
+    else if (gForceRenderLandFence)
+    {
+        // This is only set when not rendering the UI, for parcel snapshots
+        LLViewerParcelMgr::getInstance()->render();
+    }
+    else if (gPipeline.hasRenderType(LLPipeline::RENDER_TYPE_HUD))
+    {
+        LLHUDText::renderAllHUD();
+    }
+
+    gUIProgram.unbind();
+}
+
+static inline void bindHighlightProgram(LLGLSLShader& program)
+{
+    if ((LLViewerShaderMgr::instance()->getShaderLevel(LLViewerShaderMgr::SHADER_INTERFACE) > 0))
+    {
+        program.bind();
+        gGL.diffuseColor4f(1, 1, 1, 0.5f);
+    }
+}
+
+static inline void unbindHighlightProgram(LLGLSLShader& program)
+{
+    if (LLViewerShaderMgr::instance()->getShaderLevel(LLViewerShaderMgr::SHADER_INTERFACE) > 0)
+    {
+        program.unbind();
+    }
+}
+
+void LLPipeline::renderSelectedFaces(const LLColor4& color)
+{
+    if (!mFaceSelectImagep)
+    {
+        mFaceSelectImagep = LLViewerTextureManager::getFetchedTexture(IMG_FACE_SELECT);
+    }
+
+    if (mFaceSelectImagep)
+    {
+        // Make sure the selection image gets downloaded and decoded
+        mFaceSelectImagep->addTextureStats((F32)MAX_IMAGE_AREA);
+
+        for (auto facep : mSelectedFaces)
+        {
+            if (!facep || !facep->getViewerObject())
+            {
+                LLSelectMgr::getInstance()->clearSelections();
+                return;
+            }
+            if (!facep->getDrawable() || facep->getDrawable()->isDead())
+            {
+                LL_ERRS() << "Bad face on selection" << LL_ENDL;
+                return;
+            }
+
+            facep->renderSelected(mFaceSelectImagep, color);
+        }
+    }
+}
+
+void LLPipeline::renderHighlights()
+{
+    assertInitialized();
+
+    if (gCubeSnapshot || sReflectionRender)
+    {
+        return;
+    }
+
+    // Draw 3D UI elements here (before we clear the Z buffer in POOL_HUD)
+    // Render highlighted faces.
+    LLGLSPipelineAlpha gls_pipeline_alpha;
+    disableLights();
+
+    if (hasRenderDebugFeatureMask(RENDER_DEBUG_FEATURE_SELECTED))
+    {
+        bindHighlightProgram(gHighlightProgram);
+
+        if (sRenderHighlightTextureChannel == LLRender::DIFFUSE_MAP ||
+            sRenderHighlightTextureChannel == LLRender::BASECOLOR_MAP ||
+            sRenderHighlightTextureChannel == LLRender::METALLIC_ROUGHNESS_MAP ||
+            sRenderHighlightTextureChannel == LLRender::GLTF_NORMAL_MAP ||
+            sRenderHighlightTextureChannel == LLRender::EMISSIVE_MAP ||
+            sRenderHighlightTextureChannel == LLRender::NUM_TEXTURE_CHANNELS)
+        {
+            static const LLColor4 highlight_selected_color(1.f, 1.f, 1.f, 0.5f);
+            renderSelectedFaces(highlight_selected_color);
+        }
+
+        // Paint 'em red!
+        static const LLColor4 highlight_face_color(1.f, 0.f, 0.f, 0.5f);
+        std::set<LLFace*> rendered_faces;
+        for (auto facep : mHighlightFaces)
+        {
+            if (!facep || !rendered_faces.insert(facep).second)
+            {
+                continue;
+            }
+            facep->renderSelected(LLViewerTexture::sNullImagep, highlight_face_color);
+        }
+
+        unbindHighlightProgram(gHighlightProgram);
+    }
+
+    // Contains a list of the faces of objects that are physical or
+    // have touch-handlers.
+    mHighlightFaces.clear();
+
+    if (hasRenderDebugFeatureMask(RENDER_DEBUG_FEATURE_SELECTED))
+    {
+        if (sRenderHighlightTextureChannel == LLRender::NORMAL_MAP)
+        {
+            static const LLColor4 highlight_normal_color(1.0f, 0.5f, 0.5f, 0.5f);
+            bindHighlightProgram(gHighlightNormalProgram);
+            renderSelectedFaces(highlight_normal_color);
+            unbindHighlightProgram(gHighlightNormalProgram);
+        }
+        else if (sRenderHighlightTextureChannel == LLRender::SPECULAR_MAP)
+        {
+            static const LLColor4 highlight_specular_color(0.0f, 0.3f, 1.0f, 0.8f);
+            bindHighlightProgram(gHighlightSpecularProgram);
+            renderSelectedFaces(highlight_specular_color);
+            unbindHighlightProgram(gHighlightSpecularProgram);
+        }
+    }
+}
+
+//debug use
+U32 LLPipeline::sCurRenderPoolType = 0 ;
+
+// <FS:Trish> FSRenderFSR: the main camera's own passes, the only ones drawn with the sub-pixel
+{
+    return FSJitter::frameActive() && FSFrameData::isMainView(pipe, camera);
+}
+
+// FSRenderFSR: the render type mask of the alpha pass that held the overlays back (fs_render_held_overlays)
+bool sFSHeldOverlayRenderTypes[LLPipeline::NUM_RENDER_TYPES] = {};
+// </FS:Trish>
+
+void LLPipeline::renderGeomDeferred(LLCamera& camera, bool do_occlusion)
+{
+    LLAppViewer::instance()->pingMainloopTimeout("Pipeline:RenderGeomDeferred");
+    LL_PROFILE_ZONE_SCOPED_CATEGORY_DRAWPOOL; //LL_RECORD_BLOCK_TIME(FTM_RENDER_GEOMETRY);
+    LL_PROFILE_GPU_ZONE("renderGeomDeferred");
+
+    llassert(!sRenderingHUDs);
+
+    if (gUseWireframe)
+    {
+        glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+    }
+
+    if (&camera == LLViewerCamera::getInstance())
+    {   // a bit hacky, this is the start of the main render frame, figure out delta between last modelview matrix and
+        // current modelview matrix
+        glm::mat4 last_modelview = get_last_modelview();
+        glm::mat4 cur_modelview = get_current_modelview();
+
+        // goal is to have a matrix here that goes from the last frame's camera space to the current frame's camera space
+        glm::mat4 m = glm::inverse(last_modelview);  // last camera space to world space
+        m = cur_modelview * m; // world space to camera space
+
+        glm::mat4 n = glm::inverse(m);
+
+        gGLDeltaModelView = m;
+        gGLInverseDeltaModelView = n;
+    }
+
+    // <FS:Trish> FSRenderFSR: the G-buffer with this frame's sub-pixel jitter (GPU projection only)
+    // the main view's camera as culling saw it (FSFrameData)
+    if (FSFrameData::isMainView(*this, camera))
+    {
+        FSFrameData::captureCamera();
+    }
+    FSJitter::JitterScope fs_jitter(fs_jitter_main_view(*this, camera));
+    // </FS:Trish>
+
+    bool occlude = LLPipeline::sUseOcclusion > 1 && do_occlusion && !LLGLSLShader::sProfileEnabled;
+
+    setupHWLights();
+
+    {
+        LL_PROFILE_ZONE_NAMED_CATEGORY_DRAWPOOL("deferred pools");
+
+        LLGLEnable cull(GL_CULL_FACE);
+
+        // <FS:Trish> FSPerfProfileLogInterval
+        {
+        FS_RECORD_BLOCK_TIME(FTM_FS_GBUFFER_SETUP);
+        // </FS:Trish>
+        for (pool_set_t::iterator iter = mPools.begin(); iter != mPools.end(); ++iter)
+        {
+            LLDrawPool *poolp = *iter;
+            if (hasRenderType(poolp->getType()))
+            {
+                poolp->prerender();
+            }
+        }
+
+        LLVertexBuffer::unbind();
+
+        LLGLState::checkStates();
+
+        if (LLViewerShaderMgr::instance()->mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED] > 1)
+        {
+            //update reflection probe uniform
+            mReflectionMapManager.updateUniforms();
+            // <FS:Trish> LLReflectionMapManager::updateUniforms already ran the hero update and packed its
+            // result into the UBO; with probes disabled there is no mirror to update
+            //mHeroProbeManager.updateUniforms();
+            static LLCachedControl<bool> probe_uniform_cache(gSavedSettings, "FSPerfProbeUniformCache", false);
+            if (!probe_uniform_cache)
+            {
+                mHeroProbeManager.updateUniforms();
+            }
+            // </FS:Trish>
+        }
+        } // <FS:Trish/> FSPerfProfileLogInterval
+
+        U32 cur_type = 0;
+
+        gGL.setColorMask(true, true);
+
+        pool_set_t::iterator iter1 = mPools.begin();
+
+        // <FS:Trish> FSRenderOcclusionAfterOpaque: the group occlusion queries go out after every opaque pool
+        // (below the loop), so the boxes also test against the depth of alpha masked surfaces (foliage, fences),
+        // grass, trees, avatars and animesh, not just the solid pools before them
+        static LLCachedControl<bool> occlusion_after_opaque(gSavedSettings, "FSRenderOcclusionAfterOpaque", false);
+        const bool late_occlusion = occlusion_after_opaque;
+        const U32 occlusion_pool = late_occlusion ? (U32)LLDrawPool::NUM_POOL_TYPES : (U32)LLDrawPool::POOL_GRASS;
+        // </FS:Trish>
+
+        while ( iter1 != mPools.end() )
+        {
+            LLDrawPool *poolp = *iter1;
+
+            cur_type = poolp->getType();
+
+            // <FS:Trish> FSRenderOcclusionAfterOpaque
+            //if (occlude && cur_type >= LLDrawPool::POOL_GRASS)
+            if (occlude && cur_type >= occlusion_pool)
+            // </FS:Trish>
+            {
+                llassert(!gCubeSnapshot); // never do occlusion culling on cube snapshots
+                occlude = false;
+                gGLLastMatrix = NULL;
+                gGL.loadMatrix(gGLModelView);
+                FS_RECORD_BLOCK_TIME(FTM_FS_GBUFFER_OCCLUSION); // <FS:Trish/>
+                doOcclusion(camera);
+            }
+
+            pool_set_t::iterator iter2 = iter1;
+            if (hasRenderType(poolp->getType()) && poolp->getNumDeferredPasses() > 0)
+            {
+                LL_PROFILE_ZONE_NAMED_CATEGORY_DRAWPOOL("deferred pool render");
+                FS_RECORD_BLOCK_TIME(fs_pool_timer(FTM_FS_GBUFFER_POOL, cur_type)); // <FS:Trish/>
+
+                gGLLastMatrix = NULL;
+                gGL.loadMatrix(gGLModelView);
+
+                for( S32 i = 0; i < poolp->getNumDeferredPasses(); i++ )
+                {
+                    LLVertexBuffer::unbind();
+                    poolp->beginDeferredPass(i);
+                    for (iter2 = iter1; iter2 != mPools.end(); iter2++)
+                    {
+                        LLDrawPool *p = *iter2;
+                        if (p->getType() != cur_type)
+                        {
+                            break;
+                        }
+
+                        if ( !p->getSkipRenderFlag() ) { p->renderDeferred(i); }
+                    }
+                    poolp->endDeferredPass(i);
+                    LLVertexBuffer::unbind();
+
+                    LLGLState::checkStates();
+                }
+            }
+            else
+            {
+                // Skip all pools of this type
+                for (iter2 = iter1; iter2 != mPools.end(); iter2++)
+                {
+                    LLDrawPool *p = *iter2;
+                    if (p->getType() != cur_type)
+                    {
+                        break;
+                    }
+                }
+            }
+            iter1 = iter2;
+            stop_glerror();
+        }
+
+        // <FS:Trish> FSRenderOcclusionAfterOpaque: every pool that writes the G-buffer is drawn (those after
+        // them, glow, water and alpha, have no deferred passes), so the depth is complete here. The results are
+        // read back in later frames without waiting, as before.
+        if (occlude && late_occlusion)
+        {
+            llassert(!gCubeSnapshot); // never do occlusion culling on cube snapshots
+            occlude = false;
+            gGLLastMatrix = NULL;
+            gGL.matrixMode(LLRender::MM_MODELVIEW);
+            gGL.loadMatrix(gGLModelView);
+            FS_RECORD_BLOCK_TIME(FTM_FS_GBUFFER_OCCLUSION);
+            doOcclusion(camera);
+        }
+        // </FS:Trish>
+
+        FSGPUWorkDiag::afterGBuffer(camera, sCull); // <FS:Trish/> FSDiagnosticsGPUWork: box queries against the finished depth
+
+        gGLLastMatrix = NULL;
+        gGL.matrixMode(LLRender::MM_MODELVIEW);
+        gGL.loadMatrix(gGLModelView);
+
+        gGL.setColorMask(true, false);
+
+    } // Tracy ZoneScoped
+
+    if (gUseWireframe)
+    {
+        glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+    }
+}
+
+// presented instead (renderFinalize). Main view only. Taken just before the first alpha pool, after the
+// fullbright ones (fullbright prims hide tags behind them, as everything opaque does), which is also
+// where the water haze needs the depth: it reads this copy instead of making its own (doWaterHaze).
+U32 sFSTagDepthHazeFrame = U32_MAX;  // frame whose snapshot the water haze may read
+
+// Soft particles (FSRenderSoftParticles, fssoftparticles.cpp) fade against the same copy.
+void fs_take_tag_depth(LLPipeline& pipe)
+{
+        !LLPipeline::sRenderingHUDs && !LLPipeline::sImpostorRender && !pipe.isAvatarOnlyRender())
+    {
+        LLRenderTarget& src = pipe.mRT->deferredScreen;     // shares its depth with mRT->screen
+        const U32 depth_w = src.getWidth();
+        const U32 depth_h = src.getHeight();
+        if (!pipe.mFSTagDepth.isComplete() || pipe.mFSTagDepth.getWidth() != depth_w || pipe.mFSTagDepth.getHeight() != depth_h)
+        {
+            if (!pipe.mFSTagDepth.allocate(depth_w, depth_h, 0, true))
+            {
+                pipe.mFSTagDepth.release();
+            }
+        }
+        if (pipe.mFSTagDepth.isComplete())
+        {
+            LL_PROFILE_GPU_ZONE("tag depth snapshot");
+            LLGLDepthTest depth(GL_TRUE, GL_TRUE, GL_ALWAYS);
+            pipe.mRT->screen.flush();
+            pipe.mFSTagDepth.copyContents(src, 0, 0, depth_w, depth_h, 0, 0, depth_w, depth_h, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+            pipe.mRT->screen.bindTarget();
+            // the water haze and the shoreline foam read this copy instead of taking their own of the same depth
+            // a moment later
+        }
+    }
+}
+// </FS:Trish>

@@ -1,0 +1,67 @@
+/**
+ * @file fsdrawpoolalphamembers.h
+ * @brief The fork's LLDrawPoolAlpha members, kept out of lldrawpoolalpha.h. That header includes this file once, as the last
+ * thing in the LLDrawPoolAlpha class body, just before its closing brace. No include guard: it is only ever
+ * included there, inside the class, so it must not be included anywhere else.
+ *
+ * $LicenseInfo:firstyear=2026&license=fsviewerlgpl$
+ * Phoenix Firestorm Viewer Source Code
+ * Copyright (C) 2026, The Phoenix Firestorm Project, Inc.
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation;
+ * version 2.1 of the License only.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ *
+ * The Phoenix Firestorm Project, Inc., 1831 Oakwood Drive, Fairmont, Minnesota 56031-3225 USA
+ * http://www.firestormviewer.org
+ * $/LicenseInfo$
+ */
+
+// Included inside class LLDrawPoolAlpha (lldrawpoolalpha.h), once, at the end of the class body: no include guard.
+
+private:
+    // Switch the non-rigged alpha shaders between stock and WBOIT output (FSVBOIT::EOutput)
+
+    // The hair split's passes (the hybrid OIT, the core prepasses). The values are the shaders' fs_hair_pass.
+
+    // Whether the current forwardRender pass writes depth (FSPerfAlphaGlowSkip)
+    bool mFSWriteDepth = false;
+
+    // FSRenderLowResParticles (fslowresparticles.h): the FSLowResParticles::EMode of the passes, OFF
+    // Parts of renderPostDeferred, forwardRender and renderAlpha (fsdrawpoolalpha.cpp)
+    void fsBeginLowResParticles();
+    void fsPassDepthWrites(bool& write_depth, EWBOITPhase wboit_phase);
+    void fsRenderDebugAlpha();
+    EFSGDDAlphaPass fsGDDAlphaPassKind(bool depth_only, EWBOITPhase wboit_phase);
+    void fsDrawBlendFunc(LLDrawInfo& params, EWBOITPhase wboit_phase);
+    // renderPostDeferred: true when the pre-water pool has nothing below the water plane, the state left as its passes
+    // would have left it
+    bool fsSkipEmptyPreWaterPool();
+    // renderAlpha's program switches: the pass's preparation and full bind at a program's first bind in the pass
+    void fsBindProgram(LLGLSLShader& shader, std::vector<LLGLSLShader*>& fs_pass_programs, LLGLSLShader*& fs_glow_return,
+                       bool& fs_glow_rebind);
+    // renderAlpha's flags for the pass: the GPU-driven alpha pass and FSRenderAlphaRiggedNoDiscard
+    struct FSGDDAlphaPassFlags
+    {
+        bool fs_no_discard;
+        bool fs_accumulated_only;
+        bool fs_gdd;
+        bool fs_gdd_glow;
+    };
+    FSGDDAlphaPassFlags fsGDDAlphaPassFlags(bool depth_only, bool rigged, EWBOITPhase wboit_phase, bool fs_lrp_only, F32 MINIMUM_ALPHA);
+    // renderAlpha, FSRenderAlphaHybridOITDistance: true when the group is on the side of the split this pass leaves out
+    bool fsOutsideDistanceSplit(const LLVector4a* ext);
+    // renderAlpha, FSRenderAlphaVBOIT: the splat draws with the program's splat copy. True: the program has none
+    bool fsNoSplatProgram(EWBOITPhase wboit_phase, LLGLSLShader*& target_shader);
+    // renderAlpha, the hair split: whether the draw is split (hair_split). True: the pass skips the draw
+    bool fsHairSplit(LLDrawInfo& params, bool& hair_split);

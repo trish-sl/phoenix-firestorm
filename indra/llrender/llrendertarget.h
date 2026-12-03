@@ -188,6 +188,7 @@ protected:
     U32 mMipLevels;
 
     LLTexUnit::eTextureType mUsage;
+    #include "fsrendertargetmembers.h" // <FS:Trish/> the fork's LLRenderTarget members, inside the class
 };
 
 #endif

@@ -53,6 +53,7 @@
 #include "llglcommonfunc.h"
 #include "llvoavatar.h"
 #include "llviewershadermgr.h"
+#include "fsrender/geometry/fsdrawpool.h" // <FS:Trish/> the fork's draw pool code, moved out of this file
 
 S32 LLDrawPool::sNumDrawPools = 0;
 

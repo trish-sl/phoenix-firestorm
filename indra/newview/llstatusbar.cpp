@@ -28,6 +28,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "llstatusbar.h"
+#include "fsrender/debug/fsstallwatch.h" // <FS:Trish/> Main-thread CPU time
 
 // viewer includes
 #include "llagent.h"

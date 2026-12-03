@@ -37,6 +37,8 @@
 #include "llviewershadermgr.h"
 #include "llrender.h"
 #include "gltfscenemanager.h"
+#include "fsrender/transparency/fssoftparticles.h" // <FS:Trish/> FSRenderSoftParticles
+#include "fsrender/geometry/fsdrawpool.h" // <FS:Trish/> fork helpers
 
 static LLTrace::BlockTimerStatHandle FTM_RENDER_SIMPLE_DEFERRED("Deferred Simple");
 static LLTrace::BlockTimerStatHandle FTM_RENDER_GRASS_DEFERRED("Deferred Grass");
@@ -45,6 +47,7 @@ static LLTrace::BlockTimerStatHandle FTM_RENDER_GRASS_DEFERRED("Deferred Grass")
 void LLDrawPoolGlow::renderPostDeferred(S32 pass)
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_DRAWPOOL;
+    if (fsSkipGlowInCubeSnapshot()) { return; } // <FS:Trish/> Glow writes alpha only: nothing to draw in a probe face
     LLGLSLShader* shader = &gDeferredEmissiveProgram;
 
     LLGLEnable blend(GL_BLEND);

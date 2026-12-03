@@ -1,0 +1,115 @@
+/**
+ * @file fsdrawpool.cpp
+ * @brief LLRenderPass's Firestorm code (skin SSS uniforms, palette uploads once per program or
+ * into the palette buffer), kept out of lldrawpool.cpp, and LLDrawPoolAvatar's (shadow pass detail, impostor
+ * depth), kept out of lldrawpoolavatar.cpp.
+ * Copyright (C) 2010, Linden Research, Inc.
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation;
+ * version 2.1 of the License only.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ *
+#include "llviewerprecompiledheaders.h"
+
+#include "fsrender/geometry/fsdrawpool.h"
+
+#include "lldrawpool.h"
+#include "lldrawpoolavatar.h"
+#include "lldrawpoolbump.h"
+
+#include "llappviewer.h" // gFrameTimeSeconds
+#include "llspatialpartition.h" // LLDrawInfo
+#include "llvoavatar.h"
+#include "pipeline.h"
+#include "fsrender/geometry/fsskinpalettebuffer.h"
+
+// Skin SSS (FSRenderSkinSSS): which rigged batches don't mark their pixels as avatar skin. An
+
+    const U32 frame = LLFrameTimer::getFrameCount();
+    {
+        return;
+    }
+    last_shader = shader;
+void fs_upload_palette(const LLVOAvatar::MatrixPaletteCache& mpc, U32 count, const LLVOAvatar* avatar,
+                       const LLMeshSkinInfo* skin)
+{
+
+// Skip setting up avatar shadow passes disabled by RenderAvatarShadowDetail.
+S32 fsAvatarShadowDetail()
+S32 fsAvatarShadowPass(S32 pass)
+
+// (LLDrawPoolAvatar::renderAvatars)
+// static
+void LLDrawPoolAvatar::fsRenderImpostor(LLVOAvatar* avatarp)
+{
+    static LLStaticHashedString s_imp_depth_map("fs_impostor_depth");
+    static LLStaticHashedString s_imp_depth("fs_imp_depth");
+    S32 fs_depth_unit = -1;
+    if (sVertexProgram && sVertexProgram->getUniformLocation(s_imp_depth) >= 0)
+    {
+        const S32 unit = sVertexProgram->mActiveTextureChannels;
+            avatarp->mImpostor.isComplete() && avatarp->mImpostor.getDepth() && avatarp->mFSImpostorDistance > 0.f &&
+            unit < llmin(gGLManager.mNumTextureImageUnits, (S32)LL_NUM_TEXTURE_LAYERS))
+        {
+            gGL.getTexUnit(unit)->bindManual(LLTexUnit::TT_TEXTURE, avatarp->mImpostor.getDepth());
+            sVertexProgram->uniform1i(s_imp_depth_map, unit);
+            sVertexProgram->uniform4f(s_imp_depth, avatarp->mFSImpostorDepthAB.mV[0], avatarp->mFSImpostorDepthAB.mV[1],
+                                      avatarp->mFSImpostorDistance, 1.f);
+            fs_depth_unit = unit;
+        }
+        else
+        {
+            sVertexProgram->uniform4f(s_imp_depth, 0.f, 0.f, 0.f, 0.f);
+        }
+    }
+    avatarp->renderImpostor(avatarp->getMutedAVColor(), sDiffuseChannel);
+    if (fs_depth_unit >= 0)
+    {
+        sVertexProgram->uniform4f(s_imp_depth, 0.f, 0.f, 0.f, 0.f);
+        gGL.getTexUnit(fs_depth_unit)->unbind(LLTexUnit::TT_TEXTURE);
+    }
+    if (LLPipeline::sRenderDeferred)
+    {
+        FSMotionVectors::noteImpostorDraw(avatarp, fs_depth_unit >= 0);
+    }
+}
+
+// LLDrawPoolGlow::renderPostDeferred: Glow writes alpha only, and a reflection probe's cube maps have no alpha (R11G11B10 or RGB8):
+// in a probe face this drew every glowing batch for nothing
+// (true: renderPostDeferred returns)
+bool fsSkipGlowInCubeSnapshot()
+{
+    extern bool gCubeSnapshot;
+    if (gCubeSnapshot)
+    {
+        return true;
+    }
+    return false;
+}
+
+// LLDrawPoolBump::renderDeferred: Skip repeated alpha cutoff and bump binds
+void FSBumpBinds::bind(LLDrawInfo& params, S32 bump_channel)
+{
+    if (params.mAlphaMaskCutoff != lastAlpha)
+    {
+        lastAlpha = params.mAlphaMaskCutoff;
+        LLGLSLShader::sCurBoundShaderPtr->setMinimumAlpha(lastAlpha);
+    }
+
+    if (params.mBump != lastBump || params.mTexture.get() != lastBumpTex)
+    {
+        lastBump = params.mBump;
+        lastBumpTex = params.mTexture.get();
+        LLDrawPoolBump::bindBumpMap(params, bump_channel);
+    }
+}

@@ -52,6 +52,10 @@
 #if LL_WINDOWS
 #pragma warning (pop)
 #endif
+#include "fsrender/budget/fslighterwhilemoving.h" // <FS:Trish/> FSRenderMovingProbeHold
+#include "fsrender/lighting/fsprobeblend.h" // <FS:Trish/> FSRenderProbeRefreshBlend
+#include "fsrender/lighting/fsproberelight.h" // <FS:Trish/> FSPerfProbeRelight
+#include "fsrender/lighting/fsreflectionmapmanager.h" // <FS:Trish/> fork helpers and state
 
 LLPointer<LLImageGL> gEXRImage;
 
@@ -80,7 +84,6 @@ void load_exr(const std::string& filename)
         gGL.getTexUnit(0)->bind(gEXRImage);
 
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB16F, width, height, 0, GL_RGBA, GL_FLOAT, out);
-
         LLImageGLMemory::alloc_tex_image(width, height, GL_RGB16F, 1);
 
         free(out); // release memory of image data
@@ -323,6 +326,8 @@ void LLReflectionMapManager::update()
     }
 
 
+    updateInvalidationAndCullLog(); // <FS:Trish/> sky change (see invalidate()) and ProbeCull summary
+    const auto [skip_unchanged, fs_max_stale, fs_reuse_irradiance, fs_slow_sky] = fsSchedulingOptions(); // <FS:Trish/> scheduling options (fsreflectionmapmanager.cpp)
     bool did_update = false;
 
     bool realtime = mRenderReflectionProbeDetail >= (S32)LLReflectionMapManager::DetailLevel::REALTIME;
@@ -335,10 +340,15 @@ void LLReflectionMapManager::update()
     if (mUpdatingProbe != nullptr)
     {
         did_update = true;
-        doProbeUpdate();
+        // <FS:Trish> Refreshes of complete probes may go slower (fsreflectionmapmanager.cpp)
+        fsContinueProbeUpdate();
     }
 
-    // update distance to camera for all probes
+    updateProbeVisibility(camera_pos); // <FS:Trish/> occlusion reset, manual probe eclipses, probe distances and in-view state
+
+    // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+    //// update distance to camera for all probes
+    // </FS:Trish>
     std::sort(mProbes.begin()+1, mProbes.end(), CompareProbeDistance());
     llassert(mProbes[0] == mDefaultProbe);
     llassert(mProbes[0]->mCubeArray == mTexture);
@@ -380,13 +390,17 @@ void LLReflectionMapManager::update()
         }
     }
 
-    mResetFade = llmin((F32)(mResetFade + gFrameIntervalSeconds * 2.f), 1.f);
+    // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+    //mResetFade = llmin((F32)(mResetFade + gFrameIntervalSeconds * 2.f), 1.f);
+    // </FS:Trish>
+    fsUpdateMissingInView(); // <FS:Trish/> is a probe on screen waiting for its first map?
 
     for (unsigned int i = 0; i < mProbes.size(); ++i)
     {
         LLReflectionMap* probe = mProbes[i];
         if (probe->getNumRefs() == 1)
         { // no references held outside manager, delete this probe
+            if (fsOrphanGrace(probe)) { continue; } // <FS:Trish/> ...unless it is an automatic probe whose octree group was just torn
             deleteProbe(i);
             --i;
             continue;
@@ -398,31 +412,34 @@ void LLReflectionMapManager::update()
             continue;
         }
 
-        LLVector4a d;
-
-        if (probe != mDefaultProbe)
-        {
-            if (probe->mViewerObject) //make sure probes track the viewer objects they are attached to
-            {
-                probe->mOrigin.load3(probe->mViewerObject->getPositionAgent().mV);
-            }
-            d.setSub(camera_pos, probe->mOrigin);
-            probe->mDistance = d.getLength3().getF32() - probe->mRadius;
-        }
-        else if (probe->mComplete)
-        {
-            // make default probe have a distance of 64m for the purposes of prioritization (if it's already been generated once)
-            probe->mDistance = 64.f;
-        }
-        else
-        {
-            probe->mDistance = -4096.f; //boost priority of default probe when it's not complete
-        }
-
+        // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+        //LLVector4a d;
+//
+        //if (probe != mDefaultProbe)
+        //{
+            //if (probe->mViewerObject) //make sure probes track the viewer objects they are attached to
+            //{
+                //probe->mOrigin.load3(probe->mViewerObject->getPositionAgent().mV);
+            //}
+            //d.setSub(camera_pos, probe->mOrigin);
+            //probe->mDistance = d.getLength3().getF32() - probe->mRadius;
+        //}
+        //else if (probe->mComplete)
+        //{
+            //// make default probe have a distance of 64m for the purposes of prioritization (if it's already been generated once)
+            //probe->mDistance = 64.f;
+        //}
+        //else
+        //{
+            //probe->mDistance = -4096.f; //boost priority of default probe when it's not complete
+        //}
+//
+        // </FS:Trish>
         if (probe->mComplete)
         {
             probe->autoAdjustOrigin();
             probe->mFadeIn = llmin((F32) (probe->mFadeIn + gFrameIntervalSeconds), 1.f);
+            fsRefreshStaleNeighbors(probe); // <FS:Trish/> rebuild a drifted neighbour graph
         }
         if (probe->mOccluded && probe->mComplete)
         {
@@ -437,6 +454,7 @@ void LLReflectionMapManager::update()
         }
         else
         {
+            const bool recently_refreshed = fs_recently_refreshed(probe); // <FS:Trish/> RenderReflectionProbeMinRefresh (fsreflectionmapmanager.cpp)
             if (!did_update &&
                 i < mReflectionProbeCount &&
                 (oldestProbe == nullptr ||
@@ -495,9 +513,11 @@ void LLReflectionMapManager::update()
     }
     else if (LLPipeline::sReflectionProbeLevel > (S32)LLReflectionMap::ProbeLevel::NONE) // <FS:Beq/> No longer required use the pipeline cached version instead
     { // when probes are enabled don't update the default probe less often than the prescribed update period
-      oldestProbe = mDefaultProbe;
+      // <FS:Trish> FSPerfProbeSlowSky, FSRenderMovingProbeHold: the sky probe may wait (fsreflectionmapmanager.cpp)
+      fsPickSkyProbe(oldestProbe, fs_slow_sky, fs_probe_hold);
     }
 
+    fsFinalizeOldestProbe(oldestProbe, did_update, fs_probe_hold); // <FS:Trish/> default probe first, FSRenderMovingProbeHold
     // switch to updating the next oldest probe
     if (!did_update && oldestProbe != nullptr)
     {
@@ -508,7 +528,9 @@ void LLReflectionMapManager::update()
 
         sUpdateCount++;
         mUpdatingProbe = probe;
-        doProbeUpdate();
+        // <FS:Trish> Remember what the world looked like when this capture started (fsreflectionmapmanager.cpp)
+        fsBeginProbeCapture(probe, fs_reuse_irradiance);
+        fsRunProbeFaces(); // FSRenderProbeNewFacesPerFrame
     }
 
     if (oldestOccluded)
@@ -608,6 +630,7 @@ void LLReflectionMapManager::getReflectionMaps(std::vector<LLReflectionMap*>& ma
     modelview.loadu(gGLModelView);
     LLVector4a oa; // scratch space for transformed origin
 
+    if (fsDefaultProbePending(maps)) { return; } // <FS:Trish/> index zero belongs to the default probe (fsreflectionmapmanager.cpp)
     U32 count = 0;
     U32 lastIdx = 0;
     for (U32 i = 0; count < maps.size() && i < mProbes.size(); ++i)
@@ -676,6 +699,7 @@ LLReflectionMap* LLReflectionMapManager::registerSpatialGroup(LLSpatialGroup* gr
     {
         return nullptr;
     }
+    if (LLReflectionMap* fs_orphan = fsAdoptOrphan(group, node->getCenter())) { return fs_orphan; } // <FS:Trish/> a group rebuilt over the same octree node
     return addProbe(group);
 }
 
@@ -730,11 +754,13 @@ void LLReflectionMapManager::deleteProbe(U32 i)
     { // mark the cube index used by this probe as being free
         mCubeFree.push_back(probe->mCubeIndex);
     }
+    fsForgetSlotOwner(probe); // <FS:Trish/>
     if (mUpdatingProbe == probe)
     {
         mUpdatingProbe = nullptr;
         mUpdatingFace = 0;
     }
+    fsForgetRealtimeProbe(probe); // <FS:Trish/> its partial realtime faces and stored G-buffers
 
     // remove from any Neighbors lists
     for (auto& other : probe->mNeighbors)
@@ -774,6 +800,7 @@ void LLReflectionMapManager::doProbeUpdate()
         }
         else
         {
+            fsRecordIrradianceCapture(); // <FS:Trish/> FSPerfProbeReuseIrradiance
             mRadiancePass = true;
         }
     }
@@ -822,7 +849,8 @@ void LLReflectionMapManager::updateProbeFace(LLReflectionMap* probe, U32 face)
     else
     {
         llassert(mRenderReflectionProbeLevel > 0); // should never update a probe that's not the default probe if reflection coverage is none
-        probe->update(mRenderTarget.getWidth(), face);
+        // <FS:Trish> FSRenderProbeAvatars (fsreflectionmapmanager.cpp)
+        fsUpdateLocalProbeFace(probe, face);
     }
 
     gPipeline.mRT = &gPipeline.mMainRT;
@@ -950,15 +978,18 @@ void LLReflectionMapManager::updateProbeFace(LLReflectionMap* probe, U32 face)
             gRadianceGenProgram.uniform1i(sSourceIdx, sourceIdx);
             gRadianceGenProgram.uniform1f(LLShaderMgr::REFLECTION_PROBE_MAX_LOD, mMaxProbeLOD);
             gRadianceGenProgram.uniform1f(LLShaderMgr::REFLECTION_PROBE_STRENGTH, 1.f);
+            fs_apply_probe_filter_quality(); // <FS:Trish/> FSRenderProbeFilterQuality
 
             U32 res = mMipChain[0].getWidth();
 
             for (int i = 0; i < mMipChain.size(); ++i)
             {
                 LL_PROFILE_GPU_ZONE("probe radiance gen");
-                static LLStaticHashedString sMipLevel("mipLevel");
-                static LLStaticHashedString sRoughness("roughness");
-                static LLStaticHashedString sWidth("u_width");
+                // <FS:Trish> Reflections: Probe irradiance as 9 SH coefficients instead of a convolved cubemap
+                //static LLStaticHashedString sMipLevel("mipLevel");
+                //static LLStaticHashedString sRoughness("roughness");
+                //static LLStaticHashedString sWidth("u_width");
+                // </FS:Trish>
 
                 gRadianceGenProgram.uniform1f(sRoughness, (F32)i / (F32)(mMipChain.size() - 1));
                 gRadianceGenProgram.uniform1f(sMipLevel, (GLfloat)i);
@@ -1033,8 +1064,31 @@ void LLReflectionMapManager::updateProbeFace(LLReflectionMap* probe, U32 face)
 
             gIrradianceGenProgram.unbind();
         }
-
-        mMipChain[0].flush();
+            //{
+                //int i = start_mip;
+                //LL_PROFILE_GPU_ZONE("probe irradiance gen");
+                //glViewport(0, 0, mMipChain[i].getWidth(), mMipChain[i].getHeight());
+                //for (int cf = 0; cf < 6; ++cf)
+                //{ // for each cube face
+                    //LLCoordFrame frame;
+                    //frame.lookAt(LLVector3(0, 0, 0), LLCubeMapArray::sClipToCubeLookVecs[cf], LLCubeMapArray::sClipToCubeUpVecs[cf]);
+//
+                    //F32 mat[16];
+                    //frame.getOpenGLRotation(mat);
+                    //gGL.loadMatrix(mat);
+//
+                    //mVertexBuffer->drawArrays(gGL.TRIANGLE_STRIP, 0, 4);
+//
+                    //S32 res = mMipChain[i].getWidth();
+                    //mIrradianceMaps->bind(channel);
+                    //glCopyTexSubImage3D(GL_TEXTURE_CUBE_MAP_ARRAY, i - start_mip, 0, 0, probe->mCubeIndex * 6 + cf, 0, 0, res, res);
+                    //mTexture->bind(channel);
+                //}
+            //}
+//
+            //gIrradianceGenProgram.unbind();
+            projectIrradianceSH(probe, sourceIdx); // fsreflectionmapmanager.cpp
+            // </FS:Trish>
     }
 }
 
@@ -1059,12 +1113,14 @@ void LLReflectionMapManager::shift(const LLVector4a& offset)
     for (auto& probe : mProbes)
     {
         probe->mOrigin.add(offset);
+        fs_shift_probe(probe, offset); // <FS:Trish/> neighbour volume and octree node shift with it
     }
 }
 
 void LLReflectionMapManager::updateNeighbors(LLReflectionMap* probe)
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_DISPLAY;
+    fs_stamp_neighbor_volume(probe); // <FS:Trish/> the volume this neighbour list describes
     if (mDefaultProbe == probe)
     {
         return;
@@ -1113,6 +1169,7 @@ void LLReflectionMapManager::updateUniforms()
     LL_PROFILE_GPU_ZONE("rmmu - uniforms")
 
 
+    fsSyncProbesToViewerObjects(); // <FS:Trish/> manual probes track their objects before anything derives from them
     mReflectionMaps.resize(mReflectionProbeCount);
     getReflectionMaps(mReflectionMaps);
 
@@ -1564,6 +1621,7 @@ void LLReflectionMapManager::initReflectionMaps()
             probe->mFadeIn = 0;
         }
 
+        fsOnHardReset(); // <FS:Trish/> the cube array may have just been reallocated
         mCubeFree.clear();
         initCubeFree();
 
@@ -1626,9 +1684,11 @@ void LLReflectionMapManager::cleanup()
 
     mDefaultProbe = nullptr;
     mUpdatingProbe = nullptr;
+    fsCleanup(); // <FS:Trish/> realtime probe, FSProbeBlend and FSProbeRelight
 
     glDeleteBuffers(1, &mUBO);
     mUBO = 0;
+    // <FS:Trish> Render: Port Alchemy PBR BRDF and occlusion corrections
 
     cleanupQueryPool();
 
@@ -1658,6 +1718,7 @@ void LLReflectionMapManager::doOcclusion()
         {
             probe->doOcclusion(eye);
         }
+        if (fs_probe_not_occludable(probe)) { continue; } // <FS:Trish/> no cube data or not relevant (fsreflectionmapmanager.cpp)
     }
 }
 

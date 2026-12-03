@@ -29,6 +29,7 @@
 #include "llfasttimer.h"
 #include "llsys.h"
 #include "llvertexbuffer.h"
+#include "fsvertexbuffer.h" // <FS:Trish/> FSRenderThread, on_main_thread and the fork's vertex buffer code
 // #include "llrender.h"
 #include "llglheaders.h"
 #include "llrender.h"
@@ -267,6 +268,7 @@ static GLuint gen_buffer()
     GLuint ret = 0;
     constexpr U32 pool_size = 4096;
 
+    if (fsGenBufferRecording(ret)) { return ret; } // <FS:Trish/> FSRenderThread (fsvertexbuffer.cpp)
     thread_local static GLuint sNamePool[pool_size];
     thread_local static U32 sIndex = 0;
 
@@ -673,6 +675,7 @@ void LLVertexBufferData::draw()
 
 //============================================================================
 
+// <FS:Trish> FSVertexMemory, FSVBOPoolTightKeepSeconds: these two read the pool (the rest is in fsvertexbuffer.cpp)
 //static
 U64 LLVertexBuffer::getBytesAllocated()
 {
@@ -705,6 +708,12 @@ namespace
     }
 }
 // </FS:Beq>
+// <FS:Trish> for fsvertexbuffer.cpp: the calling thread's attribute setup cache, and new layout identities
+U64& fsConfiguredAttributeLayoutID() { return sConfiguredAttributeLayoutID; }
+U32& fsConfiguredAttributeBuffer() { return sConfiguredAttributeBuffer; }
+U32& fsConfiguredAttributeMask() { return sConfiguredAttributeMask; }
+U64 fsNextAttributeLayoutID() { return nextAttributeLayoutID(); }
+// </FS:Trish>
 
 
 //NOTE: each component must be AT LEAST 4 bytes in size to avoid a performance penalty on AMD hardware
@@ -1339,6 +1348,7 @@ bool LLVertexBuffer::allocateBuffer(U32 nverts, U32 nindices)
         LL_ERRS() << "Bad vertex buffer allocation: " << nverts << " : " << nindices << LL_ENDL;
     }
 
+    bool fs_stored = false; if (fsAllocateBufferStore(nverts, nindices, fs_stored)) { return fs_stored; } // <FS:Trish/> FSPerfGeometryStore (fsvertexbuffer.cpp)
     bool success = true;
 
     success &= updateNumVerts(nverts);
@@ -1457,6 +1467,7 @@ U8* LLVertexBuffer::mapIndexBuffer(U32 index, S32 count)
 //  dst -- mMappedData or mMappedIndexData
 void LLVertexBuffer::flush_vbo(GLenum target, U32 start, U32 end, void* data, U8* dst)
 {
+    if (fsFlushVBO(target, start, end, data, dst)) { return; } // <FS:Trish/> empty range, FSPerfGeometryStore, upload binding (fsvertexbuffer.cpp)
 #if LL_DARWIN || LL_ARM64
     if (gGLManager.mIsApple)
     {
@@ -1804,6 +1815,7 @@ void LLVertexBuffer::setBuffer()
     //     setupVertexBuffer();
     //     sLastMask = data_mask;
     // }
+    if (fsSetBufferVAO(data_mask)) { return; } // <FS:Trish/> FSPerfVertexArrayObjects (fsvertexbuffer.cpp)
     if (sGLRenderBuffer != mGLBuffer)
     {
         glBindBuffer(GL_ARRAY_BUFFER, mGLBuffer);

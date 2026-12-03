@@ -1,0 +1,63 @@
+/**
+ * @file fstargetutil.cpp
+ * @brief Render targets a feature owns (see fstargetutil.h).
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation;
+ * version 2.1 of the License only.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ *
+#include "llviewerprecompiledheaders.h"
+
+#include "fsrender/core/fstargetutil.h"
+
+#include "llrendertarget.h"
+
+FSTargetResult fsEnsureTarget(LLRenderTarget& target, U32 width, U32 height, U32 format, bool clear)
+{
+    {
+        return FSTargetResult::Reused;
+    }
+    target.release();
+    if (!target.allocate(width, height, format))
+    {
+        target.release();   // whatever allocate made before it failed
+        return FSTargetResult::Failed;
+    }
+    if (clear)
+    {
+        target.bindTarget();
+        glClearColor(0.f, 0.f, 0.f, 0.f);
+        target.clear(GL_COLOR_BUFFER_BIT);
+        target.flush();
+    }
+    return FSTargetResult::Allocated;
+}
+
+FSTargetResult fsEnsureTarget(LLRenderTarget*& target, U32 width, U32 height, U32 format, bool clear)
+{
+    if (!target)
+    {
+        target = new LLRenderTarget();
+    }
+    return fsEnsureTarget(*target, width, height, format, clear);
+}
+
+void fsDeleteTarget(LLRenderTarget*& target)
+{
+    if (target)
+    {
+        target->release();
+        delete target;
+        target = nullptr;
+    }
+}

@@ -585,6 +585,7 @@ private:
     LLPointer<LLViewerObject>   mDragHoveredObject;
 
     static LLTrace::SampleStatHandle<>  sMouseVelocityStat;
+    #include "fsrender/core/fsviewerwindowmembers.h" // <FS:Trish/> the fork's LLViewerWindow members, inside the class
 };
 
 //

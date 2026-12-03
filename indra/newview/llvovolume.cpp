@@ -96,6 +96,7 @@
 #include "rlvlocks.h"
 // [/RLVa:KB]
 #include "llviewernetwork.h"
+#include "fsrender/geometry/fsvovolume.h" // <FS:Trish/> the fork's volume code, moved out of this file
 
 const F32 FORCE_SIMPLE_RENDER_AREA = 512.f;
 const F32 FORCE_CULL_AREA = 8.f;
@@ -681,6 +682,7 @@ U32 LLVOVolume::processUpdateMessage(LLMessageSystem *mesgsys,
                 LLDataPackerBinaryBuffer    tdp(tdpbuffer, 1024);
                 mesgsys->getBinaryDataFast(_PREHASH_ObjectData, _PREHASH_TextureEntry, tdpbuffer, 0, block_num, 1024);
                 S32 result = unpackTEMessage(tdp);
+                S32 result = fsUnpackTerseTE(mesgsys, block_num, texture_length, update_type);
                 if (result & teDirtyBits)
                 {
                     if (mDrawable)
@@ -747,7 +749,8 @@ void LLVOVolume::onDrawableUpdateFromServer()
 
 void LLVOVolume::animateTextures()
 {
-    if (!mDead && mDrawable) // <FS:Beq/> FIRE-34601 - bugsplat accessing null drawable.
+    // <FS:Trish> Prepared once even while off-screen, animated only while visible (fsvovolume.cpp)
+    if (fs_texture_anim_skipped(this, mTextureAnimWasVisible, mTextureAnimPrepared)) { return; }
     {
         shrinkWrap();
         F32 off_s = 0.f, off_t = 0.f, scale_s = 1.f, scale_t = 1.f, rot = 0.f;
@@ -4795,6 +4798,7 @@ void LLVOVolume::updateReflectionProbePtr()
             mIsHeroProbe = false; // <FS:Beq> LL-1719/1721 Mirrors do not disable properly (interim fix)
         }
     }
+    fsUpdateReflectionProbePtr();
 }
 
 void LLVOVolume::setSelected(bool sel)
@@ -5724,6 +5728,7 @@ void LLVolumeGeometryManager::registerFace(LLSpatialGroup* group, LLFace* facep,
         }
     }
 
+    bool skin_bake = fs_face_skin_bake(rigged, gltf_mat, te); // <FS:Trish/> skin SSS (FSRenderSkinBakesOnly)
     bool batchable = false;
 
     U32 shader_mask = 0xFFFFFFFF; //no shader

@@ -105,6 +105,8 @@
 #include "fsfloaterposestand.h"
 #include "fsfloaterteleporthistory.h"
 #include "fslslbridge.h"
+#include "fsrender/gpudriven/fsgddarena.h" // <FS:Trish/> FSPerfGeometryStore
+#include "fsrender/shadows/fspointlightshadows.h" // <FS:Trish/> FSRenderLocalLightShadows
 #include "fsradar.h"
 #include "llavataractions.h"
 #include "lldiskcache.h"

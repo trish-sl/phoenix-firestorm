@@ -32,6 +32,7 @@
 #include "llsdutil.h"
 #include "llsdserialize.h"
 #include "hbxxh.h"
+#include "fsshadermgr.h" // <FS:Trish/>
 
 #if LL_DARWIN
 #include "OpenGL/OpenGL.h"
@@ -245,6 +246,7 @@ bool LLShaderMgr::attachShaderFeatures(LLGLSLShader * shader)
         {
             return false;
         }
+        if (fsAttachShadowFadeFails(shader)) { return false; } // <FS:Trish/> FS_SHADOW_EDGE_FADE (fsshadermgr.cpp)
     }
 
     if (features->hasReflectionProbes)
@@ -306,6 +308,7 @@ bool LLShaderMgr::attachShaderFeatures(LLGLSLShader * shader)
         {
             return false;
         }
+        if (fsAttachFogFails(shader)) { return false; } // <FS:Trish/> FS_HEIGHT_FOG, FS_AERIAL_LUT (fsshadermgr.cpp)
     }
 
     if (features->hasLighting)
@@ -639,6 +642,7 @@ GLuint LLShaderMgr::loadShaderFile(const std::string& filename, S32 & shader_lev
     extra_code_text[extra_code_count++] = strdup("#define GBUFFER_FLAG_HAS_HDRI      1.0\n");  // bit 2
     extra_code_text[extra_code_count++] = strdup("#define GET_GBUFFER_FLAG(data, flag)    (abs(data-flag)< 0.1)\n");
 
+    fsAddGlobalShaderDefines(extra_code_text, extra_code_count, defines); // <FS:Trish/>
     if (defines)
     {
         for (auto iter = defines->begin(); iter != defines->end(); ++iter)
@@ -648,6 +652,7 @@ GLuint LLShaderMgr::loadShaderFile(const std::string& filename, S32 & shader_lev
         }
     }
 
+    fsAddFeatureShaderCode(extra_code_text, extra_code_count, type, defines, filename); // <FS:Trish/>
     if( gGLManager.mIsAMD )
     {
         extra_code_text[extra_code_count++] = strdup( "#define IS_AMD_CARD 1\n" );
@@ -748,6 +753,7 @@ GLuint LLShaderMgr::loadShaderFile(const std::string& filename, S32 & shader_lev
         }
     }
 
+    fsAddDiffuseLookupLod(extra_code_text, extra_code_count, type, texture_index_channels); // <FS:Trish/>
     // Master definition can be found in deferredUtil.glsl
     extra_code_text[extra_code_count++] = strdup("struct GBufferInfo { vec4 albedo; vec4 specular; vec3 normal; vec4 emissive; float gbufferFlag; float envIntensity; };\n");
 
@@ -897,6 +903,7 @@ GLuint LLShaderMgr::loadShaderFile(const std::string& filename, S32 & shader_lev
         }
     }
 
+    if (fsBatchShaderObject(error, ret)) {} else // <FS:Trish/> Parallel shader compile: compile status read later (fsshadermgr.cpp)
     if (error == GL_NO_ERROR)
     {
         //check for errors
@@ -1012,8 +1019,10 @@ void LLShaderMgr::initShaderCache(bool enabled, const LLUUID& old_cache_version,
     LL_INFOS("ShaderMgr") << "Initializing shader cache" << LL_ENDL;
 
     mShaderCacheEnabled = gGLManager.mGLVersion >= 4.09 && enabled;
+    fsCheckShaderCacheSupport(mShaderCacheEnabled); // <FS:Trish/>
 
     if(!mShaderCacheEnabled || mShaderCacheVersion.notNull())
+    // <FS:Trish> Shader binary cache hardening (ad57913d7d1)
         return;
 
     mShaderCacheVersion = current_cache_version;
@@ -1266,6 +1275,7 @@ bool LLShaderMgr::saveCachedProgramBinary(LLGLSLShader* shader)
     return false;
 }
 
+// <FS:Trish> Parallel shader compile (FSPerfParallelShaderCompile): the rest is in fsshadermgr.cpp; this one uses get_program_log
 //virtual
 void LLShaderMgr::initAttribsAndUniforms()
 {
@@ -1624,6 +1634,7 @@ void LLShaderMgr::initAttribsAndUniforms()
     mReservedUniforms.push_back("border_thickness");
     mReservedUniforms.push_back("frame_rect");
     // </FS:Beq>
+    fsAddReservedUniforms(mReservedUniforms); // <FS:Trish/>
 
     llassert(mReservedUniforms.size() == END_RESERVED_UNIFORMS);
 

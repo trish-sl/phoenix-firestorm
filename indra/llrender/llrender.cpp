@@ -27,6 +27,7 @@
 #include "linden_common.h"
 
 #include "llrender.h"
+#include "fsrender.h" // <FS:Trish/> FSRenderThread, FSRenderReverseZ, filter state cache
 
 #include "llvertexbuffer.h"
 #include "llcubemap.h"
@@ -537,6 +538,7 @@ void LLTexUnit::setTextureFilteringOptionFast(LLTexUnit::eTextureFilterOptions o
             glTexParameterf(sGLTextureType[tex_type], GL_TEXTURE_MAX_ANISOTROPY, 1.f);
         }
     }
+    fsRecordFilteringOption(option, tex_type); // <FS:Trish/> filter state cache (fsrender.cpp)
 }
 
 // Useful for debugging that you've manually assigned a texture operation to the correct
@@ -1349,6 +1351,7 @@ void LLRender::blendFunc(eBlendFactor sfactor, eBlendFactor dfactor)
 {
     llassert(sfactor < BF_UNDEF);
     llassert(dfactor < BF_UNDEF);
+    if (fsBlendFuncPremultiplied(sfactor, dfactor)) { return; } // <FS:Trish/> FSRenderUICap (fsrender.cpp)
     if (mCurrBlendColorSFactor != sfactor || mCurrBlendColorDFactor != dfactor ||
         mCurrBlendAlphaSFactor != sfactor || mCurrBlendAlphaDFactor != dfactor)
     {

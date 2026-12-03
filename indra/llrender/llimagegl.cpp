@@ -41,6 +41,7 @@
 #include "llrender.h"
 #include "llwindow.h"
 #include "llframetimer.h"
+#include "fsimagegl.h" // <FS:Trish/>
 #include <unordered_set>
 
 extern LL_COMMON_API bool on_main_thread();

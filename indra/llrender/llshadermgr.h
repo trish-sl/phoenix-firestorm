@@ -414,6 +414,7 @@ protected:
     // our parameter manager singleton instance
     static LLShaderMgr * sInstance;
 
+    #include "fsshadermgrmembers.h" // <FS:Trish/> the fork's LLShaderMgr members, inside the class
 }; //LLShaderMgr
 
 #endif

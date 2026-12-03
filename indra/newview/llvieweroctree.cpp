@@ -33,6 +33,8 @@
 #include "llglslshader.h"
 #include "llviewershadermgr.h"
 #include "lldrawpoolwater.h"
+#include "fsrender/debug/fsgpuworkdiag.h" // <FS:Trish/> FSDiagnosticsGPUWork
+#include "fsrender/budget/fslighterwhilemoving.h" // <FS:Trish/> FSRenderAsyncOcclusionReadback
 
 //-----------------------------------------------------------------------------------
 //static variables definitions

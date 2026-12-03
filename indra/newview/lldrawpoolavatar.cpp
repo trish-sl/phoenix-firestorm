@@ -59,6 +59,7 @@
 // void drawBoxOutline(const LLVector3& pos,const LLVector3& size); // llspatialpartition.cpp
 // </FS:Zi>
 #include "llnetmap.h"
+#include "fsrender/geometry/fsdrawpool.h" // <FS:Trish/> the fork's avatar pool code, moved out of this file
 
 
 static U32 sShaderLevel = 0;
@@ -894,6 +895,8 @@ void LLDrawPoolAvatar::renderAvatars(LLVOAvatar* single_avatar, S32 pass)
                 }
             }
             avatarp->renderImpostor(avatarp->getMutedAVColor(), sDiffuseChannel);
+            fsRenderImpostor(avatarp);
+            // </FS:Trish>
         }
         return;
     }

@@ -144,6 +144,7 @@ private:
     std::vector<LLPointer<LLVOVolume>>                       mHeroVOList;
     LLPointer<LLVOVolume>                                 mNearestHero;
 
+    U32 fsUpdateHiddenFaces(S32& rate); // the mask of faces renderProbes may skip this frame
     // Part of a hacky workaround to fix #3331.
     bool mInitialized = false;
 };

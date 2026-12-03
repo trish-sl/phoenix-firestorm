@@ -27,6 +27,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "lldrawpoolbump.h"
+#include "fsrender/geometry/fsdrawpool.h" // <FS:Trish/> FSBumpBinds
 
 #include "llstl.h"
 #include "llviewercontrol.h"
@@ -555,22 +556,25 @@ void LLDrawPoolBump::renderDeferred(S32 pass)
         gGL.getTexUnit(diffuse_channel)->unbind(LLTexUnit::TT_TEXTURE);
         gGL.getTexUnit(bump_channel)->unbind(LLTexUnit::TT_TEXTURE);
 
-        U32 type = rigged ? LLRenderPass::PASS_BUMP_RIGGED : LLRenderPass::PASS_BUMP;
-        LLCullResult::drawinfo_iterator begin = gPipeline.beginRenderMap(type);
-        LLCullResult::drawinfo_iterator end = gPipeline.endRenderMap(type);
-
+        // LLCullResult::drawinfo_iterator begin = gPipeline.beginRenderMap(type);
+        // LLCullResult::drawinfo_iterator end = gPipeline.endRenderMap(type);
+        // </FS:Trish>
         const LLVOAvatar* lastAvatar = nullptr;
         U64 lastMeshId = 0;
         bool skipLastSkin = false;
 
+        FSBumpBinds fs_binds; // <FS:Trish/> Skip repeated alpha cutoff and bump binds
         for (LLCullResult::drawinfo_iterator i = begin; i != end; )
         {
             LLDrawInfo& params = **i;
 
             LLCullResult::increment_iterator(i, end);
 
-            LLGLSLShader::sCurBoundShaderPtr->setMinimumAlpha(params.mAlphaMaskCutoff);
-            LLDrawPoolBump::bindBumpMap(params, bump_channel);
+            // <FS:Trish> Skip repeated alpha cutoff and bump binds
+            // LLGLSLShader::sCurBoundShaderPtr->setMinimumAlpha(params.mAlphaMaskCutoff);
+            // LLDrawPoolBump::bindBumpMap(params, bump_channel);
+            fs_binds.bind(params, bump_channel);
+            // </FS:Trish>
 
             if (rigged)
             {

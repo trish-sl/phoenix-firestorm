@@ -207,6 +207,7 @@ public:
                         && (lhs.isNull() || (rhs.notNull() && lhs->mBump > rhs->mBump));
         }
     };
+    #include "fsrender/geometry/fsdrawinfomembers.h" // <FS:Trish/> the fork's LLDrawInfo members, inside the class
 };
 
 class alignas(16) LLSpatialGroup : public LLOcclusionCullingGroup

@@ -1,0 +1,265 @@
+/**
+ * @file fspipeline.cpp
+ * @brief Firestorm's steps in pipeline.cpp's set up and tear down: the fork's cached settings and static
+ * members, the render pass block timers, camera motion, supersampling, the fork's target allocations and
+ * the release of its targets and modules. Moved from pipeline.cpp.
+ * Second Life Viewer Source Code
+ * Copyright (C) 2010, Linden Research, Inc.
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation;
+ * version 2.1 of the License only.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ *
+#include "llviewerprecompiledheaders.h"
+
+#include "fsrender/core/fspipeline.h"
+
+#include "fsrender/core/pipeline_internal.h"
+#include "fsrender/core/fsrenderlifecycle.h" // render-architecture: registered modules
+#include "fsrender/budget/fsvrampaging.h" // FSVRAMSupersampleGuard
+#include "fsrender/post/fsuicap.h" // FSRenderUICap: fs_release_ui_buffer
+
+// ---- pipeline.cpp: the fork's cached settings and static members ----
+LLVector3 LLPipeline::sShadowDistanceOrigin;
+
+// FSPerfProfileLogInterval: the render passes as block timers, for the profile log's
+LLTrace::BlockTimerStatHandle FTM_FS_GBUFFER_SETUP("FS GBuffer Setup");
+LLTrace::BlockTimerStatHandle FTM_FS_GBUFFER_OCCLUSION("FS GBuffer Occlusion");
+LLTrace::BlockTimerStatHandle FTM_FS_GBUFFER_POOL[] =
+LLTrace::BlockTimerStatHandle FTM_FS_POST_POOL[] =
+LLTrace::BlockTimerStatHandle FTM_FS_POST_HAZE("FS Post Haze and Water Mask");
+LLTrace::BlockTimerStatHandle FTM_FS_POST_DEFERRED("FS Render Alpha and Post Pools");
+LLTrace::BlockTimerStatHandle FTM_FS_LIGHT_SUN("FS Light Sun Shadow and SSAO");
+LLTrace::BlockTimerStatHandle FTM_FS_LIGHT_SOFTEN("FS Light Shadow Blur");
+LLTrace::BlockTimerStatHandle FTM_FS_LIGHT_ATMOS("FS Light Atmospherics SSR Indirect");
+LLTrace::BlockTimerStatHandle FTM_FS_LIGHT_LOCAL("FS Light Local Lights");
+LLTrace::BlockTimerStatHandle FTM_FS_LIGHT_GATHER("FS Light Gather"); // calcNearbyLights
+LLTrace::BlockTimerStatHandle FTM_FS_LIGHT_LOCAL_LOOP("FS Light Local Loop"); // the loop over the nearby lights, in it
+LLTrace::BlockTimerStatHandle FTM_FS_LIGHT_PROJECTORS("FS Light Projectors");
+LLTrace::BlockTimerStatHandle FTM_FS_LIGHT_FULLSCREEN("FS Light Fullscreen Lights");
+LLTrace::BlockTimerStatHandle FTM_FS_SHADOW_UNION_CULL("FS Shadow Union Cull");
+LLTrace::BlockTimerStatHandle FTM_FS_SHADOW_CASCADE("FS Shadow Sun Cascade");
+LLTrace::BlockTimerStatHandle FTM_FS_SHADOW_FLUSH("FS Shadow Deferred Cascades");
+LLTrace::BlockTimerStatHandle FTM_FS_SHADOW_PROJECTOR("FS Shadow Projector");
+LLTrace::BlockTimerStatHandle FTM_FS_SHADOW_CULL_SORT("FS Shadow Cull and Sort");
+LLTrace::BlockTimerStatHandle FTM_FS_SHADOW_OPAQUE("FS Shadow Opaque");
+LLTrace::BlockTimerStatHandle FTM_FS_SHADOW_OCCLUSION("FS Shadow Occlusion");
+LLTrace::BlockTimerStatHandle FTM_FS_SHADOW_GEOM("FS Shadow Geom");
+LLTrace::BlockTimerStatHandle FTM_FS_SHADOW_ALPHA("FS Shadow Alpha");
+LLTrace::BlockTimerStatHandle FTM_FS_SHADOW_SHARED_SORT("FS Shadow Shared Sort"); // FSPerfShadowSharedStateSort: once an update
+LLTrace::BlockTimerStatHandle FTM_FS_SHADOW_CASCADE_FILTER("FS Shadow Cascade Filter"); // and each cascade's share of it
+LLTrace::BlockTimerStatHandle FTM_FS_SHADOW_SHARED_REBUILD("FS Shadow Shared Rebuild"); // the shared sort's mesh and geometry rebuilds
+LLTrace::BlockTimerStatHandle FTM_FS_SHADOW_SHARED_MESH_LOD("FS Shadow Shared Mesh and LOD");
+LLTrace::BlockTimerStatHandle FTM_FS_SHADOW_SHARED_DRAWABLE_GEOM("FS Shadow Shared Drawable Geom");
+LLTrace::BlockTimerStatHandle FTM_FS_SHADOW_SHARED_PRIORITY("FS Shadow Shared Priority Groups");
+LLTrace::BlockTimerStatHandle FTM_FS_SHADOW_SHARED_DELAYED_MESH("FS Shadow Shared Delayed Mesh");
+LLTrace::BlockTimerStatHandle FTM_FS_MESH_REPO_NOTIFY("FS Mesh Repo Notify");
+LLTrace::BlockTimerStatHandle& fs_pool_timer(LLTrace::BlockTimerStatHandle* table, U32 type)
+
+// Bumped whenever a light joins mLights, so a throttled calcNearbyLights rescans at once
+U32 sLightSetSerial = 0;
+bool sFSShadowCameraMoving = false; // FSRenderShadowReduceWhileMoving, see fs_update_shadow_camera_motion
+bool sFSShadowCameraWalking = false; // FSRenderMovingShadowReduce, see fs_update_shadow_camera_motion
+// FSRenderMovingShadowHold and FSRenderMovingShadowCache: per sun cascade, as last rendered for the main view
+bool sFSCascadeHasProj[4] = {};      // the map was drawn with mShadowProjection/mShadowModelview (it had receivers)
+F32 sFSCascadeMinCaster[4] = {};     // casters smaller than this were left out of it
+
+// Whether the camera turns or travels fast, and for a quarter second after it settles. Worked out
+bool sFSCameraMovingFast = false;
+void fs_update_camera_motion()
+}
+
+// ---- LLPipeline::cleanup ----
+void fs_pipeline_cleanup()
+{
+    gFSPointLightBatch.release();
+    gFSClusteredLights.release();
+    gFSPointLightShadows.release();
+    gFSSpotLightBatch.release();
+    FSAvatarOcclusion::release();
+}
+
+// ---- LLPipeline::destroyGL ----
+void fs_destroy_gl()
+{
+    // Their queries, here rather than in releaseGLBuffers, which every shader rebuild runs (it reset dynamic
+    // resolution's averages each time)
+    gFSSpotLightBatch.release();
+    gFSClusteredLights.release();
+}
+
+// RenderResolutionMultiplier above 1 supersamples: the scene renders larger and the
+F32 fs_resolution_multiplier(U32 resX, U32 resY)
+
+// ---- LLPipeline::doAllocateScreenBuffer ----
+// FSVRAMSupersampleGuard: the supersampling cap for this allocation, and the targets' cost per pixel
+FSAfterScreenAllocation::~FSAfterScreenAllocation()
+{
+    const F32 mult = LLPipeline::RenderResolutionDivisor > 1 ? 1.f : fs_resolution_multiplier(mResX, mResY);
+    FSVRAMPaging::afterScreenAllocation(gPipeline.mRT->screen.getWidth(), gPipeline.mRT->screen.getHeight(), llmax(mult, 1.f));
+}
+
+// ---- LLPipeline::allocateScreenBufferInternal ----
+bool LLPipeline::fsAllocateLightMap(U32 resX, U32 resY, S32 shadow_detail, bool ssao)
+{
+    // Separate 8 bit light map, only written when the sun/SSAO pass runs
+    return true;
+}
+
+void LLPipeline::fsAllocateShadowBufferFullRes(U32 full_res_x, U32 full_res_y)
+{
+    // Dynamic resolution; FSVRAMSupersampleGuard: the main view's shadow maps don't scale with the window
+    const U32 fs_shadow_before = LLRenderTarget::sBytesAllocated;
+    allocateShadowBuffer(full_res_x, full_res_y);
+    if (mRT == &mMainRT && !gCubeSnapshot)
+    {
+        FSVRAMPaging::excludeFromScreen(LLRenderTarget::sBytesAllocated - fs_shadow_before);
+    }
+}
+
+bool LLPipeline::fsAllocateRlvSphereDepth(U32 resX, U32 resY)
+{
+    static LLCachedControl<bool> rlv_sphere_opaque_depth(gSavedSettings, "RLVaDebugSphereUseOpaqueDepth", false);
+    if (rlv_sphere_opaque_depth())
+    {
+        if (!mRlvSphereDepth.allocate(resX, resY, 0, true))
+        {
+            return false;
+        }
+    }
+    else
+    {
+        mRlvSphereDepth.release();
+    }
+    return true;
+}
+
+void LLPipeline::fsAllocateSceneMap(U32 resX, U32 resY, GLuint screenFormat)
+{
+    // Cleared once allocated: the frame after a reallocation (a snapshot makes two)
+    // reads it for SSR before its end of frame copy fills it, and new memory isn't zeroed on
+    // AMD. Half float garbage there (NaN, infinity) went into the reflections of alpha
+    // surfaces, which then reflected it back out of the next frame's copy indefinitely.
+    // GCP: with a depth mip chain for the Hi-Z pyramid
+    //if (mSceneMap.allocate(resX, resY, screenFormat, true))
+    if (mSceneMap.allocate(resX, resY, screenFormat, true, LLTexUnit::TT_TEXTURE, LLTexUnit::TMG_AUTO))
+    {
+        mSceneMap.bindTarget();
+        glClearColor(0.f, 0.f, 0.f, 0.f);
+        mSceneMap.clear();
+        mSceneMap.flush();
+    }
+
+    // GCP: the SSR buffer, at RenderScreenSpaceReflectionsResolutionMultiplier
+    // times the screen, with a mip chain the filter blurs for rough surfaces
+    static LLCachedControl<F32> ssrScale(gSavedSettings, "RenderScreenSpaceReflectionsResolutionMultiplier", 1.0f);
+    F32 scale = llclamp((F32)ssrScale, 0.25f, 1.0f);
+    U32 ssrW = llmax(1U, (U32)(resX * scale));
+    U32 ssrH = llmax(1U, (U32)(resY * scale));
+    bool fullRes = (ssrW == resX && ssrH == resY);
+    // At full res: no own depth, share from deferred (zero-copy).
+    // At reduced res: allocate own depth, blit from deferred before alpha/water passes.
+    // A depth shared last time makes allocate() start over, so sharing again is safe.
+    mSSRBuffer.allocate(ssrW, ssrH, GL_RGBA16F, !fullRes, LLTexUnit::TT_TEXTURE, LLTexUnit::TMG_AUTO);
+
+    // Temp targets for the Gaussian ping-pong (one per mip level > 0). Made again at every
+    // allocation: the care package kept the first ones, of the first screen size.
+    U32 ssrMipLevels = mSSRBuffer.isComplete() ? mSSRBuffer.getMipLevels() : 0;
+    // Emptied first: LLRenderTarget copies shallowly and releases in its destructor, so a vector growing
+    // over live targets would copy them and free their textures and FBOs twice
+    mSSRMipTemp.clear();
+    mSSRMipTemp.resize(ssrMipLevels > 1 ? ssrMipLevels - 1 : 0);
+    for (U32 i = 0; i < mSSRMipTemp.size(); ++i)
+    {
+        U32 mip = i + 1;
+        U32 w = llmax(1U, ssrW >> mip);
+        U32 h = llmax(1U, ssrH >> mip);
+        if (!mSSRMipTemp[i].allocate(w, h, GL_RGBA16F) || !mSSRMipTemp[i].isComplete())
+        {
+            // A level failed (out of video memory): no hand-made chain at all, so the buffer's flush makes its mips
+            // as before (renderSSR checks the chain's length) instead of the filter writing into a missing target
+            LL_WARNS("Pipeline") << "SSR mip filter target " << mip << " failed to allocate; the SSR mips are made the plain way" << LL_ENDL;
+            mSSRMipTemp.clear();
+            break;
+        }
+    }
+
+    if (fullRes && mSSRBuffer.isComplete())
+    {
+        mRT->deferredScreen.shareDepthBuffer(mSSRBuffer);
+    }
+}
+
+// ---- LLPipeline::allocateShadowBuffer ----
+void fs_cap_spot_shadow_width(U32& width)
+{
+    // Spot shadow maps are square at screen width, 3840x3840 each at 4K. Cap them.
+    static LLCachedControl<U32> spot_max_res(gSavedSettings, "RenderSpotShadowMaxResolution", 2048);
+    if (spot_max_res > 0)
+    {
+        width = llmin(width, (U32)spot_max_res);
+    }
+}
+
+// ---- LLPipeline::releaseGLBuffers ----
+// Dust motes: one point per grid cell around the camera (renderDustMotes)
+LLPointer<LLVertexBuffer> sFSDustPoints;
+S32 sFSDustPointsRadius = -1;
+void fs_release_dust_points()
+
+void fs_release_gl_resources()
+{
+    LLDrawPoolWater::fsReleaseFoamDepth(); // shoreline foam depth
+}
+
+void fs_release_gl_modules()
+{
+    FSVBOIT::releaseGL(); // FSRenderAlphaVBOIT
+    FSTiledSoften::releaseGL(); // FSPerfTiledSoftenLight
+    FSFogInterior::releaseGL(); // FSRenderProbeInteriorMask
+}
+
+void LLPipeline::fsReleaseGLStages()
+{
+    mFSSSRStage.release();
+    FSShadowDepthFit::release();
+    FSScreenSpaceShadows::release(); // FSRenderScreenSpaceShadows
+    FSJitter::release(); // FSRenderFSR's jitter
+    FSPhotoShadows::release(); // FSRenderPhotoShadows
+    FSRenderLifecycle::releaseGL(); // render-architecture: registered modules
+}
+
+// ---- LLPipeline::releaseScreenBuffers ----
+void LLPipeline::fsReleaseScreenBuffers()
+{
+    mRT->lightMap.release();
+    mMainRT.fsGTAOHalf.release(); // Half-resolution GTAO
+    // GCP: SSR buffer
+    mSSRBuffer.release();
+    mSSRMipTemp.clear();
+    // Bent normals and indirect light
+    mRlvSphereDepth.release();
+    mFSTagDepth.release();
+}
+
+// ---- LLPipeline::releaseSpotShadowTargets ----
+void LLPipeline::fsReleaseSpotShadowState()
+{
+    fsReleaseSpotColoredTargets(); // they shared these depth buffers
+    // the projector throttle must not reuse a released map
+    for (SpotShadowState& state : mSpotShadowState)
+    {
+        state.mValid = false;
+    }
+    fsSpotCacheForgetAll();
+}

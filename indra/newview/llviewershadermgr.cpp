@@ -28,6 +28,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include <boost/lexical_cast.hpp>
+#include "fsrender/core/fsviewershaders.h" // <FS:Trish/>
 
 #include "llfeaturemanager.h"
 #include "llviewershadermgr.h"
@@ -274,6 +275,11 @@ static void add_common_permutations(LLGLSLShader* shader)
     }
 }
 
+// <FS:Trish> For the fork's programs in fsviewershaders.cpp
+bool fs_make_rigged_variant(LLGLSLShader& shader, LLGLSLShader& riggedShader)
+    return make_rigged_variant(shader, riggedShader);
+void fs_add_common_permutations(LLGLSLShader* shader)
+    add_common_permutations(shader);
 
 static bool make_gltf_variant(LLGLSLShader& shader, LLGLSLShader& variant, bool alpha_blend, bool rigged, bool unlit, bool multi_uv, bool use_sun_shadow)
 {
@@ -662,6 +668,7 @@ void LLViewerShaderMgr::setShaders()
     }
     else
     {
+        if (fs_retry_after_failed_load(*this, "water", reentrance)) { return; } // <FS:Trish/> shader settings revert on a failed load: retry without the new options rather than exit
         LL_WARNS() << "Failed to load water shaders." << LL_ENDL;
         llassert(loaded);
     }
@@ -675,6 +682,7 @@ void LLViewerShaderMgr::setShaders()
         }
         else
         {
+            if (fs_retry_after_failed_load(*this, "effects", reentrance)) { return; } // <FS:Trish/> shader settings revert on a failed load: retry without the new options rather than exit
             LL_WARNS() << "Failed to load effects shaders." << LL_ENDL;
             llassert(loaded);
         }
@@ -689,6 +697,7 @@ void LLViewerShaderMgr::setShaders()
         }
         else
         {
+            if (fs_retry_after_failed_load(*this, "interface", reentrance)) { return; } // <FS:Trish/> shader settings revert on a failed load: retry without the new options rather than exit
             LL_WARNS() << "Failed to load interface shaders." << LL_ENDL;
             llassert(loaded);
         }
@@ -710,12 +719,14 @@ void LLViewerShaderMgr::setShaders()
 
             loaded = loadShadersAvatar();
             llassert(loaded);
+                if (fs_retry_after_failed_load(*this, "avatar", reentrance)) { return; } // <FS:Trish/> shader settings revert on a failed load: retry without the new options rather than exit
         }
         else
         {
             // SHOULD NOT BE POSSIBLE
             // Hardware skinning not possible, neither is deferred rendering
             // but both are a hard requirement, viewer will crash without them
+            if (fs_retry_after_failed_load(*this, "object", reentrance)) { return; } // <FS:Trish/> shader settings revert on a failed load: retry without the new options rather than exit
             LL_ERRS() << "Failed to load object shaders, cannot continue." << LL_ENDL;
         }
     }
@@ -723,6 +734,7 @@ void LLViewerShaderMgr::setShaders()
     llassert(loaded);
     loaded = loaded && loadShadersDeferred();
     llassert(loaded);
+        if (fs_retry_after_failed_load(*this, "deferred", reentrance)) { return; } // <FS:Trish/> shader settings revert on a failed load: retry without the new options rather than exit
 
     if (!LLAppViewer::instance()->isSecondInstance())
     {
@@ -807,6 +819,7 @@ std::string LLViewerShaderMgr::loadBasicShaders()
     attribs["MAX_JOINTS_PER_MESH_OBJECT"] =
         std::to_string(LLSkinningUtil::getMaxJointCount());
 
+    fsAddSkinningDefines(attribs); // <FS:Trish/>
     static LLCachedControl<bool> emissive(gSavedSettings, "RenderEnableEmissiveBuffer", false);
 
     if (emissive)
@@ -860,6 +873,7 @@ std::string LLViewerShaderMgr::loadBasicShaders()
         attribs["TERRAIN_PBR_DETAIL"] = llformat("%d", detail);
     }
 
+    fsAddGlobalDefines(attribs); // <FS:Trish/>
     LLGLSLShader::sGlobalDefines = attribs;
 
     // We no longer have to bind the shaders to global glhandles, they are automatically added to a map now.
@@ -961,6 +975,7 @@ bool LLViewerShaderMgr::loadShadersWater()
             gWaterProgram.addPermutation("HAS_SUN_SHADOW", "1");
         }
 
+        fs_add_water_features(gWaterProgram, false); // <FS:Trish/>
         gWaterProgram.mShaderGroup = LLGLSLShader::SG_WATER;
         gWaterProgram.mShaderLevel = mShaderLevel[SHADER_WATER];
         success = gWaterProgram.createShader();
@@ -983,6 +998,7 @@ bool LLViewerShaderMgr::loadShadersWater()
         {
             gUnderWaterProgram.addPermutation("TRANSPARENT_WATER", "1");
         }
+        fs_add_water_features(gUnderWaterProgram, true); // <FS:Trish/>
         success = gUnderWaterProgram.createShader();
         llassert(success);
     }
@@ -1100,6 +1116,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
     bool use_sun_shadow = mShaderLevel[SHADER_DEFERRED] > 1 &&
         gSavedSettings.getS32("RenderShadowDetail") > 0;
 
+    const bool use_wboit = fsBeginDeferredShaders(use_sun_shadow); // <FS:Trish/> WBOIT, VBOIT, coloured shadows
     if (mShaderLevel[SHADER_DEFERRED] == 0)
     {
         gDeferredTreeProgram.unload();
@@ -1165,6 +1182,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         gNoPostTonemapGammaCorrectProgram.unload();
         gDeferredPostTonemapLegacyGammaCorrectProgram.unload();
         gNoPostTonemapLegacyGammaCorrectProgram.unload();
+        fsUnloadDeferredPrograms(); // <FS:Trish/>
 
         for (auto i = 0; i < 4; ++i)
         {
@@ -1367,10 +1385,13 @@ bool LLViewerShaderMgr::loadShadersDeferred()
             {
                 gDeferredMaterialProgram[i].addPermutation("HAS_SKIN", "1");
                 gDeferredMaterialProgram[i].mFeatures.hasObjectSkinning = true;
+                fs_add_rigged_material_permutations(gDeferredMaterialProgram[i], alpha_mode); // <FS:Trish/> the hair split (hybrid OIT, core prepass) (fsviewershaders.cpp)
             }
             else
             {
                 gDeferredMaterialProgram[i].mRiggedVariant = &gDeferredMaterialProgram[i + 0x10];
+                fs_add_material_permutations(gDeferredMaterialProgram[i], alpha_mode, use_wboit); // <FS:Trish/> WBOIT, hybrid OIT (fsviewershaders.cpp)
+            // <FS:Trish>
             }
 
             success = gDeferredMaterialProgram[i].createShader();
@@ -1653,9 +1674,11 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         add_common_permutations(&gDeferredLightProgram);
 
         success = gDeferredLightProgram.createShader();
+        success = fs_create_light_program(*this, gDeferredLightProgram); // <FS:Trish/>
         llassert(success);
     }
 
+    fsLoadBatchedPointLights(*this, success); // <FS:Trish/>
     for (U32 i = 0; i < LL_DEFERRED_MULTI_LIGHT_COUNT; i++)
     {
         if (success)
@@ -1676,10 +1699,12 @@ bool LLViewerShaderMgr::loadShadersDeferred()
             add_common_permutations(&gDeferredMultiLightProgram[i]);
 
             success = gDeferredMultiLightProgram[i].createShader();
+            success = fs_create_light_program(*this, gDeferredMultiLightProgram[i]); // <FS:Trish/>
             llassert(success);
         }
     }
 
+    fsLoadClusteredLights(*this, success); // <FS:Trish/>
     if (success)
     {
         gDeferredSpotLightProgram.mName = "Deferred SpotLight Shader";
@@ -1721,6 +1746,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         llassert(success);
     }
 
+    fsLoadBatchedSpotLights(*this, success); // <FS:Trish/>
     if (success)
     {
         std::string fragment;
@@ -1847,8 +1873,13 @@ bool LLViewerShaderMgr::loadShadersDeferred()
 
             shader->mShaderLevel = mShaderLevel[SHADER_DEFERRED];
 
+            // <FS:Trish> The no discard program is optional: without it its draws take the stock rigged program (fsviewershaders.cpp)
+            if (fs_no_discard_program_failed(shader, no_discard)) { continue; }
+            if (!no_discard)
+            // </FS:Trish>
             success = shader->createShader();
             llassert(success);
+            } // <FS:Trish/>
 
             // Hack
             shader->mFeatures.calculatesLighting = true;
@@ -2132,6 +2163,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         llassert(success);
     }
 
+    fsLoadColoredShadowCasters(*this, success); // <FS:Trish/> the soften program samples their maps
     if (success)
     {
         gDeferredSoftenProgram.mName = "Deferred Soften Shader";
@@ -2163,7 +2195,8 @@ bool LLViewerShaderMgr::loadShadersDeferred()
             gDeferredSoftenProgram.addPermutation("HAS_SSAO", "1");
         }
 
-        success = gDeferredSoftenProgram.createShader();
+        // <FS:Trish> The fork's soften permutations and passes, and the coloured shadow fallback (fsviewershaders.cpp)
+        success = fsCreateSoftenProgram(*this);
         llassert(success);
     }
 
@@ -2184,6 +2217,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         gHazeProgram.mShaderFiles.push_back(make_pair("deferred/hazeF.glsl", GL_FRAGMENT_SHADER));
 
         add_common_permutations(&gHazeProgram);
+        fs_add_haze_extras(); // <FS:Trish/>
 
         gHazeProgram.mShaderLevel = mShaderLevel[SHADER_DEFERRED];
 
@@ -2191,6 +2225,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         llassert(success);
     }
 
+    fsLoadFogPrograms(*this, success); // <FS:Trish/> volumetric fog inject, aerial perspective bake
 
     if (success)
     {
@@ -2330,6 +2365,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         llassert(success);
     }
 
+    fsLoadShadowCasterExtras(*this, success, use_sun_shadow); // <FS:Trish/> single pass, GPU-driven and VBOIT splat casters
     if (success)
     {
         gDeferredAvatarShadowProgram.mName = "Deferred Avatar Shadow Shader";
@@ -2610,6 +2646,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         llassert(success);
     }
 
+    fsLoadPostPrograms(*this, success, use_wboit); // <FS:Trish/> sun rays, bloom, lens, upscalers, skin SSS, WBOIT composites
     if (success && gGLManager.mGLVersion > 3.9f)
     {
         std::vector<std::pair<std::string, std::string>> quality_levels = { {"12", "Low"},
@@ -3029,6 +3066,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         gPostScreenSpaceReflectionProgram.mShaderLevel = 3;
         success = gPostScreenSpaceReflectionProgram.createShader();
     }
+    fsLoadSSRAndOnDemandPrograms(*this, success); // <FS:Trish/> screen-space reflections, programs built on first use
 
     if (success) {
         gDeferredBufferVisualProgram.mName = "Deferred Buffer Visualization Shader";
@@ -3597,6 +3635,7 @@ std::string LLViewerShaderMgr::getShaderDirPrefix(void)
 void LLViewerShaderMgr::updateShaderUniforms(LLGLSLShader * shader)
 {
     LLEnvironment::instance().updateShaderUniforms(shader);
+    fsUpdateShaderUniforms(shader); // <FS:Trish/>
 }
 
 LLViewerShaderMgr::shader_iter LLViewerShaderMgr::beginShaders() const
