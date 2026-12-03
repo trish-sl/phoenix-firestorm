@@ -67,6 +67,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/budget/fsdynamicresolution.h"
+#include "fsrender/budget/fsframebudget.h" // render-architecture: FSRenderFrameBudget
 
 #include "llglslshader.h"
 #include "llrendertarget.h"
@@ -263,6 +264,12 @@ namespace
         reallocate_main(reason);
     }
 
+    // GPU bound: see the design notes above (also FSFrameBudget's)
+    bool gpu_bound()
+    {
+        return sGPUms > 0.75f * sFrameMs && (sGPUms > 1.1f * sCPUms || sGPUms > 0.9f * sFrameMs);
+    }
+
     void run_controller(F64 now)
     {
         const F32 minimum = min_scale();
@@ -288,11 +295,12 @@ namespace
         }
 
         const F32 budget_ms = 1000.f / target_fps();
-        const bool gpu_bound = sGPUms > 0.75f * sFrameMs && (sGPUms > 1.1f * sCPUms || sGPUms > 0.9f * sFrameMs);
+        const bool gpu_bound = ::gpu_bound();
 
         // Lower: too slow, and the GPU alone is what can't keep up
         const bool want_lower = sScale > minimum && sFrameMs > budget_ms * LOWER_MARGIN && gpu_bound &&
-                                sGPUms > budget_ms * 0.9f;
+                                sGPUms > budget_ms * 0.9f &&
+                                (!FSFrameBudget::enabled() || FSFrameBudget::exhausted()); // FSRenderFrameBudget: resolution last
         sLowerSince = want_lower ? (sLowerSince < 0.0 ? now : sLowerSince) : -1.0;
         if (want_lower && now - sLowerSince >= SUSTAIN_SECONDS && now - sLastChange >= interval)
         {
@@ -527,8 +535,11 @@ namespace
 void FSDynamicResolution::beginScene(bool for_snapshot)
 {
     static LLCachedControl<bool> enabled(gSavedSettings, "FSRenderDynamicResolution", false);
-    if (!enabled && sScale == 1.f && !sQueriesCreated)
+    // render-architecture: FSRenderFrameBudget runs on this timing too; the scale controller only with this on
+    const bool budget = FSFrameBudget::enabled();
+    if (!enabled && !budget && sScale == 1.f && !sQueriesCreated)
     {
+        FSFrameBudget::reset();
         return; // off: nothing else runs
     }
 
@@ -545,8 +556,9 @@ void FSDynamicResolution::beginScene(bool for_snapshot)
         return;
     }
 
-    if (!enabled || !allowed() || !timing_supported())
+    if ((!enabled && !budget) || !allowed() || !timing_supported())
     {
+        FSFrameBudget::reset();
         release_queries();
         if (gPipeline.mRT == &gPipeline.mMainRT)
         {
@@ -557,6 +569,12 @@ void FSDynamicResolution::beginScene(bool for_snapshot)
             }
         }
         return;
+    }
+
+    // Only the budget is on: the scale stays full
+    if (!enabled && sScale != 1.f && gPipeline.mRT == &gPipeline.mMainRT)
+    {
+        apply_scale(1.f, "off");
     }
 
     // A snapshot left the targets at full scale: go back to the scale from before it
@@ -590,7 +608,11 @@ void FSDynamicResolution::beginScene(bool for_snapshot)
     {
         const F32 frame_ms = (F32)(frame * 1000.0);
         sFrameMs = sSamples == 0 ? frame_ms : sFrameMs + (frame_ms - sFrameMs) * 0.08f;
-        run_controller(now);
+        if (enabled)
+        {
+            run_controller(now);
+        }
+        FSFrameBudget::update(sGPUms, sCPUms, sFrameMs, sSamples, 1000.f / target_fps(), gpu_bound(), sScale < 1.f, now);
     }
 
     // Open this frame's timing, unless every slot is still in flight

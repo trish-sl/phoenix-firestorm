@@ -606,10 +606,12 @@ void LLPipeline::bindReflectionProbes(LLGLSLShader& shader)
             static LLCachedControl<F32> traceMaxDepth(gSavedSettings, "RenderScreenSpaceReflectionMaxDepth", 256.f);
             static LLCachedControl<F32> traceMaxRoughness(gSavedSettings, "RenderScreenSpaceReflectionMaxRoughness", 1.f);
 
-            shader.uniform1i(LLShaderMgr::DEFERRED_SSR_ITR_COUNT, traceIterations);
+            //shader.uniform1i(LLShaderMgr::DEFERRED_SSR_ITR_COUNT, traceIterations); // <FS:Trish/> FSRenderFrameBudget
+            shader.uniform1i(LLShaderMgr::DEFERRED_SSR_ITR_COUNT, FSFrameBudget::apply(FSBudgetKnob::SSRIterations, traceIterations, 16));
             shader.uniform1f(LLShaderMgr::DEFERRED_SSR_MAX_THICKNESS, traceMaxThickness);
             shader.uniform1f(LLShaderMgr::DEFERRED_SSR_DEPTH_BIAS, traceDepthBias);
-            shader.uniform1f(LLShaderMgr::DEFERRED_SSR_GLOSSY_SAMPLES, (GLfloat)RenderScreenSpaceReflectionGlossySamples);
+            //shader.uniform1f(LLShaderMgr::DEFERRED_SSR_GLOSSY_SAMPLES, (GLfloat)RenderScreenSpaceReflectionGlossySamples); // <FS:Trish/> FSRenderFrameBudget
+            shader.uniform1f(LLShaderMgr::DEFERRED_SSR_GLOSSY_SAMPLES, (GLfloat)FSFrameBudget::apply(FSBudgetKnob::SSRGlossySamples, RenderScreenSpaceReflectionGlossySamples, 1));
 
             // <FS:Trish> GCP hit tests: the surface thickness as a fraction of the view depth (capped by the
             // thickness above, in metres), and the magnification at which hits start to fade

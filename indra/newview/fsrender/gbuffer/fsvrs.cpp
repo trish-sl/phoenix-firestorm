@@ -55,6 +55,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/gbuffer/fsvrs.h"
+#include "fsrender/budget/fsframebudget.h"
 #include "fsrender/core/fsdrawutil.h" // render-architecture: fsDrawScreenTriangle
 #include "fsreversez.h"
 
@@ -713,7 +714,7 @@ void FSVRS::buildRateImage(LLRenderTarget* color, LLRenderTarget* depth)
     // Quality 1 keeps nearly everything at full rate, 0 is the most aggressive
     static LLCachedControl<F32> quality(gSavedSettings, "FSRenderVRSQuality", 0.5f);
     static LLCachedControl<F32> periphery(gSavedSettings, "FSRenderVRSPeriphery", 0.f);
-    const F32 threshold = lerp(0.05f, 0.005f, llclamp((F32)quality, 0.f, 1.f));
+    const F32 threshold = lerp(0.05f, 0.005f, llclamp(FSFrameBudget::applyQuality(FSBudgetKnob::VRSQuality, (F32)quality, 0.f), 0.f, 1.f));
 
     const LLPipeline::LensDoF& dof = gPipeline.mLensDoF;
     const bool use_dof = dof.mActive && dof.mMaxCoF > 0.f && dof.mMagnification != 0.f &&

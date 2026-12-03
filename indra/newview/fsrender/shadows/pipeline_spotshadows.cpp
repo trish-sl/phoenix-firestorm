@@ -283,7 +283,7 @@ void LLPipeline::fsRenderExtraSpotShadows(LLCamera& camera, const glm::mat4& sav
 
         // While the light and its settings are unchanged, re-render its shadow only every N frames
         SpotShadowState& spot_state = mSpotShadowState[i];
-        const U32 spot_interval = llclamp((U32)spot_update_interval, 1U, 16U);
+        const U32 spot_interval = llclamp((U32)FSFrameBudget::applyInterval(FSBudgetKnob::ProjectorShadowInterval, (S32)spot_update_interval, 16), 1U, 16U); // <FS:Trish/> FSRenderFrameBudget
         const FSSpotShadowKey spot_key = { drawable, mSpotShadow[i].getDepth(), center, quat, scale, params,
                                            volume->getLightRadius() };
         const bool spot_unchanged = fs_spot_unchanged(spot_state, spot_key);

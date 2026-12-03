@@ -230,7 +230,7 @@ void LLPipeline::renderSunRays()
         mSunRayMap.bindTarget();
         bindDeferredShader(gFSSunRaysProgram); // depth, shadow maps, their matrices and the light directions
         gFSSunRaysProgram.uniform1i(LLShaderMgr::SUN_UP_FACTOR, sun_up ? 1 : 0);
-        gFSSunRaysProgram.uniform1i(s_ray_steps, llclamp((S32)steps, 4, 128));
+        gFSSunRaysProgram.uniform1i(s_ray_steps, llclamp(FSFrameBudget::apply(FSBudgetKnob::SunRaySteps, (S32)steps, 8), 4, 128)); // <FS:Trish/> FSRenderFrameBudget
         gFSSunRaysProgram.uniform1f(s_ray_max_dist, llclamp((F32)max_distance, 8.f, 1024.f));
         gFSSunRaysProgram.uniform1f(s_ray_density, ray_density);
         gFSSunRaysProgram.uniform1f(s_ray_anisotropy, llclamp((F32)anisotropy, 0.f, 0.95f));
@@ -363,7 +363,7 @@ void LLPipeline::renderUnderwaterRays()
         mUnderwaterRayMap.bindTarget();
         bindDeferredShader(gFSUnderwaterRaysProgram); // depth, shadow maps, their matrices and the light directions
         gFSUnderwaterRaysProgram.uniform4fv(LLShaderMgr::WATER_WATERPLANE, 1, LLDrawPoolAlpha::sWaterPlane.mV);
-        gFSUnderwaterRaysProgram.uniform1i(s_ray_steps, llclamp((S32)steps, 4, 128));
+        gFSUnderwaterRaysProgram.uniform1i(s_ray_steps, llclamp(FSFrameBudget::apply(FSBudgetKnob::UnderwaterRaySteps, (S32)steps, 8), 4, 128)); // <FS:Trish/> FSRenderFrameBudget
         gFSUnderwaterRaysProgram.uniform1f(s_ray_max_dist, llclamp((F32)max_distance, 4.f, 256.f));
         gFSUnderwaterRaysProgram.uniform1f(s_ray_density, llclamp((F32)density, 0.f, 1.f));
         // Clarity: metres for the light to fall to about a third
@@ -573,7 +573,8 @@ void LLPipeline::renderSpotVolumetrics()
     // <FS:Trish> FSRenderSpotVolumetricTemporal: half the steps, a start offset that moves every
     // frame, and a resolve that blends with the last frames
     const bool temporal = temporal_setting && gFSSpotVolumetricTemporalProgram.isComplete();
-    const S32 march_steps = temporal ? llmax((S32)steps / 2, 4) : (S32)steps;
+    const S32 budget_steps = FSFrameBudget::apply(FSBudgetKnob::SpotVolumetricSteps, (S32)steps, 4); // FSRenderFrameBudget
+    const S32 march_steps = temporal ? llmax(budget_steps / 2, 4) : budget_steps;
     // </FS:Trish>
     const glm::mat4 trans(0.5f, 0.0f, 0.0f, 0.0f,
                           0.0f, 0.5f, 0.0f, 0.0f,

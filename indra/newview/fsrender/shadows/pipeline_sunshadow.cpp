@@ -756,7 +756,7 @@ void LLPipeline::generateSunShadow(LLCamera& camera)
     if (!gCubeSnapshot)
     {
         static LLCachedControl<U32> far_cascade_interval(gSavedSettings, "FSRenderShadowFarCascadeInterval", 1);
-        const U32 interval = llclamp((U32)far_cascade_interval, 1U, 16U);
+        const U32 interval = llclamp((U32)FSFrameBudget::applyInterval(FSBudgetKnob::FarCascadeInterval, (S32)far_cascade_interval, 16), 1U, 16U); // <FS:Trish/> FSRenderFrameBudget
         ++mShadowFrame;
 
         // a FOV or aspect change moves the splits and frustum, and tiled snapshots render sub-frusta
@@ -1069,7 +1069,8 @@ void LLPipeline::fsShadowSunCascades(FSSunShadowFrame& f)
         // can keep their maps for views the masks weren't built for.
         {
             static LLCachedControl<U32> fs_far_interval(gSavedSettings, "FSRenderShadowFarCascadeInterval", 1);
-            const bool fs_far_masks = !mFSShadowCacheInUse && (U32)fs_far_interval <= 1;
+            const bool fs_far_masks = !mFSShadowCacheInUse &&
+                                      FSFrameBudget::applyInterval(FSBudgetKnob::FarCascadeInterval, (S32)fs_far_interval, 16) <= 1; // FSRenderFrameBudget
             FSShadowCasterCulling::beginUpdate((have_union_cull || probe_shadow_done) ? nullptr : fs_main_cull, fs_far_masks);
         }
         // </FS:Trish>
@@ -1834,7 +1835,7 @@ void LLPipeline::fsShadowProjectors(FSSunShadowFrame& f)
             // <FS:Trish> While the light and its settings are unchanged, re-render its shadow only every N frames
             static LLCachedControl<U32> spot_update_interval(gSavedSettings, "FSRenderSpotShadowUpdateInterval", 1);
             SpotShadowState& spot_state = mSpotShadowState[i];
-            const U32 spot_interval = llclamp((U32)spot_update_interval, 1U, 16U);
+            const U32 spot_interval = llclamp((U32)FSFrameBudget::applyInterval(FSBudgetKnob::ProjectorShadowInterval, (S32)spot_update_interval, 16), 1U, 16U); // <FS:Trish/> FSRenderFrameBudget
             const FSSpotShadowKey spot_key = { drawable, mSpotShadow[i].getDepth(), center, quat, scale, params,
                                                volume->getLightRadius() };
             const bool spot_unchanged = fs_spot_unchanged(spot_state, spot_key);

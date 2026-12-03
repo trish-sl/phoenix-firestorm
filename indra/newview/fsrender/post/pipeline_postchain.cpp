@@ -111,7 +111,8 @@ void LLPipeline::generateGlow(LLRenderTarget* src)
         U32 glowResPow = RenderGlowResolutionPow;
         const U32 glow_res = llmax(1, llmin(1024, 1 << glowResPow));
 
-        S32 kernel = RenderGlowIterations * 2;
+        //S32 kernel = RenderGlowIterations * 2;
+        S32 kernel = FSFrameBudget::apply(FSBudgetKnob::GlowIterations, RenderGlowIterations, 1) * 2; // <FS:Trish/> FSRenderFrameBudget
         F32 delta = RenderGlowWidth / glow_res;
         // Use half the glow width if we have the res set to less than 9 so that it looks
         // almost the same in either case.

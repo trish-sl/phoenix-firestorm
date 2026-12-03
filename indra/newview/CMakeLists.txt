@@ -993,6 +993,7 @@ set(viewer_FSRENDER_SOURCE_FILES
     fsrender/avatars/pipeline_avataronly.cpp
     fsrender/avatars/pipeline_impostors.cpp
     fsrender/budget/fsdynamicresolution.cpp
+    fsrender/budget/fsframebudget.cpp
     fsrender/budget/fslighterwhilemoving.cpp
     fsrender/core/fsframedata.cpp
     fsrender/core/fsframehooks.cpp
@@ -2009,6 +2010,7 @@ set(viewer_FSRENDER_HEADER_FILES
     fsrender/avatars/fsavatartribudget.h
     fsrender/avatars/fsparallelavatar.h
     fsrender/budget/fsdynamicresolution.h
+    fsrender/budget/fsframebudget.h
     fsrender/budget/fslighterwhilemoving.h
     fsrender/core/fsdrawutil.h
     fsrender/core/fsframedata.h

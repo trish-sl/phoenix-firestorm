@@ -28,6 +28,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/shadows/fspointlightshadows.h"
+#include "fsrender/budget/fsframebudget.h"
 #include "fsrender/core/fsdrawutil.h" // render-architecture: fsDrawScreenTriangle
 #include "fsblocktimer.h"
 #include "fsrender/lighting/fsclusteredlights.h"
@@ -591,7 +592,7 @@ void FSPointLightShadows::update(LLCamera& camera)
     static LLCachedControl<S32> debug(gSavedSettings, "FSRenderLocalLightShadowDebug", 0);
     const bool redraw_all = debug == 3;
     const bool frozen = debug == 4;
-    const U32 budget = redraw_all ? MAX_LIGHTS * FACES : (U32)llclamp((S32)faces_per_frame, 1, (S32)(MAX_LIGHTS * FACES));
+    const U32 budget = redraw_all ? MAX_LIGHTS * FACES : (U32)llclamp(FSFrameBudget::apply(FSBudgetKnob::PointShadowFaces, (S32)faces_per_frame, 1), 1, (S32)(MAX_LIGHTS * FACES));
 
     // Whole lights first (new ones, then those that moved or changed size: all six faces from the
     // new position at once, so the cube stays whole), then single faces that changed, the longest

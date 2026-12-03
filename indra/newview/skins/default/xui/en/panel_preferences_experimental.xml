@@ -4851,7 +4851,7 @@
                      bottom="-1">
                         <panel
                          follows="left|top"
-                         height="684"
+                         height="940"
                          layout="topleft"
                          left="0"
                          name="experimental_rendering_aa_settings"
@@ -5271,8 +5271,198 @@
                              height="18"
                              layout="topleft"
                              left="15"
-                             name="fs_heading_variable_rate_shading"
+                             name="fs_heading_frame_budget"
                              top="544"
+                             width="340">
+                                Frame budget
+                            </text>
+                            <button
+                             follows="left|top"
+                             height="19"
+                             label="Reset to default"
+                             layout="topleft"
+                             left="370"
+                             name="reset_fs_heading_frame_budget"
+                             tool_tip="Set every option in &quot;Frame budget&quot; back to its default value."
+                             top="543"
+                             width="120">
+                                <button.commit_callback
+                                 function="FSExperimental.ResetSection"
+                                 parameter="FSRenderFrameBudget,FSRenderFrameBudgetProbeRefresh,FSRenderFrameBudgetFarCascades,FSRenderFrameBudgetProjectorShadows,FSRenderFrameBudgetPointShadows,FSRenderFrameBudgetSpotVolumetrics,FSRenderFrameBudgetUnderwaterRays,FSRenderFrameBudgetSunRays,FSRenderFrameBudgetGlow,FSRenderFrameBudgetMirrors,FSRenderFrameBudgetSSRSamples,FSRenderFrameBudgetSSRIterations,FSRenderFrameBudgetVRS" />
+                            </button>
+                            <check_box
+                             control_name="FSRenderFrameBudget"
+                             follows="left|top"
+                             height="20"
+                             label="Frame budget: lower the costliest effects before the resolution"
+                             layout="topleft"
+                             left="15"
+                             name="fs_fsrenderframebudget"
+                             tool_tip="EXPERIMENTAL. When the frame rate drops below the target (the dynamic resolution target above, else the frame rate limit) because the graphics card is the bottleneck, lower what the costliest effects do, one small step at a time, least visible first, and raise them back when there is room. Each step is free: no hitch. With Dynamic resolution also on, the resolution only goes down once everything below is at its lowest. The changes are logged (FSFrameBudget)."
+                             top="570"
+                             width="475" />
+                            <text
+                             follows="left|top"
+                             height="18"
+                             layout="topleft"
+                             left="35"
+                             name="fs_frame_budget_knobs_label"
+                             top="598"
+                             width="440">
+                                It may lower, in this order:
+                            </text>
+                            <check_box
+                             control_name="FSRenderFrameBudgetProbeRefresh"
+                             enabled_control="FSRenderFrameBudget"
+                             follows="left|top"
+                             height="20"
+                             label="Probe refreshes"
+                             layout="topleft"
+                             left="35"
+                             name="fs_fsrenderframebudgetproberefresh"
+                             tool_tip="EXPERIMENTAL. With Frame budget on: Reflection probes that are already complete refresh less often (up to 3 times longer). Off: the frame budget leaves it alone."
+                             top="620"
+                             width="220" />
+                            <check_box
+                             control_name="FSRenderFrameBudgetFarCascades"
+                             enabled_control="FSRenderFrameBudget"
+                             follows="left|top"
+                             height="20"
+                             label="Far sun shadows"
+                             layout="topleft"
+                             left="35"
+                             name="fs_fsrenderframebudgetfarcascades"
+                             tool_tip="EXPERIMENTAL. With Frame budget on: The two far sun shadow maps re-render less often while the camera and sun are still. Off: the frame budget leaves it alone."
+                             top="644"
+                             width="220" />
+                            <check_box
+                             control_name="FSRenderFrameBudgetProjectorShadows"
+                             enabled_control="FSRenderFrameBudget"
+                             follows="left|top"
+                             height="20"
+                             label="Projector shadows"
+                             layout="topleft"
+                             left="35"
+                             name="fs_fsrenderframebudgetprojectorshadows"
+                             tool_tip="EXPERIMENTAL. With Frame budget on: Unchanged projector shadows re-render less often. Off: the frame budget leaves it alone."
+                             top="668"
+                             width="220" />
+                            <check_box
+                             control_name="FSRenderFrameBudgetPointShadows"
+                             enabled_control="FSRenderFrameBudget"
+                             follows="left|top"
+                             height="20"
+                             label="Point light shadows"
+                             layout="topleft"
+                             left="35"
+                             name="fs_fsrenderframebudgetpointshadows"
+                             tool_tip="EXPERIMENTAL. With Frame budget on: Fewer local light shadow map faces are drawn per frame. Off: the frame budget leaves it alone."
+                             top="692"
+                             width="220" />
+                            <check_box
+                             control_name="FSRenderFrameBudgetSpotVolumetrics"
+                             enabled_control="FSRenderFrameBudget"
+                             follows="left|top"
+                             height="20"
+                             label="Projector light cones"
+                             layout="topleft"
+                             left="35"
+                             name="fs_fsrenderframebudgetspotvolumetrics"
+                             tool_tip="EXPERIMENTAL. With Frame budget on: Fewer march steps for projector light volumetrics. Off: the frame budget leaves it alone."
+                             top="716"
+                             width="220" />
+                            <check_box
+                             control_name="FSRenderFrameBudgetUnderwaterRays"
+                             enabled_control="FSRenderFrameBudget"
+                             follows="left|top"
+                             height="20"
+                             label="Underwater rays"
+                             layout="topleft"
+                             left="35"
+                             name="fs_fsrenderframebudgetunderwaterrays"
+                             tool_tip="EXPERIMENTAL. With Frame budget on: Fewer march steps for underwater light rays. Off: the frame budget leaves it alone."
+                             top="740"
+                             width="220" />
+                            <check_box
+                             control_name="FSRenderFrameBudgetSunRays"
+                             enabled_control="FSRenderFrameBudget"
+                             follows="left|top"
+                             height="20"
+                             label="Sun rays"
+                             layout="topleft"
+                             left="260"
+                             name="fs_fsrenderframebudgetsunrays"
+                             tool_tip="EXPERIMENTAL. With Frame budget on: Fewer march steps for sun rays. Off: the frame budget leaves it alone."
+                             top="620"
+                             width="220" />
+                            <check_box
+                             control_name="FSRenderFrameBudgetGlow"
+                             enabled_control="FSRenderFrameBudget"
+                             follows="left|top"
+                             height="20"
+                             label="Glow"
+                             layout="topleft"
+                             left="260"
+                             name="fs_fsrenderframebudgetglow"
+                             tool_tip="EXPERIMENTAL. With Frame budget on: Fewer glow blur passes. Off: the frame budget leaves it alone."
+                             top="644"
+                             width="220" />
+                            <check_box
+                             control_name="FSRenderFrameBudgetMirrors"
+                             enabled_control="FSRenderFrameBudget"
+                             follows="left|top"
+                             height="20"
+                             label="Mirror updates"
+                             layout="topleft"
+                             left="260"
+                             name="fs_fsrenderframebudgetmirrors"
+                             tool_tip="EXPERIMENTAL. With Frame budget on: Mirrors update less often. Off: the frame budget leaves it alone."
+                             top="668"
+                             width="220" />
+                            <check_box
+                             control_name="FSRenderFrameBudgetSSRSamples"
+                             enabled_control="FSRenderFrameBudget"
+                             follows="left|top"
+                             height="20"
+                             label="Reflection samples"
+                             layout="topleft"
+                             left="260"
+                             name="fs_fsrenderframebudgetssrsamples"
+                             tool_tip="EXPERIMENTAL. With Frame budget on: Fewer glossy screen-space reflection samples. Off: the frame budget leaves it alone."
+                             top="692"
+                             width="220" />
+                            <check_box
+                             control_name="FSRenderFrameBudgetSSRIterations"
+                             enabled_control="FSRenderFrameBudget"
+                             follows="left|top"
+                             height="20"
+                             label="Reflection trace steps"
+                             layout="topleft"
+                             left="260"
+                             name="fs_fsrenderframebudgetssriterations"
+                             tool_tip="EXPERIMENTAL. With Frame budget on: Fewer screen-space reflection trace steps. Off: the frame budget leaves it alone."
+                             top="716"
+                             width="220" />
+                            <check_box
+                             control_name="FSRenderFrameBudgetVRS"
+                             enabled_control="FSRenderFrameBudget"
+                             follows="left|top"
+                             height="20"
+                             label="Variable rate shading"
+                             layout="topleft"
+                             left="260"
+                             name="fs_fsrenderframebudgetvrs"
+                             tool_tip="EXPERIMENTAL. With Frame budget on: Variable rate shading shades more tiles coarsely (only with Variable rate shading on). Off: the frame budget leaves it alone."
+                             top="740"
+                             width="220" />
+                            <text
+                             follows="left|top"
+                             font="SansSerifBold"
+                             height="18"
+                             layout="topleft"
+                             left="15"
+                             name="fs_heading_variable_rate_shading"
+                             top="800"
                              width="340">
                                 Variable rate shading
                             </text>
@@ -5299,7 +5489,7 @@
                              left="15"
                              name="fs_fsrendervrs"
                              tool_tip="EXPERIMENTAL. NVIDIA RTX / GTX 16xx (Turing) or newer only; does nothing on other graphics cards. Shades low-detail parts of the scene (flat or low-contrast surfaces, the sky, areas blurred by depth of field) at a coarser rate to save GPU time in the opaque geometry pass. Edges and fine detail stay at full rate. Snapshots are always rendered at full rate."
-                             top="570"
+                             top="826"
                              width="475" />
                             <text
                              follows="left|top"
@@ -5308,7 +5498,7 @@
                              left="35"
                              name="fs_fsrendervrsquality_label"
                              tool_tip="EXPERIMENTAL. NVIDIA RTX / Turing or newer only. Higher keeps more of the scene at full shading rate (better quality, smaller saving); lower saves more but can soften textures on low-contrast surfaces."
-                             top="598"
+                             top="854"
                              width="285">
                                 Quality
                             </text>
@@ -5325,7 +5515,7 @@
                              min_val="0.0"
                              name="fs_fsrendervrsquality"
                              tool_tip="EXPERIMENTAL. NVIDIA RTX / Turing or newer only. Higher keeps more of the scene at full shading rate (better quality, smaller saving); lower saves more but can soften textures on low-contrast surfaces."
-                             top="596"
+                             top="852"
                              width="100" />
                             <text
                              follows="left|top"
@@ -5334,7 +5524,7 @@
                              left="35"
                              name="fs_fsrendervrsperiphery_label"
                              tool_tip="EXPERIMENTAL. NVIDIA RTX / Turing or newer only. 0 treats the whole screen alike; higher values shade the edges and corners of the screen more coarsely than the centre. Strong edges always stay sharp."
-                             top="626"
+                             top="882"
                              width="285">
                                 Coarser at screen edges
                             </text>
@@ -5351,7 +5541,7 @@
                              min_val="0.0"
                              name="fs_fsrendervrsperiphery"
                              tool_tip="EXPERIMENTAL. NVIDIA RTX / Turing or newer only. 0 treats the whole screen alike; higher values shade the edges and corners of the screen more coarsely than the centre. Strong edges always stay sharp."
-                             top="624"
+                             top="880"
                              width="100" />
                             <check_box
                              control_name="FSRenderVRSRiggedAlpha"
@@ -5362,7 +5552,7 @@
                              left="15"
                              name="fs_fsrendervrsriggedalpha"
                              tool_tip="EXPERIMENTAL. NVIDIA RTX and GTX 16xx only. The rigged alpha pass of the main view (hair, sheer clothing and tinted mesh bodies drawn blended, the costliest pass in a crowd) shades once per 2x2 pixels: a quarter of the lighting work. Depth and triangle edges stay per pixel. Blended avatar parts are a little blockier, most visible on fine hair up close. Independent of variable rate shading above."
-                             top="652"
+                             top="908"
                              width="475" />
                         </panel>
                     </scroll_container>

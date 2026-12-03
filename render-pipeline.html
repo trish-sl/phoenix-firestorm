@@ -459,7 +459,8 @@ details[open]::details-content { block-size: auto; }
 <tr><td><code>avatars/fsparallelavatar.cpp</code></td><td>628</td><td>8</td><td>Evaluates the avatar poses of a frame on worker threads</td></tr>
 <tr><td><code>avatars/pipeline_avataronly.cpp</code></td><td>578</td><td>16</td><td>avatar shadow distance and avatar-only rendering</td></tr>
 <tr><td><code>avatars/pipeline_impostors.cpp</code></td><td>538</td><td>4</td><td>avatar impostors</td></tr>
-<tr><td><code>budget/fsdynamicresolution.cpp</code></td><td>726</td><td>11</td><td>Dynamic resolution scaling for the 3D scene (FSRenderDynamicResolution)</td></tr>
+<tr><td><code>budget/fsdynamicresolution.cpp</code></td><td>748</td><td>11</td><td>Dynamic resolution scaling for the 3D scene (FSRenderDynamicResolution)</td></tr>
+<tr><td><code>budget/fsframebudget.cpp</code></td><td>183</td><td>0</td><td>FSRenderFrameBudget (see fsframebudget.h).</td></tr>
 <tr><td><code>budget/fslighterwhilemoving.cpp</code></td><td>379</td><td>0</td><td>FSRenderLighterWhileMoving: lighter frames while the camera walks, runs or turns</td></tr>
 <tr><td><code>core/fsframedata.cpp</code></td><td>151</td><td>8</td><td>What one frame of the main view is rendered with (see fsframedata.h).</td></tr>
 <tr><td><code>core/fsframehooks.cpp</code></td><td>131</td><td>1</td><td>Named points in the main view&#x27;s frame where render passes can be added (see fsframehooks.h).</td></tr>
@@ -515,13 +516,13 @@ details[open]::details-content { block-size: auto; }
 <tr><td><code>lighting/fstiledsoften.cpp</code></td><td>832</td><td>0</td><td>FSPerfTiledSoftenLight: the sun light pass drawn per class of screen tile</td></tr>
 <tr><td><code>lighting/pipeline_bindshaders.cpp</code></td><td>1,235</td><td>24</td><td>deferred shader binding and lighting helpers</td></tr>
 <tr><td><code>lighting/pipeline_deferredlighting.cpp</code></td><td>1,182</td><td>8</td><td>the deferred lighting pass</td></tr>
-<tr><td><code>lighting/pipeline_lightingsupport.cpp</code></td><td>729</td><td>12</td><td>atmospherics, water haze, spot light setup and probes</td></tr>
+<tr><td><code>lighting/pipeline_lightingsupport.cpp</code></td><td>731</td><td>12</td><td>atmospherics, water haze, spot light setup and probes</td></tr>
 <tr><td><code>lighting/pipeline_lights.cpp</code></td><td>1,015</td><td>15</td><td>light selection and fixed-function light setup</td></tr>
 <tr><td><code>lighting/pipeline_ssr.cpp</code></td><td>709</td><td>9</td><td>screen-space reflections and Hi-Z</td></tr>
 <tr><td><code>post/fslensflare.cpp</code></td><td>386</td><td>6</td><td>High quality lens flare (FSRenderLensFlareHQ), see fslensflare.h.</td></tr>
 <tr><td><code>post/fspostchain.cpp</code></td><td>496</td><td>10</td><td>The post processing chain of the main view, stage by stage (see fspostchain.h). The code is LLPipeline::renderFinalize&#x27;s (Linden Lab, with Firestorm&#x27;s and Trishstorm&#x27;s changes), moved into stages unchanged on 2026-12-03 (render-architecture 1c).</td></tr>
 <tr><td><code>post/fstaa.cpp</code></td><td>764</td><td>0</td><td>Temporal anti-aliasing (FSRenderTAA), see fstaa.h.</td></tr>
-<tr><td><code>post/pipeline_effects.cpp</code></td><td>1,894</td><td>16</td><td>rays, volumetrics, dust, bloom, lens effects and colour grading</td></tr>
+<tr><td><code>post/pipeline_effects.cpp</code></td><td>1,895</td><td>16</td><td>rays, volumetrics, dust, bloom, lens effects and colour grading</td></tr>
 <tr><td><code>post/pipeline_exposure.cpp</code></td><td>554</td><td>13</td><td>luminance, exposure, tonemap and gamma</td></tr>
 <tr><td><code>post/pipeline_postchain.cpp</code></td><td>1,037</td><td>11</td><td>glow, anti-aliasing, CAS, DoF and the post chain (renderFinalize)</td></tr>
 <tr><td><code>shadows/fsphotoshadows.cpp</code></td><td>360</td><td>0</td><td>Photo shadows: sun shadows blended over many frames while the camera is still</td></tr>
@@ -552,6 +553,7 @@ details[open]::details-content { block-size: auto; }
 <tr><td><code>avatars/fsavatartribudget.h</code></td><td></td><td></td><td>A triangle budget per avatar (FSRenderAvatarTriangleBudget): the largest rigged meshes step down a detail level</td></tr>
 <tr><td><code>avatars/fsparallelavatar.h</code></td><td></td><td></td><td>Evaluates the avatar poses of a frame on worker threads</td></tr>
 <tr><td><code>budget/fsdynamicresolution.h</code></td><td></td><td></td><td>Dynamic resolution scaling for the 3D scene (FSRenderDynamicResolution)</td></tr>
+<tr><td><code>budget/fsframebudget.h</code></td><td></td><td></td><td>FSRenderFrameBudget: holds the frame rate target by lowering the cost of render passes step by step, before dynamic resolution lowers the resolution.</td></tr>
 <tr><td><code>budget/fslighterwhilemoving.h</code></td><td></td><td></td><td>FSRenderLighterWhileMoving: lighter frames while the camera walks, runs or turns</td></tr>
 <tr><td><code>core/fsdrawutil.h</code></td><td></td><td></td><td>Draw helpers the render passes share.</td></tr>
 <tr><td><code>core/fsframedata.h</code></td><td></td><td></td><td>What one frame of the main view is rendered with: the camera (and last frame&#x27;s), the jitter, the render and output resolutions, and whether last frame&#x27;s picture can be reused.</td></tr>

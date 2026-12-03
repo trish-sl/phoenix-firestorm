@@ -67,6 +67,7 @@
 #include "fsrender/environment/fsfoginterior.h" // <FS:Trish/> FSRenderProbeInteriorMask
 #include "fsrender/lighting/fsproberelight.h" // <FS:Trish/> FSPerfProbeRelight
 #include "llvovolume.h" // <FS:Trish/> probe light signatures
+#include "fsrender/budget/fsframebudget.h" // <FS:Trish/> FSRenderFrameBudget
 static U64 fs_probe_light_signature(const LLReflectionMap* probe); // <FS:Trish/> defined with the unchanged-probe checks
 
 LLPointer<LLImageGL> gEXRImage;
@@ -559,7 +560,11 @@ void LLReflectionMapManager::update()
         // map is complete: the sky changes slowly, and a moving probe's cube still turns over every
         // 6 x interval frames. A probe still filling its first map keeps one face a frame.
         const bool refreshing = mUpdatingProbe->mComplete;
-        if (!refreshing || mFSUrgentProbeUpdate || refresh_interval <= 1 || (LLFrameTimer::getFrameCount() % refresh_interval) == 0)
+        // <FS:Trish> FSRenderFrameBudget: the refresh of complete probes may wait longer
+        //if (!refreshing || mFSUrgentProbeUpdate || refresh_interval <= 1 || (LLFrameTimer::getFrameCount() % refresh_interval) == 0)
+        const U32 fs_refresh_interval = (U32)FSFrameBudget::applyInterval(FSBudgetKnob::ProbeRefreshInterval, (S32)refresh_interval, 6);
+        if (!refreshing || mFSUrgentProbeUpdate || fs_refresh_interval <= 1 || (LLFrameTimer::getFrameCount() % fs_refresh_interval) == 0)
+        // </FS:Trish>
         {
             //doProbeUpdate();
             run_probe_faces(); // FSRenderProbeNewFacesPerFrame
