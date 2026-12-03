@@ -161,7 +161,8 @@ void FSPostChain::prepareHDRScene()
     // after the present (FSTAA::PresentedDepthScope)
     bool fs_taa_debug_alpha = false;
     const bool fs_taa_held = FSTAA::takeDeferredOverlays(fs_taa_debug_alpha);
-    if (fs_taa_held && fs_taa_overlays_visible(pipe, fs_taa_debug_alpha))
+    // FSR: the held overlays are drawn with the jitter and the scene's own depth (below), so no conservative depth
+    if (fs_taa_held && !FSFSR::frameActive() && fs_taa_overlays_visible(pipe, fs_taa_debug_alpha))
     {
         FSTAA::prepareOverlayDepth(pipe.mRT->deferredScreen, pipe.mRT->screen.getWidth(), pipe.mRT->screen.getHeight(), pipe.mScreenTriangleVB);
     }
@@ -178,6 +179,9 @@ void FSPostChain::prepareHDRScene()
     {
         pipe.pushRenderTypeMask();
         memcpy(pipe.mRenderTypeEnabled, sFSTAAOverlayRenderTypes, sizeof(pipe.mRenderTypeEnabled));
+        // FSR takes its input as jittered and moves every pixel back by the jitter: drawn unjittered, the overlays
+        // danced. With the jitter, after the reactive mask (so FSR accumulates them like the scene).
+        FSTAA::JitterScope fs_fsr_overlay_jitter(FSFSR::frameActive());
         fs_render_taa_overlays(pipe, fs_taa_debug_alpha);
         pipe.popRenderTypeMask();
     }

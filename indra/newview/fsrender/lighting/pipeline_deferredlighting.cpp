@@ -28,6 +28,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/core/pipeline_internal.h"
+#include "fsrender/lighting/fslightcaustics.h" // <FS:Trish/> FSRenderLightCaustics
 
 // ---- pipeline.cpp lines 14118-15201 (from LLPipeline::renderDeferredLighting) ----
 // </FS:Trish>
@@ -450,6 +451,7 @@ void LLPipeline::fsLightSoften(FSLightingFrame& f)
         // their own targets and return to the screen
         LLRenderTarget* fs_indirect = fs_render_indirect(screen_target);
         // </FS:Trish>
+        FSLightCaustics::render(*this, nullptr); // <FS:Trish/> FSRenderLightCaustics: its own target, back to the screen
 
         LL_PROFILE_ZONE_NAMED_CATEGORY_PIPELINE("renderDeferredLighting - atmospherics");
         // <FS:Trish> FSPerfTiledSoftenLight: the main view's screen tiles sorted by what their pixels need (GPU
@@ -555,6 +557,7 @@ void LLPipeline::fsLightSoften(FSLightingFrame& f)
         fs_bind_wet_shore(soften_shader); // <FS:Trish/>
         fs_bind_foliage(soften_shader); // <FS:Trish/>
         FSAvatarOcclusion::bind(soften_shader); // <FS:Trish/> capsules of the nearby avatars
+        FSLightCaustics::bindSoften(soften_shader); // <FS:Trish/> FSRenderLightCaustics
         // <FS:Trish> FSPerfTiledClusteredLights: the point lights' data and cluster lists, on the two units past the
         // program's own samplers (the build checked they are free)
         if (fs_cl_lit && fs_tile_shader)
@@ -587,6 +590,7 @@ void LLPipeline::fsLightSoften(FSLightingFrame& f)
         {
             gFSClusteredLights.unbindMerged(); // FSPerfTiledClusteredLights
         }
+        FSLightCaustics::unbindSoften(); // FSRenderLightCaustics
         unbindDeferredShader(soften_shader);
         }
         // </FS:Trish>

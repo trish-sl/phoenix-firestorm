@@ -32,6 +32,7 @@
 #include "fsrender/post/fstaa.h" // <FS:Trish/> FSRenderTAA
 #include "fsrender/post/fsfsr.h" // <FS:Trish/> FSRenderFSR
 #include "fsrender/core/fsrenderlifecycle.h" // <FS:Trish/> render-architecture
+#include "fsrender/lighting/fslightcaustics.h" // <FS:Trish/> FSRenderLightCaustics
 #include "fsrender/transparency/fsvboit.h" // <FS:Trish/> FSRenderAlphaVBOIT
 #include "fsrender/environment/fsvolumetricfog.h" // <FS:Trish/> FSRenderVolumetricFog
 #include "fsrender/environment/fsaerialperspective.h" // <FS:Trish/> FSRenderAerialPerspectiveLUT
@@ -3607,6 +3608,11 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         {
             gDeferredSoftenProgram.mShaderFiles.push_back(make_pair("deferred/fsCausticsF.glsl", GL_FRAGMENT_SHADER));
             gDeferredSoftenProgram.addPermutation("FS_WATER_CAUSTICS", "1");
+        }
+        // FSRenderLightCaustics: sunlight reflected by smooth surfaces (fslightcaustics.cpp)
+        if (FSLightCaustics::enabled())
+        {
+            gDeferredSoftenProgram.addPermutation("FS_LIGHT_CAUSTICS", "1");
         }
         // Wet shoreline band, likewise
         static LLCachedControl<bool> wet_shore(gSavedSettings, "FSRenderWetShore", false);

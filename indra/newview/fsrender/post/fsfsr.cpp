@@ -631,14 +631,25 @@ namespace
                                       &flush_held_present, &flush_active);
 
     LLTrace::BlockTimerStatHandle FTM_FS_FSR_NO_UI("FS FSR Frame Capture");
-    FSFrameHooks::Registration sCaptureNoUi(FSFramePoint::AfterPresent, 0, "FS FSR Frame Capture", FTM_FS_FSR_NO_UI, &capture_no_ui,
-                                            &capture_active);
     FSRenderLifecycle::Registration sLifecycle("FSFSR", &unload_programs, &release_gl);
 #endif // FS_HAVE_FSR3GL
 }
 
 namespace FSFSR
 {
+    void afterWorldOverlays()
+    {
+#if FS_HAVE_FSR3GL
+        if (!capture_active())
+        {
+            return;
+        }
+        LL_RECORD_BLOCK_TIME(FTM_FS_FSR_NO_UI);
+        FSFrameHookContext ctx{ gPipeline, FSFramePoint::AfterPresent };
+        capture_no_ui(ctx);
+#endif
+    }
+
     bool supported()
     {
 #if FS_HAVE_FSR3GL

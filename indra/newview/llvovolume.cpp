@@ -6342,6 +6342,7 @@ void LLVolumeGeometryManager::registerFace(LLSpatialGroup* group, LLFace* facep,
         // </FS:Beq>
         draw_info->mModelMatrix = model_mat;
         draw_info->mFSOwner = facep->getViewerObject() ? facep->getViewerObject()->getID().getDigest64() : 0; // <FS:Trish/> FSRenderMotionVectorsObjects
+        draw_info->mFSFlexi = facep->getViewerObject() && facep->getViewerObject()->isFlexible(); // <FS:Trish/> FSRenderMotionVectorsObjects
 
         draw_info->mBump  = bump;
         draw_info->mShiny = shiny;

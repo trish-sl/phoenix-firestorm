@@ -200,6 +200,7 @@ namespace
 
         // Effects: water
         { "FSRenderWaterCaustics", CL, VM },
+        { "FSRenderLightCaustics", CM, VM },
         { "FSRenderWaterCausticsStrength", CL, VM },
         { "FSRenderWaterCausticsScale", CL, VM },
         { "FSRenderWaterCausticsSpeed", CL, VM },
@@ -535,6 +536,7 @@ namespace
         { "FSTextureMaterialMapDistance", CS, VN },
         { "FSTextureReleaseFaceless", CS, VL },
         { "FSTextureReleaseFacelessDelay", CS, VN },
+        { "FSRenderTextureCompress", CS, VN },
 
         // Avatar
         { "FSExperimentalRepairAnimations", CL, VN },

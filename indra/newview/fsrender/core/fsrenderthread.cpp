@@ -157,6 +157,9 @@ namespace
         }
         FSGLStream::present([dc, queued]()
         {
+            // A real frame still held here means this frame drew into the back buffer without the frame points
+            // (teleport and login screens), so nothing flushed it: it is older than what is about to be shown, drop it
+            FSGLStream::discardScheduledOnRender();
             SwapBuffers(dc);
             FSGLStream::limitQueuedFrames(queued);
         });

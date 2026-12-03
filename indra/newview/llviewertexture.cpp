@@ -1931,6 +1931,13 @@ void LLViewerTexture::addFace(U32 ch, LLFace* facep)
     mHadSceneFaces = true;
     mFSFacelessSince = -1.f; // <FS:Trish/> FSTextureReleaseFaceless
     mLastFaceListUpdateTimer.reset();
+    // <FS:Trish> FSRenderTextureCompress: what it is used as
+    if (mGLTexturep.notNull())
+    {
+        mGLTexturep->mFSRoles |= (ch == LLRender::DIFFUSE_MAP || ch == LLRender::ALTERNATE_DIFFUSE_MAP) ? LLImageGL::FS_ROLE_COLOR
+                                                                                                      : LLImageGL::FS_ROLE_DATA;
+    }
+    // </FS:Trish>
 }
 
 //virtual

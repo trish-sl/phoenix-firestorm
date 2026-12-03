@@ -1043,6 +1043,7 @@ set(viewer_FSRENDER_SOURCE_FILES
     fsrender/gpudriven/fsgpudrivenpbr.cpp
     fsrender/gpudriven/fsgpudrivenshadowalpha.cpp
     fsrender/lighting/fsclusteredlights.cpp
+    fsrender/lighting/fslightcaustics.cpp
     fsrender/lighting/fsmirrorplanar.cpp
     fsrender/lighting/fspointlightbatch.cpp
     fsrender/lighting/fsprobeblend.cpp
@@ -1077,6 +1078,7 @@ set(viewer_FSRENDER_SOURCE_FILES
     fsrender/shadows/pipeline_spotshadows.cpp
     fsrender/shadows/pipeline_sunshadow.cpp
     fsrender/textures/fsparalleltexture.cpp
+    fsrender/textures/fstexturecompress.cpp
     fsrender/textures/fstexturerelease.cpp
     fsrender/transparency/fsavataralpha.cpp
     fsrender/transparency/fslowresparticles.cpp
@@ -2056,6 +2058,7 @@ set(viewer_FSRENDER_HEADER_FILES
     fsrender/gpudriven/fsgpudrivenpbr.h
     fsrender/gpudriven/fsgpudrivenshadowalpha.h
     fsrender/lighting/fsclusteredlights.h
+    fsrender/lighting/fslightcaustics.h
     fsrender/lighting/fsmirrorplanar.h
     fsrender/lighting/fspointlightbatch.h
     fsrender/lighting/fsprobeblend.h
@@ -2078,6 +2081,7 @@ set(viewer_FSRENDER_HEADER_FILES
     fsrender/shadows/fsshadowsinglepass.h
     fsrender/shadows/pipeline_shadows_internal.h
     fsrender/textures/fsparalleltexture.h
+    fsrender/textures/fstexturecompress.h
     fsrender/textures/fstexturerelease.h
     fsrender/transparency/fsavataralpha.h
     fsrender/transparency/fslowresparticles.h

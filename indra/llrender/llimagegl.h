@@ -176,6 +176,24 @@ public:
     F32 mFSNoBindlessUntil = 0.f;               // sLastFrameTime until which it gets no handle
     U8 mFSMoves = 0;                            // times it moved off a locked texture
     // </FS:Trish>
+    // <FS:Trish> FSRenderTextureCompress (newview/fsrender/textures/fstexturecompress.cpp): after a texture gets new
+    // pixels it may be encoded on the GPU into a BC texture of its own, which then replaces its GL texture. The image's
+    // formats stay the uncompressed ones, so every upload and respecification works as before (and makes it
+    // uncompressed again); only the GL texture differs. Roles: what the viewer uses the texture as (colour: diffuse,
+    // base colour, emissive; data: normal, specular, metallic-roughness), set where materials and faces take it.
+    enum : U8 { FS_ROLE_COLOR = 1, FS_ROLE_DATA = 2 };
+    U8 mFSRoles = 0;
+    U32 mFSCompressedFormat = 0;                // the BC format of its GL texture now; 0: mFormatInternal
+    S32 mFSCompressedLevels = 0;                // and its level count (levels below 4x4 left out)
+    typedef void (*fs_new_texture_t)(LLImageGL* image);
+    static fs_new_texture_t sFSNewTexture;      // main thread: called whenever the GL texture got new pixels
+    void fsNoteNewTexture()                     { mFSCompressedFormat = 0; mFSCompressedLevels = 0; if (sFSNewTexture) sFSNewTexture(this); }
+    // Main thread: fresh holds this image's current levels encoded in bc_format (levels of them, bound nowhere);
+    // it becomes the image's texture and the old one goes to the delete queue
+    void fsAdoptCompressed(U32 fresh, U32 bc_format, S32 levels);
+    LLGLint fsFormatInternal() const            { return mFormatInternal; }
+    bool fsAllowCompression() const             { return mAllowCompression; }
+    // </FS:Trish>
 
     //for server side use only.
     // Not currently necessary for LLImageGL, but required in some derived classes,

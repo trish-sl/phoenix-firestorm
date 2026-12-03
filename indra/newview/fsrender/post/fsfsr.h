@@ -90,6 +90,9 @@ namespace FSFSR
     // and schedules the real one (FSGLStream::scheduleOnRender) from W (frameGenWindow), so the render thread replays
     // the next frame while it waits instead of sleeping half a frame
     bool beforeSwap(void (*first_swap)(U64), U64 value, bool overlap);
+    // display(), after render_hud_elements (selection outlines, beacons, parcel lines), before the HUDs and the UI:
+    // frame generation's copy of the world view without UI, so those lines move with the world in generated frames
+    void afterWorldOverlays();
     // The window copy with UI (W) of the frame beforeSwap just handled: its texture and size
     void frameGenWindow(U32& texture, S32& width, S32& height);
     // Frames generated and shown a second since the last call (the status bar's FPS display, once a second)

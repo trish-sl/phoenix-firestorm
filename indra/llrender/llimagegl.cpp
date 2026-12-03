@@ -192,6 +192,7 @@ F32 LLImageGL::sLastFrameTime           = 0.f;
 LLImageGL* LLImageGL::sDefaultGLTexture = NULL ;
 bool LLImageGL::sCompressTextures = false;
 LLImageGL::fs_texture_unlock_t LLImageGL::sFSTextureUnlock = nullptr; // <FS:Trish/> FSPerfGPUDrivenPBRBindless
+LLImageGL::fs_new_texture_t LLImageGL::sFSNewTexture = nullptr; // <FS:Trish/> FSRenderTextureCompress
 
 // <FS:Trish> FSPerfGPUDrivenPBRBindless: locked (immutable) GL textures, with the image holding each (null
 // once the image let go of it, until the name is actually deleted)
@@ -358,6 +359,32 @@ bool LLImageGL::fsMakeWritable(bool copy_contents, S32 bind_unit)
         glTexParameteriv(mTarget, GL_TEXTURE_SWIZZLE_RGBA, swizzle);
     }
 
+    // <FS:Trish> FSRenderTextureCompress: a texture encoded on the GPU moves with its blocks
+    if (copy_contents && mCurrentDiscardLevel >= 0 && mTarget == GL_TEXTURE_2D && mFSCompressedFormat && mFSCompressedLevels > 0)
+    {
+        const S32 width = getWidth(mCurrentDiscardLevel);
+        const S32 height = getHeight(mCurrentDiscardLevel);
+        glTexParameteri(mTarget, GL_TEXTURE_MAX_LEVEL, mFSCompressedLevels - 1);
+        for (S32 level = 0; level < mFSCompressedLevels; ++level)
+        {
+            const S32 w = llmax(width >> level, 1);
+            const S32 h = llmax(height >> level, 1);
+            glCompressedTexImage2D(mTarget, level, mFSCompressedFormat, w, h, 0, (GLsizei)dataFormatBytes(mFSCompressedFormat, w, h), nullptr);
+        }
+        for (S32 level = 0; level < mFSCompressedLevels; ++level)
+        {
+            const S32 w = llmax(width >> level, 1);
+            const S32 h = llmax(height >> level, 1);
+            glCopyImageSubData(old_name, mTarget, level, 0, 0, 0, fresh, mTarget, level, 0, 0, 0, w, h, 1);
+        }
+        alloc_tex_image(width, height, mFSCompressedFormat, 1);
+        if (mFSCompressedLevels > 1)
+        {
+            alloc_tex_mips();
+        }
+    }
+    else
+    // </FS:Trish>
     if (copy_contents && mCurrentDiscardLevel >= 0 && mTarget == GL_TEXTURE_2D && !isCompressed())
     {
         // Same storage, then the levels copied on the GPU (in stream order, so after anything that used the
@@ -392,6 +419,11 @@ bool LLImageGL::fsMakeWritable(bool copy_contents, S32 bind_unit)
     // respecified whole next: scaleDown, setImage) is only a new name, like a fresh upload, which may have a
     // handle right away; holding it back left textures the texture bias rescales without handles for 5 seconds
     // to 5 minutes.
+    if (!copy_contents)
+    {
+        mFSCompressedFormat = 0;    // <FS:Trish/> FSRenderTextureCompress: respecified next, uncompressed
+        mFSCompressedLevels = 0;
+    }
     if (copy_contents)
     {
         constexpr F32 NO_BINDLESS_FIRST = 5.f;
@@ -585,6 +617,7 @@ bool LLImageGL::fsCommitPreparedUpload(FSPreparedUpload& prepared)
     }
     mTexName = new_texname;
     mFSNoBindlessUntil = 0.f; // a fresh texture can have a handle again
+    fsNoteNewTexture();       // FSRenderTextureCompress
 
     // the pick mask that goes with the new pixels
     if (prepared.mPick == FSPreparedUpload::PICK_FREE)
@@ -1280,6 +1313,8 @@ bool LLImageGL::setImage(const U8* data_in, bool data_hasmips /* = false */, S32
     if (!usename)
     {
         fsMakeWritable(false);
+        mFSCompressedFormat = 0;    // FSRenderTextureCompress: respecified below, uncompressed
+        mFSCompressedLevels = 0;
     }
     // </FS:Trish>
     FSTextureUpload::UploadScope pbo_upload_scope; // <FS:Trish/> FSPerfTextureUploadPBO: levels below may stream through the upload ring
@@ -2321,7 +2356,15 @@ bool LLImageGL::createGLTexture(S32 discard_level, const U8* data_in, bool data_
         {
             *tex_name = mTexName;
         }
-        return setImage(data_in, data_hasmips);
+        // <FS:Trish> FSRenderTextureCompress: new pixels
+        //return setImage(data_in, data_hasmips);
+        const bool set = setImage(data_in, data_hasmips);
+        if (set)
+        {
+            fsNoteNewTexture();
+        }
+        return set;
+        // </FS:Trish>
     }
 
     GLuint old_texname = mTexName;
@@ -2389,6 +2432,7 @@ bool LLImageGL::createGLTexture(S32 discard_level, const U8* data_in, bool data_
             {
                 mFSNoBindlessUntil = 0.f;
             }
+            fsNoteNewTexture();     // FSRenderTextureCompress
             // </FS:Trish>
         }
     }
@@ -2468,6 +2512,7 @@ void LLImageGL::syncTexName(LLGLuint texname)
             mFSNoBindlessUntil = 0.f; // <FS:Trish/> FSPerfGPUDrivenPBRBindless: a fresh texture can have a handle again
         }
         mTexName = texname;
+        fsNoteNewTexture(); // <FS:Trish/> FSRenderTextureCompress
     }
 }
 
@@ -3535,9 +3580,37 @@ bool LLImageGL::scaleDown(S32 desired_discard)
     // at its old size by everything that reports texture memory per texture
     mTextureMemory = (S64Bytes)getMipBytes(mCurrentDiscardLevel);
     // </FS:Trish>
+    fsNoteNewTexture(); // <FS:Trish/> FSRenderTextureCompress: respecified uncompressed above
 
     return true;
 }
+
+// <FS:Trish> FSRenderTextureCompress
+void LLImageGL::fsAdoptCompressed(U32 fresh, U32 bc_format, S32 levels)
+{
+    if (!fresh || !on_main_thread())
+    {
+        return;
+    }
+    const GLuint old_name = mTexName;
+    gGL.getTexUnit(0)->bindManual(mBindTarget, fresh);
+    alloc_tex_image(getWidth(mCurrentDiscardLevel), getHeight(mCurrentDiscardLevel), bc_format, 1);
+    if (levels > 1)
+    {
+        alloc_tex_mips();
+    }
+    gGL.getTexUnit(0)->unbind(mBindTarget);
+    mTexName = fresh;
+    mTexOptionsDirty = true;    // filtering and wrapping go onto it at its next bind
+    mFSCompressedFormat = bc_format;
+    mFSCompressedLevels = levels;
+    mFSNoBindlessUntil = 0.f;   // complete and respecified whole: it may have a handle
+    if (old_name)
+    {
+        deleteTextures(1, &old_name);
+    }
+}
+// </FS:Trish>
 
 
 //----------------------------------------------------------------------------

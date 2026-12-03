@@ -29941,10 +29941,98 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>0</integer>
     </map>
+    <key>FSRenderLightCaustics</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. Sunlight reflected by smooth surfaces (polished metal, glossy floors, mirrors) onto the surfaces near them, focused where curved ones gather it: screen space, half resolution. Only what is on screen reflects or receives; glass and water refraction are not included. Rebuilds the sun light shaders.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSRenderLightCausticsStrength</key>
+    <map>
+      <key>Comment</key>
+      <string>FSRenderLightCaustics: how bright the reflected sunlight is (1: physically based).</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>1.0</real>
+    </map>
+    <key>FSRenderLightCausticsRoughness</key>
+    <map>
+      <key>Comment</key>
+      <string>FSRenderLightCaustics: surfaces rougher than this reflect nothing; smoother ones reflect more as they near a mirror.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>0.3</real>
+    </map>
+    <key>FSRenderLightCausticsDistance</key>
+    <map>
+      <key>Comment</key>
+      <string>FSRenderLightCaustics: how far (metres) the reflected sunlight is followed.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>8.0</real>
+    </map>
+    <key>FSRenderLightCausticsSteps</key>
+    <map>
+      <key>Comment</key>
+      <string>FSRenderLightCaustics: steps along each reflected ray. More find thin receivers further away, at more cost.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>U32</string>
+      <key>Value</key>
+      <integer>24</integer>
+    </map>
+    <key>FSRenderTextureCompress</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. Encodes colour textures (diffuse, base colour, emissive; not normal, specular or metallic-roughness maps) on the GPU as BC1 (no alpha, an eighth of the video memory) or BC3 (alpha, a quarter) a few frames after they load. More textures then fit the texture budget at full resolution. Some loss of quality in smooth gradients. Textures already compressed stay so until they reload when it is turned off.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSRenderTextureCompressPerFrame</key>
+    <map>
+      <key>Comment</key>
+      <string>FSRenderTextureCompress: at most this many textures encoded a frame (also at most 8 million texels).</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>U32</string>
+      <key>Value</key>
+      <integer>16</integer>
+    </map>
+    <key>FSRenderTextureCompressMinSize</key>
+    <map>
+      <key>Comment</key>
+      <string>FSRenderTextureCompress: textures smaller than this on either side stay uncompressed.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>U32</string>
+      <key>Value</key>
+      <integer>64</integer>
+    </map>
     <key>FSRenderMotionVectorsObjects</key>
     <map>
       <key>Comment</key>
-      <string>EXPERIMENTAL. With FSRenderMotionVectors on, draws the motion of moving objects, attachments and rigged meshes (avatars, animesh) over the camera's: only what moved since the last frame is drawn again. Off: everything moves with the camera only. Not yet covered: the system avatar body, trees and grass, flexible prims.</string>
+      <string>EXPERIMENTAL. With FSRenderMotionVectors on, draws the motion of moving objects, attachments and rigged meshes (avatars, animesh) over the camera's: only what moved since the last frame is drawn again. Off: everything moves with the camera only. The system avatar body and flexible prims are covered; trees and grass don't move. Not yet covered: the system skirt's wind, particles.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>

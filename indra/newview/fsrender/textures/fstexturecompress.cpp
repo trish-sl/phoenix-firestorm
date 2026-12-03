@@ -1,0 +1,412 @@
+/**
+ * @file fstexturecompress.cpp
+ * @brief FSRenderTextureCompress: colour textures encoded on the GPU as BC1 or BC3 after they load.
+ *
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * Phoenix Firestorm Viewer Source Code
+ * Copyright (C) 2026, The Phoenix Firestorm Project, Inc.
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation;
+ * version 2.1 of the License only.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ *
+ * The Phoenix Firestorm Project, Inc., 1831 Oakwood Drive, Fairmont, Minnesota 56031-3225 USA
+ * http://www.firestormviewer.org
+ * $/LicenseInfo$
+ */
+
+#include "llviewerprecompiledheaders.h"
+
+#include "fsrender/textures/fstexturecompress.h"
+
+#include "fsrender/core/fsframehooks.h"
+#include "fsrender/core/fsrenderlifecycle.h"
+#include "fsrender/core/fsshaderutil.h"
+
+#include "fsglstream.h"
+#include "llglslshader.h"
+#include "llimagegl.h"
+#include "llrender.h"
+#include "llviewercontrol.h"
+
+#include <unordered_set>
+#include <vector>
+
+namespace
+{
+    constexpr GLuint SOURCE_UNIT = 1;   // the texture read, through LLTexUnit so its cache stays right
+
+    struct Program
+    {
+        GLuint mProgram = 0;
+        GLint mLevel = -1;
+        GLint mSize = -1;
+        GLint mSRGB = -1;
+        GLint mOffset = -1;
+    };
+    Program sPrograms[2];               // BC1, BC3
+    bool sTried = false;
+    bool sReady = false;
+
+    struct Scratch
+    {
+        GLuint mTexture = 0;
+        S32 mWidth = 0;                 // in blocks
+        S32 mHeight = 0;
+    };
+    Scratch sScratch[2];                // RG32UI (BC1), RGBA32UI (BC3)
+
+    std::vector<LLPointer<LLImageGL>> sPending;
+    std::unordered_set<LLImageGL*> sQueued;
+
+    // stats for the log line
+    U32 sDone = 0;
+    U64 sSavedBytes = 0;
+    F64 sLastLog = 0.0;
+
+    bool setting()
+    {
+        static LLCachedControl<bool> on(gSavedSettings, "FSRenderTextureCompress", false);
+        return on;
+    }
+
+    void delete_gl()
+    {
+        for (Program& p : sPrograms)
+        {
+            if (p.mProgram)
+            {
+                glDeleteProgram(p.mProgram);
+            }
+            p = Program();
+        }
+        for (Scratch& s : sScratch)
+        {
+            if (s.mTexture)
+            {
+                LLImageGL::deleteTextures(1, &s.mTexture);
+            }
+            s = Scratch();
+        }
+        sTried = false;
+        sReady = false;
+    }
+
+    void release_gl()
+    {
+        delete_gl();
+        sPending.clear();
+        sQueued.clear();
+    }
+
+    void shaders_loaded()
+    {
+        for (Program& p : sPrograms)
+        {
+            if (p.mProgram)
+            {
+                glDeleteProgram(p.mProgram);
+            }
+            p = Program();
+        }
+        sTried = false;
+        sReady = false;
+    }
+
+    bool ensure_programs()
+    {
+        if (sTried)
+        {
+            return sReady;
+        }
+        sTried = true;
+        const std::string body = FSShaderUtil::readShaderFile("deferred", "fsBCEncodeC.glsl", "FSRenderTextureCompress");
+        if (body.empty())
+        {
+            return false;
+        }
+        FSGLStream::DirectScope direct;
+        for (U32 i = 0; i < 2; ++i)
+        {
+            std::string source = "#version 430 core\n";
+            source += llformat("#define FS_BC_ALPHA %u\n", i);
+            source += body;
+            Program& p = sPrograms[i];
+            p.mProgram = FSShaderUtil::buildComputeProgram(source, "FSRenderTextureCompress", i ? "the BC3 encoder" : "the BC1 encoder",
+                                                           "textures stay uncompressed");
+            if (!p.mProgram)
+            {
+                delete_gl();
+                sTried = true;
+                return false;
+            }
+            p.mLevel = glGetUniformLocation(p.mProgram, "fs_bc_level");
+            p.mSize = glGetUniformLocation(p.mProgram, "fs_bc_size");
+            p.mSRGB = glGetUniformLocation(p.mProgram, "fs_bc_srgb");
+            p.mOffset = glGetUniformLocation(p.mProgram, "fs_bc_offset");
+            glUseProgram(p.mProgram);
+            glUniform1i(glGetUniformLocation(p.mProgram, "fs_bc_src"), (GLint)SOURCE_UNIT);
+            glUniform1i(glGetUniformLocation(p.mProgram, "fs_bc_dst"), 0);
+        }
+        glUseProgram(LLGLSLShader::sCurBoundShader);
+        sReady = true;
+        return true;
+    }
+
+    // A scratch texture of at least w x h blocks; a mip atlas: level 0 at the left, the smaller ones in a column
+    // to its right, so no level overwrites one whose copy may still be pending
+    bool ensure_scratch(bool alpha, S32 w, S32 h)
+    {
+        Scratch& s = sScratch[alpha ? 1 : 0];
+        if (s.mTexture && s.mWidth >= w && s.mHeight >= h)
+        {
+            return true;
+        }
+        if (s.mTexture)
+        {
+            LLImageGL::deleteTextures(1, &s.mTexture);
+        }
+        s.mWidth = llmax(w, s.mWidth);
+        s.mHeight = llmax(h, s.mHeight);
+        LLImageGL::generateTextures(1, &s.mTexture, GL_TEXTURE_2D);
+        if (!s.mTexture)
+        {
+            s = Scratch();
+            return false;
+        }
+        LLTexUnit* unit = gGL.getTexUnit(0);
+        unit->bindManual(LLTexUnit::TT_TEXTURE, s.mTexture);
+        glTexStorage2D(GL_TEXTURE_2D, 1, alpha ? GL_RGBA32UI : GL_RG32UI, s.mWidth, s.mHeight);
+        unit->unbind(LLTexUnit::TT_TEXTURE);
+        return true;
+    }
+
+    S32 blocks(S32 texels)
+    {
+        return (texels + 3) / 4;
+    }
+
+    // Whether the image can be encoded now, and as what
+    bool eligible(LLImageGL* img, U32& format, bool& alpha, bool& srgb, S32& levels)
+    {
+        static LLCachedControl<U32> min_size(gSavedSettings, "FSRenderTextureCompressMinSize", 64);
+        if (img->getNumRefs() <= 1 || !img->getHasGLTexture() || img->mFSCompressedFormat || img->fsHasReadback() ||
+            img->getTarget() != LLTexUnit::TT_TEXTURE || !img->fsAllowCompression() || !img->getFSHasMipMaps() ||
+            img->getDiscardLevel() < 0 || img->getFormatType() != GL_UNSIGNED_BYTE)
+        {
+            return false;
+        }
+        if (!(img->mFSRoles & LLImageGL::FS_ROLE_COLOR) || (img->mFSRoles & LLImageGL::FS_ROLE_DATA))
+        {
+            return false;   // not known as colour, or also read as data
+        }
+        const bool rgba_primary = img->getPrimaryFormat() == GL_RGBA;
+        switch (img->fsFormatInternal())
+        {
+        case GL_RGB:
+        case GL_RGB8:
+            alpha = false;
+            srgb = false;
+            break;
+        case GL_RGBA:
+        case GL_RGBA8:
+            alpha = rgba_primary;
+            srgb = false;
+            break;
+        case GL_SRGB:
+        case GL_SRGB8:
+            alpha = false;
+            srgb = true;
+            break;
+        case GL_SRGB_ALPHA:
+        case GL_SRGB8_ALPHA8:
+            alpha = rgba_primary;
+            srgb = true;
+            break;
+        default:
+            return false;
+        }
+        const S32 discard = img->getDiscardLevel();
+        const S32 w = img->getWidth(discard);
+        const S32 h = img->getHeight(discard);
+        if (w < (S32)min_size || h < (S32)min_size || (w & 3) || (h & 3))
+        {
+            return false;
+        }
+        format = alpha ? (srgb ? GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT : GL_COMPRESSED_RGBA_S3TC_DXT5_EXT)
+                       : (srgb ? GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT : GL_COMPRESSED_RGBA_S3TC_DXT1_EXT);
+        // the levels the texture has (as fsMakeWritable counts them), down to 4x4
+        const S32 total = llmax(img->getMaxDiscardLevel() - discard + 1, 1);
+        levels = 0;
+        while (levels < total && llmin(w >> levels, h >> levels) >= 4)
+        {
+            ++levels;
+        }
+        return levels > 0;
+    }
+
+    // Encodes img's levels into a fresh BC texture and gives it to img. False: nothing changed.
+    bool encode(LLImageGL* img, U32 format, bool alpha, bool srgb, S32 levels)
+    {
+        const S32 discard = img->getDiscardLevel();
+        const S32 w = img->getWidth(discard);
+        const S32 h = img->getHeight(discard);
+        const S32 bw0 = blocks(w);
+        const S32 bh0 = blocks(h);
+        // the atlas: level 0, then the rest in a column to its right (each at most half the one above)
+        if (!ensure_scratch(alpha, bw0 + (levels > 1 ? blocks(w >> 1) : 0), bh0 + levels))
+        {
+            return false;
+        }
+        const Scratch& scratch = sScratch[alpha ? 1 : 0];
+        const Program& prog = sPrograms[alpha ? 1 : 0];
+
+        GLuint fresh = 0;
+        LLImageGL::generateTextures(1, &fresh, GL_TEXTURE_2D);
+        if (!fresh)
+        {
+            return false;
+        }
+        gGL.flush();
+        LLTexUnit* unit0 = gGL.getTexUnit(0);
+        unit0->bindManual(LLTexUnit::TT_TEXTURE, fresh);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, levels - 1);
+        for (S32 l = 0; l < levels; ++l)
+        {
+            const S32 lw = llmax(w >> l, 1);
+            const S32 lh = llmax(h >> l, 1);
+            glCompressedTexImage2D(GL_TEXTURE_2D, l, format, lw, lh, 0, (GLsizei)LLImageGL::dataFormatBytes(format, lw, lh), nullptr);
+        }
+        unit0->unbind(LLTexUnit::TT_TEXTURE);
+
+        LLTexUnit* src = gGL.getTexUnit(SOURCE_UNIT);
+        src->bindManual(LLTexUnit::TT_TEXTURE, img->getTexName());
+        glUseProgram(prog.mProgram);
+        glUniform1i(prog.mSRGB, srgb ? 1 : 0);
+        glBindImageTexture(0, scratch.mTexture, 0, GL_FALSE, 0, GL_WRITE_ONLY, alpha ? GL_RGBA32UI : GL_RG32UI);
+        S32 y = 0;
+        for (S32 l = 0; l < levels; ++l)
+        {
+            const S32 lw = llmax(w >> l, 1);
+            const S32 lh = llmax(h >> l, 1);
+            const S32 bw = blocks(lw);
+            const S32 bh = blocks(lh);
+            const S32 x0 = l == 0 ? 0 : bw0;
+            const S32 y0 = l == 0 ? 0 : y;
+            glUniform1i(prog.mLevel, l);
+            glUniform2i(prog.mSize, lw, lh);
+            glUniform2i(prog.mOffset, x0, y0);
+            glDispatchCompute((GLuint)((bw + 7) / 8), (GLuint)((bh + 7) / 8), 1);
+            glMemoryBarrier(GL_TEXTURE_UPDATE_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
+            glCopyImageSubData(scratch.mTexture, GL_TEXTURE_2D, 0, x0, y0, 0, fresh, GL_TEXTURE_2D, l, 0, 0, 0, bw, bh, 1);
+            if (l > 0)
+            {
+                y += bh;
+            }
+        }
+        glBindImageTexture(0, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, alpha ? GL_RGBA32UI : GL_RG32UI);
+        src->unbind(LLTexUnit::TT_TEXTURE);
+        glUseProgram(LLGLSLShader::sCurBoundShader);
+        unit0->activate();
+
+        const S64 before = img->getMipBytes(discard);
+        img->fsAdoptCompressed(fresh, format, levels);
+        sDone++;
+        const S64 after = LLImageGL::dataFormatBytes(format, w, h) * 4 / 3;
+        sSavedBytes += (U64)llmax(before - after, (S64)0);
+        return true;
+    }
+
+    // AfterPresent: a few of the queued textures
+    void process(FSFrameHookContext&)
+    {
+        if (sPending.empty())
+        {
+            return;
+        }
+        if (!ensure_programs())
+        {
+            sPending.clear();
+            sQueued.clear();
+            return;
+        }
+        static LLCachedControl<U32> per_frame(gSavedSettings, "FSRenderTextureCompressPerFrame", 16);
+        constexpr S64 MAX_TEXELS = 8 * 1024 * 1024;     // a frame's worth: a few tenths of a millisecond
+        U32 count = 0;
+        S64 texels = 0;
+        size_t i = 0;
+        for (; i < sPending.size() && count < (U32)per_frame && texels < MAX_TEXELS; ++i)
+        {
+            LLImageGL* img = sPending[i].get();
+            sQueued.erase(img);
+            U32 format = 0;
+            bool alpha = false;
+            bool srgb = false;
+            S32 levels = 0;
+            if (!img || !eligible(img, format, alpha, srgb, levels))
+            {
+                continue;
+            }
+            if (encode(img, format, alpha, srgb, levels))
+            {
+                ++count;
+                texels += (S64)img->getWidth(img->getDiscardLevel()) * img->getHeight(img->getDiscardLevel());
+            }
+        }
+        sPending.erase(sPending.begin(), sPending.begin() + i);
+
+        const F64 now = LLTimer::getTotalSeconds();
+        if (sDone && now - sLastLog > 30.0)
+        {
+            sLastLog = now;
+            LL_INFOS("FSTextureCompress") << "FSRenderTextureCompress: " << sDone << " textures encoded, about "
+                                          << (sSavedBytes >> 20) << " MB saved; " << sPending.size() << " queued" << LL_ENDL;
+        }
+    }
+
+    bool process_active()
+    {
+        return !sPending.empty();
+    }
+
+    // LLImageGL::sFSNewTexture, main thread
+    void note_new_texture(LLImageGL* img)
+    {
+        if (!img || !setting() || sQueued.count(img))
+        {
+            return;
+        }
+        sQueued.insert(img);
+        sPending.emplace_back(img);
+    }
+
+    struct Install
+    {
+        Install() { LLImageGL::sFSNewTexture = &note_new_texture; }
+    };
+    Install sInstall;
+
+    LLTrace::BlockTimerStatHandle FTM_FS_TEXTURE_COMPRESS("FS Texture Compress");
+    FSFrameHooks::Registration sProcess(FSFramePoint::AfterPresent, 500, "FS Texture Compress", FTM_FS_TEXTURE_COMPRESS,
+                                        &process, &process_active);
+    FSRenderLifecycle::Registration sLifecycle("FSTextureCompress", &shaders_loaded, &release_gl);
+}
+
+namespace FSTextureCompress
+{
+    bool enabled()
+    {
+        return setting();
+    }
+}

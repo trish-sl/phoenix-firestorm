@@ -4739,6 +4739,13 @@ namespace FSGLStream
         recordCall([](U64) { runScheduled(true); }, 0);
     }
 
+    bool discardScheduledOnRender()
+    {
+        const bool held = sScheduledFn != nullptr;
+        sScheduledFn = nullptr;
+        return held;
+    }
+
     bool reserveTextures(U32 target, U32 count)
     {
         if (!tRecording || count == 0)
@@ -5076,6 +5083,7 @@ namespace FSGLStream
     void recordCall(void (*fn)(U64), U64 value) { fn(value); }
     void scheduleOnRender(void (*fn)(U64), U64 value, U64) { fn(value); }
     void flushScheduledOnRender() {}
+    bool discardScheduledOnRender() { return false; }
     bool reserveTextures(U32, U32) { return true; }
     bool peekQueryResult(U32, U64&) { return false; }
     EQueryState peekQueryState(U32, U64&) { return QUERY_UNTRACKED; }

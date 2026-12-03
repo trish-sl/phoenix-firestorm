@@ -2063,7 +2063,7 @@
                      bottom="-1">
                         <panel
                          follows="left|top"
-                         height="578"
+                         height="634"
                          layout="topleft"
                          left="0"
                          name="experimental_rendering_lighting_settings"
@@ -2387,7 +2387,7 @@
                              width="120">
                                 <button.commit_callback
                                  function="FSExperimental.ResetSection"
-                                 parameter="FSRenderSunDiscSpecular,FSRenderFoliage,FSRenderFoliageStrength" />
+                                 parameter="FSRenderSunDiscSpecular,FSRenderFoliage,FSRenderFoliageStrength,FSRenderLightCaustics,FSRenderLightCausticsStrength" />
                             </button>
                             <check_box
                              control_name="FSRenderSunDiscSpecular"
@@ -2436,6 +2436,44 @@
                              name="foliage_strength"
                              tool_tip="EXPERIMENTAL. Strength of the sunlight seen through backlit leaves and grass."
                              top="546"
+                             width="100" />
+                            <check_box
+                             control_name="FSRenderLightCaustics"
+                             follows="left|top"
+                             height="20"
+                             label="Reflected sunlight caustics"
+                             layout="topleft"
+                             left="15"
+                             name="light_caustics"
+                             tool_tip="EXPERIMENTAL. Sunlight reflected by smooth surfaces (polished metal, glossy floors, mirrors) onto the surfaces near them, focused where curved ones gather it. Screen space: only what is on screen reflects or receives. Glass and water refraction are not included."
+                             top="576"
+                             width="475" />
+                            <text
+                             enabled_control="FSRenderLightCaustics"
+                             follows="left|top"
+                             height="18"
+                             layout="topleft"
+                             left="35"
+                             name="light_caustics_strength_label"
+                             tool_tip="EXPERIMENTAL. How bright the reflected sunlight is; 1 is physically based."
+                             top="604"
+                             width="285">
+                                Reflected sunlight strength
+                            </text>
+                            <spinner
+                             control_name="FSRenderLightCausticsStrength"
+                             decimal_digits="2"
+                             enabled_control="FSRenderLightCaustics"
+                             follows="left|top"
+                             height="20"
+                             increment="0.1"
+                             layout="topleft"
+                             left="330"
+                             max_val="10"
+                             min_val="0"
+                             name="light_caustics_strength"
+                             tool_tip="EXPERIMENTAL. How bright the reflected sunlight is; 1 is physically based."
+                             top="602"
                              width="100" />
                         </panel>
                     </scroll_container>
@@ -12454,7 +12492,7 @@
              bottom="-1">
                 <panel
                  follows="left|top"
-                 height="1535"
+                 height="1563"
                  layout="topleft"
                  left="0"
                  name="experimental_textures_settings"
@@ -13237,7 +13275,7 @@
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
-                         parameter="FSTexturePriorityHiddenFaces,FSTexturePriorityHiddenGrace,FSTextureOccludedDiscard,FSTexturePriorityGLTFScale,FSTextureAvatarSmallParts,FSTextureAvatarSmallPartsSize,FSTextureMaterialMapReduce,FSTextureMaterialMapDistance,FSTextureReleaseFaceless,FSTextureReleaseFacelessDelay,FSTextureCameraBoostMaxLevels,FSTextureDiscardRoundNearest,FSTextureDownscalesPerFrame,FSObjectRetentionFollowsTextureBudget" />
+                         parameter="FSTexturePriorityHiddenFaces,FSTexturePriorityHiddenGrace,FSTextureOccludedDiscard,FSTexturePriorityGLTFScale,FSTextureAvatarSmallParts,FSTextureAvatarSmallPartsSize,FSTextureMaterialMapReduce,FSTextureMaterialMapDistance,FSTextureReleaseFaceless,FSTextureReleaseFacelessDelay,FSTextureCameraBoostMaxLevels,FSTextureDiscardRoundNearest,FSTextureDownscalesPerFrame,FSObjectRetentionFollowsTextureBudget,FSRenderTextureCompress" />
                     </button>
                     <check_box
                      control_name="FSTexturePriorityHiddenFaces"
@@ -13483,6 +13521,17 @@
                      name="fs_fsobjectretentionfollowstexturebudget"
                      tool_tip="Keep fewer out-of-view objects loaded while textures are over their video memory target or the texture bias is up, so their textures can be released. Off: object retention follows process memory alone, as in stock Firestorm."
                      top="1503"
+                     width="475" />
+                    <check_box
+                     control_name="FSRenderTextureCompress"
+                     follows="left|top"
+                     height="20"
+                     label="Compress colour textures on the GPU (BC1/BC3)"
+                     layout="topleft"
+                     left="15"
+                     name="fs_fsrendertexturecompress"
+                     tool_tip="Colour textures (diffuse, base colour, emissive) are encoded on the GPU a few frames after they load: an eighth of the video memory without alpha, a quarter with it. More textures then fit the texture budget at full resolution. Normal, specular and metallic-roughness maps stay as they are. Smooth gradients can band slightly. Textures already compressed stay so until they reload after it is turned off."
+                     top="1531"
                      width="475" />
                 </panel>
             </scroll_container>

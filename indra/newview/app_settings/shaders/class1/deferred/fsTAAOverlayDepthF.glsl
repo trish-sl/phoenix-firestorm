@@ -59,6 +59,22 @@ void main()
     float d2 = texelFetch(depthMap, clamp(base + ivec2(0, 1), ivec2(0), last), 0).r;
     float d3 = texelFetch(depthMap, clamp(base + ivec2(1, 1), ivec2(0), last), 0).r;
 
-    gl_FragDepth = nearer(nearer(d0, d1), nearer(d2, d3));
+    // <FS:Trish> On one plane the depth buffer's value is affine in screen position, so the four texels' bilinear
+    // blend at this pixel's centre is that plane's depth exactly, whichever way the jitter fell: lines lying on the
+    // ground (parcel lines, outlines) test the same every frame instead of flickering through it. Where the four
+    // aren't one plane (d0 + d3 differs from d1 + d2: an edge), the nearest, as before.
+    //gl_FragDepth = nearer(nearer(d0, d1), nearer(d2, d3));
+    float lo = min(min(d0, d1), min(d2, d3));
+    float hi = max(max(d0, d1), max(d2, d3));
+    if (abs(d0 + d3 - d1 - d2) <= 0.05 * (hi - lo) + 1e-7)
+    {
+        vec2 f = clamp(pos - 0.5 - vec2(base), vec2(0.0), vec2(1.0));
+        gl_FragDepth = mix(mix(d0, d1, f.x), mix(d2, d3, f.x), f.y);
+    }
+    else
+    {
+        gl_FragDepth = nearer(nearer(d0, d1), nearer(d2, d3));
+    }
+    // </FS:Trish>
     frag_color = vec4(0.0);     // the target has no colour attachment
 }
