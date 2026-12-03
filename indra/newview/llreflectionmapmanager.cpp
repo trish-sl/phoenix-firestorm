@@ -62,10 +62,10 @@
 #if LL_WINDOWS
 #pragma warning (pop)
 #endif
-#include "fslighterwhilemoving.h" // <FS:Trish/> FSRenderMovingProbeHold
-#include "fsprobeblend.h" // <FS:Trish/> FSRenderProbeRefreshBlend
-#include "fsfoginterior.h" // <FS:Trish/> FSRenderProbeInteriorMask
-#include "fsproberelight.h" // <FS:Trish/> FSPerfProbeRelight
+#include "fsrender/budget/fslighterwhilemoving.h" // <FS:Trish/> FSRenderMovingProbeHold
+#include "fsrender/lighting/fsprobeblend.h" // <FS:Trish/> FSRenderProbeRefreshBlend
+#include "fsrender/environment/fsfoginterior.h" // <FS:Trish/> FSRenderProbeInteriorMask
+#include "fsrender/lighting/fsproberelight.h" // <FS:Trish/> FSPerfProbeRelight
 #include "llvovolume.h" // <FS:Trish/> probe light signatures
 static U64 fs_probe_light_signature(const LLReflectionMap* probe); // <FS:Trish/> defined with the unchanged-probe checks
 

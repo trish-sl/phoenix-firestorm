@@ -213,7 +213,7 @@
 #include "fsfloatergrouptitles.h"
 #include "fsfloaterimport.h"
 #include "fsfloatermeasure.h" // <FS:Trish/> Measuring tool
-#include "fssettingstuner.h" // <FS:Trish/> Suggest settings
+#include "fsrender/debug/fssettingstuner.h" // <FS:Trish/> Suggest settings
 #include "fsfloaterim.h"
 #include "fsfloaterimcontainer.h"
 #include "fsfloaterpartialinventory.h"

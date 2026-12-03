@@ -30,13 +30,13 @@
 #define FS_PIPELINE_INTERNAL_H
 
 #include "pipeline.h"
-#include "fsvboit.h" // <FS:Trish/> FSRenderAlphaVBOIT
-#include "fswaterppr.h" // <FS:Trish/> FSRenderWaterPPR
-#include "fsvolumetricfog.h" // <FS:Trish/> FSRenderVolumetricFog
-#include "fsaerialperspective.h" // <FS:Trish/> FSRenderAerialPerspectiveLUT
-#include "fsscreenspaceshadows.h" // <FS:Trish/> FSRenderScreenSpaceShadows
-#include "fsspd.h" // <FS:Trish/> FSPerfSinglePassDownsample
-#include "fstiledsoften.h" // <FS:Trish/> FSPerfTiledSoftenLight
+#include "fsrender/transparency/fsvboit.h" // <FS:Trish/> FSRenderAlphaVBOIT
+#include "fsrender/environment/fswaterppr.h" // <FS:Trish/> FSRenderWaterPPR
+#include "fsrender/environment/fsvolumetricfog.h" // <FS:Trish/> FSRenderVolumetricFog
+#include "fsrender/environment/fsaerialperspective.h" // <FS:Trish/> FSRenderAerialPerspectiveLUT
+#include "fsrender/shadows/fsscreenspaceshadows.h" // <FS:Trish/> FSRenderScreenSpaceShadows
+#include "fsrender/lighting/fsspd.h" // <FS:Trish/> FSPerfSinglePassDownsample
+#include "fsrender/lighting/fstiledsoften.h" // <FS:Trish/> FSPerfTiledSoftenLight
 #include "fsreversez.h" // <FS:Trish/> FSRenderReverseZ
 
 // library includes
@@ -57,10 +57,10 @@
 #include "llglheaders.h"
 #include "llrender.h"
 #include "fsgputimers.h" // <FS:Trish/> FSRenderGPUTimings
-#include "fsgpuworkdiag.h" // <FS:Trish/> FSDiagnosticsGPUWork
-#include "fsgpuocclusion.h" // <FS:Trish/> FSRenderGPUOcclusionCulling
-#include "fsmirrorplanar.h" // <FS:Trish/> FSRenderMirrorPlanar
-#include "fsshadowcacheoffenders.h" // <FS:Trish/> FSPerfShadowStaticCacheFilter, FSPerfShadowStaticCacheDemote
+#include "fsrender/debug/fsgpuworkdiag.h" // <FS:Trish/> FSDiagnosticsGPUWork
+#include "fsrender/geometry/fsgpuocclusion.h" // <FS:Trish/> FSRenderGPUOcclusionCulling
+#include "fsrender/lighting/fsmirrorplanar.h" // <FS:Trish/> FSRenderMirrorPlanar
+#include "fsrender/shadows/fsshadowcacheoffenders.h" // <FS:Trish/> FSPerfShadowStaticCacheFilter, FSPerfShadowStaticCacheDemote
 #include "llstartup.h"
 #include "llwindow.h"   // swapBuffers()
 
@@ -130,10 +130,10 @@
 #include "llfloatersnapshot.h" // <FS:Beq/> for snapshotFrame
 #include "llfloaterflickr.h" // <FS:Beq/> for snapshotFrame
 #include "fsfloaterprimfeed.h" // <FS:Beq/> for snapshotFrame
-#include "fspointlightbatch.h" // <FS:Trish/> batched local lights
-#include "fsclusteredlights.h" // <FS:Trish/> clustered local lights
-#include "fspointlightshadows.h" // <FS:Trish/> FSRenderLocalLightShadows
-#include "fsspotlightbatch.h" // <FS:Trish/> batched unshadowed spotlights
+#include "fsrender/lighting/fspointlightbatch.h" // <FS:Trish/> batched local lights
+#include "fsrender/lighting/fsclusteredlights.h" // <FS:Trish/> clustered local lights
+#include "fsrender/shadows/fspointlightshadows.h" // <FS:Trish/> FSRenderLocalLightShadows
+#include "fsrender/lighting/fsspotlightbatch.h" // <FS:Trish/> batched unshadowed spotlights
 #include "llsnapshotlivepreview.h" // <FS:Beq/> for snapshotFrame
 // #include "llpanelface.h"  // <FS:Zi> switchable edit texture/materials panel - include not needed
 #include "llpathfindingpathtool.h"
@@ -146,12 +146,12 @@
 #include "rlvactions.h"
 #include "rlvlocks.h"
 // [/RLVa:KB]
-#include "fswaterripples.h" // <FS:Trish/> FSRenderWaterRipples
-#include "fsshoreswells.h" // <FS:Trish/> FSRenderShoreSwells
-#include "fsshadowdepthfit.h" // <FS:Trish/>
-#include "fsshadowscreenfilter.h" // <FS:Trish/>
-#include "fsshadowbias.h" // <FS:Trish/> FSRenderShadowBiasMetric, FSRenderShadowCascadeBand
-#include "fslodfade.h" // <FS:Trish/> FSRenderFadeLOD
+#include "fsrender/environment/fswaterripples.h" // <FS:Trish/> FSRenderWaterRipples
+#include "fsrender/environment/fsshoreswells.h" // <FS:Trish/> FSRenderShoreSwells
+#include "fsrender/shadows/fsshadowdepthfit.h" // <FS:Trish/>
+#include "fsrender/shadows/fsshadowscreenfilter.h" // <FS:Trish/>
+#include "fsrender/shadows/fsshadowbias.h" // <FS:Trish/> FSRenderShadowBiasMetric, FSRenderShadowCascadeBand
+#include "fsrender/geometry/fslodfade.h" // <FS:Trish/> FSRenderFadeLOD
 
 #include "llenvironment.h"
 
@@ -161,27 +161,27 @@
 #include "SMAAAreaTex.h"
 #include "SMAASearchTex.h"
 #include "llerror.h"
-#include "fsdynamicresolution.h" // <FS:Trish/> Dynamic resolution
-#include "fsvrs.h" // <FS:Trish/> Variable rate shading
+#include "fsrender/budget/fsdynamicresolution.h" // <FS:Trish/> Dynamic resolution
+#include "fsrender/gbuffer/fsvrs.h" // <FS:Trish/> Variable rate shading
 #include "fsrepresentativefragment.h" // <FS:Trish/> Representative fragment test for occlusion queries
 #include "fstoolmeasure.h" // <FS:Trish/> Measuring tool
-#include "fsfoginterior.h" // <FS:Trish/> height fog kept out of interiors
-#include "fswindfield.h" // <FS:Trish/> FSRenderWindEffects
-#include "fssoftparticles.h" // <FS:Trish/> FSRenderSoftParticles
-#include "fslowresparticles.h" // <FS:Trish/> FSRenderLowResParticles
-#include "fsavatarocclusion.h" // <FS:Trish/> FSRenderAvatarOcclusion
-#include "fsparallelcull.h" // <FS:Trish/> FSPerfParallelShadowCull
-#include "fsshadowcasterculling.h" // <FS:Trish/> FSPerfShadowCasterCulling
-#include "fsgpudrivendraws.h" // <FS:Trish/> FSPerfGPUDrivenDraws
-#include "fsgpudrivenshadowalpha.h" // <FS:Trish/> FSPerfGPUDrivenShadowAlpha
+#include "fsrender/environment/fsfoginterior.h" // <FS:Trish/> height fog kept out of interiors
+#include "fsrender/environment/fswindfield.h" // <FS:Trish/> FSRenderWindEffects
+#include "fsrender/transparency/fssoftparticles.h" // <FS:Trish/> FSRenderSoftParticles
+#include "fsrender/transparency/fslowresparticles.h" // <FS:Trish/> FSRenderLowResParticles
+#include "fsrender/avatars/fsavatarocclusion.h" // <FS:Trish/> FSRenderAvatarOcclusion
+#include "fsrender/geometry/fsparallelcull.h" // <FS:Trish/> FSPerfParallelShadowCull
+#include "fsrender/shadows/fsshadowcasterculling.h" // <FS:Trish/> FSPerfShadowCasterCulling
+#include "fsrender/gpudriven/fsgpudrivendraws.h" // <FS:Trish/> FSPerfGPUDrivenDraws
+#include "fsrender/gpudriven/fsgpudrivenshadowalpha.h" // <FS:Trish/> FSPerfGPUDrivenShadowAlpha
 #include "fsblocktimer.h" // <FS:Trish/> FSPerfProfileLogInterval render breakdown
-#include "fslighterwhilemoving.h" // <FS:Trish/> FSRenderLighterWhileMoving
-#include "fstaa.h" // <FS:Trish/> FSRenderTAA
+#include "fsrender/budget/fslighterwhilemoving.h" // <FS:Trish/> FSRenderLighterWhileMoving
+#include "fsrender/post/fstaa.h" // <FS:Trish/> FSRenderTAA
 #include "fsrender/core/fsframedata.h" // render-architecture: the main view's per-frame data
 #include "fsrender/core/fstargetutil.h" // render-architecture: shared target (re)allocation
 #include "fsrender/core/fsdrawutil.h" // render-architecture: fsDrawScreenTriangle
-#include "fsphotoshadows.h" // <FS:Trish/> FSRenderPhotoShadows
-#include "fslensflare.h" // <FS:Trish/> FSRenderLensFlareHQ
+#include "fsrender/shadows/fsphotoshadows.h" // <FS:Trish/> FSRenderPhotoShadows
+#include "fsrender/post/fslensflare.h" // <FS:Trish/> FSRenderLensFlareHQ
 
 // ---- from pipeline.cpp ----
 const F32 ALPHA_BLEND_CUTOFF = 0.598f;

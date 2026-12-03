@@ -31,7 +31,7 @@
 #include "llviewershadermgr.h"
 #include "pipeline.h"
 #include "gltfscenemanager.h"
-#include "fsgpudrivenpbr.h" // <FS:Trish/> FSPerfGPUDrivenPBR
+#include "fsrender/gpudriven/fsgpudrivenpbr.h" // <FS:Trish/> FSPerfGPUDrivenPBR
 
 LLDrawPoolGLTFPBR::LLDrawPoolGLTFPBR(U32 type) :
     LLRenderPass(type)

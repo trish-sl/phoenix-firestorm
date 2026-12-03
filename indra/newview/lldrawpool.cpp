@@ -56,8 +56,8 @@
 // <FS:Trish> Fade-in
 #include "llappviewer.h" // gFrameTimeSeconds
 #include "llframetimer.h"
-#include "fsskinpalettebuffer.h" // <FS:Trish/>
-#include "fsskinonce.h" // <FS:Trish/>
+#include "fsrender/geometry/fsskinpalettebuffer.h" // <FS:Trish/>
+#include "fsrender/geometry/fsskinonce.h" // <FS:Trish/>
 // </FS:Trish>
 
 S32 LLDrawPool::sNumDrawPools = 0;

@@ -91,8 +91,8 @@
 #include <tuple> // <FS:Beq/> FIRE-30694 DeadObject Spamming cleanup
 #include "fsassetblacklist.h"
 #include "fsparcelderender.h" // <FS:Trish/> Parcel derender
-#include "fsparallelavatar.h" // <FS:Trish/> FSPerfParallelAvatarUpdate
-#include "fsanimationlod.h" // <FS:Trish/> FSPerfAnimationLOD
+#include "fsrender/avatars/fsparallelavatar.h" // <FS:Trish/> FSPerfParallelAvatarUpdate
+#include "fsrender/avatars/fsanimationlod.h" // <FS:Trish/> FSPerfAnimationLOD
 #include "fsobjectupdatedecoder.h" // <FS:Trish/> FSPerfThreadedObjectUpdates
 #include "fsblocktimer.h" // <FS:Trish/> FSPerfProfileLogInterval
 #include "fsfloaterimport.h"
@@ -101,7 +101,7 @@
 
 #include "fsareasearch.h" // <FS:Cron> Added to provide the ability to update the impact costs in area search. </FS:Cron>
 #include "llavataractions.h"
-#include "fstaa.h" // <FS:Trish/> FSRenderTAA
+#include "fsrender/post/fstaa.h" // <FS:Trish/> FSRenderTAA
 #include "fscutoutmaterials.h" // <FS:Trish/> Snapshot paper cutout
 
 extern F32 gMinObjectDistance;

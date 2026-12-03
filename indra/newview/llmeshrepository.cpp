@@ -93,7 +93,7 @@
 #endif
 
 #include "llviewernetwork.h"
-#include "fsmeshlodrebuild.h" // <FS:Trish/> FSMeshLODRebuild
+#include "fsrender/geometry/fsmeshlodrebuild.h" // <FS:Trish/> FSMeshLODRebuild
 
 // Purpose
 //

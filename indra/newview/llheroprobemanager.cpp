@@ -41,7 +41,7 @@
 #include "llviewerwindow.h"
 #include "llviewerjoystick.h"
 #include "llviewermediafocus.h"
-#include "fsmirrorplanar.h" // <FS:Trish/>
+#include "fsrender/lighting/fsmirrorplanar.h" // <FS:Trish/>
 
 extern bool gCubeSnapshot;
 extern bool gSnapshot; // <FS:Trish/>

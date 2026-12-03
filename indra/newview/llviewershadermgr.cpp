@@ -29,12 +29,12 @@
 
 #include <boost/lexical_cast.hpp>
 #include "fsreversez.h" // <FS:Trish/> FSRenderReverseZ
-#include "fstaa.h" // <FS:Trish/> FSRenderTAA
-#include "fsvboit.h" // <FS:Trish/> FSRenderAlphaVBOIT
-#include "fsvolumetricfog.h" // <FS:Trish/> FSRenderVolumetricFog
-#include "fsaerialperspective.h" // <FS:Trish/> FSRenderAerialPerspectiveLUT
-#include "fsphotoshadows.h" // <FS:Trish/> FSRenderPhotoShadows
-#include "fslensflare.h" // <FS:Trish/> FSRenderLensFlareHQ
+#include "fsrender/post/fstaa.h" // <FS:Trish/> FSRenderTAA
+#include "fsrender/transparency/fsvboit.h" // <FS:Trish/> FSRenderAlphaVBOIT
+#include "fsrender/environment/fsvolumetricfog.h" // <FS:Trish/> FSRenderVolumetricFog
+#include "fsrender/environment/fsaerialperspective.h" // <FS:Trish/> FSRenderAerialPerspectiveLUT
+#include "fsrender/shadows/fsphotoshadows.h" // <FS:Trish/> FSRenderPhotoShadows
+#include "fsrender/post/fslensflare.h" // <FS:Trish/> FSRenderLensFlareHQ
 extern U32 gFrameCount; // <FS:Trish/> FSRenderCreaseAO: the noise offset while TAA runs
 #include "fstaajitter.h" // <FS:Trish/> FSRenderTAATextureBias
 
@@ -58,27 +58,27 @@ extern U32 gFrameCount; // <FS:Trish/> FSRenderCreaseAO: the noise offset while 
 
 #include "lljoint.h"
 #include "llskinningutil.h"
-#include "fspointlightbatch.h" // <FS:Trish/>
-#include "fsclusteredlights.h" // <FS:Trish/>
-#include "fspointlightshadows.h" // <FS:Trish/> FSRenderLocalLightShadows
-#include "fswindfield.h" // <FS:Trish/> FSRenderWindEffects
-#include "fsspotlightbatch.h" // <FS:Trish/>
-#include "fsskinpalettebuffer.h" // <FS:Trish/>
-#include "fsskinonce.h" // <FS:Trish/>
-#include "fsgpudrivenmaterials.h" // <FS:Trish/> fsGDDRiggedWanted
-#include "fswaterripples.h" // <FS:Trish/> FSRenderWaterRipples
-#include "fsshadowdepthfit.h" // <FS:Trish/>
-#include "fsscreenspaceshadows.h" // <FS:Trish/> FSRenderScreenSpaceShadows
-#include "fstiledsoften.h" // <FS:Trish/> FSPerfTiledSoftenLight
-#include "fsprobeblend.h" // <FS:Trish/> FSRenderProbeRefreshBlend
-#include "fsproberelight.h" // <FS:Trish/> FSPerfProbeRelight
-#include "fssettingstuner.h" // <FS:Trish/> a measurement starts over on a shader reload
+#include "fsrender/lighting/fspointlightbatch.h" // <FS:Trish/>
+#include "fsrender/lighting/fsclusteredlights.h" // <FS:Trish/>
+#include "fsrender/shadows/fspointlightshadows.h" // <FS:Trish/> FSRenderLocalLightShadows
+#include "fsrender/environment/fswindfield.h" // <FS:Trish/> FSRenderWindEffects
+#include "fsrender/lighting/fsspotlightbatch.h" // <FS:Trish/>
+#include "fsrender/geometry/fsskinpalettebuffer.h" // <FS:Trish/>
+#include "fsrender/geometry/fsskinonce.h" // <FS:Trish/>
+#include "fsrender/gpudriven/fsgpudrivenmaterials.h" // <FS:Trish/> fsGDDRiggedWanted
+#include "fsrender/environment/fswaterripples.h" // <FS:Trish/> FSRenderWaterRipples
+#include "fsrender/shadows/fsshadowdepthfit.h" // <FS:Trish/>
+#include "fsrender/shadows/fsscreenspaceshadows.h" // <FS:Trish/> FSRenderScreenSpaceShadows
+#include "fsrender/lighting/fstiledsoften.h" // <FS:Trish/> FSPerfTiledSoftenLight
+#include "fsrender/lighting/fsprobeblend.h" // <FS:Trish/> FSRenderProbeRefreshBlend
+#include "fsrender/lighting/fsproberelight.h" // <FS:Trish/> FSPerfProbeRelight
+#include "fsrender/debug/fssettingstuner.h" // <FS:Trish/> a measurement starts over on a shader reload
 #include "llviewercamera.h" // <FS:Trish/> height fog: far clip for the sky
-#include "fsshadowsinglepass.h" // <FS:Trish/>
-#include "fssoftparticles.h" // <FS:Trish/>
-#include "fslowresparticles.h" // <FS:Trish/> FSRenderLowResParticles
-#include "fsavatarocclusion.h" // <FS:Trish/>
-#include "fsgpudrivendraws.h" // <FS:Trish/> FSPerfGPUDrivenDraws
+#include "fsrender/shadows/fsshadowsinglepass.h" // <FS:Trish/>
+#include "fsrender/transparency/fssoftparticles.h" // <FS:Trish/>
+#include "fsrender/transparency/fslowresparticles.h" // <FS:Trish/> FSRenderLowResParticles
+#include "fsrender/avatars/fsavatarocclusion.h" // <FS:Trish/>
+#include "fsrender/gpudriven/fsgpudrivendraws.h" // <FS:Trish/> FSPerfGPUDrivenDraws
 #include "fsglstream.h" // <FS:Trish/> FSGLStream::DirectScope
 
 static LLStaticHashedString sTexture0("texture0");

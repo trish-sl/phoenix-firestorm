@@ -128,9 +128,9 @@
 #include "fsdata.h"
 #include "fsdiscordconnect.h" // <FS:LO> tapping a place that happens on landing in world to start up discord
 #include "fslslbridge.h" // <FS:PP> Movelock position refresh
-#include "fsparallelavatar.h" // <FS:Trish/> FSPerfParallelAvatarUpdate
-#include "fsanimationlod.h" // <FS:Trish/> FSPerfAnimationLOD
-#include "fslodfade.h" // <FS:Trish/> FSRenderFadeLOD
+#include "fsrender/avatars/fsparallelavatar.h" // <FS:Trish/> FSPerfParallelAvatarUpdate
+#include "fsrender/avatars/fsanimationlod.h" // <FS:Trish/> FSPerfAnimationLOD
+#include "fsrender/geometry/fslodfade.h" // <FS:Trish/> FSRenderFadeLOD
 #include "lfsimfeaturehandler.h"    // <FS:CR> Opensim
 #include "lggcontactsets.h"
 #include "llcontrol.h"

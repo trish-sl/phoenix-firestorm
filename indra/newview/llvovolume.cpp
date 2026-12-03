@@ -98,15 +98,15 @@
 #include "rlvlocks.h"
 // [/RLVa:KB]
 #include "llviewernetwork.h"
-#include "fsparallelgeometry.h" // <FS:Trish/> parallel geometry fill
+#include "fsrender/geometry/fsparallelgeometry.h" // <FS:Trish/> parallel geometry fill
 #include "fsobjectupdatedecoder.h" // <FS:Trish/> FSPerfThreadedObjectUpdates
-#include "fsvolumeprebuild.h" // <FS:Trish/> FSPerfThreadedGeometry
-#include "fsgpuocclusion.h" // <FS:Trish/> FSRenderGPUOcclusionCulling
-#include "fslighterwhilemoving.h" // <FS:Trish/> FSRenderLighterWhileMoving
-#include "fsavataralpha.h" // <FS:Trish/> FSRenderAvatarTintOpaqueAlpha, FSRenderAlphaRiggedNoDiscard
+#include "fsrender/geometry/fsvolumeprebuild.h" // <FS:Trish/> FSPerfThreadedGeometry
+#include "fsrender/geometry/fsgpuocclusion.h" // <FS:Trish/> FSRenderGPUOcclusionCulling
+#include "fsrender/budget/fslighterwhilemoving.h" // <FS:Trish/> FSRenderLighterWhileMoving
+#include "fsrender/transparency/fsavataralpha.h" // <FS:Trish/> FSRenderAvatarTintOpaqueAlpha, FSRenderAlphaRiggedNoDiscard
 #include "fsriggedpick.h" // <FS:Trish/> FSPerfFastRiggedPick
-#include "fslodfade.h" // <FS:Trish/> FSRenderFadeLOD
-#include "fspointlightshadows.h" // <FS:Trish/> FSRenderLocalLightShadows: detail of the casters
+#include "fsrender/geometry/fslodfade.h" // <FS:Trish/> FSRenderFadeLOD
+#include "fsrender/shadows/fspointlightshadows.h" // <FS:Trish/> FSRenderLocalLightShadows: detail of the casters
 
 const F32 FORCE_SIMPLE_RENDER_AREA = 512.f;
 const F32 FORCE_CULL_AREA = 8.f;

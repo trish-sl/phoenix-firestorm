@@ -26,7 +26,7 @@
 
 #include "llviewerprecompiledheaders.h"
 #include "llviewerwindow.h"
-#include "fsmirrorplanar.h" // <FS:Trish/>
+#include "fsrender/lighting/fsmirrorplanar.h" // <FS:Trish/>
 #include "fsreversez.h" // <FS:Trish/> FSRenderReverseZ
 #include "fsnativepopout.h"
 
@@ -238,8 +238,8 @@
 #include "llnetmap.h"
 #include "lggcontactsets.h"
 #include "fspanellogin.h"
-#include "fsdynamicresolution.h" // <FS:Trish/> Dynamic resolution
-#include "fsphotoshadows.h" // <FS:Trish/> FSRenderPhotoShadows
+#include "fsrender/budget/fsdynamicresolution.h" // <FS:Trish/> Dynamic resolution
+#include "fsrender/shadows/fsphotoshadows.h" // <FS:Trish/> FSRenderPhotoShadows
 #include "fsgamecontrolhold.h" // <FS:Trish/> Game control: hold to perform action
 
 #include "lltracerecording.h"

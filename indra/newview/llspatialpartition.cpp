@@ -59,11 +59,11 @@
 // <FS:Beq> improved normals debug
 #include "llformat.h"
 #include "llselectmgr.h"
-#include "fsgpuocclusion.h" // <FS:Trish/> FSRenderGPUOcclusionCulling
-#include "fslighterwhilemoving.h" // <FS:Trish/> FSRenderMovingShadowCache
-#include "fsshadowcacheoffenders.h" // <FS:Trish/> FSPerfShadowStaticCacheFilter, FSPerfShadowStaticCacheDemote
-#include "fslodfade.h" // <FS:Trish/> FSRenderFadeLOD
-#include "fsshadowcasterculling.h" // <FS:Trish/> FSPerfShadowCasterCulling
+#include "fsrender/geometry/fsgpuocclusion.h" // <FS:Trish/> FSRenderGPUOcclusionCulling
+#include "fsrender/budget/fslighterwhilemoving.h" // <FS:Trish/> FSRenderMovingShadowCache
+#include "fsrender/shadows/fsshadowcacheoffenders.h" // <FS:Trish/> FSPerfShadowStaticCacheFilter, FSPerfShadowStaticCacheDemote
+#include "fsrender/geometry/fslodfade.h" // <FS:Trish/> FSRenderFadeLOD
+#include "fsrender/shadows/fsshadowcasterculling.h" // <FS:Trish/> FSPerfShadowCasterCulling
 // </FS:Beq>
 #include "rlvactions.h"     // <FS:Zi> Optionally treat @touchthis exceptions as ignore touch
 

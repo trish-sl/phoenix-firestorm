@@ -104,8 +104,6 @@ set(viewer_SOURCE_FILES
     fsprimfeedauth.cpp
     exogroupmutelist.cpp
     floatermedialists.cpp
-    fsaerialperspective.cpp
-    fsanimationlod.cpp
     fsareasearch.cpp
     fsareasearchmenu.cpp
     fsassetblacklist.cpp
@@ -113,15 +111,12 @@ set(viewer_SOURCE_FILES
     fscutoutgltf.cpp # <FS:Trish/> Snapshot paper cutout
     fscutoutmesh.cpp # <FS:Trish/> Snapshot paper cutout
     fscutoutviewer.cpp # <FS:Trish/> Snapshot paper cutout
-    fsavataralpha.cpp
     fsavatarrenderpersistence.cpp
-    fsavatartribudget.cpp
     fsavatarsearchmenu.cpp
     fsblocklistmenu.cpp
     fscameralinks.cpp
     fschathistory.cpp
     fschatoptionsmenu.cpp
-    fsclusteredlights.cpp
     fscommon.cpp
     fsconsoleutils.cpp
     fscontactsfriendsmenu.cpp
@@ -129,24 +124,12 @@ set(viewer_SOURCE_FILES
     fsdata.cpp
     fsdecodedtexturecache.cpp
     fsdroptarget.cpp
-    fsdynamicresolution.cpp
     fsexperimentalindicators.cpp
     fsexportperms.cpp
     fsfloateraddtocontactset.cpp
     fsfavoritecontacts.cpp
     fsfavoritegroups.cpp
-    fsfoginterior.cpp
     fsgamecontrolhold.cpp
-    fsgddarena.cpp
-    fsgddcommon.cpp
-    fsgpudrivenalpha.cpp
-    fsgpudrivendraws.cpp
-    fsgpudrivenlegacy.cpp
-    fsgpudrivenmaterials.cpp
-    fsgpudrivenpbr.cpp
-    fsgpudrivenshadowalpha.cpp
-    fsgpuocclusion.cpp
-    fsgpuworkdiag.cpp
     fsinventorycustomtabs.cpp
     fsinventorypositionhistory.cpp
     fsfloaterassetblacklist.cpp
@@ -190,12 +173,8 @@ set(viewer_SOURCE_FILES
     fsfloaterwhitelisthelper.cpp
     fsjointpose.cpp
     fskeywords.cpp
-    fslensflare.cpp
-    fslighterwhilemoving.cpp
     fslinknumbers.cpp
     fslinksetinventoryloader.cpp
-    fslodfade.cpp
-    fslowresparticles.cpp
     fslslbridge.cpp
     fslslbridgerequest.cpp
     fslslpreproc.cpp
@@ -203,8 +182,6 @@ set(viewer_SOURCE_FILES
     fsmaniprotatejoint.cpp
     fsmaniptranslatejoint.cpp
     fsmassobjectedit.cpp
-    fsmeshlodrebuild.cpp
-    fsmirrorplanar.cpp
     fsmoneytracker.cpp
     fsregionluascripts.cpp
     fsregionobjectscanner.cpp
@@ -229,66 +206,27 @@ set(viewer_SOURCE_FILES
     fspanelpreferenceuisounds.cpp
     fspanelprefs.cpp
     fspanelradar.cpp
-    fsparallelcull.cpp
-    fsparallelgeometry.cpp
-    fsparalleltexture.cpp
     fsparcelderender.cpp
-    fsparallelavatar.cpp
     fsparticipantlist.cpp
-    fsparticlerender.cpp
-    fsphotoshadows.cpp
-    fspointlightbatch.cpp
-    fspointlightshadows.cpp
     fspose.cpp
     fsposeranimator.cpp
     fsposestate.cpp
     fsposingmotion.cpp
     fsprimfeedauth.cpp
-    fsprobeblend.cpp
-    fsproberelight.cpp
     fsradar.cpp
-    fsrenderthread.cpp
     fsriggedpick.cpp
-    fsstallwatch.cpp
     fsasyncfilewriter.cpp
-    fsavatarcostlog.cpp
-    fsavatarocclusion.cpp
     fsradarentry.cpp
     fsradarlistctrl.cpp
     fsradarmenu.cpp
     fsrecentappliedassets.cpp
     fsregioncross.cpp
-    fsscreenspaceshadows.cpp
     fsscriptlibrary.cpp
     fsscrolllistctrl.cpp
-    fssettingstuner.cpp
     fsslurlcommand.cpp
-    fsshadowbias.cpp
-    fsshadowcacheoffenders.cpp
-    fsshadowcasterculling.cpp
-    fsshadowdepthfit.cpp
-    fsshadowscreenfilter.cpp
-    fsshadowsinglepass.cpp
-    fsshoreswells.cpp
-    fsskinonce.cpp
-    fsskinpalettebuffer.cpp
-    fssoftparticles.cpp
-    fsspd.cpp
-    fsspotlightbatch.cpp
-    fstaa.cpp
-    fstexturerelease.cpp
-    fstiledsoften.cpp
     fstoolhudmove.cpp
     fstoolmeasure.cpp
     fsvirtualtrackpad.cpp
-    fsvolumeprebuild.cpp
-    fsvolumetricfog.cpp
-    fsvboit.cpp
-    fsvrs.cpp
-    fswaterobstacles.cpp
-    fswaterppr.cpp
-    fswaterripples.cpp
-    fswindfield.cpp
     fsworldmapmessage.cpp
     lggbeamcolormapfloater.cpp
     lggbeammapfloater.cpp
@@ -1047,35 +985,97 @@ list(APPEND viewer_SOURCE_FILES ${viewer_GLTF_SOURCE_FILES})
 
 # <FS:Trish> render-architecture: the pipeline, split into subsystems
 set(viewer_FSRENDER_SOURCE_FILES
+    fsrender/avatars/fsanimationlod.cpp
+    fsrender/avatars/fsavatarcostlog.cpp
+    fsrender/avatars/fsavatarocclusion.cpp
+    fsrender/avatars/fsavatartribudget.cpp
+    fsrender/avatars/fsparallelavatar.cpp
     fsrender/avatars/pipeline_avataronly.cpp
     fsrender/avatars/pipeline_impostors.cpp
+    fsrender/budget/fsdynamicresolution.cpp
+    fsrender/budget/fslighterwhilemoving.cpp
     fsrender/core/fsframedata.cpp
+    fsrender/core/fsrenderthread.cpp
     fsrender/core/fsshaderutil.cpp
     fsrender/core/fstargetutil.cpp
     fsrender/core/pipeline_rendertypes.cpp
+    fsrender/debug/fsgpuworkdiag.cpp
+    fsrender/debug/fssettingstuner.cpp
+    fsrender/debug/fsstallwatch.cpp
     fsrender/debug/pipeline_beacons.cpp
     fsrender/debug/pipeline_debug.cpp
     fsrender/debug/pipeline_pick.cpp
+    fsrender/environment/fsaerialperspective.cpp
+    fsrender/environment/fsfoginterior.cpp
+    fsrender/environment/fsshoreswells.cpp
+    fsrender/environment/fsvolumetricfog.cpp
+    fsrender/environment/fswaterobstacles.cpp
+    fsrender/environment/fswaterppr.cpp
+    fsrender/environment/fswaterripples.cpp
+    fsrender/environment/fswindfield.cpp
+    fsrender/gbuffer/fsvrs.cpp
     fsrender/gbuffer/pipeline_drawobjects.cpp
     fsrender/gbuffer/pipeline_gbuffer.cpp
+    fsrender/geometry/fsgpuocclusion.cpp
+    fsrender/geometry/fslodfade.cpp
+    fsrender/geometry/fsmeshlodrebuild.cpp
+    fsrender/geometry/fsparallelcull.cpp
+    fsrender/geometry/fsparallelgeometry.cpp
+    fsrender/geometry/fsskinonce.cpp
+    fsrender/geometry/fsskinpalettebuffer.cpp
+    fsrender/geometry/fsvolumeprebuild.cpp
     fsrender/geometry/pipeline_cull.cpp
     fsrender/geometry/pipeline_objects.cpp
     fsrender/geometry/pipeline_pools.cpp
     fsrender/geometry/pipeline_rebuild.cpp
     fsrender/geometry/pipeline_statesort.cpp
+    fsrender/gpudriven/fsgddarena.cpp
+    fsrender/gpudriven/fsgddcommon.cpp
+    fsrender/gpudriven/fsgpudrivenalpha.cpp
+    fsrender/gpudriven/fsgpudrivendraws.cpp
+    fsrender/gpudriven/fsgpudrivenlegacy.cpp
+    fsrender/gpudriven/fsgpudrivenmaterials.cpp
+    fsrender/gpudriven/fsgpudrivenpbr.cpp
+    fsrender/gpudriven/fsgpudrivenshadowalpha.cpp
+    fsrender/lighting/fsclusteredlights.cpp
+    fsrender/lighting/fsmirrorplanar.cpp
+    fsrender/lighting/fspointlightbatch.cpp
+    fsrender/lighting/fsprobeblend.cpp
+    fsrender/lighting/fsproberelight.cpp
+    fsrender/lighting/fsspd.cpp
+    fsrender/lighting/fsspotlightbatch.cpp
+    fsrender/lighting/fstiledsoften.cpp
     fsrender/lighting/pipeline_bindshaders.cpp
     fsrender/lighting/pipeline_deferredlighting.cpp
     fsrender/lighting/pipeline_lightingsupport.cpp
     fsrender/lighting/pipeline_lights.cpp
     fsrender/lighting/pipeline_ssr.cpp
+    fsrender/post/fslensflare.cpp
+    fsrender/post/fstaa.cpp
     fsrender/post/pipeline_effects.cpp
     fsrender/post/pipeline_exposure.cpp
     fsrender/post/pipeline_postchain.cpp
+    fsrender/shadows/fsphotoshadows.cpp
+    fsrender/shadows/fspointlightshadows.cpp
+    fsrender/shadows/fsscreenspaceshadows.cpp
+    fsrender/shadows/fsshadowbias.cpp
+    fsrender/shadows/fsshadowcacheoffenders.cpp
+    fsrender/shadows/fsshadowcasterculling.cpp
+    fsrender/shadows/fsshadowdepthfit.cpp
+    fsrender/shadows/fsshadowscreenfilter.cpp
+    fsrender/shadows/fsshadowsinglepass.cpp
     fsrender/shadows/pipeline_coloredshadows.cpp
     fsrender/shadows/pipeline_shadowrender.cpp
     fsrender/shadows/pipeline_sharedshadowsort.cpp
     fsrender/shadows/pipeline_spotshadows.cpp
     fsrender/shadows/pipeline_sunshadow.cpp
+    fsrender/textures/fsparalleltexture.cpp
+    fsrender/textures/fstexturerelease.cpp
+    fsrender/transparency/fsavataralpha.cpp
+    fsrender/transparency/fslowresparticles.cpp
+    fsrender/transparency/fsparticlerender.cpp
+    fsrender/transparency/fssoftparticles.cpp
+    fsrender/transparency/fsvboit.cpp
     fsrender/transparency/pipeline_postdeferred.cpp
     )
 
@@ -1116,24 +1116,19 @@ set(viewer_HEADER_FILES
     fsprimfeedauth.h
     exogroupmutelist.h
     floatermedialists.h
-    fsaerialperspective.h
-    fsanimationlod.h
     fsareasearch.h
     fsareasearchmenu.h
     fsassetblacklist.h
     fscutoutgltf.h # <FS:Trish/> Snapshot paper cutout
     fscutoutmaterials.h # <FS:Trish/> Snapshot paper cutout
     fscutoutmesh.h # <FS:Trish/> Snapshot paper cutout
-    fsavataralpha.h
     fsavatarrenderpersistence.h
-    fsavatartribudget.h
     fsavatarsearchmenu.h
     fsblocklistmenu.h
     fscameralinks.h
     fschathistory.h
     fschatoptionsmenu.h
     fschatparticipants.h
-    fsclusteredlights.h
     fsdispatchclassifiedclickthrough.h
     fscommon.h
     fsconsoleutils.h
@@ -1142,24 +1137,12 @@ set(viewer_HEADER_FILES
     fsdata.h
     fsdecodedtexturecache.h
     fsdroptarget.h
-    fsdynamicresolution.h
     fsexperimentalindicators.h
     fsexportperms.h
     fsfloateraddtocontactset.h
     fsfavoritecontacts.h
     fsfavoritegroups.h
-    fsfoginterior.h
     fsgamecontrolhold.h
-    fsgddarena.h
-    fsgddcommon.h
-    fsgpudrivenalpha.h
-    fsgpudrivendraws.h
-    fsgpudrivenlegacy.h
-    fsgpudrivenmaterials.h
-    fsgpudrivenpbr.h
-    fsgpudrivenshadowalpha.h
-    fsgpuocclusion.h
-    fsgpuworkdiag.h
     fsinventorycustomtabs.h
     fsinventorypositionhistory.h
     fsfloaterassetblacklist.h
@@ -1207,20 +1190,14 @@ set(viewer_HEADER_FILES
     fsjointpose.h
     fsgridhandler.h
     fskeywords.h
-    fslensflare.h
-    fslighterwhilemoving.h
     fslinknumbers.h
     fslinksetinventoryloader.h
-    fslodfade.h
-    fslowresparticles.h
     fslslbridge.h
     fslslbridgerequest.h
     fslslpreproc.h
     fslslpreprocpath.h # <FS:Beq> Extended non-ASCII path test coverage. </FS:Beq>
     fslslpreprocviewer.h
     fsmassobjectedit.h
-    fsmeshlodrebuild.h
-    fsmirrorplanar.h
     fsmoneytracker.h
     fsmaniprotatejoint.h
     fsmaniptranslatejoint.h
@@ -1246,67 +1223,28 @@ set(viewer_HEADER_FILES
     fspanelpreferenceuisounds.h
     fspanelprefs.h
     fspanelradar.h
-    fsparallelcull.h
-    fsparallelgeometry.h
-    fsparalleltexture.h
     fsparcelderender.h
-    fsparallelavatar.h
     fsparticipantlist.h
-    fsparticlerender.h
-    fsphotoshadows.h
-    fspointlightbatch.h
-    fspointlightshadows.h
     fspose.h
     fsposeranimator.h
 	fsposestate.h
     fsposingmotion.h
     fsprimfeedauth.h
-    fsprobeblend.h
-    fsproberelight.h
     fsradar.h
-    fsrenderthread.h
     fsriggedpick.h
-    fsstallwatch.h
     fsasyncfilewriter.h
-    fsavatarcostlog.h
-    fsavatarocclusion.h
     fsradarentry.h
     fsradarlistctrl.h
     fsradarmenu.h
     fsrecentappliedassets.h
     fsregioncross.h
-    fsscreenspaceshadows.h
     fsscriptlibrary.h
     fsscrolllistctrl.h
-    fssettingstuner.h
     fsslurl.h
     fsslurlcommand.h
-    fsshadowbias.h
-    fsshadowcacheoffenders.h
-    fsshadowcasterculling.h
-    fsshadowdepthfit.h
-    fsshadowscreenfilter.h
-    fsshadowsinglepass.h
-    fsshoreswells.h
-    fsskinonce.h
-    fsskinpalettebuffer.h
-    fssoftparticles.h
-    fsspd.h
-    fsspotlightbatch.h
-    fstaa.h
-    fstexturerelease.h
-    fstiledsoften.h
     fstoolhudmove.h
     fstoolmeasure.h
     fsvirtualtrackpad.h
-    fsvolumeprebuild.h
-    fsvolumetricfog.h
-    fsvboit.h
-    fsvrs.h
-    fswaterobstacles.h
-    fswaterppr.h
-    fswaterripples.h
-    fswindfield.h
     fsworldmapmessage.h
     lggbeamcolormapfloater.h
     lggbeammapfloater.h
@@ -2063,14 +2001,76 @@ list(APPEND viewer_HEADER_FILES ${viewer_GLTF_HEADER_FILES})
 
 # <FS:Trish> render-architecture: the pipeline, split into subsystems
 set(viewer_FSRENDER_HEADER_FILES
+    fsrender/avatars/fsanimationlod.h
+    fsrender/avatars/fsavatarcostlog.h
+    fsrender/avatars/fsavatarocclusion.h
+    fsrender/avatars/fsavatartribudget.h
+    fsrender/avatars/fsparallelavatar.h
+    fsrender/budget/fsdynamicresolution.h
+    fsrender/budget/fslighterwhilemoving.h
     fsrender/core/fsdrawutil.h
     fsrender/core/fsframedata.h
     fsrender/core/fsrendermath.h
+    fsrender/core/fsrenderthread.h
     fsrender/core/fsshaderutil.h
     fsrender/core/fstargetutil.h
     fsrender/core/pipeline_internal.h
+    fsrender/debug/fsgpuworkdiag.h
+    fsrender/debug/fssettingstuner.h
+    fsrender/debug/fsstallwatch.h
+    fsrender/environment/fsaerialperspective.h
+    fsrender/environment/fsfoginterior.h
+    fsrender/environment/fsshoreswells.h
+    fsrender/environment/fsvolumetricfog.h
+    fsrender/environment/fswaterobstacles.h
+    fsrender/environment/fswaterppr.h
+    fsrender/environment/fswaterripples.h
+    fsrender/environment/fswindfield.h
+    fsrender/gbuffer/fsvrs.h
+    fsrender/geometry/fsgpuocclusion.h
+    fsrender/geometry/fslodfade.h
+    fsrender/geometry/fsmeshlodrebuild.h
+    fsrender/geometry/fsparallelcull.h
+    fsrender/geometry/fsparallelgeometry.h
+    fsrender/geometry/fsskinonce.h
+    fsrender/geometry/fsskinpalettebuffer.h
+    fsrender/geometry/fsvolumeprebuild.h
     fsrender/geometry/pipeline_postsort.h
+    fsrender/gpudriven/fsgddarena.h
+    fsrender/gpudriven/fsgddcommon.h
+    fsrender/gpudriven/fsgpudrivenalpha.h
+    fsrender/gpudriven/fsgpudrivendraws.h
+    fsrender/gpudriven/fsgpudrivenlegacy.h
+    fsrender/gpudriven/fsgpudrivenmaterials.h
+    fsrender/gpudriven/fsgpudrivenpbr.h
+    fsrender/gpudriven/fsgpudrivenshadowalpha.h
+    fsrender/lighting/fsclusteredlights.h
+    fsrender/lighting/fsmirrorplanar.h
+    fsrender/lighting/fspointlightbatch.h
+    fsrender/lighting/fsprobeblend.h
+    fsrender/lighting/fsproberelight.h
+    fsrender/lighting/fsspd.h
+    fsrender/lighting/fsspotlightbatch.h
+    fsrender/lighting/fstiledsoften.h
+    fsrender/post/fslensflare.h
+    fsrender/post/fstaa.h
+    fsrender/shadows/fsphotoshadows.h
+    fsrender/shadows/fspointlightshadows.h
+    fsrender/shadows/fsscreenspaceshadows.h
+    fsrender/shadows/fsshadowbias.h
+    fsrender/shadows/fsshadowcacheoffenders.h
+    fsrender/shadows/fsshadowcasterculling.h
+    fsrender/shadows/fsshadowdepthfit.h
+    fsrender/shadows/fsshadowscreenfilter.h
+    fsrender/shadows/fsshadowsinglepass.h
     fsrender/shadows/pipeline_shadows_internal.h
+    fsrender/textures/fsparalleltexture.h
+    fsrender/textures/fstexturerelease.h
+    fsrender/transparency/fsavataralpha.h
+    fsrender/transparency/fslowresparticles.h
+    fsrender/transparency/fsparticlerender.h
+    fsrender/transparency/fssoftparticles.h
+    fsrender/transparency/fsvboit.h
     )
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/fsrender PREFIX "Header Files\\Render" FILES ${viewer_FSRENDER_HEADER_FILES})

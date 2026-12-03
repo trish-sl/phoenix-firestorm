@@ -29,7 +29,7 @@
 
 #include "llstatusbar.h"
 #include "fsgputimers.h" // <FS:Trish/> Live frame timings
-#include "fsstallwatch.h" // <FS:Trish/> Main-thread CPU time
+#include "fsrender/debug/fsstallwatch.h" // <FS:Trish/> Main-thread CPU time
 
 // viewer includes
 #include "llagent.h"

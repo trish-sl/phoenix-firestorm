@@ -61,11 +61,11 @@
 #include "llimageworker.h" // <FS:Trish/> FSPerfTextureUploadFullRoomMB: decodes in flight
 #include "llagentcamera.h" // <FS:Trish/> camera mode changes logged with the video memory state
 #include "fsdiskthread.h" // <FS:Trish/> FSPerfDiskThread
-#include "fslighterwhilemoving.h" // <FS:Trish/> FSRenderMovingTextureBiasHold
-#include "fstexturerelease.h" // <FS:Trish/> FSTextureReleaseFaceless
+#include "fsrender/budget/fslighterwhilemoving.h" // <FS:Trish/> FSRenderMovingTextureBiasHold
+#include "fsrender/textures/fstexturerelease.h" // <FS:Trish/> FSTextureReleaseFaceless
 #include <atomic> // <FS:Trish/>
 #include <thread> // <FS:Trish/>
-#include "fsgddarena.h" // <FS:Trish/> fsVertexMemoryTick
+#include "fsrender/gpudriven/fsgddarena.h" // <FS:Trish/> fsVertexMemoryTick
 #include "llface.h"
 #include "llviewercamera.h"
 #include "lltextureentry.h"

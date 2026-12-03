@@ -105,9 +105,9 @@
 #include "fsfloaterposestand.h"
 #include "fsfloaterteleporthistory.h"
 #include "fslslbridge.h"
-#include "fsgpuocclusion.h" // <FS:Trish/> FSRenderGPUOcclusionCulling
-#include "fsgddarena.h" // <FS:Trish/> FSPerfGeometryStore
-#include "fspointlightshadows.h" // <FS:Trish/> FSRenderLocalLightShadows
+#include "fsrender/geometry/fsgpuocclusion.h" // <FS:Trish/> FSRenderGPUOcclusionCulling
+#include "fsrender/gpudriven/fsgddarena.h" // <FS:Trish/> FSPerfGeometryStore
+#include "fsrender/shadows/fspointlightshadows.h" // <FS:Trish/> FSRenderLocalLightShadows
 #include "llfocusmgr.h" // <FS:Trish/> coalesced shader reloads: a held slider
 #include "llsdutil.h" // <FS:Trish/> coalesced shader reloads: llsd_equals
 #include "fsradar.h"

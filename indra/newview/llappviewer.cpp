@@ -27,18 +27,18 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "llappviewer.h"
-#include "fsrenderthread.h" // <FS:Trish/> FSRenderThread
+#include "fsrender/core/fsrenderthread.h" // <FS:Trish/> FSRenderThread
 #include "fsdiskthread.h" // <FS:Trish/> FSPerfDiskThread
 #include "llkeyframemotion.h" // <FS:Trish/> FSPerfDiskThread
 #include "llvolume.h" // <FS:Trish/> FSPerfBackgroundVolumeFree
 #include "fsgputimers.h" // <FS:Trish/> FSRenderGPUTimings
-#include "fssettingstuner.h" // <FS:Trish/> Suggest settings
-#include "fslighterwhilemoving.h" // <FS:Trish/> FSRenderMovingRebuildBudget
-#include "fsavatarcostlog.h" // <FS:Trish/> FSRenderGPUTimings
-#include "fsparticlerender.h" // <FS:Trish/> FSRenderGPUTimings: the particle line
-#include "fsavataralpha.h" // <FS:Trish/> FSRenderGPUTimings: the avatar alpha line
-#include "fsavatartribudget.h" // <FS:Trish/> FSRenderAvatarTriangleBudget
-#include "fsgpuworkdiag.h" // <FS:Trish/> FSDiagnosticsGPUWork
+#include "fsrender/debug/fssettingstuner.h" // <FS:Trish/> Suggest settings
+#include "fsrender/budget/fslighterwhilemoving.h" // <FS:Trish/> FSRenderMovingRebuildBudget
+#include "fsrender/avatars/fsavatarcostlog.h" // <FS:Trish/> FSRenderGPUTimings
+#include "fsrender/transparency/fsparticlerender.h" // <FS:Trish/> FSRenderGPUTimings: the particle line
+#include "fsrender/transparency/fsavataralpha.h" // <FS:Trish/> FSRenderGPUTimings: the avatar alpha line
+#include "fsrender/avatars/fsavatartribudget.h" // <FS:Trish/> FSRenderAvatarTriangleBudget
+#include "fsrender/debug/fsgpuworkdiag.h" // <FS:Trish/> FSDiagnosticsGPUWork
 #include "fsnativepopout.h"
 
 // Viewer includes
@@ -208,11 +208,11 @@
 #include "lltexturecache.h"
 #include "lltexturefetch.h"
 #include "fsdecodedtexturecache.h" // <FS:Trish/>
-#include "fsvolumeprebuild.h" // <FS:Trish/> FSPerfThreadedGeometry
-#include "fsmeshlodrebuild.h" // <FS:Trish/> FSMeshLODRebuild
-#include "fsstallwatch.h" // <FS:Trish/>
+#include "fsrender/geometry/fsvolumeprebuild.h" // <FS:Trish/> FSPerfThreadedGeometry
+#include "fsrender/geometry/fsmeshlodrebuild.h" // <FS:Trish/> FSMeshLODRebuild
+#include "fsrender/debug/fsstallwatch.h" // <FS:Trish/>
 #include "fsasyncfilewriter.h" // <FS:Trish/>
-#include "fswindfield.h" // <FS:Trish/> FSRenderWindEffects
+#include "fsrender/environment/fswindfield.h" // <FS:Trish/> FSRenderWindEffects
 #include "llimageworker.h"
 #include "llevents.h"
 

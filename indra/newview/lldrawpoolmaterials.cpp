@@ -32,7 +32,7 @@
 #include "pipeline.h"
 #include "llglcommonfunc.h"
 #include "llvoavatar.h"
-#include "fsgpudrivenmaterials.h" // <FS:Trish/> FSPerfGPUDrivenMaterials
+#include "fsrender/gpudriven/fsgpudrivenmaterials.h" // <FS:Trish/> FSPerfGPUDrivenMaterials
 
 LLDrawPoolMaterials::LLDrawPoolMaterials()
 :  LLRenderPass(LLDrawPool::POOL_MATERIALS)

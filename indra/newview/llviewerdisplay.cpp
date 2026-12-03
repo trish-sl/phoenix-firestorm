@@ -27,11 +27,11 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "llviewerdisplay.h"
-#include "fsmirrorplanar.h" // <FS:Trish/>
+#include "fsrender/lighting/fsmirrorplanar.h" // <FS:Trish/>
 #include "fsreversez.h" // <FS:Trish/> FSRenderReverseZ
-#include "fstaa.h" // <FS:Trish/> FSRenderTAA
+#include "fsrender/post/fstaa.h" // <FS:Trish/> FSRenderTAA
 #include "fsrender/core/fsframedata.h" // <FS:Trish/> render-architecture
-#include "fsphotoshadows.h" // <FS:Trish/> FSRenderPhotoShadows
+#include "fsrender/shadows/fsphotoshadows.h" // <FS:Trish/> FSRenderPhotoShadows
 
 #include "fsyspath.h"
 #include "hexdump.h"
@@ -103,12 +103,12 @@
 // [/RLVa:KB]
 #include "llpresetsmanager.h"
 #include "fsdata.h"
-#include "fsdynamicresolution.h" // <FS:Trish/> Dynamic resolution
-#include "fsvrs.h" // <FS:Trish/> Variable rate shading
-#include "fsgpuocclusion.h" // <FS:Trish/> FSRenderGPUOcclusionCulling
+#include "fsrender/budget/fsdynamicresolution.h" // <FS:Trish/> Dynamic resolution
+#include "fsrender/gbuffer/fsvrs.h" // <FS:Trish/> Variable rate shading
+#include "fsrender/geometry/fsgpuocclusion.h" // <FS:Trish/> FSRenderGPUOcclusionCulling
 #include "fsblocktimer.h" // <FS:Trish/> FSPerfProfileLogInterval render breakdown
-#include "fsskinonce.h" // <FS:Trish/>
-#include "fsproberelight.h" // <FS:Trish/> FSPerfProbeRelight
+#include "fsrender/geometry/fsskinonce.h" // <FS:Trish/>
+#include "fsrender/lighting/fsproberelight.h" // <FS:Trish/> FSPerfProbeRelight
 
 // <FS:PP> Render chat range spheres in 3D world
 #include "lfsimfeaturehandler.h"

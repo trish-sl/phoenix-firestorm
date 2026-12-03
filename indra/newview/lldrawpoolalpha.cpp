@@ -54,16 +54,16 @@
 #include "gltfscenemanager.h"
 
 #include "llenvironment.h"
-#include "fsfoginterior.h" // <FS:Trish/> height fog kept out of interiors
-#include "fsaerialperspective.h" // <FS:Trish/> FSRenderAerialPerspectiveLUT
-#include "fsgpudrivenalpha.h" // <FS:Trish/> FSPerfGPUDrivenAlpha
-#include "fsparticlerender.h" // <FS:Trish/> particle draws: cheap lighting, early-out, GPU timings
-#include "fsavataralpha.h" // <FS:Trish/> FSRenderCheapAvatarAlpha
-#include "fsvrs.h" // <FS:Trish/> FSRenderVRSRiggedAlpha
-#include "fssoftparticles.h" // <FS:Trish/> FSRenderSoftParticles
-#include "fstaa.h" // <FS:Trish/> FSRenderTAA: "Highlight Transparent" after the resolve
-#include "fsvboit.h" // <FS:Trish/> FSRenderAlphaVBOIT
-#include "fslowresparticles.h" // <FS:Trish/> FSRenderLowResParticles
+#include "fsrender/environment/fsfoginterior.h" // <FS:Trish/> height fog kept out of interiors
+#include "fsrender/environment/fsaerialperspective.h" // <FS:Trish/> FSRenderAerialPerspectiveLUT
+#include "fsrender/gpudriven/fsgpudrivenalpha.h" // <FS:Trish/> FSPerfGPUDrivenAlpha
+#include "fsrender/transparency/fsparticlerender.h" // <FS:Trish/> particle draws: cheap lighting, early-out, GPU timings
+#include "fsrender/transparency/fsavataralpha.h" // <FS:Trish/> FSRenderCheapAvatarAlpha
+#include "fsrender/gbuffer/fsvrs.h" // <FS:Trish/> FSRenderVRSRiggedAlpha
+#include "fsrender/transparency/fssoftparticles.h" // <FS:Trish/> FSRenderSoftParticles
+#include "fsrender/post/fstaa.h" // <FS:Trish/> FSRenderTAA: "Highlight Transparent" after the resolve
+#include "fsrender/transparency/fsvboit.h" // <FS:Trish/> FSRenderAlphaVBOIT
+#include "fsrender/transparency/fslowresparticles.h" // <FS:Trish/> FSRenderLowResParticles
 #include "fsreversez.h" // <FS:Trish/> FSRenderAlphaCorePrepass: its depth offset
 #include <optional> // <FS:Trish/>
 

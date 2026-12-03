@@ -69,8 +69,8 @@
 #include "llviewertextureanim.h" // <FS:Trish/> animated texture resolution
 #include "llvovolume.h" // <FS:Trish/> animated texture resolution
 #include "fstextureupload.h" // <FS:Trish/> FSPerfTextureUploadPBO
-#include "fstexturerelease.h" // <FS:Trish/> FSTextureReleaseFaceless
-#include "fsparalleltexture.h" // <FS:Trish/> FSPerfParallelTexturePriority
+#include "fsrender/textures/fstexturerelease.h" // <FS:Trish/> FSTextureReleaseFaceless
+#include "fsrender/textures/fsparalleltexture.h" // <FS:Trish/> FSPerfParallelTexturePriority
 #include <atomic> // <FS:Trish/> upload encode settings
 #include "fsblocktimer.h" // <FS:Trish/> FSPerfProfileLogInterval
 

@@ -26,7 +26,7 @@
 
 #include "llviewerprecompiledheaders.h"
 
-#include "fswaterppr.h" // <FS:Trish/> FSRenderWaterPPR
+#include "fsrender/environment/fswaterppr.h" // <FS:Trish/> FSRenderWaterPPR
 #include "llfeaturemanager.h"
 #include "lldrawpoolwater.h"
 
@@ -50,8 +50,8 @@
 #include "llenvironment.h"
 #include "llsettingssky.h"
 #include "llsettingswater.h"
-#include "fswaterripples.h" // <FS:Trish/> FSRenderWaterRipples
-#include "fsshoreswells.h" // <FS:Trish/> FSRenderShoreSwells
+#include "fsrender/environment/fswaterripples.h" // <FS:Trish/> FSRenderWaterRipples
+#include "fsrender/environment/fsshoreswells.h" // <FS:Trish/> FSRenderShoreSwells
 
 bool LLDrawPoolWater::sSkipScreenCopy = false;
 bool LLDrawPoolWater::sNeedsReflectionUpdate = true;

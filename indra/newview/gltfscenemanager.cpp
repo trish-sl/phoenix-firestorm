@@ -47,7 +47,7 @@
 #include "llfilesystem.h"
 #include "llviewercontrol.h"
 #include "boost/json.hpp"
-#include "fsfoginterior.h" // <FS:Trish/>
+#include "fsrender/environment/fsfoginterior.h" // <FS:Trish/>
 
 #define GLTF_SIM_SUPPORT 1
 

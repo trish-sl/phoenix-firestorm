@@ -29,7 +29,7 @@
 
 #include "fsrender/core/fsframedata.h"
 
-#include "fsdynamicresolution.h"
+#include "fsrender/budget/fsdynamicresolution.h"
 #include "llrender.h"
 #include "llrendertarget.h"
 #include "llviewercamera.h"
