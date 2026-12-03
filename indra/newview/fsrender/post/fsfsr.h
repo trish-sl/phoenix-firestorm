@@ -61,8 +61,29 @@ namespace FSFSR
     void nextJitter(U32 render_width, F32& px_x, F32& px_y);
     // The texture LOD bias for the jittered draws: log2 of the render scale, plus FSRenderTAATextureBias
     F32 lodBias();
+
+    // Frame generation (FSRenderFSRFrameGen): every real frame is shown after a frame interpolated halfway
+    // between it and the one before, so the window shows twice the frames rendered. Needs FSR running and the
+    // render thread (FSRenderThread).
+    // Each real frame: the upscale pass also records fsr3gl's frame generation inputs (depth, motion vectors);
+    // at the swap, beforeSwap() (main thread, after the UI is drawn) records, in stream order: a copy of the back
+    // buffer (the whole window: W; its world view: F, the frame with UI), the interpolation from FSR's output
+    // without UI (H) and F into I (fsr3gl puts the UI of F back over it), I into the world view of the back
+    // buffer, first_swap(value) through FSGLStream::recordCall (the render thread presents I, then holds the
+    // real frame back by half the frame time without vsync; with vsync the next swap's vblank spaces them),
+    // and W back into the back buffer. The caller's own present then shows the real frame. Returns false when
+    // nothing was recorded (no interpolation this frame: off, reset, first frame, sizes changed): present as usual.
+    bool frameGenWanted();
+    // FSRenderFSRFrameGenAdaptive is on with it: dynamic resolution's timer must run for the decision
+    bool frameGenNeedsTiming();
+    // Frame generation on for every frame (not adaptive) and showing frames: the controllers aim at half the target
+    bool frameGenHalvesTarget();
     // FSRenderFSR and supported(), whatever happened at run time: what the shaders are built for (FS_TAA_LOD_BIAS)
     bool configured();
+    bool frameGenActive();  // interpolated frames are being shown (real frames are half the displayed ones)
+    bool beforeSwap(void (*first_swap)(U64), U64 value);
+    // Frames generated and shown a second since the last call (the status bar's FPS display, once a second)
+    F32 takeGeneratedRate();
 }
 
 #endif // FS_FSR_H

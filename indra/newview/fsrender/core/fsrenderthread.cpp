@@ -28,6 +28,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/core/fsrenderthread.h"
+#include "fsrender/post/fsfsr.h" // render-architecture: FSRenderFSRFrameGen
 
 #include "fsglstream.h"
 #include "llappviewer.h"
@@ -36,6 +37,9 @@
 #include "lltimer.h"
 #include "llviewercontrol.h"
 #include "llviewerwindow.h"
+
+#include <atomic>
+#include <thread>
 
 #if LL_WINDOWS
 #include "llwindowwin32.h"
@@ -59,6 +63,44 @@ namespace
     HDC sDC = nullptr;
     HGLRC sRC = nullptr;
 
+    // FSRenderFSRFrameGen: the interpolated frame's present, on the render thread in stream order (FSFSR::beforeSwap).
+    // Without vsync it then holds the real frame back by half the time between real frames, so the two are shown
+    // evenly spaced; with vsync the next swap's vblank does that.
+    std::atomic<bool> sFrameGenVSync{ false };
+    void frame_gen_first_swap(U64 dc)
+    {
+        SwapBuffers(reinterpret_cast<HDC>(dc));
+        static F64 last = 0.0;
+        static F64 interval = 0.0;
+        const F64 now = LLTimer::getTotalSeconds();
+        if (last > 0.0 && now - last < 0.1)
+        {
+            const F64 dt = now - last;
+            interval = interval > 0.0 ? interval * 0.875 + dt * 0.125 : dt;
+        }
+        else
+        {
+            interval = 0.0;     // the first after a gap (frames without one): measure again before holding anything back
+        }
+        last = now;
+        if (sFrameGenVSync.load(std::memory_order_relaxed) || interval <= 0.0)
+        {
+            return;
+        }
+        const F64 until = now + llmin(interval * 0.5, 0.025);
+        for (F64 t = LLTimer::getTotalSeconds(); t < until; t = LLTimer::getTotalSeconds())
+        {
+            if (until - t > 0.002)
+            {
+                ms_sleep(1);
+            }
+            else
+            {
+                std::this_thread::yield();
+            }
+        }
+    }
+
     bool swapHook()
     {
         if (!FSGLStream::isRecording())
@@ -66,6 +108,10 @@ namespace
             return false;
         }
         HDC dc = sDC;
+        // FSRenderFSRFrameGen: an interpolated frame first, when there is one this frame
+        static LLCachedControl<bool> vsync(gSavedSettings, "RenderVSyncEnable", false);
+        sFrameGenVSync.store(vsync, std::memory_order_relaxed);
+        FSFSR::beforeSwap(&frame_gen_first_swap, reinterpret_cast<U64>(dc));
         // FSRenderMaxFramesQueued: read here on the main thread, applied by the render thread after its swap
         static LLCachedControl<U32> max_queued(gSavedSettings, "FSRenderMaxFramesQueued", 2);
         const U32 queued = max_queued;

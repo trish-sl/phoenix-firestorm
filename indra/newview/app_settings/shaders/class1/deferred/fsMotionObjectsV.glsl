@@ -45,6 +45,16 @@ out vec4 v_cur;                         // clip space, unjittered
 out vec4 v_prev;                        // last frame's clip space, unjittered
 out float v_eye_depth;                  // -z in this frame's eye space
 
+#ifdef FS_MVO_ALPHA
+// Blended surfaces (hair, sheer clothing, blended leaves): they aren't in the depth, so the fragment shader tests
+// their alpha instead (texture, vertex colour and material factor) and only rejects what is behind the G-buffer's surface
+in vec2 texcoord0;
+in vec4 diffuse_color;
+uniform mat4 fs_mvo_tex_matrix;         // the draw's texture matrix (identity without one)
+out vec2 vary_texcoord0;
+out float vary_alpha;
+#endif
+
 #ifdef FS_MVO_AVATAR
 in vec4 weight;
 
@@ -127,5 +137,9 @@ void main()
     v_cur = fs_mvo_proj * cur_eye;
     v_prev = fs_mvo_eye_to_prev_clip * prev_eye;
     v_eye_depth = -cur_eye.z;
+#ifdef FS_MVO_ALPHA
+    vary_texcoord0 = (fs_mvo_tex_matrix * vec4(texcoord0, 0.0, 1.0)).xy;
+    vary_alpha = diffuse_color.a;
+#endif
 #endif
 }

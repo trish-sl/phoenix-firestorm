@@ -39,8 +39,11 @@
 //  - the classic avatar body (LLViewerJointMesh::drawShape): its draws and palettes are recorded while the
 //    main view's G-buffer draws them (noteAvatarPalette, noteAvatarDraw) and drawn again with last frame's
 //    palette of the same mesh. Its palettes hold the view, so last frame's lands in last frame's eye space.
+//  - blended draws (the culled alpha groups' PASS_ALPHA and PASS_ALPHA_RIGGED lists: hair, sheer clothing, blended
+//    leaves) that moved, last: not in the depth, so where their diffuse alpha is at least half and they aren't
+//    behind the G-buffer's surface (FS_MVO_ALPHA).
 // Not covered yet: trees and grass, flexible prims (their vertices are rebuilt on the CPU), the classic
-// skirt's wind, particles and blended alpha (not in the depth).
+// skirt's wind, particles.
 
 #include "llviewerprecompiledheaders.h"
 
@@ -59,7 +62,9 @@
 #include "llvertexbuffer.h"
 #include "llviewercontrol.h"
 #include "llviewershadermgr.h"
+#include "llviewertexture.h"
 #include "llvoavatar.h"
+#include "llfetchedgltfmaterial.h"
 #include "pipeline.h"
 
 #include "glm/gtc/type_ptr.hpp"
@@ -107,10 +112,12 @@ namespace
         GLint mLocAvatarPrev = -1;
         GLint mLocPrevProj = -1;
     };
-    enum Kind { KIND_STATIC, KIND_RIGGED, KIND_AVATAR };
+    enum Kind { KIND_STATIC, KIND_RIGGED, KIND_AVATAR, KIND_ALPHA_STATIC, KIND_ALPHA_RIGGED };
     Program sStatic;
     Program sRigged;
     Program sAvatar;
+    Program sAlphaStatic;   // blended draws (FS_MVO_ALPHA): their diffuse alpha instead of the depth match
+    Program sAlphaRigged;
 
     LLStaticHashedString sModelView("fs_mvo_modelview");
     LLStaticHashedString sPrevModelView("fs_mvo_prev_modelview");
@@ -119,6 +126,17 @@ namespace
     LLStaticHashedString sEyeToPrevClip("fs_mvo_eye_to_prev_clip");
     LLStaticHashedString sInvDepthProj("fs_mvo_inv_depth_proj");
     LLStaticHashedString sSize("fs_mvo_size");
+    LLStaticHashedString sTexMatrix("fs_mvo_tex_matrix");
+    LLStaticHashedString sAlphaFactor("fs_mvo_alpha_factor");
+
+    // A blended draw's texture matrix and material alpha, for its alpha test
+    void set_alpha_inputs(LLGLSLShader& shader, LLDrawInfo& params)
+    {
+        const glm::mat4 tex = params.mTextureMatrix ? glm::make_mat4((const F32*)params.mTextureMatrix->mMatrix) : glm::mat4(1.f);
+        shader.uniformMatrix4fv(sTexMatrix, 1, GL_FALSE, glm::value_ptr(tex));
+        const F32 factor = params.mGLTFMaterial.notNull() ? params.mGLTFMaterial->mBaseColor.mV[VW] : 1.f;
+        shader.uniform1f(sAlphaFactor, factor);
+    }
 
     // ---- last frame's state ----
     struct ModelState
@@ -145,7 +163,7 @@ namespace
         }
     };
 
-    // Model matrices are kept by address (an LLDrawInfo names no stable id): a new object at
+    // Model matrices and classic avatar meshes are kept by address (an LLDrawInfo names no stable id): a new object at
     // the address of one deleted the frame before would get its history. A move this long in one frame is taken for
     // that (or a teleport of the object) and gets no motion: the camera's stands.
     constexpr F32 MAX_FRAME_MOVE = 20.f;    // metres
@@ -224,6 +242,8 @@ namespace
         reset_program(sStatic);
         reset_program(sRigged);
         reset_program(sAvatar);
+        reset_program(sAlphaStatic);
+        reset_program(sAlphaRigged);
     }
 
     void release_gl()
@@ -240,14 +260,16 @@ namespace
     // Built on first use, after each shader load: the global defines (REVERSE_Z) are those of the G-buffer
     bool ensure(Program& prog, Kind kind)
     {
-        const bool rigged = kind == KIND_RIGGED;
+        const bool rigged = kind == KIND_RIGGED || kind == KIND_ALPHA_RIGGED;
+        const bool alpha = kind == KIND_ALPHA_STATIC || kind == KIND_ALPHA_RIGGED;
         if (prog.mTried)
         {
             return prog.mShader.isComplete();
         }
         prog.mTried = true;
         LLGLSLShader& shader = prog.mShader;
-        shader.mName = rigged ? "FS Motion Vectors Rigged" : kind == KIND_AVATAR ? "FS Motion Vectors Avatars" : "FS Motion Vectors Objects";
+        shader.mName = kind == KIND_ALPHA_RIGGED ? "FS Motion Vectors Rigged Alpha" : kind == KIND_ALPHA_STATIC ? "FS Motion Vectors Objects Alpha"
+                     : rigged ? "FS Motion Vectors Rigged" : kind == KIND_AVATAR ? "FS Motion Vectors Avatars" : "FS Motion Vectors Objects";
         shader.mShaderFiles.clear();
         shader.clearPermutations();
         shader.mShaderFiles.push_back(std::make_pair("deferred/fsMotionObjectsV.glsl", GL_VERTEX_SHADER));
@@ -262,11 +284,15 @@ namespace
         {
             shader.addPermutation("FS_MVO_AVATAR", "1");
         }
+        if (alpha)
+        {
+            shader.addPermutation("FS_MVO_ALPHA", "1");
+        }
         shader.mShaderLevel = LLViewerShaderMgr::instance()->getShaderLevel(LLViewerShaderMgr::SHADER_DEFERRED);
         if (!shader.createShader())
         {
             LL_WARNS("ShaderLoading") << shader.mName << " failed to build, "
-                                      << (kind == KIND_STATIC ? "moving objects keep" : "avatars keep") << " the camera motion" << LL_ENDL;
+                                      << (kind == KIND_STATIC || kind == KIND_ALPHA_STATIC ? "moving objects keep" : "avatars keep") << " the camera motion" << LL_ENDL;
             shader.unload();
             return false;
         }
@@ -380,87 +406,161 @@ namespace
         params.mVertexBuffer->drawRange(LLRender::TRIANGLES, params.mStart, params.mEnd, params.mCount, params.mOffset);
     }
 
-    void draw_objects(LLPipeline& pipe, const FSMotionVectors::Matrices& mx, LLRenderTarget& gbuffer, U32 frame)
+    // Each draw of the opaque render maps, or (alpha) of the culled alpha groups' blended lists
+    template <typename F>
+    void for_each_draw(LLPipeline& pipe, bool rigged, bool alpha, F&& fn)
     {
-        LLGLSLShader& shader = sStatic.mShader;
-        shader.bind();
-        set_common(shader, mx, gbuffer);
-        const LLMatrix4* last_matrix = nullptr;
-        for (U32 type : OPAQUE_TYPES)
+        if (alpha)
         {
-            auto* end = pipe.endRenderMap(type);
-            for (LLCullResult::drawinfo_iterator i = pipe.beginRenderMap(type); i != end;)
+            const U32 type = rigged ? LLRenderPass::PASS_ALPHA_RIGGED : LLRenderPass::PASS_ALPHA;
+            for (LLCullResult::sg_iterator i = pipe.beginAlphaGroups(), end = pipe.endAlphaGroups(); i != end; ++i)
             {
-                LLDrawInfo* params = *i;
-                LLCullResult::increment_iterator(i, end);
-                if (!params || !params->mCount || !params->mVertexBuffer || !params->mModelMatrix)
-                {
-                    continue;   // no model matrix: static, its vertices are where they were
-                }
-                const ModelState& model = visit_model(params->mModelMatrix, frame);
-                if (!model_moved(model))
+                LLSpatialGroup* group = *i;
+                if (!group || group->isDead())
                 {
                     continue;
                 }
-                if (params->mModelMatrix != last_matrix)
+                auto draws = group->mDrawMap.find(type);
+                if (draws == group->mDrawMap.end())
                 {
-                    last_matrix = params->mModelMatrix;
-                    set_model(shader, mx, &model);
+                    continue;
                 }
-                draw(*params);
+                for (LLDrawInfo* params : draws->second)
+                {
+                    if (params)
+                    {
+                        fn(*params);
+                    }
+                }
             }
+            return;
+        }
+        for (U32 type : OPAQUE_TYPES)
+        {
+            const U32 t = rigged ? type + 1 : type;
+            auto* end = pipe.endRenderMap(t);
+            for (LLCullResult::drawinfo_iterator i = pipe.beginRenderMap(t); i != end;)
+            {
+                LLDrawInfo* params = *i;
+                LLCullResult::increment_iterator(i, end);
+                if (params)
+                {
+                    fn(*params);
+                }
+            }
+        }
+    }
+
+    // A blended draw's diffuse texture, whose alpha decides where it is the surface seen; null: no test possible
+    LLViewerTexture* alpha_texture(LLDrawInfo& params)
+    {
+        if (params.mTexture.notNull())
+        {
+            return params.mTexture.get();
+        }
+        if (params.mGLTFMaterial.notNull() && params.mGLTFMaterial->mBaseColorTexture.notNull())
+        {
+            return params.mGLTFMaterial->mBaseColorTexture.get();
+        }
+        return nullptr;
+    }
+
+    void draw_objects(LLPipeline& pipe, Program& prog, bool alpha, const FSMotionVectors::Matrices& mx, LLRenderTarget& gbuffer, U32 frame)
+    {
+        LLGLSLShader& shader = prog.mShader;
+        shader.bind();
+        set_common(shader, mx, gbuffer);
+        const LLMatrix4* last_matrix = nullptr;
+        for_each_draw(pipe, false, alpha, [&](LLDrawInfo& params)
+        {
+            if (!params.mCount || !params.mVertexBuffer || !params.mModelMatrix)
+            {
+                return;     // no model matrix: static, its vertices are where they were
+            }
+            const ModelState& model = visit_model(params.mModelMatrix, frame);
+            if (!model_moved(model))
+            {
+                return;
+            }
+            LLViewerTexture* tex = alpha ? alpha_texture(params) : nullptr;
+            if (alpha && !tex)
+            {
+                return;
+            }
+            if (params.mModelMatrix != last_matrix)
+            {
+                last_matrix = params.mModelMatrix;
+                set_model(shader, mx, &model);
+            }
+            if (tex)
+            {
+                shader.bindTexture(LLShaderMgr::DIFFUSE_MAP, tex);
+                set_alpha_inputs(shader, params);
+            }
+            draw(params);
+        });
+        if (alpha)
+        {
+            shader.unbindTexture(LLShaderMgr::DIFFUSE_MAP);
         }
         shader.unbindTexture(LLShaderMgr::DEFERRED_DEPTH);
     }
 
-    void draw_rigged(LLPipeline& pipe, const FSMotionVectors::Matrices& mx, LLRenderTarget& gbuffer, U32 frame)
+    void draw_rigged(LLPipeline& pipe, Program& prog, bool alpha, const FSMotionVectors::Matrices& mx, LLRenderTarget& gbuffer, U32 frame)
     {
-        LLGLSLShader& shader = sRigged.mShader;
+        LLGLSLShader& shader = prog.mShader;
         shader.bind();
         set_common(shader, mx, gbuffer);
         bool have_matrix = false;
         const LLMatrix4* last_matrix = nullptr;
         const SkinState* last_skin = nullptr;
-        for (U32 type : OPAQUE_TYPES)
+        for_each_draw(pipe, true, alpha, [&](LLDrawInfo& params)
         {
-            const U32 rigged_type = type + 1;
-            auto* end = pipe.endRenderMap(rigged_type);
-            for (LLCullResult::drawinfo_iterator i = pipe.beginRenderMap(rigged_type); i != end;)
+            if (!params.mCount || !params.mVertexBuffer || params.mAvatar.isNull() || params.mSkinInfo.isNull())
             {
-                LLDrawInfo* params = *i;
-                LLCullResult::increment_iterator(i, end);
-                if (!params || !params->mCount || !params->mVertexBuffer || params->mAvatar.isNull() || params->mSkinInfo.isNull())
-                {
-                    continue;
-                }
-                const SkinState* skin = visit_skin(params->mAvatar.get(), params->mSkinInfo.get(), frame);
-                if (!skin || !skin->mHasPrev)
-                {
-                    continue;
-                }
-                const ModelState* model = params->mModelMatrix ? &visit_model(params->mModelMatrix, frame) : nullptr;
-                if (skin->mCurSerial == skin->mPrevSerial && (!model || !model_moved(*model)))
-                {
-                    continue;   // nothing moved: the camera motion is right
-                }
-                if (!have_matrix || params->mModelMatrix != last_matrix)
-                {
-                    have_matrix = true;
-                    last_matrix = params->mModelMatrix;
-                    set_model(shader, mx, model);
-                }
-                if (skin != last_skin)
-                {
-                    last_skin = skin;
-                    const GLsizei count = (GLsizei)(skin->mCur.size() / 12);
-                    glUniformMatrix3x4fv(sRigged.mLocPalette, count, GL_FALSE, skin->mCur.data());
-                    glUniformMatrix3x4fv(sRigged.mLocPrevPalette, count, GL_FALSE, skin->mPrev.data());
-                    glUniform1i(sRigged.mLocPaletteSize, count);
-                    glUniform3fv(sRigged.mLocSkinOrigin, 1, skin->mCurOrigin.mV);
-                    glUniform3fv(sRigged.mLocPrevSkinOrigin, 1, skin->mPrevOrigin.mV);
-                }
-                draw(*params);
+                return;
             }
+            const SkinState* skin = visit_skin(params.mAvatar.get(), params.mSkinInfo.get(), frame);
+            if (!skin || !skin->mHasPrev)
+            {
+                return;
+            }
+            const ModelState* model = params.mModelMatrix ? &visit_model(params.mModelMatrix, frame) : nullptr;
+            if (skin->mCurSerial == skin->mPrevSerial && (!model || !model_moved(*model)))
+            {
+                return;     // nothing moved: the camera motion is right
+            }
+            LLViewerTexture* tex = alpha ? alpha_texture(params) : nullptr;
+            if (alpha && !tex)
+            {
+                return;
+            }
+            if (!have_matrix || params.mModelMatrix != last_matrix)
+            {
+                have_matrix = true;
+                last_matrix = params.mModelMatrix;
+                set_model(shader, mx, model);
+            }
+            if (skin != last_skin)
+            {
+                last_skin = skin;
+                const GLsizei count = (GLsizei)(skin->mCur.size() / 12);
+                glUniformMatrix3x4fv(prog.mLocPalette, count, GL_FALSE, skin->mCur.data());
+                glUniformMatrix3x4fv(prog.mLocPrevPalette, count, GL_FALSE, skin->mPrev.data());
+                glUniform1i(prog.mLocPaletteSize, count);
+                glUniform3fv(prog.mLocSkinOrigin, 1, skin->mCurOrigin.mV);
+                glUniform3fv(prog.mLocPrevSkinOrigin, 1, skin->mPrevOrigin.mV);
+            }
+            if (tex)
+            {
+                shader.bindTexture(LLShaderMgr::DIFFUSE_MAP, tex);
+                set_alpha_inputs(shader, params);
+            }
+            draw(params);
+        });
+        if (alpha)
+        {
+            shader.unbindTexture(LLShaderMgr::DIFFUSE_MAP);
         }
         shader.unbindTexture(LLShaderMgr::DEFERRED_DEPTH);
     }
@@ -541,7 +641,9 @@ namespace
         const bool have_static = ensure(sStatic, KIND_STATIC);
         const bool have_rigged = ensure(sRigged, KIND_RIGGED);
         const bool have_avatar = ensure(sAvatar, KIND_AVATAR) && sAvFrame == FSFrameData::get().mFrame && !sAvDraws.empty();
-        if (!have_static && !have_rigged && !have_avatar)
+        const bool have_alpha_static = ensure(sAlphaStatic, KIND_ALPHA_STATIC);
+        const bool have_alpha_rigged = ensure(sAlphaRigged, KIND_ALPHA_RIGGED);
+        if (!have_static && !have_rigged && !have_avatar && !have_alpha_static && !have_alpha_rigged)
         {
             return;
         }
@@ -556,15 +658,24 @@ namespace
             LLGLDisable blend(GL_BLEND);
             if (have_static)
             {
-                draw_objects(pipe, mx, gbuffer, frame);
+                draw_objects(pipe, sStatic, false, mx, gbuffer, frame);
             }
             if (have_rigged)
             {
-                draw_rigged(pipe, mx, gbuffer, frame);
+                draw_rigged(pipe, sRigged, false, mx, gbuffer, frame);
             }
             if (have_avatar)
             {
                 draw_avatars(mx, gbuffer, frame);
+            }
+            // blended last: hair and sheer layers are in front of what the opaque draws wrote
+            if (have_alpha_static)
+            {
+                draw_objects(pipe, sAlphaStatic, true, mx, gbuffer, frame);
+            }
+            if (have_alpha_rigged)
+            {
+                draw_rigged(pipe, sAlphaRigged, true, mx, gbuffer, frame);
             }
             LLGLSLShader::unbind();
         }

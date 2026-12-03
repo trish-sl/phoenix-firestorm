@@ -40,14 +40,18 @@
 #include "fsglstream.h"
 #include "fsreversez.h"
 #include "llappviewer.h"
+#include "llframetimer.h"
 #include "llglslshader.h"
 #include "llrender.h"
 #include "llrendertarget.h"
 #include "llviewercamera.h"
 #include "llviewercontrol.h"
 #include "llviewerdisplay.h"
+#include "llviewerwindow.h"
+#include "llwindow.h"
 #include "pipeline.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -83,6 +87,106 @@ namespace
     U32 sTexUnitBase = 0;           // fsr3gl's 16 texture units
     bool sReset = true;             // the next dispatch starts without history
     LLRenderTarget* sOutput = nullptr;
+
+    // ---- frame generation ----
+    bool sFGPrepared = false;       // this frame's prepare ran: the swap may interpolate
+    bool sFGReset = true;           // the next interpolation starts over (its output isn't shown)
+    U64 sFGFrameID = 0;
+    U32 sFGRenderW = 0;
+    U32 sFGRenderH = 0;
+    F32 sFGNear = 0.1f;
+    F32 sFGFar = 1000.f;
+    F32 sFGFov = 1.f;
+    F32 sFGDeltaMs = 16.6f;
+    U32 sFGShown = 0;               // frames interpolated and shown, last frames (frameGenActive)
+    bool sFGWarned = false;
+    bool sFGNeeded = true;          // FSRenderFSRFrameGenAdaptive: a frame costs more than a refresh
+
+    // What became of the frames, logged every 10 s while it is on
+    enum FGOutcome { FG_SHOWN, FG_NOT_NEEDED, FG_RESET, FG_SIZE, FG_NO_THREAD, FG_FAILED, FG_NOT_PREPARED, FG_COUNT };
+    const char* const FG_OUTCOME_NAMES[FG_COUNT] = { "interpolated", "not needed (a frame fits a refresh)", "reset",
+                                                     "size changed", "no render thread", "failed", "not prepared" };
+    U32 sFGOutcomes[FG_COUNT] = {};
+    LLFrameTimer sFGStatsTimer;
+    F32 sFGLastCost = 0.f;
+    F32 sFGLastPeriod = 0.f;
+
+    U32 sFGGenerated = 0;           // since the last takeGeneratedRate
+    LLFrameTimer sFGRateTimer;
+
+    void fg_note(FGOutcome outcome)
+    {
+        ++sFGOutcomes[outcome];
+        if (outcome == FG_SHOWN)
+        {
+            ++sFGGenerated;
+        }
+        if (sFGStatsTimer.getElapsedTimeF32() < 10.f)
+        {
+            return;
+        }
+        const F32 seconds = llmax(sFGStatsTimer.getElapsedTimeF32(), 0.001f);
+        U32 real = 0;
+        for (U32 c : sFGOutcomes)
+        {
+            real += c;
+        }
+        std::string skipped;
+        for (S32 i = 1; i < FG_COUNT; ++i)
+        {
+            if (sFGOutcomes[i])
+            {
+                skipped += llformat("%s%s %u", skipped.empty() ? "" : ", ", FG_OUTCOME_NAMES[i], sFGOutcomes[i]);
+            }
+        }
+        LL_INFOS("FSR") << llformat("Frame generation, last %.0f s: %.1f rendered frames a second, %.1f shown; "
+                                    "frame cost %.1f ms against a refresh of %.1f ms",
+                                    seconds, (F32)real / seconds, (F32)(real + sFGOutcomes[FG_SHOWN]) / seconds,
+                                    sFGLastCost, sFGLastPeriod)
+                        << (skipped.empty() ? std::string() : "; without an interpolated frame: " + skipped) << LL_ENDL;
+        std::fill(std::begin(sFGOutcomes), std::end(sFGOutcomes), 0u);
+        sFGStatsTimer.reset();
+    }
+
+    // FSRenderFSRFrameGenAdaptive: with a fixed refresh, a generated frame only helps when a rendered frame doesn't fit
+    // one refresh (otherwise it halves the rendered rate for nothing). The scene's smoothed GPU and CPU time (dynamic
+    // resolution's timer, running with it or the frame budget) against the refresh interval, with some hysteresis.
+    bool fg_needed()
+    {
+        static LLCachedControl<bool> adaptive(gSavedSettings, "FSRenderFSRFrameGenAdaptive", true);
+        F32 gpu_ms = 0.f;
+        F32 cpu_ms = 0.f;
+        const S32 refresh = gViewerWindow && gViewerWindow->getWindow() ? gViewerWindow->getWindow()->getRefreshRate() : 0;
+        if (!adaptive || refresh <= 0 || !FSDynamicResolution::sceneTimings(gpu_ms, cpu_ms))
+        {
+            sFGNeeded = true;
+            return true;
+        }
+        // what can be shown: the refresh, or the frame rate limit when that is lower
+        static LLCachedControl<bool> limit_framerate(gSavedSettings, "FSLimitFramerate", true);
+        static LLCachedControl<U32> max_fps(gSavedSettings, "FramePerSecondLimit", 60);
+        const F32 shown_fps = (limit_framerate && max_fps > 0) ? llmin((F32)refresh, (F32)max_fps) : (F32)refresh;
+        const F32 period = 1000.f / shown_fps;
+        const F32 cost = llmax(gpu_ms, cpu_ms);
+        sFGLastCost = cost;
+        sFGLastPeriod = period;
+        if (sFGNeeded ? cost < period * 0.85f : cost > period * 1.05f)
+        {
+            sFGNeeded = !sFGNeeded;
+        }
+        return sFGNeeded;
+    }
+    LLRenderTarget* sFGNoUi = nullptr;      // the world view as presented, before the UI (H): taken after the present
+    bool sFGNoUiTaken = false;
+    LLRenderTarget* sFGWindow = nullptr;    // the whole back buffer with UI (W)
+    LLRenderTarget* sFGWithUi = nullptr;    // its world view (F)
+    LLRenderTarget* sFGInterp = nullptr;    // the interpolated frame (I)
+
+    bool frame_gen_setting()
+    {
+        static LLCachedControl<bool> on(gSavedSettings, "FSRenderFSRFrameGen", false);
+        return on;
+    }
 
     // Window size / render size on each axis (FSRenderFSRRatio, in hundredths: 150 is 1.5)
     F32 ratio()
@@ -154,7 +258,8 @@ namespace
     // (shader builds, limits): under a DirectScope, like the viewer's own shader loads.
     bool ensure_context(U32 render_w, U32 render_h, U32 display_w, U32 display_h)
     {
-        const U32 flags = FSReverseZ::enabled() ? fsr3gl::CONTEXT_DEPTH_INVERTED : 0u;
+        const U32 flags = (FSReverseZ::enabled() ? fsr3gl::CONTEXT_DEPTH_INVERTED : 0u) |
+                          (frame_gen_setting() ? fsr3gl::CONTEXT_ENABLE_FRAME_INTERPOLATION : 0u);
         // the largest render size: the scale FSR set; dynamic resolution only goes below it
         const U32 max_w = llmax(render_w, (U32)std::ceil((F32)display_w * sAppliedScale));
         const U32 max_h = llmax(render_h, (U32)std::ceil((F32)display_h * sAppliedScale));
@@ -199,6 +304,7 @@ namespace
         desc.displayHeight = display_h;
         desc.flags = flags;
         desc.outputFormat = GL_RGBA16F;
+        desc.interpolationOutputFormat = GL_RGBA16F;   // what it writes and reads: H, F and I
         desc.getProcAddress = &gl_proc;
         desc.messageCallback = &message;
         // Texture units: the top 16 a compute shader can reach (32 on NVIDIA: units 16 to 31); the viewer's cache of
@@ -229,7 +335,8 @@ namespace
         sCtxFlags = flags;
         sReset = true;
         LL_INFOS("FSR") << "FSR 3.1 context: render up to " << max_w << "x" << max_h << ", display " << display_w << "x"
-                        << display_h << ((flags & fsr3gl::CONTEXT_DEPTH_INVERTED) ? ", reverse-Z" : "") << LL_ENDL;
+                        << display_h << ((flags & fsr3gl::CONTEXT_DEPTH_INVERTED) ? ", reverse-Z" : "")
+                        << ((flags & fsr3gl::CONTEXT_ENABLE_FRAME_INTERPOLATION) ? ", frame generation" : "") << LL_ENDL;
         return true;
     }
 
@@ -301,6 +408,43 @@ namespace
             return;
         }
         sReset = false;
+
+        // Frame generation: this frame's depth and motion vectors, for the interpolation at the swap
+        sFGPrepared = false;
+        if (frame_gen_setting() && sFGNeeded && (sCtxFlags & fsr3gl::CONTEXT_ENABLE_FRAME_INTERPOLATION))
+        {
+            fsr3gl::FrameGenPrepareDesc p;
+            p.depth = d.depth;
+            p.motionVectors = d.motionVectors;
+            p.renderWidth = rw;
+            p.renderHeight = rh;
+            p.jitterX = d.jitterX;
+            p.jitterY = d.jitterY;
+            p.frameTimeDeltaMs = d.frameTimeDeltaMs;
+            p.cameraNear = d.cameraNear;
+            p.cameraFar = d.cameraFar;
+            p.cameraFovAngleVertical = d.cameraFovAngleVertical;
+            p.viewSpaceToMetersFactor = 1.f;
+            p.frameID = ++sFGFrameID;
+            const fsr3gl::Result pr = fsr3gl::dispatchFrameGenPrepare(sContext, p);
+            restore_viewer_state();
+            if (pr == fsr3gl::Result::Ok)
+            {
+                sFGPrepared = true;
+                sFGReset = sFGReset || d.reset;
+                sFGRenderW = rw;
+                sFGRenderH = rh;
+                sFGNear = d.cameraNear;
+                sFGFar = d.cameraFar;
+                sFGFov = d.cameraFovAngleVertical;
+                sFGDeltaMs = d.frameTimeDeltaMs;
+            }
+            else
+            {
+                LL_WARNS_ONCE("FSR") << "Frame generation prepare failed: " << fsr3gl::resultToString(pr) << LL_ENDL;
+                sFGReset = true;
+            }
+        }
         *ctx.mSource = sOutput;     // the present takes the window sized image, 1:1
     }
 
@@ -315,10 +459,52 @@ namespace
     {
         unload_programs();
         fsDeleteTarget(sOutput);
+        fsDeleteTarget(sFGWindow);
+        fsDeleteTarget(sFGNoUi);
+        sFGNoUiTaken = false;
+        fsDeleteTarget(sFGWithUi);
+        fsDeleteTarget(sFGInterp);
+        sFGPrepared = false;
+        sFGReset = true;
+        sFGShown = 0;
+    }
+
+    // The default framebuffer's back buffer, (x, y, w, h), into dst at its origin
+    void copy_back_buffer(LLRenderTarget& dst, S32 x, S32 y, S32 w, S32 h)
+    {
+        dst.bindTarget();
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+        glBlitFramebuffer(x, y, x + w, y + h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        dst.flush();
+    }
+
+    // AfterPresent: the world view exactly as the present wrote it (its dither included), before any UI. fsr3gl tells
+    // the UI by what differs between this and the frame with UI, so it must be the same pixels; FSR's own output
+    // isn't (the present dithers it), and every pixel then counted as UI, pasted unmoved over the generated frame.
+    void capture_no_ui(FSFrameHookContext&)
+    {
+        sFGNoUiTaken = false;
+        if (!sFGPrepared || !sFGNeeded || !sOutput)
+        {
+            return;
+        }
+        const LLRect rect = gViewerWindow->getWorldViewRectRaw();
+        const U32 dw = (U32)rect.getWidth();
+        const U32 dh = (U32)rect.getHeight();
+        if (dw != sOutput->getWidth() || dh != sOutput->getHeight() ||
+            fsEnsureTarget(sFGNoUi, dw, dh, GL_RGBA16F) == FSTargetResult::Failed)
+        {
+            return;
+        }
+        LLGLDisable scissor(GL_SCISSOR_TEST);
+        copy_back_buffer(*sFGNoUi, rect.mLeft, rect.mBottom, (S32)dw, (S32)dh);
+        sFGNoUiTaken = true;
     }
 
     LLTrace::BlockTimerStatHandle FTM_FS_FSR("FS FSR Upscale");
     FSFrameHooks::Registration sUpscale(FSFramePoint::PostAfterFinishing, 2000, "FS FSR Upscale", FTM_FS_FSR, &upscale);
+    LLTrace::BlockTimerStatHandle FTM_FS_FSR_NO_UI("FS FSR Frame Capture");
+    FSFrameHooks::Registration sCaptureNoUi(FSFramePoint::AfterPresent, 0, "FS FSR Frame Capture", FTM_FS_FSR_NO_UI, &capture_no_ui);
     FSRenderLifecycle::Registration sLifecycle("FSFSR", &unload_programs, &release_gl);
 #endif // FS_HAVE_FSR3GL
 }
@@ -374,6 +560,7 @@ namespace FSFSR
             sAppliedScale = scale;
 #if FS_HAVE_FSR3GL
             sReset = true;
+            sFGReset = true;
 #endif
         }
         FSDynamicResolution::ensureMainScale("FSR");
@@ -414,8 +601,154 @@ namespace FSFSR
         return sLodBias;
     }
 
+    bool frameGenWanted()
+    {
+#if FS_HAVE_FSR3GL
+        return frame_gen_setting() && wanted();
+#else
+        return false;
+#endif
+    }
+
+    bool frameGenNeedsTiming()
+    {
+        static LLCachedControl<bool> adaptive(gSavedSettings, "FSRenderFSRFrameGenAdaptive", true);
+        return adaptive && frameGenWanted();
+    }
+
+    bool frameGenHalvesTarget()
+    {
+        static LLCachedControl<bool> adaptive(gSavedSettings, "FSRenderFSRFrameGenAdaptive", true);
+        return !adaptive && frameGenActive();
+    }
+
     bool configured()
     {
         return setting_on() && supported();
+    }
+
+    bool frameGenActive()
+    {
+#if FS_HAVE_FSR3GL
+        return frameGenWanted() && sFGShown > 0;
+#else
+        return false;
+#endif
+    }
+
+    F32 takeGeneratedRate()
+    {
+#if FS_HAVE_FSR3GL
+        const F32 seconds = sFGRateTimer.getElapsedTimeAndResetF32();
+        const F32 rate = seconds > 0.f ? (F32)sFGGenerated / seconds : 0.f;
+        sFGGenerated = 0;
+        return rate;
+#else
+        return 0.f;
+#endif
+    }
+
+    bool beforeSwap(void (*first_swap)(U64), U64 value)
+    {
+#if FS_HAVE_FSR3GL
+        const bool prepared = sFGPrepared;
+        sFGPrepared = false;
+        const bool no_ui = sFGNoUiTaken;
+        sFGNoUiTaken = false;
+        // Rule: a frame shown without an interpolated frame before it resets the next interpolation (skip() below):
+        // fsr3gl's frame ids go on by one, so it can't see the gap and would blend stale colour with new motion.
+        auto skip = [](FGOutcome outcome)
+        {
+            fg_note(outcome);
+            sFGReset = true;
+            sFGShown = 0;
+            return false;
+        };
+        if (!frameGenWanted())
+        {
+            sFGReset = true;
+            sFGShown = 0;
+            return false;
+        }
+        if (!fg_needed())
+        {
+            return skip(FG_NOT_NEEDED);     // this frame's inputs weren't made either
+        }
+        if (!prepared || !sContext || !sOutput || !no_ui || !sFGNoUi)
+        {
+            return skip(FG_NOT_PREPARED);
+        }
+        if (!FSGLStream::isRecording())
+        {
+            if (!sFGWarned)
+            {
+                sFGWarned = true;
+                LL_WARNS("FSR") << "Frame generation needs the render thread (FSRenderThread): real frames only" << LL_ENDL;
+            }
+            return skip(FG_NO_THREAD);
+        }
+        const LLRect rect = gViewerWindow->getWorldViewRectRaw();
+        const U32 dw = (U32)rect.getWidth();
+        const U32 dh = (U32)rect.getHeight();
+        const S32 ww = gViewerWindow->getWindowWidthRaw();
+        const S32 wh = gViewerWindow->getWindowHeightRaw();
+        if (dw != sCtxDisplayW || dh != sCtxDisplayH || sOutput->getWidth() != dw || sOutput->getHeight() != dh || ww <= 0 || wh <= 0)
+        {
+            return skip(FG_SIZE);
+        }
+        if (fsEnsureTarget(sFGWindow, (U32)ww, (U32)wh, GL_RGBA8) == FSTargetResult::Failed ||
+            fsEnsureTarget(sFGWithUi, dw, dh, GL_RGBA16F) == FSTargetResult::Failed ||
+            fsEnsureTarget(sFGInterp, dw, dh, GL_RGBA16F) == FSTargetResult::Failed)
+        {
+            return skip(FG_FAILED);
+        }
+
+        LL_PROFILE_GPU_ZONE("fsr frame generation");
+        LLGLDisable scissor(GL_SCISSOR_TEST);   // the UI can leave it on; blits obey it
+        copy_back_buffer(*sFGWindow, 0, 0, ww, wh);
+        copy_back_buffer(*sFGWithUi, rect.mLeft, rect.mBottom, (S32)dw, (S32)dh);
+
+        fsr3gl::InterpolateDesc d;
+        d.currentColor = { sFGNoUi->getTexture(), dw, dh };
+        d.currentColorWithUi = { sFGWithUi->getTexture(), dw, dh };
+        d.output = { sFGInterp->getTexture(), dw, dh };
+        d.renderWidth = sFGRenderW;
+        d.renderHeight = sFGRenderH;
+        d.frameTimeDeltaMs = sFGDeltaMs;
+        d.cameraNear = sFGNear;
+        d.cameraFar = sFGFar;
+        d.cameraFovAngleVertical = sFGFov;
+        d.viewSpaceToMetersFactor = 1.f;
+        d.reset = sFGReset;
+        d.transferFunction = fsr3gl::TransferFunction::SRGB;
+        d.frameID = sFGFrameID;
+        const fsr3gl::Result r = fsr3gl::dispatchInterpolation(sContext, d);
+        restore_viewer_state();
+        const bool was_reset = sFGReset;
+        sFGReset = false;
+        if (r != fsr3gl::Result::Ok)
+        {
+            LL_WARNS_ONCE("FSR") << "Frame interpolation failed: " << fsr3gl::resultToString(r) << LL_ENDL;
+            return skip(FG_FAILED);
+        }
+        if (was_reset)
+        {
+            // the interpolation that resets isn't an in-between frame; the next one is (no reset again here)
+            fg_note(FG_RESET);
+            sFGShown = 0;
+            return false;
+        }
+
+        // I over the world view (the UI around it is still in the back buffer), shown first; then the real frame back
+        LLRenderTarget::copyContentsToFramebuffer(*sFGInterp, 0, 0, (S32)dw, (S32)dh, rect.mLeft, rect.mBottom,
+                                                  rect.mLeft + (S32)dw, rect.mBottom + (S32)dh, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        FSGLStream::recordCall(first_swap, value);
+        LLRenderTarget::copyContentsToFramebuffer(*sFGWindow, 0, 0, ww, wh, 0, 0, ww, wh, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        sFGShown = llmin(sFGShown + 1, 1000u);
+        fg_note(FG_SHOWN);
+        return true;
+#else
+        return false;
+#endif
     }
 }

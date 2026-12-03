@@ -198,15 +198,16 @@ namespace
         }
     }
 
+    // The rendered frame rate the controllers aim at
     F32 target_fps()
     {
-        static LLCachedControl<F32> target(gSavedSettings, "FSRenderDynamicResolutionTargetFPS", 0.f);
-        F32 fps = target;
-        if (fps <= 0.f)
+        F32 fps = FSDynamicResolution::targetFPS();
+        // render-architecture: with FSR frame generation on every frame, half the frames shown are rendered. Not with the
+        // adaptive mode: it generates only while a frame doesn't fit a refresh, so the full target is what decides that
+        // (halved, the controllers spent the headroom and it never turned off again)
+        if (FSFSR::frameGenHalvesTarget())
         {
-            static LLCachedControl<bool> limit_framerate(gSavedSettings, "FSLimitFramerate", true);
-            static LLCachedControl<U32> max_fps(gSavedSettings, "FramePerSecondLimit", 60);
-            fps = (limit_framerate && max_fps > 0) ? (F32)max_fps : 60.f;
+            fps *= 0.5f;
         }
         return llclamp(fps, 15.f, 240.f);
     }
@@ -541,8 +542,9 @@ void FSDynamicResolution::beginScene(bool for_snapshot)
     static LLCachedControl<bool> enabled(gSavedSettings, "FSRenderDynamicResolution", false);
     // render-architecture: FSRenderFrameBudget runs on this timing too; the scale controller only with this on
     const bool budget = FSFrameBudget::enabled();
+    const bool fg_timing = FSFSR::frameGenNeedsTiming(); // render-architecture: adaptive frame generation reads the timings
     // render-architecture: an FSR scale too must go to full size for a snapshot (below)
-    if (!enabled && !budget && sScale == 1.f && sTotalApplied >= 1.f && !sQueriesCreated)
+    if (!enabled && !budget && !fg_timing && sScale == 1.f && sTotalApplied >= 1.f && !sQueriesCreated)
     {
         FSFrameBudget::reset();
         return; // off: nothing else runs
@@ -561,7 +563,7 @@ void FSDynamicResolution::beginScene(bool for_snapshot)
         return;
     }
 
-    if ((!enabled && !budget) || !allowed() || !timing_supported())
+    if ((!enabled && !budget && !fg_timing) || !allowed() || !timing_supported())
     {
         FSFrameBudget::reset();
         release_queries();
@@ -759,6 +761,28 @@ void FSDynamicResolution::ensureMainScale(const char* reason)
     {
         reallocate_main(reason);
     }
+}
+
+// static
+F32 FSDynamicResolution::targetFPS()
+{
+    static LLCachedControl<F32> target(gSavedSettings, "FSRenderDynamicResolutionTargetFPS", 0.f);
+    F32 fps = target;
+    if (fps <= 0.f)
+    {
+        static LLCachedControl<bool> limit_framerate(gSavedSettings, "FSLimitFramerate", true);
+        static LLCachedControl<U32> max_fps(gSavedSettings, "FramePerSecondLimit", 60);
+        fps = (limit_framerate && max_fps > 0) ? (F32)max_fps : 60.f;
+    }
+    return llclamp(fps, 15.f, 240.f);
+}
+
+// static
+bool FSDynamicResolution::sceneTimings(F32& gpu_ms, F32& cpu_ms)
+{
+    gpu_ms = sGPUms;
+    cpu_ms = sCPUms;
+    return sQueriesCreated && sFrameMs > 0.f && sGPUms > 0.f;
 }
 
 // Only marks the snapshot: sScale is kept so the scale before it comes back afterwards, and the

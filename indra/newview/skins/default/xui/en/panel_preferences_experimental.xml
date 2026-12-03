@@ -4851,7 +4851,7 @@
                      bottom="-1">
                         <panel
                          follows="left|top"
-                         height="1210"
+                         height="1266"
                          layout="topleft"
                          left="0"
                          name="experimental_rendering_aa_settings"
@@ -5637,7 +5637,7 @@
                              width="120">
                                 <button.commit_callback
                                  function="FSExperimental.ResetSection"
-                                 parameter="FSRenderFSR,FSRenderFSRRatio,FSRenderFSRSharpness,FSRenderFSRDebug" />
+                                 parameter="FSRenderFSR,FSRenderFSRRatio,FSRenderFSRSharpness,FSRenderFSRFrameGen,FSRenderFSRFrameGenAdaptive,FSRenderFSRDebug" />
                             </button>
                             <check_box
                              control_name="FSRenderFSR"
@@ -5739,6 +5739,30 @@
                              tool_tip="EXPERIMENTAL. FSR's own debug view in place of the image: its inputs and internal buffers. For checking only."
                              top="1168"
                              width="455" />
+                            <check_box
+                             control_name="FSRenderFSRFrameGen"
+                             enabled_control="FSRenderFSR"
+                             follows="left|top"
+                             height="20"
+                             label="Frame generation (twice the frames shown)"
+                             layout="topleft"
+                             left="35"
+                             name="fs_fsrenderfsrframegen"
+                             tool_tip="EXPERIMENTAL. Shows a frame made by FSR 3.1 between every two rendered frames, so the window shows twice as many. Adds about half a frame of delay. Best when the viewer renders 40 to 60 frames a second; with vsync on, rendering at half your refresh rate fills it. Needs the render thread (Performance tab). Menus, chat and name tags stay sharp."
+                             top="1194"
+                             width="455" />
+                            <check_box
+                             control_name="FSRenderFSRFrameGenAdaptive"
+                             enabled_control="FSRenderFSRFrameGen"
+                             follows="left|top"
+                             height="20"
+                             label="Only when a frame doesn't fit a refresh"
+                             layout="topleft"
+                             left="55"
+                             name="fs_fsrenderfsrframegenadaptive"
+                             tool_tip="EXPERIMENTAL. Generate frames only while the viewer can't render a frame within one refresh of the display. When it can, frames are shown as rendered: with vsync, generating frames would halve the rendered rate and add delay for nothing. Measured while the frame budget or dynamic resolution is on; without either, every frame gets one."
+                             top="1220"
+                             width="435" />
                         </panel>
                     </scroll_container>
                 </panel>

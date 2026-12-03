@@ -39,24 +39,50 @@ in vec4 v_cur;
 in vec4 v_prev;
 in float v_eye_depth;
 
+#ifdef FS_MVO_ALPHA
+uniform sampler2D diffuseMap;
+uniform float fs_mvo_alpha_factor;      // the material's base colour alpha (1 for legacy materials)
+in vec2 vary_texcoord0;
+in float vary_alpha;
+#endif
+
 void main()
 {
-    float depth = texelFetch(depthMap, ivec2(gl_FragCoord.xy), 0).r;
-#ifdef REVERSE_Z
-    if (depth <= 0.0) discard;          // sky
-    float ndc_z = depth;
-#else
-    if (depth >= 1.0) discard;
-    float ndc_z = depth * 2.0 - 1.0;
-#endif
-    vec2 ndc_xy = gl_FragCoord.xy / fs_mvo_size * 2.0 - 1.0;
-    vec4 q = fs_mvo_inv_depth_proj * vec4(ndc_xy, ndc_z, 1.0);
-    float stored = -q.z / q.w;
-    // the G-buffer drew this triangle with other programs: allow for their rounding, not for another surface
-    if (abs(stored - v_eye_depth) > 0.01 + 0.002 * v_eye_depth)
+#ifdef FS_MVO_ALPHA
+    // blended: where the texture is mostly opaque, the surface the eye sees moves with it
+    if (texture(diffuseMap, vary_texcoord0).a * vary_alpha * fs_mvo_alpha_factor < 0.5)
     {
         discard;
     }
+#endif
+    float depth = texelFetch(depthMap, ivec2(gl_FragCoord.xy), 0).r;
+#ifdef REVERSE_Z
+    bool sky = depth <= 0.0;
+    float ndc_z = depth;
+#else
+    bool sky = depth >= 1.0;
+    float ndc_z = depth * 2.0 - 1.0;
+#endif
+    float stored = 1e30;
+    if (!sky)
+    {
+        vec2 ndc_xy = gl_FragCoord.xy / fs_mvo_size * 2.0 - 1.0;
+        vec4 q = fs_mvo_inv_depth_proj * vec4(ndc_xy, ndc_z, 1.0);
+        stored = -q.z / q.w;
+    }
+    float tolerance = 0.01 + 0.002 * v_eye_depth;
+#ifdef FS_MVO_ALPHA
+    if (v_eye_depth > stored + tolerance)
+    {
+        discard;    // behind the opaque surface there
+    }
+#else
+    // the G-buffer drew this triangle with other programs: allow for their rounding, not for another surface
+    if (sky || abs(stored - v_eye_depth) > tolerance)
+    {
+        discard;
+    }
+#endif
     vec2 motion = vec2(0.0);
     if (v_cur.w > 1e-6 && v_prev.w > 1e-6)
     {

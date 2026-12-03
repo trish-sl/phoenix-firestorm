@@ -30,6 +30,8 @@
 #include "llstatusbar.h"
 #include "fsgputimers.h" // <FS:Trish/> Live frame timings
 #include "fsrender/debug/fsstallwatch.h" // <FS:Trish/> Main-thread CPU time
+#include "fsrender/budget/fsdynamicresolution.h" // <FS:Trish/> FSRenderFSRFrameGen: the frame rate target
+#include "fsrender/post/fsfsr.h" // <FS:Trish/> FSRenderFSRFrameGen: generated frames
 
 // viewer includes
 #include "llagent.h"
@@ -635,20 +637,30 @@ void LLStatusBar::refresh()
         // <FS:Trish> CPU and GPU run concurrently; these are not parts of a sum.
         //mFPSText->setText(llformat("%.1f", fps));
         static LLCachedControl<bool> show_frame_times(gSavedSettings, "FSStatusBarShowFrameTimes", false);
+        // FSRenderFSRFrameGen: rendered / shown (rendered and generated) / target
+        const bool frame_gen = FSFSR::frameGenWanted();
+        if (frame_gen != mFSFPSFrameGen)
+        {
+            onShowFrameTimesChanged();  // the width for the three numbers
+        }
+        const F32 generated = FSFSR::takeGeneratedRate();
+        const std::string rates = frame_gen ? llformat("%.0f/%.0f/%.0f", fps, fps + generated, FSDynamicResolution::targetFPS())
+                                            : llformat("%.1f", fps);
         if (show_frame_times)
         {
             F64 cpu_ms = 0.0, gpu_ms = 0.0;
             const std::string cpu = FSStallWatch::liveCPUFrameMs(cpu_ms) ? llformat("%.1f", cpu_ms) : "--";
             const std::string gpu = FSGPUTimers::getLiveFrameMs(gpu_ms) ? llformat("%.1f", gpu_ms) : "--";
-            mFPSText->setText(llformat("%.1f  CPU %s  GPU %s ms", fps, cpu.c_str(), gpu.c_str()));
+            mFPSText->setText(llformat("%s  CPU %s  GPU %s ms", rates.c_str(), cpu.c_str(), gpu.c_str()));
         }
         else
         {
-            mFPSText->setText(llformat("%.1f", fps));
+            mFPSText->setText(rates);
         }
         // </FS:Trish>
 
         auto fps_color{ fps_uncapped_color };
+        const F64 shown_fps = frame_gen ? fps + generated : fps; // <FS:Trish/> FSRenderFSRFrameGen: what reaches the screen
         if (fsStatusBarShowFPSColors)
         {
             // if background, go grey, else go white unless we have a cap (checked next)
@@ -667,12 +679,12 @@ void LLStatusBar::refresh()
 
                 if (limit_fps_enabled && max_fps > 0)
                 {
-                    fps_color = (fps >= max_fps - 1) ? fps_limit_reached_color : fps_below_limit_color;
+                    fps_color = (shown_fps >= max_fps - 1) ? fps_limit_reached_color : fps_below_limit_color; // <FS:Trish/> was fps
                 }
                 // use vsync if enabled and the freq is lower than the max_fps
                 if (vsync_enabled && vsync_freq > 0 && (!limit_fps_enabled || vsync_freq < (S32)max_fps))
                 {
-                    fps_color = (fps >= vsync_freq - 1) ? vsync_limit_reached_color : fps_below_limit_color;
+                    fps_color = (shown_fps >= vsync_freq - 1) ? vsync_limit_reached_color : fps_below_limit_color; // <FS:Trish/> was fps
                 }
             }
         }
@@ -1929,14 +1941,20 @@ void LLStatusBar::onShowFPSChanged(const LLSD& newvalue)
 void LLStatusBar::onShowFrameTimesChanged()
 {
     const bool show = gSavedSettings.getBOOL("FSStatusBarShowFrameTimes");
+    mFSFPSFrameGen = FSFSR::frameGenWanted(); // FSRenderFSRFrameGen: "rendered/shown/target" is wider
     LLRect fps_rect = mFPSText->getRect();
-    const S32 new_width = show ? 200 : 42;
+    const S32 new_width = (show ? 200 : 42) + (mFSFPSFrameGen ? 40 : 0);
     const S32 delta = new_width - fps_rect.getWidth();
     fps_rect.mRight += delta;
     mFPSText->setRect(fps_rect);
-    mFPSText->setToolTip(LLStringExplicit(show
+    std::string tip = show
         ? "FPS; CPU: main-thread CPU time, GPU: timestamp span in milliseconds. These overlap; GPU time can include idle gaps. Click to adjust the FPS limit."
-        : "Frames per second (click to adjust limit)"));
+        : "Frames per second (click to adjust limit)";
+    if (mFSFPSFrameGen)
+    {
+        tip = "Frame generation on: frames rendered / frames shown (rendered and generated) / frame rate target, a second. " + tip;
+    }
+    mFPSText->setToolTip(LLStringExplicit(tip));
     if (mFPSText->getVisible() && delta != 0)
     {
         LLRect rect = mTimeMediaPanel->getRect();
