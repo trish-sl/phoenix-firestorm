@@ -538,30 +538,38 @@ void LLPipeline::generateSunShadow(LLCamera& camera)
     //get sun view matrix
 
     //store current projection/modelview matrix
-    glm::mat4 saved_proj = get_current_projection();
-    glm::mat4 saved_view = get_current_modelview();
-    glm::mat4 inv_view = glm::inverse(saved_view);
+    FSSunShadowFrame f; // <FS:Trish/> render-architecture 1c: what the cascade and projector stages share
+    f.camera = &camera;
+    glm::mat4& saved_proj = f.saved_proj;
+    saved_proj = get_current_projection();
+    glm::mat4& saved_view = f.saved_view;
+    saved_view = get_current_modelview();
+    glm::mat4& inv_view = f.inv_view;
+    inv_view = glm::inverse(saved_view);
 
-    glm::mat4 view[6];
-    glm::mat4 proj[6];
+    glm::mat4 (&view)[6] = f.view;
+    glm::mat4 (&proj)[6] = f.proj;
 
     LLVector3 caster_dir(environment.getIsSunUp() ? mSunDir : mMoonDir);
 
     //put together a universal "near clip" plane for shadow frusta
-    LLPlane shadow_near_clip;
+    LLPlane& shadow_near_clip = f.shadow_near_clip;
     {
         LLVector3 p = camera.getOrigin(); // gAgent.getPositionAgent();
         p += caster_dir * RenderFarClip*2.f;
         shadow_near_clip.setVec(p, caster_dir);
     }
 
-    LLVector3 lightDir = -caster_dir;
+    LLVector3& lightDir = f.lightDir;
+    lightDir = -caster_dir;
     lightDir.normVec();
 
     //create light space camera matrix
-    LLVector3 at = lightDir;
+    LLVector3& at = f.at;
+    at = lightDir;
 
-    LLVector3 up = camera.getAtAxis();
+    LLVector3& up = f.up;
+    up = camera.getAtAxis();
 
     if (fabsf(up*lightDir) > 0.75f)
     {
@@ -571,7 +579,8 @@ void LLPipeline::generateSunShadow(LLCamera& camera)
     // <FS:Trish> FSRenderShadowTexelSnap: a light space basis that doesn't turn with the camera, so the
     // shadow map texel grid stays fixed in the world. Reflection probe shadows keep the usual fit.
     static LLCachedControl<bool> shadow_texel_snap(gSavedSettings, "FSRenderShadowTexelSnap", false);
-    const bool texel_snap = shadow_texel_snap && !gCubeSnapshot;
+    bool& texel_snap = f.texel_snap;
+    texel_snap = shadow_texel_snap && !gCubeSnapshot;
     if (texel_snap)
     {
         up = fabsf(lightDir.mV[VY]) < 0.9f ? LLVector3::y_axis : LLVector3::x_axis;
@@ -597,12 +606,14 @@ void LLPipeline::generateSunShadow(LLCamera& camera)
     {
         gatherShadowReceiverBounds();
     }
-    LLCullResult* fs_main_cull = isAvatarOnlyRender() ? nullptr : sCull; // FSPerfShadowCasterCulling: the receivers
+    LLCullResult*& fs_main_cull = f.fs_main_cull;
+    fs_main_cull = isAvatarOnlyRender() ? nullptr : sCull; // FSPerfShadowCasterCulling: the receivers
     // </FS:Trish>
 
     LLCamera main_camera = camera;
 
-    F32 near_clip = 0.f;
+    F32& near_clip = f.near_clip;
+    near_clip = 0.f;
     {
         //get visible point cloud
         std::vector<LLVector3> fp;
@@ -741,7 +752,7 @@ void LLPipeline::generateSunShadow(LLCamera& camera)
     // on different frames. A skipped cascade keeps its map and the light space projection and
     // split range it was rendered for; only its eye space matrix follows the camera. Moving or
     // turning the camera, or the sun moving, renders them all at once.
-    bool skip_cascade[4] = { false, false, false, false };
+    bool (&skip_cascade)[4] = f.skip_cascade; // all false: FSSunShadowFrame
     if (!gCubeSnapshot)
     {
         static LLCachedControl<U32> far_cascade_interval(gSavedSettings, "FSRenderShadowFarCascadeInterval", 1);
@@ -856,8 +867,63 @@ void LLPipeline::generateSunShadow(LLCamera& camera)
 
 
     // convenience array of 4 near clip plane distances
-    F32 dist[] = { near_clip, mSunClipPlanes.mV[0], mSunClipPlanes.mV[1], mSunClipPlanes.mV[2], mSunClipPlanes.mV[3] };
+    F32 (&dist)[5] = f.dist;
+    dist[0] = near_clip;
+    dist[1] = mSunClipPlanes.mV[0];
+    dist[2] = mSunClipPlanes.mV[1];
+    dist[3] = mSunClipPlanes.mV[2];
+    dist[4] = mSunClipPlanes.mV[3];
 
+    // <FS:Trish> render-architecture 1c: the stages (the code moved unchanged)
+    fsShadowSunCascades(f);
+    fsShadowProjectors(f);
+    // </FS:Trish>
+
+    gFSPointLightShadows.update(camera); // <FS:Trish/> FSRenderLocalLightShadows: the shadow map faces that changed
+
+    if (!CameraOffset)
+    {
+        set_current_modelview(saved_view);
+        set_current_projection(saved_proj);
+    }
+    else
+    {
+        set_current_modelview(view[1]);
+        set_current_projection(proj[1]);
+        gGL.loadMatrix(glm::value_ptr(view[1]));
+        gGL.matrixMode(LLRender::MM_PROJECTION);
+        gGL.loadMatrix(glm::value_ptr(proj[1]));
+        gGL.matrixMode(LLRender::MM_MODELVIEW);
+    }
+    gGL.setColorMask(true, true);
+
+    set_last_modelview(last_modelview);
+    set_last_projection(last_projection);
+
+    popRenderTypeMask();
+
+    if (!skip_avatar_update)
+    {
+        gAgentAvatarp->updateAttachmentVisibility(gAgentCamera.getCameraMode());
+    }
+}
+
+// The sun's (or moon's) shadow cascades: per cascade, the fit, the cull and the render
+void LLPipeline::fsShadowSunCascades(FSSunShadowFrame& f)
+{
+    LLCamera& camera = *f.camera;
+    glm::mat4& saved_proj = f.saved_proj;
+    glm::mat4& saved_view = f.saved_view;
+    glm::mat4& inv_view = f.inv_view;
+    glm::mat4 (&view)[6] = f.view;
+    glm::mat4 (&proj)[6] = f.proj;
+    LLPlane& shadow_near_clip = f.shadow_near_clip;
+    LLVector3& lightDir = f.lightDir;
+    LLVector3& up = f.up;
+    bool& texel_snap = f.texel_snap;
+    LLCullResult*& fs_main_cull = f.fs_main_cull;
+    bool (&skip_cascade)[4] = f.skip_cascade;
+    F32 (&dist)[5] = f.dist;
     if (mSunDiffuse == LLColor4::black)
     { //sun diffuse is totally black shadows don't matter
         skipRenderingShadows();
@@ -1619,6 +1685,19 @@ void LLPipeline::generateSunShadow(LLCamera& camera)
         mColoredShadowCascade = -1; // <FS:Trish/> not for the projector shadows below
     }
 
+}
+
+// Projector shadows: the two stock slots, then FSRenderExtraSpotShadows' slots
+void LLPipeline::fsShadowProjectors(FSSunShadowFrame& f)
+{
+    LLCamera& camera = *f.camera;
+    glm::mat4& saved_proj = f.saved_proj;
+    glm::mat4& saved_view = f.saved_view;
+    glm::mat4& inv_view = f.inv_view;
+    glm::mat4 (&view)[6] = f.view;
+    glm::mat4 (&proj)[6] = f.proj;
+    F32& near_clip = f.near_clip;
+    F32 (&dist)[5] = f.dist;
     //hack to disable projector shadows
     bool gen_shadow = RenderShadowDetail > 1;
 
@@ -1854,35 +1933,8 @@ void LLPipeline::generateSunShadow(LLCamera& camera)
         }
         // </FS:Trish>
     }
-
-    gFSPointLightShadows.update(camera); // <FS:Trish/> FSRenderLocalLightShadows: the shadow map faces that changed
-
-    if (!CameraOffset)
-    {
-        set_current_modelview(saved_view);
-        set_current_projection(saved_proj);
-    }
-    else
-    {
-        set_current_modelview(view[1]);
-        set_current_projection(proj[1]);
-        gGL.loadMatrix(glm::value_ptr(view[1]));
-        gGL.matrixMode(LLRender::MM_PROJECTION);
-        gGL.loadMatrix(glm::value_ptr(proj[1]));
-        gGL.matrixMode(LLRender::MM_MODELVIEW);
-    }
-    gGL.setColorMask(true, true);
-
-    set_last_modelview(last_modelview);
-    set_last_projection(last_projection);
-
-    popRenderTypeMask();
-
-    if (!skip_avatar_update)
-    {
-        gAgentAvatarp->updateAttachmentVisibility(gAgentCamera.getCameraMode());
-    }
 }
+
 
 // <FS:Trish>
 // A cube face camera has a 90 degree FOV, so anything a face sees closer than view depth d lies in the

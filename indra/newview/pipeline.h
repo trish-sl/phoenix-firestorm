@@ -90,9 +90,54 @@ extern LLTrace::BlockTimerStatHandle FTM_RENDER_UI_HUD;
 extern LLTrace::BlockTimerStatHandle FTM_RENDER_UI_3D;
 extern LLTrace::BlockTimerStatHandle FTM_RENDER_UI_2D;
 
+class LLViewerCamera; // <FS:Trish/> render-architecture: LLPipeline::FSLightingFrame
+
 class LLPipeline
 {
     friend class FSPostChain; // <FS:Trish/> render-architecture: renderFinalize's stages (fsrender/post/fspostchain.h)
+    // <FS:Trish> render-architecture 1c: renderDeferredLighting's stages (fsrender/lighting/pipeline_deferredlighting.cpp).
+    // What they share, under the names the code had as locals.
+    struct FSLightingFrame
+    {
+        F32 light_scale = 1.f;
+        LLRenderTarget* screen_target = nullptr;
+        LLRenderTarget* deferred_light_target = nullptr;
+        bool fs_tiles_classified = false;
+        LLViewerCamera* camera = nullptr;
+        glm::mat4 mat{ 1.f };
+        bool fs_cl_collected = false;
+    };
+    void fsLightSunShadowAndAO(FSLightingFrame& f);
+    void fsLightBlurLightMap(FSLightingFrame& f);
+    void fsLightPhotoShadows(FSLightingFrame& f);
+    void fsLightSoften(FSLightingFrame& f);
+    void fsLightLocalLights(FSLightingFrame& f);
+    void fsLightRlvSphereDepth(FSLightingFrame& f);
+    void fsLightForwardPass(FSLightingFrame& f);
+    // </FS:Trish>
+    // <FS:Trish> render-architecture 1c: generateSunShadow's stages (fsrender/shadows/pipeline_sunshadow.cpp).
+    // What they share, under the names the code had as locals.
+    struct FSSunShadowFrame
+    {
+        LLCamera* camera = nullptr;
+        glm::mat4 saved_proj;
+        glm::mat4 saved_view;
+        glm::mat4 inv_view;
+        glm::mat4 view[6];
+        glm::mat4 proj[6];
+        LLPlane shadow_near_clip;
+        LLVector3 lightDir;
+        LLVector3 at;
+        LLVector3 up;
+        bool texel_snap = false;
+        LLCullResult* fs_main_cull = nullptr;
+        F32 near_clip = 0.f;
+        bool skip_cascade[4] = { false, false, false, false };
+        F32 dist[5] = {};
+    };
+    void fsShadowSunCascades(FSSunShadowFrame& f);
+    void fsShadowProjectors(FSSunShadowFrame& f);
+    // </FS:Trish>
 public:
     LLPipeline();
     ~LLPipeline();
