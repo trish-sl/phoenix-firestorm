@@ -177,8 +177,6 @@ vec4 fsAntiTileColor(sampler2D tex, FSAntiTile at, out vec3 hex_w)
     return mix(plain, hex, at.hex);
 }
 
-// The unpacked tangent space normal (xyz * 2 - 1) of one layer, its xy turned back with each cell's
-// rotation so the lighting keeps its direction. hex_w: from fsAntiTileColor for the same layer.
 // xyz * 2 - 1, z rebuilt from xy where blue reads 0 (FSRenderTextureCompress's BC5 normal maps hold x and y only;
 // a terrain material can share an object's)
 vec3 fsATUnpackNormal(vec3 t)
@@ -191,6 +189,8 @@ vec3 fsATUnpackNormal(vec3 t)
     return n;
 }
 
+// The unpacked tangent space normal (xyz * 2 - 1) of one layer, its xy turned back with each cell's
+// rotation so the lighting keeps its direction. hex_w: from fsAntiTileColor for the same layer.
 vec3 fsAntiTileNormal(sampler2D tex, FSAntiTile at, vec3 hex_w)
 {
     vec3 plain = vec3(0.0);

@@ -3731,7 +3731,17 @@ namespace
         {
             if (LLControlVariable* control = gSavedSettings.getControl(it->first))
             {
-                control->setValue(it->second);
+                // as the preset panel loads them: the value in the setting's own type
+                const LLSD& value = it->second;
+                switch (control->type())
+                {
+                    case TYPE_BOOLEAN: control->setValue(value.isString() ? value : LLSD(value.asBoolean())); break;
+                    case TYPE_U32:
+                    case TYPE_S32:     control->setValue(value.asInteger()); break;
+                    case TYPE_F32:     control->setValue(value.asReal()); break;
+                    case TYPE_STRING:  control->setValue(value.asString()); break;
+                    default:           control->setValue(value); break;
+                }
             }
         }
         if (replaced.isMap())

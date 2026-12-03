@@ -211,6 +211,8 @@ public:
     // Main thread: back to an uncompressed texture of mFormatInternal, decoded on the GPU (each level read through a
     // pixel buffer into the fresh texture). For a texture compressed as colour that turned out to be read as data too.
     void fsDecompress();
+    // A readback of a BC5 normal map decodes blue as 0: z rebuilt from x and y, as the source had it
+    void fsRestoreNormalZ(LLImageRaw* imageraw) const;
     LLGLint fsFormatInternal() const            { return mFormatInternal; }
     bool fsAllowCompression() const             { return mAllowCompression; }
     // </FS:Trish>

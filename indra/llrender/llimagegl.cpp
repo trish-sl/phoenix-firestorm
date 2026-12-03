@@ -2629,6 +2629,7 @@ bool LLImageGL::readBackRaw(S32 discard_level, LLImageRaw* imageraw, bool compre
 
         glGetTexImage(GL_TEXTURE_2D, gl_discard, mFormatPrimary, mFormatType, (GLvoid*)(imageraw->getData()));
         //stop_glerror();
+        fsRestoreNormalZ(imageraw); // <FS:Trish/> FSRenderTextureCompress
     }
 
     //-----------------------------------------------------------------------------------------------
@@ -2879,6 +2880,7 @@ LLImageGL::EFSReadback LLImageGL::fsReadBackRawAsync(S32 discard_level, LLImageR
                 return FS_READBACK_FAILED;
             }
             memcpy(imageraw->getData(), rb->mData.data(), rb->mBytes);
+            fsRestoreNormalZ(imageraw);
             return FS_READBACK_DONE;
         }
         // for another level or too old: ask again
@@ -3588,6 +3590,28 @@ bool LLImageGL::scaleDown(S32 desired_discard)
 }
 
 // <FS:Trish> FSRenderTextureCompress
+void LLImageGL::fsRestoreNormalZ(LLImageRaw* imageraw) const
+{
+    if (mFSCompressedFormat != GL_COMPRESSED_RG_RGTC2 || !imageraw || !imageraw->getData() || imageraw->getComponents() < 3 ||
+        mFormatType != GL_UNSIGNED_BYTE)
+    {
+        return;
+    }
+    const S32 nc = imageraw->getComponents();
+    const S32 count = imageraw->getWidth() * imageraw->getHeight();
+    U8* px = imageraw->getData();
+    for (S32 i = 0; i < count; ++i, px += nc)
+    {
+        if (px[2] == 0)
+        {
+            const F32 x = px[0] / 127.5f - 1.f;
+            const F32 y = px[1] / 127.5f - 1.f;
+            const F32 z = sqrtf(llmax(1.f - x * x - y * y, 0.f));
+            px[2] = (U8)llclamp(ll_round((z * 0.5f + 0.5f) * 255.f), 0, 255);
+        }
+    }
+}
+
 void LLImageGL::fsDecompress()
 {
     if (!mFSCompressedFormat || !mTexName || !on_main_thread() || mCurrentDiscardLevel < 0)

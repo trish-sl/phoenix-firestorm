@@ -68,6 +68,8 @@
 #include "llviewershadermgr.h"
 #include "llviewertexture.h"
 #include "llvoavatar.h"
+#include "llcontrolavatar.h"
+#include "llvovolume.h"
 #include "llappviewer.h"
 #include "llfetchedgltfmaterial.h"
 #include "pipeline.h"
@@ -963,6 +965,16 @@ namespace FSMotionVectors
         }
         // a far avatar flying or in a vehicle still crosses pixels: its speed, or its vehicle's, against its size
         F32 speed = object->getVelocity().length();
+        if (object->isControlAvatar())
+        {
+            // animesh: its motion is its root volume's (the control avatar gets no velocity of its own)
+            const LLVOVolume* root_volume = static_cast<const LLControlAvatar*>(object)->mRootVolp;
+            if (root_volume)
+            {
+                object = root_volume;
+                speed = llmax(speed, object->getVelocity().length());
+            }
+        }
         const LLViewerObject* root = object;
         while (root->getParent())
         {
