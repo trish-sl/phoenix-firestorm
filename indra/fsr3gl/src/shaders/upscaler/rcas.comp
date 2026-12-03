@@ -1,0 +1,20 @@
+// fsr3-opengl: OpenGL compute entry point for an FSR 3.1 upscaler pass.
+// Derived from ffx_fsr3upscaler_rcas_pass.glsl, AMD FidelityFX SDK v1.1.4
+// (sdk/src/backends/vk/shaders/fsr3upscaler), Copyright (C) 2024 Advanced Micro Devices, Inc., MIT.
+// Changes: GL resource numbering; output image format comes from FSR3GL_OUTPUT_FORMAT.
+
+#define FSR3UPSCALER_BIND_SRV_INPUT_EXPOSURE        0
+#define FSR3UPSCALER_BIND_SRV_RCAS_INPUT            1
+#define FSR3UPSCALER_BIND_UAV_UPSCALED_OUTPUT       0
+#define FSR3UPSCALER_BIND_CB_FSR3UPSCALER           0
+#define FSR3UPSCALER_BIND_CB_RCAS                   1
+
+#include "fsr3gl_upscaler_callbacks.glsl"
+#include "fsr3upscaler/ffx_fsr3upscaler_common.h"
+#include "fsr3upscaler/ffx_fsr3upscaler_rcas.h"
+
+layout (local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+void main()
+{
+    RCAS(gl_LocalInvocationID.xyz, gl_WorkGroupID.xyz, gl_GlobalInvocationID.xyz);
+}

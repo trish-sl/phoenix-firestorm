@@ -1,0 +1,62 @@
+// fsr3-opengl: one level of the frame interpolation inpainting pyramids.
+//
+// The SDK builds these pyramids with a single SPD dispatch that writes 13 mip levels through 13
+// UAVs (ffx_frameinterpolation_compute_inpainting_pyramid_pass.glsl and
+// ffx_frameinterpolation_compute_game_vector_field_inpainting_pyramid_pass.glsl). OpenGL only
+// guarantees 8 image units (NVIDIA exposes exactly 8), so fsr3gl dispatches this shader once per
+// level instead. Each output texel is SpdReduce4() of the 2x2 source texels - the same operator
+// and the same SpdLoadSourceImage() the SDK's SPD pass uses (both come unmodified from the SDK
+// headers included below). Out-of-range source texels contribute zero, matching D3D semantics for
+// out-of-bounds loads that SPD relies on.
+//
+// FSR3GL_PYRAMID_GAME_VECTOR_FIELD selects the source: 1 = game motion vector field,
+// 0 = interpolated output colour.
+// SDK headers: Copyright (C) 2024 Advanced Micro Devices, Inc., MIT (see THIRD_PARTY_NOTICES.md).
+
+#define FSR3GL_PYRAMID_LEVEL_PASS 0     // image unit offset of the level being written
+
+#if FSR3GL_PYRAMID_GAME_VECTOR_FIELD
+#define FFX_FRAMEINTERPOLATION_BIND_SRV_GAME_MOTION_VECTOR_FIELD_X  0
+#define FFX_FRAMEINTERPOLATION_BIND_SRV_GAME_MOTION_VECTOR_FIELD_Y  1
+#else
+#define FFX_FRAMEINTERPOLATION_BIND_SRV_OUTPUT                      0
+#endif
+#define FFX_FRAMEINTERPOLATION_BIND_UAV_COUNTERS                    0   // SSBO (referenced by the SPD code, unused here)
+#define FFX_FRAMEINTERPOLATION_BIND_CB_FRAMEINTERPOLATION           0
+#define FFX_FRAMEINTERPOLATION_BIND_CB_INPAINTING_PYRAMID           1
+#define FFX_SPD_NO_WAVE_OPERATIONS 1
+
+#include "fsr3gl_frameinterpolation_callbacks.glsl"
+#include "frameinterpolation/ffx_frameinterpolation_common.h"
+#if FSR3GL_PYRAMID_GAME_VECTOR_FIELD
+#include "frameinterpolation/ffx_frameinterpolation_compute_game_vector_field_inpainting_pyramid.h"
+#else
+#include "frameinterpolation/ffx_frameinterpolation_compute_inpainting_pyramid.h"
+#endif
+
+layout (binding = FSR3GL_TEX(2)) uniform sampler2D fsr3gl_pyramid_source;   // the pyramid itself (level - 1)
+layout (location = 0) uniform ivec4 u_levelInfo;   // x = level being written, yz = source size, w = unused
+layout (location = 1) uniform ivec2 u_targetSize;
+
+FfxFloat32x4 fsr3glLoadSource(FfxInt32x2 p)
+{
+    if (any(greaterThanEqual(p, u_levelInfo.yz)))
+        return FfxFloat32x4(0.0, 0.0, 0.0, 0.0);
+    if (u_levelInfo.x == 0)
+        return SpdLoadSourceImage(p, 0u);
+    return texelFetch(fsr3gl_pyramid_source, p, u_levelInfo.x - 1);
+}
+
+layout (local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+void main()
+{
+    const FfxInt32x2 p = FfxInt32x2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, u_targetSize)))
+        return;
+    const FfxInt32x2 s = p * 2;
+    const FfxFloat32x4 v = SpdReduce4(fsr3glLoadSource(s),
+                                      fsr3glLoadSource(s + FfxInt32x2(1, 0)),
+                                      fsr3glLoadSource(s + FfxInt32x2(0, 1)),
+                                      fsr3glLoadSource(s + FfxInt32x2(1, 1)));
+    StoreInpaintingPyramid(p, v, FfxUInt32(u_levelInfo.x));
+}

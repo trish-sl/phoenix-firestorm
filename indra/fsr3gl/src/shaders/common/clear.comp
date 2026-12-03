@@ -1,0 +1,20 @@
+// fsr3-opengl: generic clear-to-value compute shader (no FidelityFX code).
+// Used for non-zero clears so the per-frame path never passes client memory to
+// glClearTexImage. FSR3GL_CLEAR_FORMAT / FSR3GL_CLEAR_UINT are set by the library.
+
+#if FSR3GL_CLEAR_UINT
+layout (binding = FSR3GL_IMG(0), FSR3GL_CLEAR_FORMAT) writeonly uniform uimage2D u_target;
+layout (location = 0) uniform uvec4 u_value;
+#else
+layout (binding = FSR3GL_IMG(0), FSR3GL_CLEAR_FORMAT) writeonly uniform image2D u_target;
+layout (location = 0) uniform vec4 u_value;
+#endif
+layout (location = 1) uniform ivec2 u_size;
+
+layout (local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+void main()
+{
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (p.x < u_size.x && p.y < u_size.y)
+        imageStore(u_target, p, u_value);
+}
