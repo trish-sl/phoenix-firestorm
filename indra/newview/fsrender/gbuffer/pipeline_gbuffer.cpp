@@ -55,7 +55,7 @@ void render_hud_elements()
         // tested against the conservative depth, not the jittered one (only the outlines were, so under FSR the
         // parcel lines flickered through the ground with the jitter)
         //gViewerWindow->renderSelections(false, false, false); // For HUD version in render_ui_3d()
-        FSTAA::PresentedDepthScope fs_taa_depth;
+        FSTAA::PresentedDepthScope fs_taa_depth(true); // nothing since the present wrote a depth of its own
         gViewerWindow->renderSelections(false, false, false); // For HUD version in render_ui_3d()
         // </FS:Trish>
 

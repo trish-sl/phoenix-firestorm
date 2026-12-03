@@ -166,7 +166,10 @@ namespace FSTAA
     class PresentedDepthScope
     {
     public:
-        PresentedDepthScope();
+        // replace: the conservative depth in place of the framebuffer's everywhere (render_hud_elements: nothing
+        // has written a depth of its own since the present). Otherwise only where it is nearer, so what was drawn
+        // over the world since (HUDs, the physics shapes) keeps its depth.
+        explicit PresentedDepthScope(bool replace = false);
         ~PresentedDepthScope();
         PresentedDepthScope(const PresentedDepthScope&) = delete;
         PresentedDepthScope& operator=(const PresentedDepthScope&) = delete;

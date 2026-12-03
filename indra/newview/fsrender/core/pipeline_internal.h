@@ -295,7 +295,6 @@ void fs_log_spot_shadow_stats();
 // ---- from fsrender/transparency/pipeline_postdeferred.cpp ----
 void fs_render_taa_overlays(LLPipeline& pipe, bool debug_alpha);
 bool fs_taa_overlays_visible(LLPipeline& pipe, bool debug_alpha);
-bool fs_taa_presented_overlays_visible(LLPipeline& pipe);
 
 // ---- from fsrender/gbuffer/pipeline_gbuffer.cpp ----
 bool fs_taa_main_view(const LLPipeline& pipe, const LLCamera& camera);

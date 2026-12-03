@@ -298,23 +298,6 @@ void LLPipeline::renderGeomPostDeferred(LLCamera& camera)
     }
 }
 
-// <FS:Trish> FSRenderTAA: whether anything drawn after the present will test against the conservative depth
-// (FSTAA::PresentedDepthScope): selection and hover outlines, beacons, physics shapes
-bool fs_taa_presented_overlays_visible(LLPipeline& pipe)
-{
-    if (pipe.hasRenderDebugMask(LLPipeline::RENDER_DEBUG_PHYSICS_SHAPES))
-    {
-        return true;
-    }
-    if (!pipe.hasRenderDebugFeatureMask(LLPipeline::RENDER_DEBUG_FEATURE_UI))
-    {
-        return false;
-    }
-    LLSelectMgr* select_mgr = LLSelectMgr::getInstance();
-    return select_mgr->getSelection()->getObjectCount() > 0 || select_mgr->getHighlightedObjects()->getObjectCount() > 0 ||
-           select_mgr->getHoverObjects()->getObjectCount() > 0 || FSTAA::beaconsPending();
-}
-
 // FSRenderTAA: whether the held back overlays will draw anything that needs a depth test
 // (renderFinalize builds the conservative depth only then). renderDebug's list, roughly; what
 // it misses is still drawn, tested against the scene's own depth.

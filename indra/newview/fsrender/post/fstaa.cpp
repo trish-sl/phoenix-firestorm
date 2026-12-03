@@ -741,7 +741,7 @@ namespace FSTAA
         sBeaconsPending = false;
     }
 
-    PresentedDepthScope::PresentedDepthScope()
+    PresentedDepthScope::PresentedDepthScope(bool replace)
     : mOn(false)
     {
         if (!sFrameActive || gSnapshot || LLPipeline::sRenderingHUDs || LLPipeline::sReflectionRender ||
@@ -795,29 +795,13 @@ namespace FSTAA
             unit0->unbind(LLTexUnit::TT_TEXTURE);
         }
 
-        // The conservative depth where it is nearer than what is there: what was drawn over the
-        // world since the present (HUDs, the physics shapes' depth) stays in front
-        // <FS:Trish> FSRenderTAA, FSRenderFSR: in place of the present's depth, which is the jittered scene's. Kept only where
-        // nearer, the jittered depth stayed wherever it was nearer than the stable one, so the lines still tested
-        // against it and flickered with the jitter. (Nothing is drawn over the world between the present and here
-        // under FSR that writes a depth of its own to keep.)
+        // <FS:Trish> FSRenderTAA, FSRenderFSR: with replace, the conservative depth in place of the present's, which
+        // is the jittered scene's: written only where nearer, the jittered depth stayed wherever it was nearer than
+        // the stable one, so the parcel lines and outlines still tested against it and flickered with the jitter.
         //write_depth(sPresentedDepth->getDepth(), GL_LEQUAL);
-        write_depth(sPresentedDepth->getDepth(), GL_ALWAYS);   // TAA and FSR alike
-        // FSRenderOverlayDepthDebug: the far plane everywhere, so the overlays pass their depth test wherever they are
-        // drawn. What still moves then isn't moved by any depth.
-        static LLCachedControl<bool> no_depth(gSavedSettings, "FSRenderOverlayDepthDebug", false);
-        if (no_depth)
-        {
-            gGL.flush();
-            LLGLDepthTest clear_depth(GL_TRUE, GL_TRUE, GL_ALWAYS);
-            const bool reversed = FSReverseZ::active();
-            glClearDepth(reversed ? 0.0 : 1.0);    // the far plane under either convention
-            glClear(GL_DEPTH_BUFFER_BIT);
-            FSReverseZ::applyState();               // the clear value back as the convention has it
-        }
+        write_depth(sPresentedDepth->getDepth(), replace ? GL_ALWAYS : GL_LEQUAL);
         // </FS:Trish>
         mOn = true;
-        LL_INFOS_ONCE("FSTAA") << "Overlays after the present test against the stable overlay depth" << LL_ENDL;
     }
 
     PresentedDepthScope::~PresentedDepthScope()
