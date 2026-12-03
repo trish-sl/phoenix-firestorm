@@ -1573,6 +1573,7 @@ void fsLoadSSRAndOnDemandPrograms(LLViewerShaderMgr& mgr, bool success)
         FSTiledSoften::submitPrograms(); // with this load's programs, or else on first use
         FSProbeBlend::loadShaders(); // built on first use (FSRenderProbeRefreshBlend)
         FSProbeRelight::loadShaders(); // built on first use (FSPerfProbeRelight)
+        FSRenderLifecycle::shadersLoaded(); // registered modules: built on first use
     }
 }
 

@@ -27,6 +27,7 @@
 
         return fsEnsureTarget(target, width, height, GL_RGBA16F, true) != FSTargetResult::Reused;
         fsDeleteTarget(target);
+        LLRenderTarget* motion = FSMotionVectors::current();
         fsDrawScreenTriangle(screen_triangle);
         fsDrawScreenTriangle(triangle);
         FSFrameData::captureCamera(); // the camera as culling saw it, if the G-buffer didn't take it yet

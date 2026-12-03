@@ -999,6 +999,7 @@ set(viewer_FSRENDER_SOURCE_FILES
     fsrender/core/fsframehooks.cpp
     fsrender/core/fsgpu.cpp
     fsrender/core/fspipeline.cpp
+    fsrender/core/fsrenderlifecycle.cpp
     fsrender/core/fstemporalfilter.cpp
     fsrender/core/fsrenderthread.cpp
     fsrender/core/fsshaderutil.cpp
@@ -1022,6 +1023,8 @@ set(viewer_FSRENDER_SOURCE_FILES
     fsrender/environment/fswaterppr.cpp
     fsrender/environment/fswaterripples.cpp
     fsrender/environment/fswindfield.cpp
+    fsrender/gbuffer/fsmotionobjects.cpp
+    fsrender/gbuffer/fsmotionvectors.cpp
     fsrender/gbuffer/pipeline_drawobjects.cpp
     fsrender/gbuffer/pipeline_gbuffer.cpp
     fsrender/geometry/fsdrawpool.cpp
@@ -2032,6 +2035,7 @@ set(viewer_FSRENDER_HEADER_FILES
     fsrender/core/fsgpu.h
     fsrender/core/fspipeline.h
     fsrender/core/fspipelinemembers.h
+    fsrender/core/fsrenderlifecycle.h
     fsrender/core/fstemporalfilter.h
     fsrender/core/fsrendermath.h
     fsrender/core/fsrenderthread.h
@@ -2055,6 +2059,7 @@ set(viewer_FSRENDER_HEADER_FILES
     fsrender/environment/fswaterppr.h
     fsrender/environment/fswaterripples.h
     fsrender/environment/fswindfield.h
+    fsrender/gbuffer/fsmotionvectors.h
     fsrender/gbuffer/fstagdepth.h
     fsrender/geometry/fsdrawpool.h
     fsrender/geometry/fsdrawinfomembers.h

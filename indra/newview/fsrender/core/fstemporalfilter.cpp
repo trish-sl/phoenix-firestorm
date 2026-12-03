@@ -31,6 +31,8 @@
 #include "fsrender/gbuffer/fsmotionvectors.h"
 #include "fstaajitter.h"
 
+#include "llviewercontrol.h"
+#include "llviewershadermgr.h"
     LLGLSLShader sProgram;
     bool sTried = false;
 

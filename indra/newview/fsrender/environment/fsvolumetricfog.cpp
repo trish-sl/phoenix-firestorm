@@ -261,6 +261,8 @@ namespace
         static const char* const STAGE_DEFINES[STAGE_COUNT] = { "FS_VFOG_STAGE_DEPTH", "FS_VFOG_STAGE_COLUMNS",
                                                                 "FS_VFOG_STAGE_INTEGRATE" };
         std::string head = "#version 430 core\n";
+        if (LLGLSLShader::sGlobalDefines.count("REVERSE_Z"))
+        {
             head += "#define REVERSE_Z 1\n";
         }
         return head + "#define " + STAGE_DEFINES[stage] + " 1\n" + body;

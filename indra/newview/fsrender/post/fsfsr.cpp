@@ -25,11 +25,19 @@
 
 #include "fsrender/budget/fsdynamicresolution.h"
 #include "fsrender/core/fsgpu.h"
+#include "fsrender/core/fsframedata.h"
+#include "fsrender/core/fsframehooks.h"
+#include "fsrender/core/fsrenderlifecycle.h"
+#include "llglslshader.h"
+#include "llrender.h"
+#include "llrendertarget.h"
             const F32 t = llclamp((F32)target, 15.f, 2000.f);
 #include "fsglstream_funcs.inl"
 #undef FSGL_FN
 #undef FSGL_WGL
+        LLRenderTarget* motion = FSMotionVectors::current();
         static LLCachedControl<F32> sharpness(gSavedSettings, "FSRenderFSRSharpness", 0.5f);
+        LLRenderTarget* motion = FSMotionVectors::current();
         gGL.getTexUnit(0)->activate(); // the unit the pass puts back at its end, as before
         FSComputePass pass(sReactiveProgram);
         pass.texture(unit_media, use_media ? sMediaMask->getTexture() : prev->getTexture());

@@ -1,3 +1,6 @@
+/**
+ * @file fsrenderlifecycle.cpp
+ * @brief Shader reload and GL release callbacks for render modules (see fsrenderlifecycle.h).
  *
  * $LicenseInfo:firstyear=2026&license=viewerlgpl$
  * Phoenix Firestorm Viewer Source Code
@@ -22,3 +25,55 @@
  * $/LicenseInfo$
  */
 
+#include "llviewerprecompiledheaders.h"
+
+#include "fsrender/core/fsrenderlifecycle.h"
+
+#include <vector>
+
+namespace
+{
+    struct Module
+    {
+        const char* mName;
+        FSRenderLifecycle::callback_t mShadersLoaded;
+        FSRenderLifecycle::callback_t mReleaseGL;
+    };
+
+    // Function-local: registrations are file-scope statics of other files, constructed in any order
+    std::vector<Module>& modules()
+    {
+        static std::vector<Module> list;
+        return list;
+    }
+}
+
+namespace FSRenderLifecycle
+{
+    Registration::Registration(const char* name, callback_t shaders_loaded, callback_t release_gl)
+    {
+        modules().push_back({ name, std::move(shaders_loaded), std::move(release_gl) });
+    }
+
+    void shadersLoaded()
+    {
+        for (Module& m : modules())
+        {
+            if (m.mShadersLoaded)
+            {
+                m.mShadersLoaded();
+            }
+        }
+    }
+
+    void releaseGL()
+    {
+        for (Module& m : modules())
+        {
+            if (m.mReleaseGL)
+            {
+                m.mReleaseGL();
+            }
+        }
+    }
+}

@@ -23,6 +23,8 @@
  */
 
 #include "fsrender/core/fsgpu.h"
+#include "fsrender/core/fsframehooks.h"
+#include "fsrender/core/fsrenderlifecycle.h"
 #include "llviewertexture.h"
     // The whole source of a mode's encoder, empty when the file can't be read
     std::string program_source(U32 mode)

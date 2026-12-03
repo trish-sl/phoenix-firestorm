@@ -25,12 +25,19 @@
 #include "fsrender/core/fsgpu.h"
 #include "fsrender/core/fstemporalfilter.h"
 #include "fstaajitter.h"
+#include "llviewercontrol.h"
+#include "llviewershadermgr.h"
     FSTemporalFilter sTemporal("Light caustics");   // FSRenderTemporalFilter: their history
     bool sFiltered = false;                 // this frame's are in sTemporal
         for (FSGPUTexture& img : sImages)
             img.release();
         FSTemporalFilter::unloadProgram();
         sTemporal.release();
+        shader.mShaderFiles.clear();
+        shader.clearPermutations();
+        shader.mShaderLevel = LLViewerShaderMgr::instance()->getShaderLevel(LLViewerShaderMgr::SHADER_DEFERRED);
+        if (!shader.createShader())
+        {
         if (sWidth == width && sHeight == height && sImages[0].isAllocated() && sTarget.isComplete())
         FSGPUTextureDesc desc;
         desc.mHeight = height;

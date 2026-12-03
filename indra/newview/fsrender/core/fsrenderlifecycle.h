@@ -1,3 +1,7 @@
+/**
+ * @file fsrenderlifecycle.h
+ * @brief Shader reload and GL release callbacks for render modules, so a new module needs no edit in the
+ * shader manager or the pipeline's cleanup.
  *
  * $LicenseInfo:firstyear=2026&license=viewerlgpl$
  * Phoenix Firestorm Viewer Source Code
@@ -22,3 +26,31 @@
  * $/LicenseInfo$
  */
 
+#ifndef FS_RENDERLIFECYCLE_H
+#define FS_RENDERLIFECYCLE_H
+
+#include <functional>
+
+// A render module with its own GL objects (compute programs, textures, targets) registers here once, from a
+// file-scope static, instead of being added by hand to LLViewerShaderMgr and LLPipeline::releaseGLBuffers:
+//   static FSRenderLifecycle::Registration sLife("FSMotionVectors", &unload_programs, &release_gl);
+// shadersLoaded runs after every (re)load of the viewer's shaders: forget built programs (the global defines,
+// reverse-Z among them, may have changed) and build them again on first use. releaseGL runs when the pipeline
+// releases its GL objects (context loss, settings that reallocate, shutdown): free everything. Either may be
+// null.
+namespace FSRenderLifecycle
+{
+    typedef std::function<void()> callback_t;
+
+    struct Registration
+    {
+        Registration(const char* name, callback_t shaders_loaded, callback_t release_gl);
+    };
+
+    // LLViewerShaderMgr, after the deferred shaders loaded
+    void shadersLoaded();
+    // LLPipeline::releaseGLBuffers
+    void releaseGL();
+}
+
+#endif // FS_RENDERLIFECYCLE_H

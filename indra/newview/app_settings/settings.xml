@@ -29774,6 +29774,39 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>0.9</real>
     </map>
+    <key>FSRenderMotionVectorsMinPixels</key>
+    <map>
+      <key>Comment</key>
+      <string>Object motion vectors: avatars and their rigged meshes smaller on screen than about this many pixels across keep the camera's motion instead of being drawn again for their own (which is then under a pixel or two). In a crowd most avatars are small, and drawing them all again was most of the object motion pass. 0 draws every avatar.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>U32</string>
+      <key>Value</key>
+      <integer>24</integer>
+    </map>
+    <key>FSRenderMotionVectorsDebug</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. Shows the motion vectors in place of the image (they are made for it when FSR is off): grey where nothing moves, red and green with the horizontal and vertical motion, bluer as it grows.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSRenderMotionVectorsDebugScale</key>
+    <map>
+      <key>Comment</key>
+      <string>How strong the colours of FSRenderMotionVectorsDebug are: a motion of 1 / this (in screen widths per frame) is full colour.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>50.0</real>
+    </map>
     <key>FSRenderFrameBudget</key>
     <map>
       <key>Comment</key>
