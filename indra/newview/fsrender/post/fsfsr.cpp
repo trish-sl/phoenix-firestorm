@@ -931,6 +931,19 @@ namespace
 
 namespace FSFSR
 {
+    void afterWorldOverlays()
+    {
+#if FS_HAVE_FSR3GL
+        if (!capture_active())
+        {
+            return;
+        }
+        LL_RECORD_BLOCK_TIME(FTM_FS_FSR_NO_UI);
+        FSFrameHookContext ctx{ gPipeline, FSFramePoint::AfterPresent };
+        capture_no_ui(ctx);
+#endif
+    }
+
     bool supported()
     {
 #if FS_HAVE_FSR3GL

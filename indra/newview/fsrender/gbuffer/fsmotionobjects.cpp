@@ -42,8 +42,14 @@
 //    leaves), every frame whether they moved or not, last: not in the depth, so the camera motion under them is the
 //    background's. Where their diffuse alpha is at least half and they aren't behind the G-buffer's surface
 //    (FS_MVO_ALPHA).
+//  - flexible prims (LLDrawInfo::mFSFlexi): their vertices are rebuilt on the CPU as they sway, under a model matrix
+//    that needn't change. After each motion pass their position range is copied into a buffer of their own; the
+//    next frame reads it by gl_VertexID as last frame's positions (FS_MVO_FLEXI). The first frame a flexi draw is
+//    seen (or its vertex buffer or range changed) it keeps the camera motion.
 //  - avatar impostor cards (LLVOAvatar::renderImpostor), recorded while the G-buffer draws them (noteImpostorDraw) and
 //    drawn again with last frame's card (FS_MVO_IMPOSTOR): every frame, as the card also turns with the camera.
+// Trees and grass need nothing: neither moves after it is built (LLVOTree's trunk bend is never updated, grass is
+// rebuilt only with its terrain patch). Not covered yet: the classic skirt's wind, particles.
 
 #include "llviewerprecompiledheaders.h"
 
@@ -67,6 +73,9 @@
 #include "llviewershadermgr.h"
 #include "llviewertexture.h"
 #include "llvoavatar.h"
+#include "llcontrolavatar.h"
+#include "llvovolume.h"
+#include "llappviewer.h"
 #include "llfetchedgltfmaterial.h"
 #include "pipeline.h"
 
@@ -123,14 +132,50 @@ namespace
     Program sAvatar;
     Program sAlphaStatic;   // blended draws (FS_MVO_ALPHA): their diffuse alpha instead of the depth match
     Program sAlphaRigged;
+    Program sFlexi;         // flexible prims: last frame's positions from their history buffer (FS_MVO_FLEXI)
+    Program sAlphaFlexi;
     Program sImpostor;      // avatar impostor cards (FS_MVO_IMPOSTOR)
     // How much of each pixel rigged alpha that wrote its own motion covers (FSMotionVectors::riggedAlphaMask, R8),
     // written with the motion (FS_MVO_MASK_OUT). FSR's reactive mask leaves the pixels it covers nearly whole to the
     // history their motion vectors describe; soft edges stay reactive.
     LLRenderTarget* sAlphaMask = nullptr;
     U32 sAlphaMaskFrame = 0;
+
+    // ---- flexible prims: last frame's positions ----
+    constexpr GLuint FLEXI_BINDING = 7;     // storage buffer binding, bound for the flexi draws only
+    LLStaticHashedString sFlexiFirst("fs_mvo_flexi_first");
+    struct FlexiKey
+    {
+        const LLVertexBuffer* mVB;
+        U32 mStart;
+        U64 mOwner;
+        bool operator==(const FlexiKey& o) const { return mVB == o.mVB && mStart == o.mStart && mOwner == o.mOwner; }
+    };
+    struct FlexiKeyHash
+    {
+        size_t operator()(const FlexiKey& k) const
+        {
+            return std::hash<const void*>()(k.mVB) ^ ((size_t)k.mStart * 0x9E3779B1u) ^ (size_t)(k.mOwner * 0x9E3779B97F4A7C15ull);
+        }
+    };
+    struct FlexiState
+    {
         FSGPUBuffer mBuffer;    // the positions (vec4) of mStart..mEnd as the last motion pass saw them
+        GLsizeiptr mCapacity = 0;
+        U32 mEnd = 0;
+        U32 mFrame = 0;         // the frame they are of; 0: none yet
+        U32 mSeen = 0;          // the last frame this draw was seen
+    };
+    std::unordered_map<FlexiKey, FlexiState, FlexiKeyHash> sFlexis;
+
+    void release_flexis()
+    {
+        for (auto& f : sFlexis)
+        {
             f.second.mBuffer.release();
+        }
+        sFlexis.clear();
+    }
 
     // The rigged programs' two palettes: one uniform buffer, orphaned for each skin drawn and written with only the
     // joints that skin has (the shader indexes no others), not the whole maximum for both halves
@@ -319,6 +364,8 @@ namespace
         reset_program(sAvatar);
         reset_program(sAlphaStatic);
         reset_program(sAlphaRigged);
+        reset_program(sFlexi);
+        reset_program(sAlphaFlexi);
         reset_program(sImpostor);
     }
 
@@ -336,6 +383,7 @@ namespace
         sAvCurrent = -1;
         sImpDraws.clear();
         sImpStates.clear();
+        release_flexis();
         fsDeleteTarget(sAlphaMask);
         sAlphaMaskFrame = 0;
         sPaletteBuffer.release();
@@ -345,6 +393,8 @@ namespace
     bool ensure(Program& prog, Kind kind)
     {
         const bool rigged = kind == KIND_RIGGED || kind == KIND_ALPHA_RIGGED;
+        const bool alpha = kind == KIND_ALPHA_STATIC || kind == KIND_ALPHA_RIGGED || kind == KIND_ALPHA_FLEXI;
+        const bool flexi = kind == KIND_FLEXI || kind == KIND_ALPHA_FLEXI;
         if (prog.mTried)
         {
             return prog.mShader.isComplete();
@@ -352,6 +402,7 @@ namespace
         prog.mTried = true;
         LLGLSLShader& shader = prog.mShader;
         shader.mName = kind == KIND_ALPHA_RIGGED ? "FS Motion Vectors Rigged Alpha" : kind == KIND_ALPHA_STATIC ? "FS Motion Vectors Objects Alpha"
+                     : kind == KIND_ALPHA_FLEXI ? "FS Motion Vectors Flexi Alpha" : kind == KIND_FLEXI ? "FS Motion Vectors Flexi"
                      : rigged ? "FS Motion Vectors Rigged" : kind == KIND_AVATAR ? "FS Motion Vectors Avatars"
                      : kind == KIND_IMPOSTOR ? "FS Motion Vectors Impostors" : "FS Motion Vectors Objects";
         shader.mShaderFiles.clear();
@@ -367,6 +418,10 @@ namespace
         else if (kind == KIND_AVATAR)
         {
             shader.addPermutation("FS_MVO_AVATAR", "1");
+        }
+        else if (flexi)
+        {
+            shader.addPermutation("FS_MVO_FLEXI", "1");
         }
         else if (kind == KIND_IMPOSTOR)
         {
@@ -389,6 +444,7 @@ namespace
         if (!shader.createShader())
         {
             LL_WARNS("ShaderLoading") << shader.mName << " failed to build, "
+                                      << (kind == KIND_STATIC || kind == KIND_ALPHA_STATIC ? "moving objects keep"
                                           : flexi ? "flexible prims keep" : kind == KIND_IMPOSTOR ? "impostors keep" : "avatars keep")
                                       << " the camera motion" << LL_ENDL;
             shader.unload();
@@ -405,8 +461,14 @@ namespace
             prog.mLocSkinOrigin = glGetUniformLocation(shader.mProgramObject, "fs_mvo_skin_origin");
             prog.mLocPrevSkinOrigin = glGetUniformLocation(shader.mProgramObject, "fs_mvo_prev_skin_origin");
         }
+        else if (flexi)
+        {
+            const GLuint block = glGetProgramResourceIndex(shader.mProgramObject, GL_SHADER_STORAGE_BLOCK, "FSMotionFlexiPrev");
             if (block != GL_INVALID_INDEX)
             {
+                glShaderStorageBlockBinding(shader.mProgramObject, block, FLEXI_BINDING);
+            }
+        }
         else if (kind == KIND_AVATAR)
         {
             prog.mLocAvatar = glGetUniformLocation(shader.mProgramObject, "fs_mvo_av");
@@ -590,6 +652,8 @@ namespace
         return dist_vec_squared(f.mCamera.mOrigin, f.mPrevCamera.mOrigin) > 1e-8f;
     }
 
+    void draw_objects(LLPipeline& pipe, Program& prog, bool alpha, bool skip_flexi, const FSMotionVectors::Matrices& mx,
+                      LLRenderTarget& gbuffer, U32 frame)
     {
         LLGLSLShader& shader = prog.mShader;
         shader.bind();
@@ -642,12 +706,49 @@ namespace
         shader.unbindTexture(LLShaderMgr::DEFERRED_DEPTH);
     }
 
+    // Flexible prims: this frame's positions against the ones the last motion pass copied. Returns the draws whose
+    // positions are to be copied once every program is done (copy_flexis).
+    struct FlexiCopy
+    {
+        FlexiState* mState;
+        U32 mSrcBuffer;
+        U32 mSrcOffset;
+        U32 mEnd;
+        GLsizeiptr mBytes;
+    };
+    void draw_flexis(LLPipeline& pipe, Program& prog, bool alpha, const FSMotionVectors::Matrices& mx, LLRenderTarget& gbuffer,
+                     U32 frame, std::vector<FlexiCopy>& copies)
     {
         LLGLSLShader& shader = prog.mShader;
         shader.bind();
         set_common(shader, mx, gbuffer);
+        bool bound = false;
         for_each_draw(pipe, false, alpha, [&](LLDrawInfo& params)
         {
+            if (!params.mFSFlexi || !params.mCount || !params.mVertexBuffer || params.mEnd < params.mStart)
+            {
+                return;
+            }
+            U32 src_buffer = 0;
+            U32 src_offset = 0;
+            params.mVertexBuffer->fsAttributeLocation(LLVertexBuffer::TYPE_VERTEX, src_buffer, src_offset);
+            if (!src_buffer)
+            {
+                return;
+            }
+            FlexiState& st = sFlexis[FlexiKey{ params.mVertexBuffer.get(), params.mStart, params.mFSOwner }];
+            if (st.mSeen == frame)
+            {
+                return;     // drawn already this frame (one batch in two passes' lists)
+            }
+            st.mSeen = frame;
+            const U32 stride = LLVertexBuffer::sTypeSize[LLVertexBuffer::TYPE_VERTEX];
+            copies.push_back({ &st, src_buffer, src_offset + params.mStart * stride, params.mEnd,
+                               (GLsizeiptr)(params.mEnd - params.mStart + 1) * stride });
+            const bool have_prev = st.mFrame != 0 && st.mFrame + 1 == frame && st.mEnd == params.mEnd;
+            if (!have_prev)
+            {
+                return;     // the camera motion this frame
             }
             LLViewerTexture* tex = alpha ? alpha_texture(params) : nullptr;
             if (alpha && !tex)
@@ -655,7 +756,10 @@ namespace
                 return;
             }
             const ModelState* model = params.mModelMatrix ? &visit_model(params.mModelMatrix, params.mFSOwner, frame) : nullptr;
+            set_model(shader, mx, model);
+            shader.uniform1i(sFlexiFirst, (S32)params.mStart);
             glBindBufferBase(GL_SHADER_STORAGE_BUFFER, FLEXI_BINDING, st.mBuffer.name());
+            bound = true;
             if (tex)
             {
                 shader.bindTexture(LLShaderMgr::DIFFUSE_MAP, tex);
@@ -663,6 +767,10 @@ namespace
             }
             draw(params);
         });
+        if (bound)
+        {
+            glBindBufferBase(GL_SHADER_STORAGE_BUFFER, FLEXI_BINDING, 0);
+        }
         if (alpha)
         {
             shader.unbindTexture(LLShaderMgr::DIFFUSE_MAP);
@@ -670,11 +778,40 @@ namespace
         shader.unbindTexture(LLShaderMgr::DEFERRED_DEPTH);
     }
 
+    // After the draws: this frame's positions become the next frame's last ones
+    void copy_flexis(const std::vector<FlexiCopy>& copies, U32 frame)
+    {
+        for (const FlexiCopy& c : copies)
+        {
+            FlexiState& st = *c.mState;
+            if (st.mCapacity < c.mBytes)
+            {
                 // read by the motion shader's storage block, written by the copy below
                 st.mBuffer.release();
                 st.mBuffer.allocate((size_t)c.mBytes, FSGPU::BUFFER_STORAGE | FSGPU::BUFFER_COPY_DST, nullptr, GL_DYNAMIC_COPY);
+                st.mCapacity = c.mBytes;
+            }
             st.mBuffer.copyFrom(c.mSrcBuffer, c.mSrcOffset, 0, (size_t)c.mBytes);
+            st.mEnd = c.mEnd;
+            st.mFrame = frame;
+        }
+        if ((frame & 127) == 0)
+        {
+            for (auto it = sFlexis.begin(); it != sFlexis.end();)
+            {
+                if (it->second.mSeen + 2 < frame)
+                {
                     it->second.mBuffer.release();
+                    it = sFlexis.erase(it);
+                }
+                else
+                {
+                    ++it;
+                }
+            }
+        }
+    }
+
     void draw_rigged(LLPipeline& pipe, Program& prog, bool alpha, const FSMotionVectors::Matrices& mx, LLRenderTarget& gbuffer, U32 frame)
     {
         LLGLSLShader& shader = prog.mShader;
@@ -922,6 +1059,8 @@ namespace
         const bool have_avatar = ensure(sAvatar, KIND_AVATAR) && sAvFrame == FSFrameData::get().mFrame && !sAvDraws.empty();
         const bool have_alpha_static = ensure(sAlphaStatic, KIND_ALPHA_STATIC);
         const bool have_alpha_rigged = ensure(sAlphaRigged, KIND_ALPHA_RIGGED);
+        const bool have_flexi = ensure(sFlexi, KIND_FLEXI);
+        const bool have_alpha_flexi = ensure(sAlphaFlexi, KIND_ALPHA_FLEXI);
         const bool have_impostor = sAvFrame == FSFrameData::get().mFrame && !sImpDraws.empty() && ensure(sImpostor, KIND_IMPOSTOR);
         if (!have_static && !have_rigged && !have_avatar && !have_alpha_static && !have_alpha_rigged && !have_flexi && !have_alpha_flexi &&
             !have_impostor)
@@ -932,6 +1071,8 @@ namespace
         LLPipeline& pipe = ctx.mPipe;
         LLRenderTarget& gbuffer = pipe.mRT->deferredScreen;
         const U32 frame = FSFrameData::get().mFrame;
+        static std::vector<FlexiCopy> flexi_copies;
+        flexi_copies.clear();
 
         // The rigged alpha mask: the same draws, writing their coverage where they wrote motion. Read only by FSR's
         // reactive mask: drawn only for it, and let go when it doesn't run. Drawn with the rigged alpha motion, as its
@@ -954,6 +1095,11 @@ namespace
             LLGLDisable blend(GL_BLEND);
             if (have_static)
             {
+                draw_objects(pipe, sStatic, false, have_flexi, mx, gbuffer, frame);
+            }
+            if (have_flexi)
+            {
+                draw_flexis(pipe, sFlexi, false, mx, gbuffer, frame, flexi_copies);
             }
             if (have_rigged)
             {
@@ -970,6 +1116,11 @@ namespace
             // blended last: hair and sheer layers are in front of what the opaque draws wrote
             if (have_alpha_static)
             {
+                draw_objects(pipe, sAlphaStatic, true, have_alpha_flexi, mx, gbuffer, frame);
+            }
+            if (have_alpha_flexi)
+            {
+                draw_flexis(pipe, sAlphaFlexi, true, mx, gbuffer, frame, flexi_copies);
             }
             if (have_alpha_rigged)
             {
@@ -1001,6 +1152,7 @@ namespace
             LLGLSLShader::unbind();
         }
         motion->flush();
+        copy_flexis(flexi_copies, frame);
         prune(frame);
     }
 
@@ -1043,6 +1195,20 @@ namespace FSMotionVectors
         // a far avatar flying or in a vehicle still crosses pixels: its speed, or its vehicle's, against its size
         F32 speed = object->getVelocity().length();
         if (object->isAvatar() && static_cast<const LLVOAvatar*>(object)->isControlAvatar())
+        {
+            // animesh: its motion is its root volume's (the control avatar gets no velocity of its own)
+            const LLVOVolume* root_volume = static_cast<const LLControlAvatar*>(object)->mRootVolp;
+            if (root_volume)
+            {
+                object = root_volume;
+                speed = llmax(speed, object->getVelocity().length());
+            }
+        }
+        const LLViewerObject* root = object;
+        while (root->getParent())
+        {
+            root = static_cast<const LLViewerObject*>(root->getParent());
+        }
         speed = llmax(speed, root->getVelocity().length());
         const F32 px_per_metre = sqrtf(llmax(pixel_area, 0.f)) * 0.5f;   // an avatar about 2 m tall
         return speed * (F32)gFrameIntervalSeconds.value() * px_per_metre < 1.f;

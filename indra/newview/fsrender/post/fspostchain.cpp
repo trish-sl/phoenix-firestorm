@@ -170,6 +170,9 @@ void FSPostChain::prepareHDRScene()
     {
         pipe.pushRenderTypeMask();
         memcpy(pipe.mRenderTypeEnabled, sFSHeldOverlayRenderTypes, sizeof(pipe.mRenderTypeEnabled));
+        // FSR takes its input as jittered and moves every pixel back by the jitter: drawn unjittered, the overlays
+        // danced. With the jitter, after the reactive mask (so FSR accumulates them like the scene).
+        FSJitter::JitterScope fs_fsr_overlay_jitter(FSFSR::frameActive());
         fs_render_held_overlays(pipe, fs_held_debug_alpha);
         pipe.popRenderTypeMask();
     }

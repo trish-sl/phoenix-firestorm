@@ -222,6 +222,9 @@ void FSViewerDisplay::renderHUDElements()
         FS_RECORD_BLOCK_TIME(FTM_FS_RENDER_HUD);
         render_hud_elements();
     }
+    // FSRenderFSRFrameGen: the world view with its outlines and parcel lines, without the UI: these move with the
+    // world, so they are interpolated with it instead of pasted unmoved over the generated frame
+    FSFSR::afterWorldOverlays();
 }
 
 void FSViewerDisplay::renderHUDAttachments()

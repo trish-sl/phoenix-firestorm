@@ -28,6 +28,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/core/pipeline_internal.h"
+#include "fsrender/lighting/fslightcaustics.h" // <FS:Trish/> FSRenderLightCaustics
 
 // <FS:Trish> FSRenderGPUTimings: how the main view's local lights were drawn, per frame, logged every
 // 10 s with the GPU timings. A light whose box the camera is outside draws that box and shades only the
@@ -429,6 +430,7 @@ void LLPipeline::fsLightSoften(FSLightingFrame& f)
         // (already run in the AO stage when GTAO came from it, FSRenderGTAOFromSSGI)
         LLRenderTarget* fs_indirect = f.fs_indirect_done ? f.fs_indirect : fs_render_indirect(screen_target);
         // </FS:Trish>
+        FSLightCaustics::render(*this, nullptr); // <FS:Trish/> FSRenderLightCaustics: its own target, back to the screen
 
         LL_PROFILE_ZONE_NAMED_CATEGORY_PIPELINE("renderDeferredLighting - atmospherics");
         // <FS:Trish> FSPerfTiledSoftenLight: the main view's screen tiles sorted by what their pixels need (GPU
@@ -529,6 +531,7 @@ void LLPipeline::fsLightSoften(FSLightingFrame& f)
         fs_bind_water_caustics(soften_shader); // <FS:Trish/>
         fs_bind_wet_shore(soften_shader); // <FS:Trish/>
         fs_bind_foliage(soften_shader); // <FS:Trish/>
+        FSLightCaustics::bindSoften(soften_shader); // <FS:Trish/> FSRenderLightCaustics
         // <FS:Trish> FSPerfTiledClusteredLights: the point lights' data and cluster lists, on the two units past the
         // program's own samplers (the build checked they are free)
         if (fs_cl_merge && fs_tile_shader)
@@ -565,6 +568,7 @@ void LLPipeline::fsLightSoften(FSLightingFrame& f)
         {
             gFSClusteredLights.unbindMerged(); // FSPerfTiledClusteredLights
         }
+        FSLightCaustics::unbindSoften(); // FSRenderLightCaustics
         unbindDeferredShader(soften_shader);
         }
         // </FS:Trish>

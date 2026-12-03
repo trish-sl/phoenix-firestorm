@@ -1,3 +1,6 @@
+/**
+ * @file fstexturecompress.h
+ * @brief FSRenderTextureCompress: textures encoded on the GPU as BC1, BC3, BC5 or BC7 after they load.
  *
  * $LicenseInfo:firstyear=2026&license=viewerlgpl$
  * Phoenix Firestorm Viewer Source Code
@@ -22,15 +25,29 @@
  * $/LicenseInfo$
  */
 
+#ifndef FS_TEXTURECOMPRESS_H
+#define FS_TEXTURECOMPRESS_H
+
 #include "stdtypes.h"
 
+// Every texture that gets new pixels (LLImageGL::sFSNewTexture) is queued; a few a frame (at AfterPresent) are
+// encoded by fsBCEncodeC.glsl into a fresh BC texture, level by level, which then replaces the image's GL texture
 // (LLImageGL::fsAdoptCompressed). Only textures of one role (LLImageGL::mFSRoles): colour (diffuse, base colour,
+// emissive), PBR normal maps (BC5, or BC7 under FSRenderSpecularAA; FSRenderTextureCompressNormals) or PBR metallic-roughness maps (BC7, linear,
 // FSRenderTextureCompressMetallicRoughness); not legacy normal or specular maps, which keep a value in alpha. With
+// mips, 8 bits a channel, at least FSRenderTextureCompressMinSize on each side. RGB: BC1 (an eighth of the memory
+// the driver gives it as RGBA8); RGBA: BC3 (a quarter). Any later upload makes the texture uncompressed again,
+// and it is queued again.
+namespace FSTextureCompress
+{
+    bool enabled();
 
     struct Stats
     {
         U32 mHeld = 0;          // textures held compressed now
         U32 mColor = 0;         // of them colour (BC1, BC3)
+        U32 mNormal = 0;        // PBR normal maps (BC5 or BC7)
+        U32 mOrm = 0;           // PBR metallic-roughness maps (BC7)
         U64 mHeldBytes = 0;     // what they take, all levels
         U64 mSavedBytes = 0;    // less than the same levels uncompressed
         U32 mQueued = 0;        // waiting to be encoded
@@ -38,3 +55,6 @@
     };
     // Main thread; walks every image at most once a second
     Stats stats();
+}
+
+#endif // FS_TEXTURECOMPRESS_H

@@ -212,7 +212,15 @@ void main()
 // ==================================
 #ifndef UNLIT
     // from mikktspace.com
-    vec3 vNt = texture(normalMap, normal_uv.xy).xyz*2.0-1.0;
+    // <FS:Trish> FSRenderTextureCompress: a BC5 normal map holds x and y only, blue reads 0: z rebuilt there
+    //vec3 vNt = texture(normalMap, normal_uv.xy).xyz*2.0-1.0;
+    vec3 fs_nt = texture(normalMap, normal_uv.xy).xyz;
+    vec3 vNt = fs_nt*2.0-1.0;
+    if (fs_nt.z == 0.0)
+    {
+        vNt.z = sqrt(max(1.0 - dot(vNt.xy, vNt.xy), 0.0));
+    }
+    // </FS:Trish>
     float sign = vary_sign;
     vec3 vN = vary_normal;
     vec3 vT = vary_tangent.xyz;
@@ -243,8 +251,13 @@ void main()
     frag_color = color;
 #else
     frag_data[0] = max(vec4(basecolor.rgb, 0.0), vec4(0));
-    frag_data[1] = max(vec4(orm.rgb,0.0), vec4(0));
-    frag_data[2] = encodeNormal(norm, 0, GBUFFER_FLAG_HAS_PBR);
+    // <FS:Trish> As pbropaqueF: blue carries the geometric normal on PBR pixels (horizon occlusion, AO, light blur read it),
+    // and roughness is packed into green and alpha
+    //frag_data[1] = max(vec4(orm.rgb,0.0), vec4(0));
+    //frag_data[2] = encodeNormal(norm, 0, GBUFFER_FLAG_HAS_PBR);
+    frag_data[1] = packORM(max(orm.rgb, vec3(0)));
+    frag_data[2] = encodeNormalGeo(norm, normalize(vary_normal) * (gl_FrontFacing ? 1.0 : -1.0), GBUFFER_FLAG_HAS_PBR);
+    // </FS:Trish>
 
 //#if defined(HAS_EMISSIVE)
     frag_data[3] = max(vec4(emissive,0), vec4(0));

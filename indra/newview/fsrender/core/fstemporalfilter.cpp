@@ -28,11 +28,25 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/core/fstemporalfilter.h"
+
+#include "fsrender/core/fsdrawutil.h"
+#include "fsrender/core/fsframedata.h"
 #include "fsrender/gbuffer/fsmotionvectors.h"
 #include "fstaajitter.h"
 
+#include "llglslshader.h"
+#include "llglstates.h"
+#include "llrender.h"
 #include "llviewercontrol.h"
 #include "llviewershadermgr.h"
+#include "pipeline.h"
+
+#include "glm/gtc/type_ptr.hpp"
+
+extern bool gCubeSnapshot;
+
+namespace
+{
     LLGLSLShader sProgram;
     bool sTried = false;
 
@@ -170,6 +184,12 @@ bool FSTemporalFilter::apply(LLPipeline& pipe, U32 current, U32 width, U32 heigh
         static const LLStaticHashedString s_prev_jitter("fs_tf_prev_jitter");
         sProgram.uniform2f(s_prev_jitter, frame.mPrevJitterX * 0.5f, frame.mPrevJitterY * 0.5f);
         // this frame's, for the motion vectors' path (the depth here is jittered, the motion vectors are not)
+        static const LLStaticHashedString s_cur_jitter("fs_tf_cur_jitter");
+        const bool jittered = FSTAAJitter::active();
+        sProgram.uniform2f(s_cur_jitter, jittered ? frame.mJitterX * 0.5f : 0.f, jittered ? frame.mJitterY * 0.5f : 0.f);
+        static const LLStaticHashedString s_mode("fs_tf_mode");
+        sProgram.uniform1i(s_mode, (S32)flags);
+        fsDrawScreenTriangle(pipe.mScreenTriangleVB);
         for (S32 i = 0; i < 4; ++i)
         {
             gGL.getTexUnit(unit + i)->unbind(LLTexUnit::TT_TEXTURE);

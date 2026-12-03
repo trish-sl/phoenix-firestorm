@@ -5917,9 +5917,16 @@ bool LLViewerObject::updateTEMaterialTextures(U8 te)
         const LLPointer<LLViewerTexture> old_local_bake = local_bake;
         fetched = fetch_texture(mat->mTextureId[index], local_bake);
         changed |= fetched != old_fetched || local_bake != old_local_bake;
+        // <FS:Trish> FSRenderTextureCompress: what the texture is used as
+        if (fetched.notNull() && fetched->getGLTexture())
+        {
+            const bool color = index == LLGLTFMaterial::GLTF_TEXTURE_INFO_BASE_COLOR || index == LLGLTFMaterial::GLTF_TEXTURE_INFO_EMISSIVE;
+            const bool normal = index == LLGLTFMaterial::GLTF_TEXTURE_INFO_NORMAL;
             const bool orm = index == LLGLTFMaterial::GLTF_TEXTURE_INFO_METALLIC_ROUGHNESS;
             fetched->getGLTexture()->fsAddRole(color ? LLImageGL::FS_ROLE_COLOR : normal ? LLImageGL::FS_ROLE_NORMAL :
                                                orm ? LLImageGL::FS_ROLE_ORM : LLImageGL::FS_ROLE_DATA);
+        }
+        // </FS:Trish>
     };
 
     if (mat != nullptr)

@@ -363,6 +363,9 @@ S32 LLImageGL::dataFormatBits(S32 dataformat)
     case GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT3_EXT:    return 8;
     case GL_COMPRESSED_RGBA_S3TC_DXT5_EXT:          return 8;
     case GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT:    return 8;
+    case GL_COMPRESSED_RG_RGTC2:                    return 8; // <FS:Trish/> FSRenderTextureCompress: BC5 normal maps
+    case GL_COMPRESSED_RGBA_BPTC_UNORM:             return 8; // <FS:Trish/> FSRenderTextureCompress: BC7 metallic-roughness maps
+    case GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM:       return 8; // <FS:Trish/>
     case GL_LUMINANCE:                              return 8;
     case GL_LUMINANCE8:                             return 8;
     case GL_ALPHA:                                  return 8;
@@ -412,6 +415,9 @@ S64 LLImageGL::dataFormatBytes(S32 dataformat, S32 width, S32 height)
     case GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT3_EXT:
     case GL_COMPRESSED_RGBA_S3TC_DXT5_EXT:
     case GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT:
+    case GL_COMPRESSED_RG_RGTC2: // <FS:Trish/> FSRenderTextureCompress: BC5 normal maps
+    case GL_COMPRESSED_RGBA_BPTC_UNORM: // <FS:Trish/> FSRenderTextureCompress: BC7 metallic-roughness maps
+    case GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM: // <FS:Trish/>
         if (width < 4) width = 4;
         if (height < 4) height = 4;
         break;
@@ -804,6 +810,8 @@ bool LLImageGL::setImage(const U8* data_in, bool data_hasmips /* = false */, S32
     if (!usename)
     {
         fsMakeWritable(false);
+        mFSCompressedFormat = 0;    // FSRenderTextureCompress: respecified below, uncompressed
+        mFSCompressedLevels = 0;
     }
     // </FS:Trish>
     FSTextureUpload::UploadScope pbo_upload_scope; // <FS:Trish/> FSPerfTextureUploadPBO: levels below may stream through the upload ring
@@ -1819,7 +1827,15 @@ bool LLImageGL::createGLTexture(S32 discard_level, const U8* data_in, bool data_
         {
             *tex_name = mTexName;
         }
-        return setImage(data_in, data_hasmips);
+        // <FS:Trish> FSRenderTextureCompress: new pixels
+        //return setImage(data_in, data_hasmips);
+        const bool set = setImage(data_in, data_hasmips);
+        if (set)
+        {
+            fsNoteNewTexture();
+        }
+        return set;
+        // </FS:Trish>
     }
 
     GLuint old_texname = mTexName;
@@ -1890,6 +1906,7 @@ bool LLImageGL::createGLTexture(S32 discard_level, const U8* data_in, bool data_
             {
                 mFSNoBindlessUntil = 0.f;
             }
+            fsNoteNewTexture();     // FSRenderTextureCompress
             // </FS:Trish>
         }
     }
@@ -1969,6 +1986,7 @@ void LLImageGL::syncTexName(LLGLuint texname)
             mFSNoBindlessUntil = 0.f; // <FS:Trish/> bindless textures: a fresh texture can have a handle again
         }
         mTexName = texname;
+        fsNoteNewTexture(); // <FS:Trish/> FSRenderTextureCompress
     }
 }
 
@@ -2083,6 +2101,7 @@ bool LLImageGL::readBackRaw(S32 discard_level, LLImageRaw* imageraw, bool compre
 
         glGetTexImage(GL_TEXTURE_2D, gl_discard, mFormatPrimary, mFormatType, (GLvoid*)(imageraw->getData()));
         //stop_glerror();
+        fsRestoreNormalZ(imageraw); // <FS:Trish/> FSRenderTextureCompress
     }
 
     //-----------------------------------------------------------------------------------------------
@@ -2844,6 +2863,7 @@ bool LLImageGL::scaleDown(S32 desired_discard)
     // at its old size by everything that reports texture memory per texture
     mTextureMemory = (S64Bytes)getMipBytes(mCurrentDiscardLevel);
     // </FS:Trish>
+    fsNoteNewTexture(); // <FS:Trish/> FSRenderTextureCompress: respecified uncompressed above
 
     return true;
 }

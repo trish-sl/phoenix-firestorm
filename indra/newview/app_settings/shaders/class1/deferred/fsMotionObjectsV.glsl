@@ -32,6 +32,10 @@
 // 15 joints), whose palettes hold the view already: this frame's gives this frame's eye space, last frame's
 // last frame's, so last frame's unjittered projection finishes it (the skirt's wind is left out).
 
+#ifdef FS_MVO_FLEXI
+#extension GL_ARB_shader_storage_buffer_object : require
+#endif
+
 in vec3 position;
 
 uniform mat4 fs_mvo_modelview;          // this frame: view * model (view alone without a model matrix)
@@ -74,6 +78,16 @@ vec4 avatarEye(vec4 r0a, vec4 r0b, vec4 r1a, vec4 r1b, vec4 r2a, vec4 r2b, float
 in vec2 texcoord0;
 uniform vec3 fs_mvo_imp_prev[3];
 out vec2 vary_texcoord0;
+#endif
+
+#ifdef FS_MVO_FLEXI
+// Flexible prims: their vertices are rebuilt on the CPU as they sway. Last frame's positions of this draw's vertex
+// range, from fs_mvo_flexi_first on, as the last motion pass copied them (vec4, the vertex buffer's layout).
+layout(std430) readonly buffer FSMotionFlexiPrev
+{
+    vec4 fs_mvo_flexi_prev[];
+};
+uniform int fs_mvo_flexi_first;
 #endif
 
 #ifdef FS_MVO_RIGGED
@@ -144,6 +158,9 @@ void main()
     vec3 cur_pos = position;
     vec3 prev_pos = fs_mvo_imp_prev[0] + fs_mvo_imp_prev[1] * (1.0 - 2.0 * texcoord0.x) + fs_mvo_imp_prev[2] * (2.0 * texcoord0.y - 1.0);
     vary_texcoord0 = texcoord0;
+#elif defined(FS_MVO_FLEXI)
+    vec3 cur_pos = position;
+    vec3 prev_pos = fs_mvo_flexi_prev[gl_VertexID - fs_mvo_flexi_first].xyz;
 #else
     vec3 cur_pos = position;
     vec3 prev_pos = position;

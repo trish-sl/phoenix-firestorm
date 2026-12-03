@@ -205,6 +205,13 @@ PBRMix sample_pbr(
 #ifdef FS_TERRAIN_ANTI_TILING
     mix.vNt = fsAntiTileSampleNormal(tex_vNt, uv, uv_ddx, uv_ddy, fs_hex_w);
 #else
+    //mix.vNt = textureGrad(tex_vNt, uv, uv_ddx, uv_ddy).xyz*2.0-1.0;
+    vec3 fs_nt = textureGrad(tex_vNt, uv, uv_ddx, uv_ddy).xyz;
+    mix.vNt = fs_nt*2.0-1.0;
+    if (fs_nt.z == 0.0)
+    {
+        mix.vNt.z = sqrt(max(1.0 - dot(mix.vNt.xy, mix.vNt.xy), 0.0));
+    }
 #endif
     // </FS:Trish>
 #endif
