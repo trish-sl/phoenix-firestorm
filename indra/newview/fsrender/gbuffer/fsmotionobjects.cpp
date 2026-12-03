@@ -68,6 +68,7 @@
 #include "llviewershadermgr.h"
 #include "llviewertexture.h"
 #include "llvoavatar.h"
+#include "llappviewer.h"
 #include "llfetchedgltfmaterial.h"
 #include "pipeline.h"
 
@@ -735,7 +736,6 @@ namespace
 
     void draw_rigged(LLPipeline& pipe, Program& prog, bool alpha, const FSMotionVectors::Matrices& mx, LLRenderTarget& gbuffer, U32 frame)
     {
-        const F32 min_area = FSMotionVectors::minPixelArea();
         LLGLSLShader& shader = prog.mShader;
         shader.bind();
         set_common(shader, mx, gbuffer);
@@ -745,7 +745,7 @@ namespace
         for_each_draw(pipe, true, alpha, [&](LLDrawInfo& params)
         {
             if (!params.mCount || !params.mVertexBuffer || params.mAvatar.isNull() || params.mSkinInfo.isNull() ||
-                params.mAvatar->getPixelArea() < min_area)
+                FSMotionVectors::tooSmallForMotion(params.mAvatar.get(), params.mAvatar->getPixelArea()))
             {
                 return;     // (too small on screen: its own motion is under a pixel or two, the camera's stands)
             }
@@ -949,6 +949,28 @@ namespace FSMotionVectors
         static LLCachedControl<U32> min_pixels(gSavedSettings, "FSRenderMotionVectorsMinPixels", 24);
         const F32 side = (F32)llmin((U32)min_pixels, 512u);
         return side * side;
+    }
+
+    bool tooSmallForMotion(const LLViewerObject* object, F32 pixel_area)
+    {
+        if (pixel_area >= minPixelArea())
+        {
+            return false;
+        }
+        if (!object)
+        {
+            return true;
+        }
+        // a far avatar flying or in a vehicle still crosses pixels: its speed, or its vehicle's, against its size
+        F32 speed = object->getVelocity().length();
+        const LLViewerObject* root = object;
+        while (root->getParent())
+        {
+            root = static_cast<const LLViewerObject*>(root->getParent());
+        }
+        speed = llmax(speed, root->getVelocity().length());
+        const F32 px_per_metre = sqrtf(llmax(pixel_area, 0.f)) * 0.5f;   // an avatar about 2 m tall
+        return speed * (F32)gFrameIntervalSeconds.value() * px_per_metre < 1.f;
     }
 
     void noteAvatarPalette(const F32* palette)

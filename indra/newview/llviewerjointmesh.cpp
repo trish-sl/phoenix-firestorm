@@ -297,7 +297,7 @@ U32 LLViewerJointMesh::drawShape( F32 pixelArea, bool first_pass, bool is_dummy)
         buff->setBuffer();
         buff->drawRange(LLRender::TRIANGLES, start, end, count, offset);
         // <FS:Trish> FSRenderMotionVectorsObjects: not for an avatar too small on screen to move by more than a pixel or two
-        if (pixelArea >= FSMotionVectors::minPixelArea())
+        if (!FSMotionVectors::tooSmallForMotion(mFace ? mFace->getViewerObject() : nullptr, pixelArea))
         {
             FSMotionVectors::noteAvatarDraw(this, fsMotionOwner(), buff, start, end, count, offset, nullptr);
         }
@@ -311,7 +311,7 @@ U32 LLViewerJointMesh::drawShape( F32 pixelArea, bool first_pass, bool is_dummy)
         buff->setBuffer();
         buff->drawRange(LLRender::TRIANGLES, start, end, count, offset);
         // <FS:Trish> FSRenderMotionVectorsObjects, as above
-        if (pixelArea >= FSMotionVectors::minPixelArea())
+        if (!FSMotionVectors::tooSmallForMotion(mFace ? mFace->getViewerObject() : nullptr, pixelArea))
         {
             FSMotionVectors::noteAvatarDraw(this, fsMotionOwner(), buff, start, end, count, offset, &gGL.getModelviewMatrix());
         }

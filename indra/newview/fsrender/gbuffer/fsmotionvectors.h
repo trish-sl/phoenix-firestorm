@@ -32,6 +32,7 @@
 
 class LLRenderTarget;
 class LLVertexBuffer;
+class LLViewerObject;
 
 // The main view's motion vectors, made at the AfterGBuffer frame point (FSFrameHooks) once the G-buffer's
 // depth is complete, at the render resolution:
@@ -63,6 +64,9 @@ namespace FSMotionVectors
     // FSRenderMotionVectorsMinPixels squared: avatars smaller on screen than this keep the camera's motion (their own
     // is under a pixel or two; drawing them again for it cost most of the object pass in a crowd)
     F32 minPixelArea();
+    // Whether an object (an avatar, or the mesh of one) of pixel_area on screen keeps the camera's motion: under
+    // minPixelArea and moving (its own velocity, or its vehicle's) by less than about a pixel a frame
+    bool tooSmallForMotion(const LLViewerObject* object, F32 pixel_area);
 
     // The classic avatar body (LLViewerJointMesh::drawShape), recorded while the main view's G-buffer draws it
     // and drawn again by fsmotionobjects.cpp with last frame's palette. palette: the 45 vec4 uploaded to

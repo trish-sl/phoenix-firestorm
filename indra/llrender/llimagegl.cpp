@@ -3627,6 +3627,23 @@ void LLImageGL::fsDecompress()
         unit0->bindManual(mBindTarget, old_name);
         glBindBuffer(GL_PIXEL_PACK_BUFFER, sScratchPBO);
         glGetTexImage(mTarget, level, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        if (mFSCompressedFormat == GL_COMPRESSED_RG_RGTC2)
+        {
+            // BC5 held x and y only and decodes blue as 0: z rebuilt here, as the source normal map had it (rare:
+            // a PBR normal map also taken as colour, so one wait for the read is fine)
+            U8* px = (U8*)glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, (GLsizeiptr)w * h * 4, GL_MAP_READ_BIT | GL_MAP_WRITE_BIT);
+            if (px)
+            {
+                for (S32 i = 0; i < w * h; ++i)
+                {
+                    const F32 x = px[i * 4] / 127.5f - 1.f;
+                    const F32 y = px[i * 4 + 1] / 127.5f - 1.f;
+                    const F32 z = sqrtf(llmax(1.f - x * x - y * y, 0.f));
+                    px[i * 4 + 2] = (U8)llclamp(ll_round((z * 0.5f + 0.5f) * 255.f), 0, 255);
+                }
+                glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
+            }
+        }
         glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
         unit0->bindManual(mBindTarget, fresh);
         if (level == 0)

@@ -32,6 +32,7 @@
 #include "fsrender/core/fsdrawutil.h"
 #include "fsrender/core/fsframedata.h"
 #include "fsrender/gbuffer/fsmotionvectors.h"
+#include "fstaajitter.h"
 
 #include "llglslshader.h"
 #include "llglstates.h"
@@ -175,6 +176,10 @@ bool FSTemporalFilter::apply(LLPipeline& pipe, U32 current, U32 width, U32 heigh
         // at uv plus half last frame's jitter (NDC); 0 without one
         static const LLStaticHashedString s_prev_jitter("fs_tf_prev_jitter");
         sProgram.uniform2f(s_prev_jitter, frame.mPrevJitterX * 0.5f, frame.mPrevJitterY * 0.5f);
+        // this frame's, for the motion vectors' path (the depth here is jittered, the motion vectors are not)
+        static const LLStaticHashedString s_cur_jitter("fs_tf_cur_jitter");
+        const bool jittered = FSTAAJitter::active();
+        sProgram.uniform2f(s_cur_jitter, jittered ? frame.mJitterX * 0.5f : 0.f, jittered ? frame.mJitterY * 0.5f : 0.f);
         fsDrawScreenTriangle(pipe.mScreenTriangleVB);
         for (S32 i = 0; i < 4; ++i)
         {

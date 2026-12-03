@@ -30,6 +30,7 @@
 #include "fsrender/core/pipeline_internal.h"
 #include "fsrender/core/fstemporalfilter.h" // <FS:Trish/> FSRenderTemporalFilter
 #include "fsrender/gbuffer/fsmotionvectors.h"
+#include "fstaajitter.h"
 #include "fsrender/core/fsframedata.h"
 
 // ---- pipeline.cpp lines 12916-14117 (from LLPipeline::bindBrdfLut) ----
@@ -1203,7 +1204,14 @@ LLRenderTarget* fs_render_indirect(LLRenderTarget* screen)
         }
         shader.uniform1i(s_use_motion, fs_motion_bound ? 1 : 0);
         static LLStaticHashedString s_prev_jitter("fs_ind_prev_jitter");
-        shader.uniform2f(s_prev_jitter, FSFrameData::get().mPrevJitterX * 0.5f, FSFrameData::get().mPrevJitterY * 0.5f);
+        // the point at tc was put there by this frame's jittered projection, the unjittered one here puts it half this
+        // frame's jitter (NDC) further: both paths take that back off, and add last frame's (its grid)
+        {
+            const FSFrameData& fs_frame = FSFrameData::get();
+            const bool fs_jittered = FSTAAJitter::active();
+            shader.uniform2f(s_prev_jitter, (fs_frame.mPrevJitterX - (fs_jittered ? fs_frame.mJitterX : 0.f)) * 0.5f,
+                             (fs_frame.mPrevJitterY - (fs_jittered ? fs_frame.mJitterY : 0.f)) * 0.5f);
+        }
         // </FS:Trish>
         gPipeline.mScreenTriangleVB->setBuffer();
         gPipeline.mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);

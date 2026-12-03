@@ -31,6 +31,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <thread>
 #include "llmemory.h"
 
 namespace
@@ -96,6 +97,7 @@ namespace
         {
             while (mFlag.test_and_set(std::memory_order_acquire))
             {
+                std::this_thread::yield();  // held for a few instructions: give the holder the core if it was preempted
             }
         }
         ~SpinLock() { mFlag.clear(std::memory_order_release); }
@@ -162,13 +164,19 @@ namespace
     }
 
     // The freeing thread's own cache: no lock at all
+    // Only on threads that allocate here: a thread that only frees (the workers FSFreeLater hands frees to) would
+    // keep its blocks for good, as nothing on it takes them back.
+    thread_local bool tCacheGone = false;   // trivially destructible: still readable after tCache's destructor ran
+
     struct ThreadCache
     {
         Header* mHead[CLASSES] = {};
         U32 mCount[CLASSES] = {};
         size_t mBytes = 0;
+        bool mAllocates = false;
 
-        ~ThreadCache()
+        // every block to the shared caches (or the C runtime)
+        void drain()
         {
             for (U32 k = 0; k < CLASSES; ++k)
             {
@@ -177,7 +185,15 @@ namespace
                     mHead[k] = h->mNext;
                     to_shared(h);
                 }
+                mCount[k] = 0;
             }
+            mBytes = 0;
+        }
+
+        ~ThreadCache()
+        {
+            drain();
+            tCacheGone = true;  // a release later in this thread's teardown goes to the shared caches
         }
     };
     thread_local ThreadCache tCache;
@@ -191,7 +207,12 @@ namespace FSBlockPool
         {
             size = 1;
         }
-        const U32 k = (sEnabled.load(std::memory_order_relaxed) && size > SMALL) ? class_for(size) : NO_CLASS;
+        const bool on = sEnabled.load(std::memory_order_relaxed);
+        if (!on && !tCacheGone && tCache.mBytes)
+        {
+            tCache.drain(); // pooling was turned off: what this thread kept goes back
+        }
+        const U32 k = (on && size > SMALL) ? class_for(size) : NO_CLASS;
         if (k == NO_CLASS)
         {
             sDirect.fetch_add(1, std::memory_order_relaxed);
@@ -199,7 +220,13 @@ namespace FSBlockPool
             return h ? data_of(h) : nullptr;
         }
         sAllocations.fetch_add(1, std::memory_order_relaxed);
+        if (tCacheGone)
+        {
+            Header* h = raw_allocate(sCapacity[k], k);
+            return h ? data_of(h) : nullptr;
+        }
         ThreadCache& tc = tCache;
+        tc.mAllocates = true;
         if (Header* h = tc.mHead[k])
         {
             tc.mHead[k] = h->mNext;
@@ -244,8 +271,13 @@ namespace FSBlockPool
             return;
         }
         const U32 k = h->mClass;
+        if (tCacheGone)
+        {
+            to_shared(h);
+            return;
+        }
         ThreadCache& tc = tCache;
-        if (tc.mCount[k] < THREAD_BLOCKS && tc.mBytes + h->mCapacity <= THREAD_BYTES)
+        if (tc.mAllocates && tc.mCount[k] < THREAD_BLOCKS && tc.mBytes + h->mCapacity <= THREAD_BYTES)
         {
             h->mNext = tc.mHead[k];
             tc.mHead[k] = h;

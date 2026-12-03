@@ -47,6 +47,7 @@ uniform mat4 fs_tf_eye_to_prev_clip;    // this frame's eye space -> last frame'
 uniform float fs_tf_weight;             // the history's weight, 0 without one
 uniform float fs_tf_clamp;              // how far past the neighbourhood's range the history may go, as a fraction of it
 uniform vec2 fs_tf_prev_jitter;         // last frame's jitter in texture coordinates: where its jittered grid had a point
+uniform vec2 fs_tf_cur_jitter;          // this frame's, 0 when it isn't jittered: the point at tc sits at tc - it unjittered
 
 float getDepth(vec2 pos_screen);
 vec4 getPositionWithDepth(vec2 pos_screen, float depth);
@@ -94,7 +95,7 @@ void main()
         if (fs_tf_use_motion != 0)
         {
             vec2 mv = texture(fs_tf_motion, tc).rg;
-            vec2 by_motion = tc + mv;
+            vec2 by_motion = tc - fs_tf_cur_jitter + mv;   // motion vectors are between unjittered positions
             // where the object moved on its own, its depth then isn't known: this frame's stands in
             if (distance(by_motion, prev_tc) * float(size.x) > 0.25)
             {

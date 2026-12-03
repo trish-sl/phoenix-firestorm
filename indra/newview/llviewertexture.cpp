@@ -1934,8 +1934,17 @@ void LLViewerTexture::addFace(U32 ch, LLFace* facep)
     // <FS:Trish> FSRenderTextureCompress: what it is used as
     if (mGLTexturep.notNull())
     {
-        mGLTexturep->fsAddRole((ch == LLRender::DIFFUSE_MAP || ch == LLRender::ALTERNATE_DIFFUSE_MAP) ? LLImageGL::FS_ROLE_COLOR
-                                                                                                     : LLImageGL::FS_ROLE_DATA);
+        // PBR faces bind their material's maps here too: base colour and emissive are colour, the GLTF normal a normal map
+        U8 role = LLImageGL::FS_ROLE_DATA;
+        if (ch == LLRender::DIFFUSE_MAP || ch == LLRender::ALTERNATE_DIFFUSE_MAP || ch == LLRender::BASECOLOR_MAP || ch == LLRender::EMISSIVE_MAP)
+        {
+            role = LLImageGL::FS_ROLE_COLOR;
+        }
+        else if (ch == LLRender::GLTF_NORMAL_MAP)
+        {
+            role = LLImageGL::FS_ROLE_NORMAL;
+        }
+        mGLTexturep->fsAddRole(role);
     }
     // </FS:Trish>
 }

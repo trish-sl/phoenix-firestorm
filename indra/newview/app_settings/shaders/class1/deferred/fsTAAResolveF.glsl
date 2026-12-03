@@ -300,17 +300,21 @@ void main()
     // some of the jitter's positions put none of the 9 samples on it. Against that frame's box alone the history,
     // which holds the detail, lay outside it, so it was clipped away and counted as a change, and the pixel took
     // this frame raw: the jitter itself showed, worst in the distance. Where still, the luma range over the whole
-    // cycle (each frame's box, the old range decaying over about 32 frames) is what the history is measured against.
+    // cycle (each frame's box, the old range decaying over about 16 frames) is what the history is measured against.
     if (still > 0.0 && fs_taa_cycle_valid > 0.5 && fs_taa_reset < 0.5)
     {
         vec2 cur_range = vec2(box_min.x, box_max.x);
         vec2 prev_range = texelFetch(fs_taa_cycle, pix, 0).rg;
-        vec2 decayed = mix(prev_range, cur_range, 1.0 / 32.0);
-        vec2 cycle = vec2(min(cur_range.x, decayed.x), max(cur_range.y, decayed.y));
-        cycle = mix(cur_range, cycle, still);
-        box_min.x = cycle.x;
-        box_max.x = cycle.y;
-        frag_data[1] = vec4(cycle, 0.0, 1.0);
+        // two cycles' memory; ranges that don't overlap are a real change (a shadow moved onto the ground, a light
+        // switched), where the jitter only moves one end: this frame's range then starts over
+        vec2 decayed = mix(prev_range, cur_range, 1.0 / 16.0);
+        bool overlap = cur_range.x <= prev_range.y && prev_range.x <= cur_range.y;
+        vec2 cycle = overlap ? vec2(min(cur_range.x, decayed.x), max(cur_range.y, decayed.y)) : cur_range;
+        vec2 used = mix(cur_range, cycle, still);
+        box_min.x = used.x;
+        box_max.x = used.y;
+        // kept only where fully still: a slow drift (still between 0 and 1) would pile its neighbours' ranges up
+        frag_data[1] = vec4(still >= 0.999 ? cycle : cur_range, 0.0, 1.0);
     }
     // </FS:Trish>
 
