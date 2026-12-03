@@ -997,6 +997,7 @@ set(viewer_FSRENDER_SOURCE_FILES
     fsrender/budget/fslighterwhilemoving.cpp
     fsrender/core/fsframedata.cpp
     fsrender/core/fsframehooks.cpp
+    fsrender/core/fsblockpoolcontrol.cpp
     fsrender/core/fsrenderlifecycle.cpp
     fsrender/core/fstemporalfilter.cpp
     fsrender/core/fsrenderthread.cpp

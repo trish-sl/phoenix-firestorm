@@ -62,6 +62,7 @@ set(llcommon_SOURCE_FILES
     lllivefile.cpp
     llmd5.cpp
     llmemory.cpp
+    fsblockpool.cpp
     llmemorystream.cpp
     llmetrics.cpp
     llmetricperformancetester.cpp
@@ -183,6 +184,7 @@ set(llcommon_HEADER_FILES
     llmainthreadtask.h
     llmd5.h
     llmemory.h
+    fsblockpool.h
     llmemorystream.h
     llmetrics.h
     llmetricperformancetester.h

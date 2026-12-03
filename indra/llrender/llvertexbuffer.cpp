@@ -231,6 +231,16 @@ bool GLWorkQueue::isClosed()
 
 #include "llwindow.h"
 
+// <FS:Trish> FSPerfPooledAllocator (llcommon/fsblockpool.h): every CPU copy of a vertex or index buffer, the VBO pool's
+// and the geometry store's, is allocated and freed in this file, below this point only. While an area loads they come
+// and go by the thousand, and each large one waited on the process heap's lock, which the texture, mesh and HTTP
+// threads were taking at the same time (stalls of a second on arrival). Here they come from the block pool's caches.
+// The pairs stay matched: both names are redirected for the whole rest of the file.
+#include "fsblockpool.h"
+#define ll_aligned_malloc_16(size) FSBlockPool::allocate(size)
+#define ll_aligned_free_16(ptr) FSBlockPool::release(ptr)
+// </FS:Trish>
+
 class LLGLWorkerThread : public LLThread
 {
 public:
