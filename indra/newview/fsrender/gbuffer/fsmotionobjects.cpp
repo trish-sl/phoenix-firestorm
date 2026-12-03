@@ -103,8 +103,6 @@ namespace
     {
         LLGLSLShader mShader;
         bool mTried = false;
-        GLint mLocPalette = -1;
-        GLint mLocPrevPalette = -1;
         GLint mLocPaletteSize = -1;
         GLint mLocSkinOrigin = -1;
         GLint mLocPrevSkinOrigin = -1;
@@ -118,6 +116,29 @@ namespace
     Program sAvatar;
     Program sAlphaStatic;   // blended draws (FS_MVO_ALPHA): their diffuse alpha instead of the depth match
     Program sAlphaRigged;
+
+    // The rigged programs' two palettes: one uniform buffer, written again (orphaned) for each skin drawn
+    constexpr GLuint PALETTE_BINDING = 12;  // past LLGLSLShader's UB_* blocks (0 to 4), below the fork's (13 to 15)
+    GLuint sPaletteBuffer = 0;
+    std::vector<F32> sPaletteScratch;
+
+    void upload_palettes(const std::vector<F32>& cur, const std::vector<F32>& prev)
+    {
+        const size_t joint_floats = 12;
+        const size_t max_joints = (size_t)LLSkinningUtil::getMaxJointCount();
+        const size_t half = max_joints * joint_floats;
+        sPaletteScratch.assign(half * 2, 0.f);
+        std::copy(cur.begin(), cur.begin() + llmin(cur.size(), half), sPaletteScratch.begin());
+        std::copy(prev.begin(), prev.begin() + llmin(prev.size(), half), sPaletteScratch.begin() + half);
+        if (!sPaletteBuffer)
+        {
+            glGenBuffers(1, &sPaletteBuffer);
+        }
+        glBindBuffer(GL_UNIFORM_BUFFER, sPaletteBuffer);
+        glBufferData(GL_UNIFORM_BUFFER, (GLsizeiptr)(sPaletteScratch.size() * sizeof(F32)), sPaletteScratch.data(), GL_STREAM_DRAW);
+        glBindBufferBase(GL_UNIFORM_BUFFER, PALETTE_BINDING, sPaletteBuffer);
+        glBindBuffer(GL_UNIFORM_BUFFER, 0);
+    }
 
     LLStaticHashedString sModelView("fs_mvo_modelview");
     LLStaticHashedString sPrevModelView("fs_mvo_prev_modelview");
@@ -146,7 +167,19 @@ namespace
         U32 mFrame = 0;         // FSFrameData::mFrame of mCur
         bool mHasPrev = false;  // mPrev is the last frame's
     };
-    std::unordered_map<const LLMatrix4*, ModelState> sModels;
+    // By the model matrix's address and its batch's owner (LLDrawInfo::mFSOwner): an address reused by another object
+    // starts without history
+    struct ModelKey
+    {
+        const LLMatrix4* mMatrix;
+        U64 mOwner;
+        bool operator==(const ModelKey& o) const { return mMatrix == o.mMatrix && mOwner == o.mOwner; }
+    };
+    struct ModelKeyHash
+    {
+        size_t operator()(const ModelKey& k) const { return std::hash<const void*>()(k.mMatrix) ^ (size_t)(k.mOwner * 0x9E3779B97F4A7C15ull); }
+    };
+    std::unordered_map<ModelKey, ModelState, ModelKeyHash> sModels;
 
     // By the avatar's id, not its address: a new avatar can be allocated where one that left was
     struct SkinKey
@@ -163,9 +196,8 @@ namespace
         }
     };
 
-    // Model matrices and classic avatar meshes are kept by address (an LLDrawInfo names no stable id): a new object at
-    // the address of one deleted the frame before would get its history. A move this long in one frame is taken for
-    // that (or a teleport of the object) and gets no motion: the camera's stands.
+    // A move this long in one frame is a teleport of the object (or something reusing an address with the same owner
+    // id): no motion, the camera's stands.
     constexpr F32 MAX_FRAME_MOVE = 20.f;    // metres
     struct SkinState
     {
@@ -185,6 +217,7 @@ namespace
     struct AvatarDraw
     {
         const void* mMesh;
+        U64 mAvatar;
         LLPointer<LLVertexBuffer> mVB;
         U32 mStart, mEnd, mCount, mOffset;
         size_t mPalette;            // index of its palette in sAvPalettes, in AV_FLOATS
@@ -201,7 +234,17 @@ namespace
         U32 mFrame = 0;
         bool mHasPrev = false;
     };
-    std::unordered_map<const void*, AvatarState> sAvStates;
+    struct AvatarKey
+    {
+        const void* mMesh;
+        U64 mAvatar;    // the avatar's id: a mesh address reused by another avatar starts without history
+        bool operator==(const AvatarKey& o) const { return mMesh == o.mMesh && mAvatar == o.mAvatar; }
+    };
+    struct AvatarKeyHash
+    {
+        size_t operator()(const AvatarKey& k) const { return std::hash<const void*>()(k.mMesh) ^ (size_t)(k.mAvatar * 0x9E3779B97F4A7C15ull); }
+    };
+    std::unordered_map<AvatarKey, AvatarState, AvatarKeyHash> sAvStates;
 
     bool enabled()
     {
@@ -232,7 +275,7 @@ namespace
     {
         prog.mShader.unload();
         prog.mTried = false;
-        prog.mLocPalette = prog.mLocPrevPalette = prog.mLocPaletteSize = -1;
+        prog.mLocPaletteSize = -1;
         prog.mLocSkinOrigin = prog.mLocPrevSkinOrigin = -1;
         prog.mLocAvatar = prog.mLocAvatarPrev = prog.mLocPrevProj = -1;
     }
@@ -255,6 +298,11 @@ namespace
         sAvDraws.clear();
         sAvPalettes.clear();
         sAvCurrent = -1;
+        if (sPaletteBuffer)
+        {
+            glDeleteBuffers(1, &sPaletteBuffer);
+            sPaletteBuffer = 0;
+        }
     }
 
     // Built on first use, after each shader load: the global defines (REVERSE_Z) are those of the G-buffer
@@ -298,8 +346,11 @@ namespace
         }
         if (rigged)
         {
-            prog.mLocPalette = glGetUniformLocation(shader.mProgramObject, "fs_mvo_palette");
-            prog.mLocPrevPalette = glGetUniformLocation(shader.mProgramObject, "fs_mvo_prev_palette");
+            const GLuint block = glGetUniformBlockIndex(shader.mProgramObject, "FSMotionPalettes");
+            if (block != GL_INVALID_INDEX)
+            {
+                glUniformBlockBinding(shader.mProgramObject, block, PALETTE_BINDING);
+            }
             prog.mLocPaletteSize = glGetUniformLocation(shader.mProgramObject, "fs_mvo_palette_size");
             prog.mLocSkinOrigin = glGetUniformLocation(shader.mProgramObject, "fs_mvo_skin_origin");
             prog.mLocPrevSkinOrigin = glGetUniformLocation(shader.mProgramObject, "fs_mvo_prev_skin_origin");
@@ -314,9 +365,9 @@ namespace
     }
 
     // This frame's and last frame's matrix of a model matrix; the first visit of a frame moves it on
-    const ModelState& visit_model(const LLMatrix4* m, U32 frame)
+    const ModelState& visit_model(const LLMatrix4* m, U64 owner, U32 frame)
     {
-        ModelState& s = sModels[m];
+        ModelState& s = sModels[ModelKey{ m, owner }];
         if (s.mFrame != frame)
         {
             s.mHasPrev = s.mFrame != 0 && s.mFrame + 1 == frame;
@@ -477,7 +528,7 @@ namespace
             {
                 return;     // no model matrix: static, its vertices are where they were
             }
-            const ModelState& model = visit_model(params.mModelMatrix, frame);
+            const ModelState& model = visit_model(params.mModelMatrix, params.mFSOwner, frame);
             if (!model_moved(model))
             {
                 return;
@@ -525,7 +576,7 @@ namespace
             {
                 return;
             }
-            const ModelState* model = params.mModelMatrix ? &visit_model(params.mModelMatrix, frame) : nullptr;
+            const ModelState* model = params.mModelMatrix ? &visit_model(params.mModelMatrix, params.mFSOwner, frame) : nullptr;
             if (skin->mCurSerial == skin->mPrevSerial && (!model || !model_moved(*model)))
             {
                 return;     // nothing moved: the camera motion is right
@@ -545,8 +596,7 @@ namespace
             {
                 last_skin = skin;
                 const GLsizei count = (GLsizei)(skin->mCur.size() / 12);
-                glUniformMatrix3x4fv(prog.mLocPalette, count, GL_FALSE, skin->mCur.data());
-                glUniformMatrix3x4fv(prog.mLocPrevPalette, count, GL_FALSE, skin->mPrev.data());
+                upload_palettes(skin->mCur, skin->mPrev);
                 glUniform1i(prog.mLocPaletteSize, count);
                 glUniform3fv(prog.mLocSkinOrigin, 1, skin->mCurOrigin.mV);
                 glUniform3fv(prog.mLocPrevSkinOrigin, 1, skin->mPrevOrigin.mV);
@@ -580,7 +630,7 @@ namespace
                 continue;
             }
             const F32* palette = &sAvPalettes[d.mPalette * AV_FLOATS];
-            AvatarState& st = sAvStates[d.mMesh];
+            AvatarState& st = sAvStates[AvatarKey{ d.mMesh, d.mAvatar }];
             if (st.mFrame != frame)
             {
                 st.mHasPrev = st.mFrame != 0 && st.mFrame + 1 == frame;
@@ -684,7 +734,12 @@ namespace
     }
 
     LLTrace::BlockTimerStatHandle FTM_FS_MOTION_OBJECTS("FS Motion Vectors Objects");
-    FSFrameHooks::Registration sMake(FSFramePoint::AfterGBuffer, 10, "FS Motion Vectors Objects", FTM_FS_MOTION_OBJECTS, &make);
+    bool make_active()
+    {
+        // also while motion vectors are off: the classic body records until the pass closes the frame
+        return enabled() || !sAvDraws.empty();
+    }
+    FSFrameHooks::Registration sMake(FSFramePoint::AfterGBuffer, 10, "FS Motion Vectors Objects", FTM_FS_MOTION_OBJECTS, &make, &make_active);
     FSRenderLifecycle::Registration sLifecycle("FSMotionObjects", &unload_programs, &release_gl);
 }
 
@@ -700,7 +755,7 @@ namespace FSMotionVectors
         sAvPalettes.insert(sAvPalettes.end(), palette, palette + AV_FLOATS);
     }
 
-    void noteAvatarDraw(const void* mesh, LLVertexBuffer* vb, U32 start, U32 end, U32 count, U32 offset,
+    void noteAvatarDraw(const void* mesh, U64 avatar, LLVertexBuffer* vb, U32 start, U32 end, U32 count, U32 offset,
                         const glm::mat4* modelview)
     {
         if (!vb || !count || !recording_avatars())
@@ -732,6 +787,6 @@ namespace FSMotionVectors
         {
             return;     // a weighted draw whose palette wasn't seen (uploaded before recording began)
         }
-        sAvDraws.push_back({ mesh, vb, start, end, count, offset, index });
+        sAvDraws.push_back({ mesh, avatar, vb, start, end, count, offset, index });
     }
 }

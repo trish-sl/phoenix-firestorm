@@ -6341,6 +6341,7 @@ void LLVolumeGeometryManager::registerFace(LLSpatialGroup* group, LLFace* facep,
         draw_info->mTextureMatrix = std::move(tex_mat);
         // </FS:Beq>
         draw_info->mModelMatrix = model_mat;
+        draw_info->mFSOwner = facep->getViewerObject() ? facep->getViewerObject()->getID().getDigest64() : 0; // <FS:Trish/> FSRenderMotionVectorsObjects
 
         draw_info->mBump  = bump;
         draw_info->mShiny = shiny;

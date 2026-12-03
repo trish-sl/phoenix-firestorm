@@ -149,6 +149,12 @@ void FSPostChain::prepareHDRScene()
     // <FS:Trish> FSRenderTAA: on the HDR scene, before anything reads it (the SSR copy, bloom,
     // exposure, tone mapping); the rays and dust motes added below need no anti-aliasing
     mTAADone = FSTAA::resolve(pipe.mRT->screen, pipe.mRT->deferredScreen, &pipe.mFSTagDepth, &pipe.mExposureMap, pipe.mScreenTriangleVB);
+    {
+        // render-architecture: the HDR scene with its alpha (FSR's reactive mask); the screen target stays the source
+        LLRenderTarget* hdr_source = &pipe.mRT->screen;
+        LLRenderTarget* hdr_target = nullptr;
+        FSFrameHooks::run(FSFramePoint::PostHDRScene, mPipe, FSFrameData::get().mActive, &hdr_source, &hdr_target);
+    }
     // The highlights and debug displays the alpha pass held back: into the resolved scene, so they
     // are neither in the history nor counted as reactive, and go through bloom and tone mapping as before
     // The conservative depth they test against is built only when something will use it, here or
@@ -336,6 +342,12 @@ void FSPostChain::finishingEffects()
     //LLRenderTarget* auxTargetBuffer = RenderFSAAType ? &mRT->screen : &mPostPingMap;
     LLRenderTarget* auxTargetBuffer = LLPipeline::RenderFSAAType ? &pipe.mRT->screen : (mSource == &pipe.mPostPingMap ? &pipe.mPostPongMap : &pipe.mPostPingMap);
     // </FS:Trish>
+    // render-architecture: a frame point replaced the chain's image with one of its own (FSR's window sized upscale):
+    // the finishing effects go on in the pair it gave, at its size
+    if (mTarget && mSource != &pipe.mRT->screen && mSource != &pipe.mPostPingMap && mSource != &pipe.mPostPongMap)
+    {
+        auxTargetBuffer = mTarget;
+    }
     // <FS:Trish> FSRenderMergePostPasses: the vignette in the lens effects pass, when nothing runs between them
     sFSFoldVignette = !mAvatarsOnly && fs_merge_post_passes() && LLPipeline::RenderVignette.mV[0] > 0.f &&
                       !RlvActions::hasBehaviour(RLV_BHVR_SETSPHERE) &&

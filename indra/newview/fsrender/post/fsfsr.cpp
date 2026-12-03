@@ -33,6 +33,7 @@
 #include "fsrender/core/fsframedata.h"
 #include "fsrender/core/fsframehooks.h"
 #include "fsrender/core/fsrenderlifecycle.h"
+#include "fsrender/core/fsshaderutil.h"
 #include "fsrender/core/fstargetutil.h"
 #include "fsrender/gbuffer/fsmotionvectors.h"
 #include "fsrender/post/fstaa.h"
@@ -87,6 +88,17 @@ namespace
     U32 sTexUnitBase = 0;           // fsr3gl's 16 texture units
     bool sReset = true;             // the next dispatch starts without history
     LLRenderTarget* sOutput = nullptr;
+    LLRenderTarget* sOutputPair = nullptr;  // window sized partner of sOutput for the finishing effects
+
+    // ---- reactive mask (FSRenderFSRReactive) ----
+    LLRenderTarget* sReactive = nullptr;    // R8, render resolution
+    U32 sReactiveFrame = 0;                 // LLFrameTimer frame it was built in
+    GLuint sReactiveProgram = 0;
+    bool sReactiveTried = false;
+    GLint sRxLocPre = -1;
+    GLint sRxLocPost = -1;
+    GLint sRxLocSize = -1;
+    GLint sRxLocScale = -1;
 
     // ---- frame generation ----
     bool sFGPrepared = false;       // this frame's prepare ran: the swap may interpolate
@@ -369,7 +381,8 @@ namespace
         const FSFrameData& frame = FSFrameData::get();
         const U32 dw = frame.mOutputWidth ? frame.mOutputWidth : rw;
         const U32 dh = frame.mOutputHeight ? frame.mOutputHeight : rh;
-        if (!ensure_context(rw, rh, dw, dh) || fsEnsureTarget(sOutput, dw, dh, GL_RGBA16F) == FSTargetResult::Failed)
+        if (!ensure_context(rw, rh, dw, dh) || fsEnsureTarget(sOutput, dw, dh, GL_RGBA16F) == FSTargetResult::Failed ||
+            fsEnsureTarget(sOutputPair, dw, dh, GL_RGBA16F) == FSTargetResult::Failed)
         {
             return;
         }
@@ -382,6 +395,10 @@ namespace
         d.color = { src->getTexture(), rw, rh };
         d.depth = { depth.getDepth(), rw, rh };
         d.motionVectors = { motion->getTexture(), rw, rh };
+        if (sReactive && sReactiveFrame == LLFrameTimer::getFrameCount() && sReactive->getWidth() == rw && sReactive->getHeight() == rh)
+        {
+            d.reactive = { sReactive->getTexture(), rw, rh };
+        }
         d.output = { sOutput->getTexture(), dw, dh };
         d.renderWidth = rw;
         d.renderHeight = rh;
@@ -445,11 +462,21 @@ namespace
                 sFGReset = true;
             }
         }
-        *ctx.mSource = sOutput;     // the present takes the window sized image, 1:1
+        *ctx.mSource = sOutput;     // the chain goes on at window size: the finishing effects, then the present 1:1
+        if (ctx.mTarget)
+        {
+            *ctx.mTarget = sOutputPair;
+        }
     }
 
     void unload_programs()
     {
+        if (sReactiveProgram)
+        {
+            glDeleteProgram(sReactiveProgram);
+            sReactiveProgram = 0;
+        }
+        sReactiveTried = false;
         destroy_context();
         sCtxFailed = false;
         sInputFailures = 0;
@@ -459,6 +486,8 @@ namespace
     {
         unload_programs();
         fsDeleteTarget(sOutput);
+        fsDeleteTarget(sOutputPair);
+        fsDeleteTarget(sReactive);
         fsDeleteTarget(sFGWindow);
         fsDeleteTarget(sFGNoUi);
         sFGNoUiTaken = false;
@@ -502,9 +531,108 @@ namespace
     }
 
     LLTrace::BlockTimerStatHandle FTM_FS_FSR("FS FSR Upscale");
-    FSFrameHooks::Registration sUpscale(FSFramePoint::PostAfterFinishing, 2000, "FS FSR Upscale", FTM_FS_FSR, &upscale);
+    bool upscale_active()
+    {
+        return FSFSR::frameActive();
+    }
+    bool capture_active()
+    {
+        return sFGPrepared;
+    }
+
+    // PostHDRScene: where blended alpha changed the scene this frame. Both images are scene referred HDR; compared after
+    // a simple tone curve, so a change counts the same in shadow and in sunlight.
+    bool ensure_reactive_program()
+    {
+        if (sReactiveTried)
+        {
+            return sReactiveProgram != 0;
+        }
+        sReactiveTried = true;
+        const std::string body = FSShaderUtil::readShaderFile("deferred", "fsFSRReactiveC.glsl", "FSRenderFSRReactive");
+        if (body.empty())
+        {
+            return false;
+        }
+        FSGLStream::DirectScope direct;
+        sReactiveProgram = FSShaderUtil::buildComputeProgram("#version 430 core\n" + body, "FSRenderFSRReactive", "the reactive mask");
+        if (sReactiveProgram)
+        {
+            sRxLocPre = glGetUniformLocation(sReactiveProgram, "fs_rx_pre");
+            sRxLocPost = glGetUniformLocation(sReactiveProgram, "fs_rx_post");
+            sRxLocSize = glGetUniformLocation(sReactiveProgram, "fs_rx_size");
+            sRxLocScale = glGetUniformLocation(sReactiveProgram, "fs_rx_scale");
+        }
+        glUseProgram(LLGLSLShader::sCurBoundShader);
+        return sReactiveProgram != 0;
+    }
+
+    void build_reactive(FSFrameHookContext& ctx)
+    {
+        LLRenderTarget* post = ctx.mSource ? *ctx.mSource : nullptr;
+        LLRenderTarget* pre = FSTAA::preAlphaThisFrame();
+        if (!post || !pre || pre->getWidth() != post->getWidth() || pre->getHeight() != post->getHeight() || !ensure_reactive_program())
+        {
+            return;
+        }
+        const U32 w = post->getWidth();
+        const U32 h = post->getHeight();
+        if (fsEnsureTarget(sReactive, w, h, GL_R8) == FSTargetResult::Failed)
+        {
+            return;
+        }
+        static LLCachedControl<F32> scale(gSavedSettings, "FSRenderFSRReactiveScale", 1.5f);
+        constexpr GLuint UNIT_PRE = 46;
+        constexpr GLuint UNIT_POST = 47;
+        glActiveTexture(GL_TEXTURE0 + UNIT_PRE);
+        glBindTexture(GL_TEXTURE_2D, pre->getTexture());
+        glActiveTexture(GL_TEXTURE0 + UNIT_POST);
+        glBindTexture(GL_TEXTURE_2D, post->getTexture());
+        glActiveTexture(GL_TEXTURE0 + gGL.getCurrentTexUnitIndex());
+        glUseProgram(sReactiveProgram);
+        glUniform1i(sRxLocPre, (GLint)UNIT_PRE);
+        glUniform1i(sRxLocPost, (GLint)UNIT_POST);
+        glUniform2i(sRxLocSize, (GLint)w, (GLint)h);
+        glUniform1f(sRxLocScale, llclamp((F32)scale, 0.f, 10.f));
+        glBindImageTexture(0, sReactive->getTexture(), 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R8);
+        glDispatchCompute((w + 7) / 8, (h + 7) / 8, 1);
+        glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
+        glBindImageTexture(0, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R8);
+        glActiveTexture(GL_TEXTURE0 + UNIT_PRE);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glActiveTexture(GL_TEXTURE0 + UNIT_POST);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glActiveTexture(GL_TEXTURE0 + gGL.getCurrentTexUnitIndex());
+        glUseProgram(LLGLSLShader::sCurBoundShader);
+        sReactiveFrame = LLFrameTimer::getFrameCount();
+    }
+    bool reactive_active()
+    {
+        return FSFSR::reactiveWanted();
+    }
+
+    LLTrace::BlockTimerStatHandle FTM_FS_FSR_REACTIVE("FS FSR Reactive Mask");
+    FSFrameHooks::Registration sReactiveMask(FSFramePoint::PostHDRScene, 0, "FS FSR Reactive Mask", FTM_FS_FSR_REACTIVE,
+                                             &build_reactive, &reactive_active);
+    // after FXAA/SMAA/TAA's place, before the lens effects, grain and vignette
+    FSFrameHooks::Registration sUpscale(FSFramePoint::PostAfterAntiAlias, 2000, "FS FSR Upscale", FTM_FS_FSR, &upscale, &upscale_active);
+    // PostAfterFinishing, last: a real frame's present still held on the render thread (overlapped frame generation)
+    // runs before this frame's present writes the back buffer; as late as possible, so it overlaps this frame's replay
+    void flush_held_present(FSFrameHookContext&)
+    {
+        FSGLStream::flushScheduledOnRender();
+    }
+    bool flush_active()
+    {
+        return frame_gen_setting();
+    }
+    LLTrace::BlockTimerStatHandle FTM_FS_FSR_FLUSH("FS FSR Held Present");
+    FSFrameHooks::Registration sFlush(FSFramePoint::PostAfterFinishing, 9000, "FS FSR Held Present", FTM_FS_FSR_FLUSH,
+                                      &flush_held_present, &flush_active);
+
     LLTrace::BlockTimerStatHandle FTM_FS_FSR_NO_UI("FS FSR Frame Capture");
-    FSFrameHooks::Registration sCaptureNoUi(FSFramePoint::AfterPresent, 0, "FS FSR Frame Capture", FTM_FS_FSR_NO_UI, &capture_no_ui);
+    FSFrameHooks::Registration sCaptureNoUi(FSFramePoint::AfterPresent, 0, "FS FSR Frame Capture", FTM_FS_FSR_NO_UI, &capture_no_ui,
+                                            &capture_active);
     FSRenderLifecycle::Registration sLifecycle("FSFSR", &unload_programs, &release_gl);
 #endif // FS_HAVE_FSR3GL
 }
@@ -538,6 +666,12 @@ namespace FSFSR
         // scale alone; the targets go back to it on the first frame after (ensureMainScale)
         const bool snapshot = for_snapshot || gSnapshot || gCubeSnapshot || FSDynamicResolution::suspended();
         sFrameWanted = wanted() && !snapshot;
+#if FS_HAVE_FSR3GL
+        if (snapshot && frame_gen_setting())
+        {
+            FSGLStream::flushScheduledOnRender();   // a held real frame first: a snapshot frame runs no frame points
+        }
+#endif
 #if FS_HAVE_FSR3GL
         if (!setting_on() && sContext)
         {
@@ -579,6 +713,12 @@ namespace FSFSR
     bool jitterWanted()
     {
         return sFrameWanted;
+    }
+
+    bool reactiveWanted()
+    {
+        static LLCachedControl<bool> reactive(gSavedSettings, "FSRenderFSRReactive", true);
+        return reactive && sFrameWanted;
     }
 
     void nextJitter(U32 render_width, F32& px_x, F32& px_y)
@@ -648,7 +788,19 @@ namespace FSFSR
 #endif
     }
 
-    bool beforeSwap(void (*first_swap)(U64), U64 value)
+    void frameGenWindow(U32& texture, S32& width, S32& height)
+    {
+#if FS_HAVE_FSR3GL
+        texture = sFGWindow ? sFGWindow->getTexture() : 0;
+        width = sFGWindow ? (S32)sFGWindow->getWidth() : 0;
+        height = sFGWindow ? (S32)sFGWindow->getHeight() : 0;
+#else
+        texture = 0;
+        width = height = 0;
+#endif
+    }
+
+    bool beforeSwap(void (*first_swap)(U64), U64 value, bool overlap)
     {
 #if FS_HAVE_FSR3GL
         const bool prepared = sFGPrepared;
@@ -742,8 +894,11 @@ namespace FSFSR
         // I over the world view (the UI around it is still in the back buffer), shown first; then the real frame back
         LLRenderTarget::copyContentsToFramebuffer(*sFGInterp, 0, 0, (S32)dw, (S32)dh, rect.mLeft, rect.mBottom,
                                                   rect.mLeft + (S32)dw, rect.mBottom + (S32)dh, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-        FSGLStream::recordCall(first_swap, value);
-        LLRenderTarget::copyContentsToFramebuffer(*sFGWindow, 0, 0, ww, wh, 0, 0, ww, wh, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        if (!overlap)
+        {
+            FSGLStream::recordCall(first_swap, value);
+            LLRenderTarget::copyContentsToFramebuffer(*sFGWindow, 0, 0, ww, wh, 0, 0, ww, wh, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        }
         sFGShown = llmin(sFGShown + 1, 1000u);
         fg_note(FG_SHOWN);
         return true;

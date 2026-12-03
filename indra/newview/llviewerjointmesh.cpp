@@ -202,6 +202,14 @@ int compare_int(const void *a, const void *b)
     else return 0;
 }
 
+// <FS:Trish> FSRenderMotionVectorsObjects: the id of the avatar this mesh belongs to, for its motion history
+U64 LLViewerJointMesh::fsMotionOwner() const
+{
+    const LLViewerObject* object = mFace ? mFace->getViewerObject() : nullptr;
+    return object ? object->getID().getDigest64() : 0;
+}
+// </FS:Trish>
+
 //--------------------------------------------------------------------
 // LLViewerJointMesh::drawShape()
 //--------------------------------------------------------------------
@@ -288,7 +296,7 @@ U32 LLViewerJointMesh::drawShape( F32 pixelArea, bool first_pass, bool is_dummy)
 
         buff->setBuffer();
         buff->drawRange(LLRender::TRIANGLES, start, end, count, offset);
-        FSMotionVectors::noteAvatarDraw(this, buff, start, end, count, offset, nullptr); // <FS:Trish/> FSRenderMotionVectorsObjects
+        FSMotionVectors::noteAvatarDraw(this, fsMotionOwner(), buff, start, end, count, offset, nullptr); // <FS:Trish/> FSRenderMotionVectorsObjects
     }
     else
     {
@@ -297,7 +305,7 @@ U32 LLViewerJointMesh::drawShape( F32 pixelArea, bool first_pass, bool is_dummy)
         gGL.multMatrix((GLfloat*)jointToWorld.mMatrix);
         buff->setBuffer();
         buff->drawRange(LLRender::TRIANGLES, start, end, count, offset);
-        FSMotionVectors::noteAvatarDraw(this, buff, start, end, count, offset, &gGL.getModelviewMatrix()); // <FS:Trish/> FSRenderMotionVectorsObjects
+        FSMotionVectors::noteAvatarDraw(this, fsMotionOwner(), buff, start, end, count, offset, &gGL.getModelviewMatrix()); // <FS:Trish/> FSRenderMotionVectorsObjects
         gGL.popMatrix();
     }
     gPipeline.addTrianglesDrawn(count);

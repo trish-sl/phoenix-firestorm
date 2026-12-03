@@ -1,0 +1,63 @@
+/**
+ * @file fsFSRReactiveC.glsl
+ * @brief FSRenderFSRReactive: FSR 3.1's reactive mask, where blended alpha changed the scene this frame.
+ *
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * Phoenix Firestorm Viewer Source Code
+ * Copyright (C) 2026, The Phoenix Firestorm Project, Inc.
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation;
+ * version 2.1 of the License only.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ *
+ * The Phoenix Firestorm Project, Inc., 1831 Oakwood Drive, Fairmont, Minnesota 56031-3225 USA
+ * http://www.firestormviewer.org
+ * $/LicenseInfo$
+ */
+
+// Built with "#version 430 core" (fsfsr.cpp). As the FidelityFX SDK's automatic reactive mask: the largest channel
+// difference between the scene without blended alpha (FSTAA's copy) and with it, after a simple tone curve, scaled
+// and kept below 0.9 (1 would drop the history outright). Particles, water, glass and blended hair then lean on this
+// frame instead of a history their motion vectors don't describe.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0, r8) uniform writeonly image2D fs_rx_out;
+uniform sampler2D fs_rx_pre;    // the HDR scene before blended alpha
+uniform sampler2D fs_rx_post;   // and after it
+uniform ivec2 fs_rx_size;
+uniform float fs_rx_scale;
+
+vec3 tonemap(vec3 c)
+{
+    c = max(c, vec3(0.0));
+    return c / (1.0 + max(max(c.r, c.g), c.b));
+}
+
+void main()
+{
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (p.x >= fs_rx_size.x || p.y >= fs_rx_size.y)
+    {
+        return;
+    }
+    vec3 a = tonemap(texelFetch(fs_rx_pre, p, 0).rgb);
+    vec3 b = tonemap(texelFetch(fs_rx_post, p, 0).rgb);
+    vec3 d = abs(a - b);
+    float r = max(max(d.r, d.g), d.b) * fs_rx_scale;
+    if (isnan(r))
+    {
+        r = 0.0;
+    }
+    imageStore(fs_rx_out, p, vec4(clamp(r, 0.0, 0.9)));
+}

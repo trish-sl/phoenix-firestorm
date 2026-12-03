@@ -112,6 +112,9 @@ namespace FSTAA
     // The pipeline's depth before alpha (fs_take_tag_depth): whether TAA wants it this frame, and
     // that it was taken.
     bool wantsPreAlphaDepth();
+    // render-architecture: the scene before blended alpha, copied this frame (capturePreAlpha), or null. FSR's reactive
+    // mask reads it while TAA runs jitter-only.
+    LLRenderTarget* preAlphaThisFrame();
     void notePreAlphaDepth();
 
     // renderFinalize, first in the HDR chain: resolves screen against the history and writes the

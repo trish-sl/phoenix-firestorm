@@ -273,9 +273,15 @@ namespace FSTAA
     {
         // FSRenderFSR replaces the resolve: this runs for its jitter only
         sJitterOnly = FSFSR::jitterWanted();
-        if (sJitterOnly && (sHistory[0] || sPreAlpha))
+        if (sJitterOnly)
         {
-            release();
+            // no history; the pre-alpha copy only while FSR's reactive mask reads it
+            delete_target(sHistory[0]);
+            delete_target(sHistory[1]);
+            if (!FSFSR::reactiveWanted())
+            {
+                delete_target(sPreAlpha);
+            }
         }
         if (!setting_on() && !sJitterOnly)
         {
@@ -375,7 +381,7 @@ namespace FSTAA
 
     void capturePreAlpha(LLRenderTarget& screen, bool main_view)
     {
-        if (!main_view || !sFrameActive || sJitterOnly)
+        if (!main_view || !sFrameActive || (sJitterOnly && !FSFSR::reactiveWanted()))
         {
             return;
         }
@@ -390,6 +396,11 @@ namespace FSTAA
             sPreAlphaFrame = LLFrameTimer::getFrameCount();
         }
         screen.bindTarget();
+    }
+
+    LLRenderTarget* preAlphaThisFrame()
+    {
+        return (sPreAlpha && sPreAlpha->isComplete() && sPreAlphaFrame == LLFrameTimer::getFrameCount()) ? sPreAlpha : nullptr;
     }
 
     bool wantsPreAlphaDepth()

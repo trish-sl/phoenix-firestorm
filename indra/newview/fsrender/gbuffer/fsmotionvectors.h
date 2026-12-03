@@ -66,7 +66,8 @@ namespace FSMotionVectors
     // matrixPalette (eye space: the joints times the view). A mesh without weights passes its modelview
     // instead. Cheap no-ops while nothing records.
     void noteAvatarPalette(const F32* palette);
-    void noteAvatarDraw(const void* mesh, LLVertexBuffer* vb, U32 start, U32 end, U32 count, U32 offset,
+    // avatar: a stable id of the mesh's avatar (LLUUID::getDigest64), so history never crosses to another avatar
+    void noteAvatarDraw(const void* mesh, U64 avatar, LLVertexBuffer* vb, U32 start, U32 end, U32 count, U32 offset,
                         const glm::mat4* modelview);
 }
 

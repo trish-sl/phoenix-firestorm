@@ -4851,7 +4851,7 @@
                      bottom="-1">
                         <panel
                          follows="left|top"
-                         height="1266"
+                         height="1292"
                          layout="topleft"
                          left="0"
                          name="experimental_rendering_aa_settings"
@@ -5637,7 +5637,7 @@
                              width="120">
                                 <button.commit_callback
                                  function="FSExperimental.ResetSection"
-                                 parameter="FSRenderFSR,FSRenderFSRRatio,FSRenderFSRSharpness,FSRenderFSRFrameGen,FSRenderFSRFrameGenAdaptive,FSRenderFSRDebug" />
+                                 parameter="FSRenderFSR,FSRenderFSRRatio,FSRenderFSRSharpness,FSRenderFSRReactive,FSRenderFSRReactiveScale,FSRenderFSRFrameGen,FSRenderFSRFrameGenAdaptive,FSRenderFSRDebug" />
                             </button>
                             <check_box
                              control_name="FSRenderFSR"
@@ -5763,6 +5763,18 @@
                              tool_tip="EXPERIMENTAL. Generate frames only while the viewer can't render a frame within one refresh of the display. When it can, frames are shown as rendered: with vsync, generating frames would halve the rendered rate and add delay for nothing. Measured while the frame budget or dynamic resolution is on; without either, every frame gets one."
                              top="1220"
                              width="435" />
+                            <check_box
+                             control_name="FSRenderFSRReactive"
+                             enabled_control="FSRenderFSR"
+                             follows="left|top"
+                             height="20"
+                             label="Less ghosting on particles, water and glass"
+                             layout="topleft"
+                             left="35"
+                             name="fs_fsrenderfsrreactive"
+                             tool_tip="EXPERIMENTAL. Tells FSR where blended surfaces (particles, water, glass, blended hair) changed the image this frame, so it relies on the current frame there instead of blending in older frames. Costs a copy of the scene and a small pass."
+                             top="1246"
+                             width="455" />
                         </panel>
                     </scroll_container>
                 </panel>

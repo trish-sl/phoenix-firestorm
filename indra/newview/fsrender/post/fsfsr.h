@@ -37,9 +37,12 @@
 //  - FSTAA runs without its resolve, only for its jitter (FSR's Halton sequence and phase count) and the
 //    overlay depth it builds for a jittered scene; FXAA, SMAA and CAS are skipped (FSR anti-aliases and sharpens);
 //  - motion vectors are made (FSMotionVectors::enabled);
-//  - at PostAfterFinishing (after the lens effects, before present) the finished, tone mapped image of the
-//    frame, its depth and its motion vectors go to fsr3gl's upscaler, which writes a window sized image; the
-//    post chain's source becomes that image and the present copies it 1:1.
+//  - at PostAfterAntiAlias (tone mapped, glow and depth of field done; before the lens effects, grain and vignette,
+//    which FSR would otherwise accumulate over frames) the image, its depth, its motion vectors and a reactive mask go
+//    to fsr3gl's upscaler, which writes a window sized image; the post chain goes on at window size in a pair of
+//    window sized targets (the finishing effects, then the present copies it 1:1);
+//  - the reactive mask (FSRenderFSRReactive), built at PostHDRScene: where blended alpha changed the HDR scene
+//    (TAA's copy before alpha against the scene after it), FSR leans on this frame (particles, water, glass).
 // Snapshots render at full resolution without it. Windows only for now (FS_HAVE_FSR3GL): fsr3gl reaches GL
 // through the viewer's function pointers, which FSGLStream proxies when the render thread is on.
 namespace FSFSR
@@ -58,6 +61,8 @@ namespace FSFSR
     // FSTAA::beginFrame: whether its jitter should run for FSR, and this frame's offset in render pixels
     // ([-0.5, 0.5], fsr3gl's Halton sequence and phase count for this render to display ratio)
     bool jitterWanted();
+    // FSR runs and its reactive mask is on: FSTAA keeps its copy of the scene before blended alpha
+    bool reactiveWanted();
     void nextJitter(U32 render_width, F32& px_x, F32& px_y);
     // The texture LOD bias for the jittered draws: log2 of the render scale, plus FSRenderTAATextureBias
     F32 lodBias();
@@ -81,7 +86,12 @@ namespace FSFSR
     // FSRenderFSR and supported(), whatever happened at run time: what the shaders are built for (FS_TAA_LOD_BIAS)
     bool configured();
     bool frameGenActive();  // interpolated frames are being shown (real frames are half the displayed ones)
-    bool beforeSwap(void (*first_swap)(U64), U64 value);
+    // overlap (vsync off): nothing presented here and W isn't copied back; the caller presents the generated frame
+    // and schedules the real one (FSGLStream::scheduleOnRender) from W (frameGenWindow), so the render thread replays
+    // the next frame while it waits instead of sleeping half a frame
+    bool beforeSwap(void (*first_swap)(U64), U64 value, bool overlap);
+    // The window copy with UI (W) of the frame beforeSwap just handled: its texture and size
+    void frameGenWindow(U32& texture, S32& width, S32& height);
     // Frames generated and shown a second since the last call (the status bar's FPS display, once a second)
     F32 takeGeneratedRate();
 }

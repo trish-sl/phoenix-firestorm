@@ -42,6 +42,7 @@ namespace
         const char* mName;
         LLTrace::BlockTimerStatHandle* mTimer;
         FSFrameHooks::run_t mRun;
+        bool (*mActive)();
     };
 
     // Function-local: registrations are file-scope statics of other files, constructed in any order
@@ -53,7 +54,7 @@ namespace
 
     const char* POINT_NAMES[] = {
         "BeforeShadows", "AfterShadows", "AfterGBuffer", "BeforeLighting", "BeforeForward",
-        "PostAfterAntiAlias", "PostAfterFinishing", "AfterPresent"
+        "PostHDRScene", "PostAfterAntiAlias", "PostAfterFinishing", "AfterPresent"
     };
     static_assert(sizeof(POINT_NAMES) / sizeof(POINT_NAMES[0]) == (size_t)FSFramePoint::COUNT, "a name per point");
 }
@@ -68,10 +69,11 @@ void FSFrameHookContext::swap()
 
 namespace FSFrameHooks
 {
-    Registration::Registration(FSFramePoint point, S32 order, const char* name, LLTrace::BlockTimerStatHandle& timer, run_t run)
+    Registration::Registration(FSFramePoint point, S32 order, const char* name, LLTrace::BlockTimerStatHandle& timer, run_t run,
+                               bool (*active)())
     {
         std::vector<Hook>& list = hooks()[(size_t)point];
-        Hook hook{ order, name, &timer, std::move(run) };
+        Hook hook{ order, name, &timer, std::move(run), active };
         // stable: passes registered at the same order keep their registration order
         auto it = std::upper_bound(list.begin(), list.end(), order, [](S32 o, const Hook& h) { return o < h.mOrder; });
         list.insert(it, std::move(hook));
@@ -93,6 +95,10 @@ namespace FSFrameHooks
         FSFrameHookContext ctx{ pipe, point, source, target };
         for (Hook& hook : list)
         {
+            if (hook.mActive && !hook.mActive())
+            {
+                continue;
+            }
             LL_RECORD_BLOCK_TIME(*hook.mTimer);
             LLFSGPUZone::Scope gpu_zone(hook.mName);
             hook.mRun(ctx);

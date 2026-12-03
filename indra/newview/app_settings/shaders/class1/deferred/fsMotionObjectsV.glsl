@@ -71,8 +71,13 @@ vec4 avatarEye(vec4 r0a, vec4 r0b, vec4 r1a, vec4 r1b, vec4 r2a, vec4 r2b, float
 #ifdef FS_MVO_RIGGED
 in vec4 weight4;
 
-uniform mat3x4 fs_mvo_palette[MAX_JOINTS_PER_MESH_OBJECT];
-uniform mat3x4 fs_mvo_prev_palette[MAX_JOINTS_PER_MESH_OBJECT];
+// Both palettes in one uniform block (fsmotionobjects.cpp, binding 12): as plain uniforms they took about 660 vec4,
+// more than some drivers give a vertex shader. std140 mat3x4: three vec4 columns, as glUniformMatrix3x4fv reads them.
+layout(std140) uniform FSMotionPalettes
+{
+    mat3x4 fs_mvo_palette[MAX_JOINTS_PER_MESH_OBJECT];
+    mat3x4 fs_mvo_prev_palette[MAX_JOINTS_PER_MESH_OBJECT];
+};
 uniform int fs_mvo_palette_size;        // both palettes are of the same skin: the same size
 uniform vec3 fs_mvo_skin_origin;
 uniform vec3 fs_mvo_prev_skin_origin;

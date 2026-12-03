@@ -245,10 +245,19 @@ namespace
 
     LLTrace::BlockTimerStatHandle FTM_FS_MOTION_VECTORS("FS Motion Vectors");
     LLTrace::BlockTimerStatHandle FTM_FS_MOTION_VECTORS_DEBUG("FS Motion Vectors Debug");
-    FSFrameHooks::Registration sMake(FSFramePoint::AfterGBuffer, 0, "FS Motion Vectors", FTM_FS_MOTION_VECTORS, &make);
-    // after FSR's upscale (2000): FSR would accumulate the colours over frames and hide what the view is for
+    bool debug_active()
+    {
+        static LLCachedControl<bool> show(gSavedSettings, "FSRenderMotionVectorsDebug", false);
+        return show || sDebugTarget;    // once more after it is turned off, to free its target
+    }
+    bool make_active()
+    {
+        return FSMotionVectors::enabled() || sTarget || sMotion.mProgram;  // once more after it is turned off, to free
+    }
+    FSFrameHooks::Registration sMake(FSFramePoint::AfterGBuffer, 0, "FS Motion Vectors", FTM_FS_MOTION_VECTORS, &make, &make_active);
+    // after FSR's upscale (PostAfterAntiAlias): FSR would accumulate the colours over frames and hide what the view is for
     FSFrameHooks::Registration sDebugView(FSFramePoint::PostAfterFinishing, 3000, "FS Motion Vectors Debug",
-                                          FTM_FS_MOTION_VECTORS_DEBUG, &debug);
+                                          FTM_FS_MOTION_VECTORS_DEBUG, &debug, &debug_active);
     FSRenderLifecycle::Registration sLifecycle("FSMotionVectors", &unload_programs, &release_gl);
 }
 
