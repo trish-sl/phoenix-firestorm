@@ -28,7 +28,11 @@
 // colour and, in alpha, the pixel's linear view depth, which the next frame's disocclusion test
 // reads back.
 
-out vec4 frag_color;
+// <FS:Trish> Two outputs: the resolved colour (the history) and the cycle box below
+//out vec4 frag_color;
+out vec4 frag_data[2];
+#define frag_color frag_data[0]
+// </FS:Trish>
 
 uniform sampler2D diffuseRect;      // this frame's HDR scene, rasterised with the jitter
 uniform sampler2D depthMap;         // its depth
@@ -49,6 +53,10 @@ uniform vec2 fs_taa_pre_alpha;      // x: sceneMap holds this frame, y: sceneDep
 uniform vec4 fs_taa_debug;          // x: FSRenderTAADebug view (0 off), y: this frame's jitter phase (0 to 7)
 uniform sampler2D fs_taa_motion;    // FSRenderMotionVectors (fsmotionvectors.h): previous UV - current UV, unjittered
 uniform float fs_taa_use_motion;    // 1: fs_taa_motion is this frame's, at this resolution
+// <FS:Trish> The cycle box: each pixel's luma range over the jitter's whole cycle while still (rg: min, max), last frame's
+uniform sampler2D fs_taa_cycle;
+uniform float fs_taa_cycle_valid;   // 1: fs_taa_cycle is last frame's, at this resolution
+// </FS:Trish>
 
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 
@@ -230,6 +238,7 @@ void main()
             }
         }
     }
+    frag_data[1] = vec4(box_min.x, box_max.x, 0.0, 1.0);   // <FS:Trish/> the cycle box, replaced below where still
 
     // Linear depth of this pixel, kept with the result for the next frame
     vec3 centre_view = viewPosition(centre, centre_depth);
@@ -286,6 +295,24 @@ void main()
     // and any difference from this frame is the jitter's or a real change.
     float speed = length(velocity * screen_res);
     float still = 1.0 - smoothstep(0.1, 0.5, speed);
+
+    // <FS:Trish> The cycle box. Thin and distant detail (fence rails, branches, rock edges far away) is under a pixel:
+    // some of the jitter's positions put none of the 9 samples on it. Against that frame's box alone the history,
+    // which holds the detail, lay outside it, so it was clipped away and counted as a change, and the pixel took
+    // this frame raw: the jitter itself showed, worst in the distance. Where still, the luma range over the whole
+    // cycle (each frame's box, the old range decaying over about 32 frames) is what the history is measured against.
+    if (still > 0.0 && fs_taa_cycle_valid > 0.5 && fs_taa_reset < 0.5)
+    {
+        vec2 cur_range = vec2(box_min.x, box_max.x);
+        vec2 prev_range = texelFetch(fs_taa_cycle, pix, 0).rg;
+        vec2 decayed = mix(prev_range, cur_range, 1.0 / 32.0);
+        vec2 cycle = vec2(min(cur_range.x, decayed.x), max(cur_range.y, decayed.y));
+        cycle = mix(cur_range, cycle, still);
+        box_min.x = cycle.x;
+        box_max.x = cycle.y;
+        frag_data[1] = vec4(cycle, 0.0, 1.0);
+    }
+    // </FS:Trish>
 
     // This pixel from this frame's samples, each weighed by its distance from the pixel's centre
     // where the jitter really put it (Gaussian fit of Blackman-Harris). Where still, a narrow one
@@ -407,7 +434,11 @@ void main()
             reactive = 1.0;     // something wrote depth over the opaque scene: water, rigged alpha
             depth_reactive = true;
         }
-        reactive *= mix(1.0, depth_reactive ? changed_var : changed, still);
+        // <FS:Trish> Where still, against the cycle box for both: the variance box, which jittered distant detail leaves
+        // all the time, let the raw frame through behind every pane and water surface
+        //reactive *= mix(1.0, depth_reactive ? changed_var : changed, still);
+        reactive *= mix(1.0, changed, still);
+        // </FS:Trish>
 
         // Where still, a quarter of this frame's weight: an exponential average of the jitter's 8
         // positions keeps a ripple with the 8 frame cycle. On a hard edge, with the filter above,

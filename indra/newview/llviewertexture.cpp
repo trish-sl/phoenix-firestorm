@@ -1934,8 +1934,8 @@ void LLViewerTexture::addFace(U32 ch, LLFace* facep)
     // <FS:Trish> FSRenderTextureCompress: what it is used as
     if (mGLTexturep.notNull())
     {
-        mGLTexturep->mFSRoles |= (ch == LLRender::DIFFUSE_MAP || ch == LLRender::ALTERNATE_DIFFUSE_MAP) ? LLImageGL::FS_ROLE_COLOR
-                                                                                                      : LLImageGL::FS_ROLE_DATA;
+        mGLTexturep->fsAddRole((ch == LLRender::DIFFUSE_MAP || ch == LLRender::ALTERNATE_DIFFUSE_MAP) ? LLImageGL::FS_ROLE_COLOR
+                                                                                                     : LLImageGL::FS_ROLE_DATA);
     }
     // </FS:Trish>
 }

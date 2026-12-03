@@ -92,6 +92,11 @@ namespace
 
     // ---- reactive mask (FSRenderFSRReactive) ----
     LLRenderTarget* sReactive = nullptr;    // R8, render resolution
+    LLRenderTarget* sContrib[2] = { nullptr, nullptr };    // R16F: the alpha contribution, this frame's and last frame's
+    U32 sContribIndex = 0;                  // the one written last
+    U32 sContribFrame = 0;                  // FSFrameData::mFrame it was written in
+    GLint sRxLocPrev = -1;
+    GLint sRxLocStill = -1;
     U32 sReactiveFrame = 0;                 // LLFrameTimer frame it was built in
     GLuint sReactiveProgram = 0;
     bool sReactiveTried = false;
@@ -488,6 +493,9 @@ namespace
         fsDeleteTarget(sOutput);
         fsDeleteTarget(sOutputPair);
         fsDeleteTarget(sReactive);
+        fsDeleteTarget(sContrib[0]);
+        fsDeleteTarget(sContrib[1]);
+        sContribFrame = 0;
         fsDeleteTarget(sFGWindow);
         fsDeleteTarget(sFGNoUi);
         sFGNoUiTaken = false;
@@ -562,6 +570,8 @@ namespace
             sRxLocPost = glGetUniformLocation(sReactiveProgram, "fs_rx_post");
             sRxLocSize = glGetUniformLocation(sReactiveProgram, "fs_rx_size");
             sRxLocScale = glGetUniformLocation(sReactiveProgram, "fs_rx_scale");
+            sRxLocPrev = glGetUniformLocation(sReactiveProgram, "fs_rx_prev");
+            sRxLocStill = glGetUniformLocation(sReactiveProgram, "fs_rx_still");
         }
         glUseProgram(LLGLSLShader::sCurBoundShader);
         return sReactiveProgram != 0;
@@ -582,28 +592,52 @@ namespace
             return;
         }
         static LLCachedControl<F32> scale(gSavedSettings, "FSRenderFSRReactiveScale", 1.5f);
-        constexpr GLuint UNIT_PRE = 46;
-        constexpr GLuint UNIT_POST = 47;
-        glActiveTexture(GL_TEXTURE0 + UNIT_PRE);
-        glBindTexture(GL_TEXTURE_2D, pre->getTexture());
-        glActiveTexture(GL_TEXTURE0 + UNIT_POST);
-        glBindTexture(GL_TEXTURE_2D, post->getTexture());
-        glActiveTexture(GL_TEXTURE0 + gGL.getCurrentTexUnitIndex());
+        bool fresh = false;
+        for (LLRenderTarget*& c : sContrib)
+        {
+            const FSTargetResult made = fsEnsureTarget(c, w, h, GL_R16F);
+            if (made == FSTargetResult::Failed)
+            {
+                return;
+            }
+            fresh |= made != FSTargetResult::Reused;
+        }
+        const FSFrameData& frame = FSFrameData::get();
+        // last frame's contribution is comparable when the camera stood still since (and it is last frame's)
+        const bool still = !fresh && sContribFrame != 0 && sContribFrame + 1 == frame.mFrame && frame.mHistoryValid &&
+                           frame.mHasPrevCamera && frame.mCamera.mView == frame.mPrevCamera.mView &&
+                           frame.mCamera.mProj == frame.mPrevCamera.mProj;
+        LLRenderTarget* prev = sContrib[sContribIndex];
+        LLRenderTarget* next = sContrib[1 - sContribIndex];
+        // Three units of fsr3gl's range (compute shaders see 32 texture units on some drivers; the 46 and 47 used before
+        // were past it, so the samplers read whatever unit 0 held), through LLTexUnit so its cache stays right
+        const S32 unit_pre = (S32)sTexUnitBase;
+        const S32 unit_post = unit_pre + 1;
+        const S32 unit_prev = unit_pre + 2;
+        gGL.getTexUnit(unit_pre)->bindManual(LLTexUnit::TT_TEXTURE, pre->getTexture());
+        gGL.getTexUnit(unit_post)->bindManual(LLTexUnit::TT_TEXTURE, post->getTexture());
+        gGL.getTexUnit(unit_prev)->bindManual(LLTexUnit::TT_TEXTURE, prev->getTexture());
+        gGL.getTexUnit(0)->activate();
         glUseProgram(sReactiveProgram);
-        glUniform1i(sRxLocPre, (GLint)UNIT_PRE);
-        glUniform1i(sRxLocPost, (GLint)UNIT_POST);
+        glUniform1i(sRxLocPre, unit_pre);
+        glUniform1i(sRxLocPost, unit_post);
+        glUniform1i(sRxLocPrev, unit_prev);
         glUniform2i(sRxLocSize, (GLint)w, (GLint)h);
         glUniform1f(sRxLocScale, llclamp((F32)scale, 0.f, 10.f));
+        glUniform1f(sRxLocStill, still ? 1.f : 0.f);
         glBindImageTexture(0, sReactive->getTexture(), 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R8);
+        glBindImageTexture(1, next->getTexture(), 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R16F);
         glDispatchCompute((w + 7) / 8, (h + 7) / 8, 1);
         glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
         glBindImageTexture(0, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R8);
-        glActiveTexture(GL_TEXTURE0 + UNIT_PRE);
-        glBindTexture(GL_TEXTURE_2D, 0);
-        glActiveTexture(GL_TEXTURE0 + UNIT_POST);
-        glBindTexture(GL_TEXTURE_2D, 0);
-        glActiveTexture(GL_TEXTURE0 + gGL.getCurrentTexUnitIndex());
+        glBindImageTexture(1, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R16F);
+        gGL.getTexUnit(unit_pre)->unbind(LLTexUnit::TT_TEXTURE);
+        gGL.getTexUnit(unit_post)->unbind(LLTexUnit::TT_TEXTURE);
+        gGL.getTexUnit(unit_prev)->unbind(LLTexUnit::TT_TEXTURE);
+        gGL.getTexUnit(0)->activate();
         glUseProgram(LLGLSLShader::sCurBoundShader);
+        sContribIndex = 1 - sContribIndex;
+        sContribFrame = frame.mFrame;
         sReactiveFrame = LLFrameTimer::getFrameCount();
     }
     bool reactive_active()
@@ -686,6 +720,7 @@ namespace FSFSR
 #if FS_HAVE_FSR3GL
         if (!setting_on() && sContext)
         {
+            FSGLStream::flushScheduledOnRender();   // a held real frame reads the window copy released below
             release_gl();
         }
 #endif

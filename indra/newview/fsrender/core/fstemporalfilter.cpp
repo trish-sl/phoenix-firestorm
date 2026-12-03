@@ -145,12 +145,8 @@ bool FSTemporalFilter::apply(LLPipeline& pipe, U32 current, U32 width, U32 heigh
     LL_PROFILE_GPU_ZONE("fs temporal filter");
     LLGLDepthTest depth(GL_FALSE, GL_FALSE);
     LLGLDisable blend(GL_BLEND);
-    gGL.matrixMode(LLRender::MM_MODELVIEW);
-    gGL.pushMatrix();
-    gGL.loadIdentity();
-    gGL.matrixMode(LLRender::MM_PROJECTION);
-    gGL.pushMatrix();
-    gGL.loadIdentity();
+    // The scene's matrices stay loaded: inv_proj (set at the draw's matrix sync) must be the projection the depth was
+    // drawn with, jittered when the caller runs inside a jitter scope. The screen triangle itself uses no matrices.
 
     mHistory[write].bindTarget();
     pipe.bindDeferredShader(sProgram);  // the depth and inv_proj for the positions
@@ -175,6 +171,10 @@ bool FSTemporalFilter::apply(LLPipeline& pipe, U32 current, U32 width, U32 heigh
         sProgram.uniformMatrix4fv(sEyeToPrevClip, 1, GL_FALSE, glm::value_ptr(to_prev));
         sProgram.uniform1f(sWeight, have_history ? llclamp(weight, 0.f, 0.98f) : 0.f);
         sProgram.uniform1f(sClamp, llclamp(clamp, 0.f, 4.f));
+        // the history was written in last frame's jittered pixel grid: a point the plain projection puts at uv sits there
+        // at uv plus half last frame's jitter (NDC); 0 without one
+        static const LLStaticHashedString s_prev_jitter("fs_tf_prev_jitter");
+        sProgram.uniform2f(s_prev_jitter, frame.mPrevJitterX * 0.5f, frame.mPrevJitterY * 0.5f);
         fsDrawScreenTriangle(pipe.mScreenTriangleVB);
         for (S32 i = 0; i < 4; ++i)
         {
@@ -183,11 +183,6 @@ bool FSTemporalFilter::apply(LLPipeline& pipe, U32 current, U32 width, U32 heigh
     }
     pipe.unbindDeferredShader(sProgram);
     mHistory[write].flush();
-
-    gGL.matrixMode(LLRender::MM_PROJECTION);
-    gGL.popMatrix();
-    gGL.matrixMode(LLRender::MM_MODELVIEW);
-    gGL.popMatrix();
 
     if (!ok)
     {

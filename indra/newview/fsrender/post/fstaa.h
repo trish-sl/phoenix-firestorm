@@ -150,6 +150,9 @@ namespace FSTAA
     // The same for the draws after the present, from the depth the present writes (the depth
     // before alpha when name tags ignore alpha): reuses the one above when that is the same depth
     bool preparePresentedDepth(LLRenderTarget& present_depth, U32 width, U32 height, LLVertexBuffer* screen_triangle);
+    // renderFinalize: what preparePresentedDepth would be called with this frame. The first PresentedDepthScope that
+    // is on builds it then; a frame with nothing drawn against it builds nothing.
+    void setPresentedDepthSource(LLRenderTarget& present_depth, U32 width, U32 height, LLVertexBuffer* screen_triangle);
     // Binds screen for drawing the held back ones, with this frame's conservative depth attached in
     // place of the scene's (or the scene's own when none was built); endOverlays puts the scene's
     // depth back and unbinds. depth_source is the target that owns screen's depth.
@@ -169,7 +172,8 @@ namespace FSTAA
         // replace: the conservative depth in place of the framebuffer's everywhere (render_hud_elements: nothing
         // has written a depth of its own since the present). Otherwise only where it is nearer, so what was drawn
         // over the world since (HUDs, the physics shapes) keeps its depth.
-        explicit PresentedDepthScope(bool replace = false);
+        // wanted: false when the caller draws nothing that tests against it this frame (nothing is built or written)
+        explicit PresentedDepthScope(bool replace = false, bool wanted = true);
         ~PresentedDepthScope();
         PresentedDepthScope(const PresentedDepthScope&) = delete;
         PresentedDepthScope& operator=(const PresentedDepthScope&) = delete;

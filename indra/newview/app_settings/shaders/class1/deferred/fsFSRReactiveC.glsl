@@ -33,10 +33,13 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(binding = 0, r8) uniform writeonly image2D fs_rx_out;
+layout(binding = 1, r16f) uniform writeonly image2D fs_rx_contrib_out;  // this frame's alpha contribution, for the next
 uniform sampler2D fs_rx_pre;    // the HDR scene before blended alpha
 uniform sampler2D fs_rx_post;   // and after it
+uniform sampler2D fs_rx_prev;   // last frame's alpha contribution (fs_rx_contrib_out then)
 uniform ivec2 fs_rx_size;
 uniform float fs_rx_scale;
+uniform float fs_rx_still;      // 1: the camera didn't move since last frame and fs_rx_prev is valid
 
 vec3 tonemap(vec3 c)
 {
@@ -54,10 +57,21 @@ void main()
     vec3 a = tonemap(texelFetch(fs_rx_pre, p, 0).rgb);
     vec3 b = tonemap(texelFetch(fs_rx_post, p, 0).rgb);
     vec3 d = abs(a - b);
-    float r = max(max(d.r, d.g), d.b) * fs_rx_scale;
-    if (isnan(r))
+    float contrib = max(max(d.r, d.g), d.b);
+    if (isnan(contrib))
     {
-        r = 0.0;
+        contrib = 0.0;
     }
+    imageStore(fs_rx_contrib_out, p, vec4(contrib));
+    // <FS:Trish> Where the camera is still, only as far as the contribution changed since last frame: a pane of glass
+    // or still water that stays put is part of the picture FSR can accumulate, and marking it let the raw jittered
+    // scene behind it through every frame. Particles, moving alpha and animated water still change it.
+    float r = contrib;
+    if (fs_rx_still > 0.5)
+    {
+        float prev = texelFetch(fs_rx_prev, p, 0).r;
+        r = min(contrib, abs(contrib - prev) * 4.0);
+    }
+    r *= fs_rx_scale;
     imageStore(fs_rx_out, p, vec4(clamp(r, 0.0, 0.9)));
 }

@@ -55,7 +55,17 @@ void render_hud_elements()
         // tested against the conservative depth, not the jittered one (only the outlines were, so under FSR the
         // parcel lines flickered through the ground with the jitter)
         //gViewerWindow->renderSelections(false, false, false); // For HUD version in render_ui_3d()
-        FSTAA::PresentedDepthScope fs_taa_depth(true); // nothing since the present wrote a depth of its own
+        // Only when something below draws: selections and hover outlines, the tracker's beacon, the measured path,
+        // property lines, a parcel selection, ban lines. Replacing the depth everywhere is right unless the physics
+        // shapes, drawn after the present, wrote theirs.
+        LLSelectMgr* fs_select = LLSelectMgr::getInstance();
+        static LLCachedControl<bool> fs_property_lines(gSavedSettings, "ShowPropertyLines", false);
+        LLViewerParcelMgr* fs_parcels = LLViewerParcelMgr::getInstance();
+        const bool fs_world_overlays = fs_select->getSelection()->getObjectCount() > 0 || fs_select->getHighlightedObjects()->getObjectCount() > 0 ||
+                                       fs_select->getHoverObjects()->getObjectCount() > 0 || LLTracker::isTracking(nullptr) ||
+                                       FSToolMeasure::sRenderInWorld || fs_property_lines || !fs_parcels->selectionEmpty() ||
+                                       fs_parcels->fsRenderingCollision();
+        FSTAA::PresentedDepthScope fs_taa_depth(!gPipeline.hasRenderDebugMask(LLPipeline::RENDER_DEBUG_PHYSICS_SHAPES), fs_world_overlays);
         gViewerWindow->renderSelections(false, false, false); // For HUD version in render_ui_3d()
         // </FS:Trish>
 

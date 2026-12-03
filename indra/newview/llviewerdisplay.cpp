@@ -539,6 +539,15 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
 
     LLViewerCamera& camera = LLViewerCamera::instance(); // <FS:Ansariel> Factor out calls to getInstance
 
+    // <FS:Trish> FSRenderFSRFrameGen: a frame that draws into the back buffer without the frame points (teleport and
+    // login screens) presents a real frame still held on the render thread first, before anything of it replays;
+    // held on, it could fire between this frame's drawing and its swap. (No-op with nothing held.)
+    if (gTeleportDisplay || LLStartUp::getStartupState() < STATE_STARTED || gDisconnected)
+    {
+        FSGLStream::flushScheduledOnRender();
+    }
+    // </FS:Trish>
+
     if (gWindowResized)
     { //skip render on frames where window has been resized
         LL_DEBUGS("Window") << "Resizing window" << LL_ENDL;
@@ -2079,7 +2088,7 @@ void render_ui_3d()
         // <FS:Trish> FSRenderTAA: tested against the conservative depth, not the jittered one
         //gObjectList.renderObjectBeacons();
         {
-            FSTAA::PresentedDepthScope fs_taa_depth;
+            FSTAA::PresentedDepthScope fs_taa_depth(false, FSTAA::beaconsPending()); // built only when there are beacons
             gObjectList.renderObjectBeacons();
         }
         FSTAA::beaconsDrawn();

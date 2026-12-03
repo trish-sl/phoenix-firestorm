@@ -239,7 +239,9 @@ namespace
         const S32 discard = img->getDiscardLevel();
         const S32 w = img->getWidth(discard);
         const S32 h = img->getHeight(discard);
-        if (w < (S32)min_size || h < (S32)min_size || (w & 3) || (h & 3))
+        // powers of two only: a level of another size isn't a whole number of 4x4 blocks, and the size
+        // dataFormatBytes gives it then is less than GL wants (GL_INVALID_VALUE: the level, and so the texture, missing)
+        if (w < (S32)min_size || h < (S32)min_size || (w & (w - 1)) || (h & (h - 1)))
         {
             return false;
         }
@@ -348,6 +350,13 @@ namespace
         size_t i = 0;
         for (; i < sPending.size() && count < (U32)per_frame && texels < MAX_TEXELS; ++i)
         {
+            // a texture name without waiting for the render thread: with the stream's pool empty, glCreateTextures
+            // would wait for everything queued (a frame's stall after a teleport's burst of loads). The rest wait for
+            // a later frame, when the pool has refilled.
+            if (!FSGLStream::reserveTextures(GL_TEXTURE_2D, 1))
+            {
+                break;
+            }
             LLImageGL* img = sPending[i].get();
             sQueued.erase(img);
             U32 format = 0;

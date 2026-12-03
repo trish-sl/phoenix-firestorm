@@ -50,29 +50,42 @@ void main()
 {
     ivec2 size = textureSize(depthMap, 0);
     ivec2 last = max(size - 1, ivec2(0));
-    // <FS:Trish> FSRenderFSR: the overlays drawn after the upscale (outlines, parcel lines, beacons) are window sized
-    // and unjittered over a picture that no longer moves, so any choice of depth that follows the jitter shows. The
-    // farthest of the 4x4 render texels around the pixel's own centre: a line on a surface is never behind it, so it
-    // passes every frame; what stands in front still hides it, but for a fringe of a pixel or two at its silhouette,
-    // which is the same every frame.
+    // <FS:Trish> TAA and FSR: the overlays drawn after the resolve or the present (outlines, parcel lines, beacons) are
+    // unjittered over a picture that no longer moves, so any choice of depth that follows the jitter shows.
     if (fs_overlay_far != 0)
     {
+        // Each of the 3x3 render texels around the pixel's own centre is first put back where the plain projection
+        // has it: the bilinear blend of the four jittered texels around that point, which on a surface is its depth
+        // there exactly, whatever the jitter. The farthest of them, a hair further still, is what the overlays test:
+        // what lies on a surface passes every frame, what stands in front still hides them but for a pixel's fringe.
         vec2 centre = gl_FragCoord.xy * (vec2(size) / max(screen_res, vec2(1.0)));
-        ivec2 b = ivec2(floor(centre - 0.5)) - ivec2(1);
-        float f = texelFetch(depthMap, clamp(b, ivec2(0), last), 0).r;
-        for (int y = 0; y < 4; ++y)
+        vec2 shift = fs_taa_jitter_ndc * 0.5 * vec2(size);
+        vec2 base = floor(centre - 0.5) - 1.0;
+        float f = -1.0;
+        for (int y = 0; y < 3; ++y)
         {
-            for (int x = 0; x < 4; ++x)
+            for (int x = 0; x < 3; ++x)
             {
-                float d = texelFetch(depthMap, clamp(b + ivec2(x, y), ivec2(0), last), 0).r;
+                vec2 q = base + vec2(x, y) + 0.5 + shift - 0.5;   // the point's position in the jittered texels
+                ivec2 t = ivec2(floor(q));
+                vec2 w = q - floor(q);
+                float a00 = texelFetch(depthMap, clamp(t, ivec2(0), last), 0).r;
+                float a10 = texelFetch(depthMap, clamp(t + ivec2(1, 0), ivec2(0), last), 0).r;
+                float a01 = texelFetch(depthMap, clamp(t + ivec2(0, 1), ivec2(0), last), 0).r;
+                float a11 = texelFetch(depthMap, clamp(t + ivec2(1, 1), ivec2(0), last), 0).r;
+                float d = mix(mix(a00, a10, w.x), mix(a01, a11, w.x), w.y);
 #ifdef REVERSE_Z
-                f = min(f, d);
+                f = (f < 0.0) ? d : min(f, d);
 #else
-                f = max(f, d);
+                f = (f < 0.0) ? d : max(f, d);
 #endif
             }
         }
-        gl_FragDepth = f;
+#ifdef REVERSE_Z
+        gl_FragDepth = f * 0.999;
+#else
+        gl_FragDepth = min(f + (1.0 - f) * 0.002, 1.0);
+#endif
         frag_color = vec4(0.0);
         return;
     }

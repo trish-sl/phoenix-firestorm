@@ -5905,7 +5905,7 @@ bool LLViewerObject::updateTEMaterialTextures(U8 te)
         if (fetched.notNull() && fetched->getGLTexture())
         {
             const bool color = index == LLGLTFMaterial::GLTF_TEXTURE_INFO_BASE_COLOR || index == LLGLTFMaterial::GLTF_TEXTURE_INFO_EMISSIVE;
-            fetched->getGLTexture()->mFSRoles |= color ? LLImageGL::FS_ROLE_COLOR : LLImageGL::FS_ROLE_DATA;
+            fetched->getGLTexture()->fsAddRole(color ? LLImageGL::FS_ROLE_COLOR : LLImageGL::FS_ROLE_DATA);
         }
         // </FS:Trish>
     };

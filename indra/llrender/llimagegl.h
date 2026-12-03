@@ -188,9 +188,14 @@ public:
     typedef void (*fs_new_texture_t)(LLImageGL* image);
     static fs_new_texture_t sFSNewTexture;      // main thread: called whenever the GL texture got new pixels
     void fsNoteNewTexture()                     { mFSCompressedFormat = 0; mFSCompressedLevels = 0; if (sFSNewTexture) sFSNewTexture(this); }
+    // A face or material takes it as role: a data role on a texture compressed as colour decompresses it
+    void fsAddRole(U8 role)                     { mFSRoles |= role; if ((role & FS_ROLE_DATA) && mFSCompressedFormat) fsDecompress(); }
     // Main thread: fresh holds this image's current levels encoded in bc_format (levels of them, bound nowhere);
     // it becomes the image's texture and the old one goes to the delete queue
     void fsAdoptCompressed(U32 fresh, U32 bc_format, S32 levels);
+    // Main thread: back to an uncompressed texture of mFormatInternal, decoded on the GPU (each level read through a
+    // pixel buffer into the fresh texture). For a texture compressed as colour that turned out to be read as data too.
+    void fsDecompress();
     LLGLint fsFormatInternal() const            { return mFormatInternal; }
     bool fsAllowCompression() const             { return mAllowCompression; }
     // </FS:Trish>

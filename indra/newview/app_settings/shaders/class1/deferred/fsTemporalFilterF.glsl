@@ -46,6 +46,7 @@ uniform int fs_tf_use_motion;
 uniform mat4 fs_tf_eye_to_prev_clip;    // this frame's eye space -> last frame's clip space, unjittered
 uniform float fs_tf_weight;             // the history's weight, 0 without one
 uniform float fs_tf_clamp;              // how far past the neighbourhood's range the history may go, as a fraction of it
+uniform vec2 fs_tf_prev_jitter;         // last frame's jitter in texture coordinates: where its jittered grid had a point
 
 float getDepth(vec2 pos_screen);
 vec4 getPositionWithDepth(vec2 pos_screen, float depth);
@@ -101,6 +102,7 @@ void main()
             }
             prev_tc = by_motion;
         }
+        prev_tc += fs_tf_prev_jitter;
         if (all(greaterThanEqual(prev_tc, vec2(0.0))) && all(lessThanEqual(prev_tc, vec2(1.0))))
         {
             vec4 hist = texture(fs_tf_history, prev_tc);

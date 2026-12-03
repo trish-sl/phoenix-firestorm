@@ -855,7 +855,15 @@ namespace
         // the classic avatar body recorded for this frame stops here (its later alpha draws aren't in the depth)
         sAvClosed = FSFrameData::get().mFrame;
         LLRenderTarget* motion = FSMotionVectors::current();
-        if (!motion || !enabled())
+        if (!enabled())
+        {
+            // nothing recorded for a pass that won't run: let its vertex buffers go (make_active then turns off)
+            sAvDraws.clear();
+            sAvPalettes.clear();
+            sAvCurrent = -1;
+            return;
+        }
+        if (!motion)
         {
             return;
         }

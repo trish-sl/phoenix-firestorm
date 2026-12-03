@@ -166,15 +166,15 @@ void FSPostChain::prepareHDRScene()
     {
         FSTAA::prepareOverlayDepth(pipe.mRT->deferredScreen, pipe.mRT->screen.getWidth(), pipe.mRT->screen.getHeight(), pipe.mScreenTriangleVB);
     }
-    // every jittered frame: the parcel lines are drawn with nothing selected (TAA and FSR alike)
+    // every jittered frame, recorded: built by the first overlay pass that draws against it (TAA and FSR alike)
     if (FSTAA::frameActive())
     {
         // from the depth the present will write (the same test as there): the depth before alpha
         // when name tags ignore alpha, what the outlines were tested against before
         const bool fs_present_tag_depth = pipe.mFSTagDepth.isComplete() && pipe.mFSTagDepthFrame == LLFrameTimer::getFrameCount() &&
             pipe.mFSTagDepth.getWidth() == pipe.mRT->deferredScreen.getWidth() && pipe.mFSTagDepth.getHeight() == pipe.mRT->deferredScreen.getHeight();
-        FSTAA::preparePresentedDepth(fs_present_tag_depth ? pipe.mFSTagDepth : pipe.mRT->deferredScreen,
-                                     pipe.mRT->screen.getWidth(), pipe.mRT->screen.getHeight(), pipe.mScreenTriangleVB);
+        FSTAA::setPresentedDepthSource(fs_present_tag_depth ? pipe.mFSTagDepth : pipe.mRT->deferredScreen,
+                                       pipe.mRT->screen.getWidth(), pipe.mRT->screen.getHeight(), pipe.mScreenTriangleVB);
     }
     if (fs_taa_held)
     {

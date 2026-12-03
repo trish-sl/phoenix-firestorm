@@ -30,6 +30,7 @@
 #include "fsrender/core/pipeline_internal.h"
 #include "fsrender/core/fstemporalfilter.h" // <FS:Trish/> FSRenderTemporalFilter
 #include "fsrender/gbuffer/fsmotionvectors.h"
+#include "fsrender/core/fsframedata.h"
 
 // ---- pipeline.cpp lines 12916-14117 (from LLPipeline::bindBrdfLut) ----
 
@@ -1201,6 +1202,8 @@ LLRenderTarget* fs_render_indirect(LLRenderTarget* screen)
             shader.uniform1i(s_motion, fs_motion_unit);
         }
         shader.uniform1i(s_use_motion, fs_motion_bound ? 1 : 0);
+        static LLStaticHashedString s_prev_jitter("fs_ind_prev_jitter");
+        shader.uniform2f(s_prev_jitter, FSFrameData::get().mPrevJitterX * 0.5f, FSFrameData::get().mPrevJitterY * 0.5f);
         // </FS:Trish>
         gPipeline.mScreenTriangleVB->setBuffer();
         gPipeline.mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);

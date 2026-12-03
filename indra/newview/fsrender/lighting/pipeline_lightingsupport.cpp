@@ -648,8 +648,7 @@ void LLPipeline::bindReflectionProbes(LLGLSLShader& shader)
             // The care package corrects here for its SMAA T2x jitter between the scene map's frame
             // and this one.
             // <FS:Trish> FSRenderTAA, FSRenderFSR: the trace projects with this frame's jittered projection while
-            // the scene map was drawn last frame: resolved (unjittered) under TAA, with last frame's jitter under
-            // FSR (nothing resolves it before the copy). Off by the difference, a reflection moved by a new
+            // the scene map was drawn last frame, with last frame's jitter. Off by the difference, a reflection moved by a new
             // sub-pixel amount every frame, which a grazing angle stretches into visible dancing.
             //static LLStaticHashedString sSSRJitterOffset("ssrJitterOffset");
             //shader.uniform2f(sSSRJitterOffset, 0.f, 0.f);
@@ -662,11 +661,10 @@ void LLPipeline::bindReflectionProbes(LLGLSLShader& shader)
                 fs_jitter_u -= fs_frame.mJitterX * 0.5f;    // NDC to texture coordinates
                 fs_jitter_v -= fs_frame.mJitterY * 0.5f;
             }
-            if (FSFSR::frameActive())
-            {
-                fs_jitter_u += fs_frame.mPrevJitterX * 0.5f;
-                fs_jitter_v += fs_frame.mPrevJitterY * 0.5f;
-            }
+            // the scene map is staged before the resolve (fsStageScreenSpaceReflections): last frame's jitter under TAA
+            // and FSR alike (0 when last frame had none)
+            fs_jitter_u += fs_frame.mPrevJitterX * 0.5f;
+            fs_jitter_v += fs_frame.mPrevJitterY * 0.5f;
             shader.uniform2f(sSSRJitterOffset, fs_jitter_u, fs_jitter_v);
             // </FS:Trish>
 

@@ -3586,6 +3586,70 @@ bool LLImageGL::scaleDown(S32 desired_discard)
 }
 
 // <FS:Trish> FSRenderTextureCompress
+void LLImageGL::fsDecompress()
+{
+    if (!mFSCompressedFormat || !mTexName || !on_main_thread() || mCurrentDiscardLevel < 0)
+    {
+        return;
+    }
+    const S32 levels = llmax(mFSCompressedLevels, 1);
+    const S32 width = getWidth(mCurrentDiscardLevel);
+    const S32 height = getHeight(mCurrentDiscardLevel);
+    const U64 bytes = (U64)width * height * 4;  // level 0 as RGBA8, the largest
+    const GLuint old_name = mTexName;
+    GLuint fresh = 0;
+    generateTextures(1, &fresh, mTarget);
+    if (!fresh)
+    {
+        return;
+    }
+    gGL.flush();
+    if (sScratchPBO == 0)
+    {
+        glGenBuffers(1, &sScratchPBO);
+        sScratchPBOSize = 0;
+    }
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, sScratchPBO);
+    if (bytes > sScratchPBOSize)
+    {
+        glBufferData(GL_PIXEL_PACK_BUFFER, bytes, nullptr, GL_STREAM_COPY);
+        sScratchPBOSize = (U32)bytes;
+    }
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    LLTexUnit* unit0 = gGL.getTexUnit(0);
+    for (S32 level = 0; level < levels; ++level)
+    {
+        const S32 w = llmax(width >> level, 1);
+        const S32 h = llmax(height >> level, 1);
+        // decoded by the driver into the buffer, then uploaded from it: nothing comes back to the CPU
+        unit0->bindManual(mBindTarget, old_name);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, sScratchPBO);
+        glGetTexImage(mTarget, level, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+        unit0->bindManual(mBindTarget, fresh);
+        if (level == 0)
+        {
+            glTexParameteri(mTarget, GL_TEXTURE_BASE_LEVEL, 0);
+            glTexParameteri(mTarget, GL_TEXTURE_MAX_LEVEL, levels - 1);
+        }
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, sScratchPBO);
+        glTexImage2D(mTarget, level, mFormatInternal, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+    }
+    alloc_tex_image(width, height, mFormatInternal, 1);
+    if (levels > 1)
+    {
+        alloc_tex_mips();
+    }
+    unit0->unbind(mBindTarget);
+    mTexName = fresh;
+    mTexOptionsDirty = true;
+    mFSCompressedFormat = 0;
+    mFSCompressedLevels = 0;
+    mFSNoBindlessUntil = 0.f;
+    deleteTextures(1, &old_name);
+}
+
 void LLImageGL::fsAdoptCompressed(U32 fresh, U32 bc_format, S32 levels)
 {
     if (!fresh || !on_main_thread())

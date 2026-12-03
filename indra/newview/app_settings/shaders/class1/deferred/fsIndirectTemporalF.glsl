@@ -53,6 +53,7 @@ uniform float fs_ind_history;               // weight of the history, 0 when the
 // this frame: a moving avatar or vehicle finds its own history instead of what stood behind it
 uniform sampler2D fs_ind_motion;
 uniform int fs_ind_use_motion;
+uniform vec2 fs_ind_prev_jitter;            // last frame's jitter in texture coordinates (TAA, FSR): its grid's offset
 // </FS:Trish>
 
 #ifdef FS_BICUBIC
@@ -143,6 +144,7 @@ void main()
                     fs_prev_z = z;
                 }
             }
+            prev_tc += fs_ind_prev_jitter;  // last frame's result is in its jittered grid
             // </FS:Trish>
             if (all(greaterThanEqual(prev_tc, vec2(0.0))) && all(lessThanEqual(prev_tc, vec2(1.0))))
             {

@@ -88,6 +88,12 @@ namespace
     LLRenderTarget* sOverlayDepth = nullptr;    // depth only: the conservative depth
     bool sDeferring = false;        // inside the main view's alpha pass, holding them back
     U32 sOverlayFrame = 0;          // frame whose overlays wait for renderFinalize, 0 none
+    // setPresentedDepthSource: the presented depth's source this frame, built by the first scope that wants it
+    LLRenderTarget* sPresentSource = nullptr;
+    U32 sPresentWidth = 0;
+    U32 sPresentHeight = 0;
+    LLVertexBuffer* sPresentTriangle = nullptr;
+    U32 sPresentSourceFrame = 0;
     U32 sDebugAlphaFrame = 0;       // frame whose "Highlight Transparent" waits with them
     bool sOverlayDepthSwapped = false;  // screen has the conservative depth attached
     U32 sOverlayDepthFrame = 0;     // frame sOverlayDepth was built for
@@ -461,6 +467,20 @@ namespace FSTAA
             sHistoryValid = false;
             return false;
         }
+        // <FS:Trish> The cycle box (fsTAAResolveF.glsl): a second attachment on both, made again with them
+        for (LLRenderTarget* h : sHistory)
+        {
+            if (h->getNumTextures() < 2)
+            {
+                if (!h->addColorAttachment(GL_RG16F))
+                {
+                    sHistoryValid = false;
+                    return false;
+                }
+                reset = true;
+            }
+        }
+        // </FS:Trish>
         sWidth = width;
         sHeight = height;
 
@@ -548,6 +568,18 @@ namespace FSTAA
                 shader.uniform1i(sMotionMap, unit);     // a 2D texture all the same; unread
             }
             shader.uniform1f(sUseMotion, use_motion ? 1.f : 0.f);
+            // <FS:Trish> last frame's cycle box, on the unit after the motion vectors'
+            static LLStaticHashedString s_cycle("fs_taa_cycle");
+            static LLStaticHashedString s_cycle_valid("fs_taa_cycle_valid");
+            const S32 cycle_unit = unit + 2;
+            const bool cycle_ok = unit_ok && cycle_unit < llmin(gGLManager.mNumTextureImageUnits, (S32)LL_NUM_TEXTURE_LAYERS);
+            if (cycle_ok)
+            {
+                gGL.getTexUnit(cycle_unit)->bindManual(LLTexUnit::TT_TEXTURE, prev.getTexture(1));
+                shader.uniform1i(s_cycle, cycle_unit);
+            }
+            shader.uniform1f(s_cycle_valid, cycle_ok && !reset ? 1.f : 0.f);
+            // </FS:Trish>
 
             shader.uniform2f(LLShaderMgr::DEFERRED_SCREEN_RES, (F32)width, (F32)height);
             shader.uniform2f(sJitter, sJitterX * 0.5f * (F32)width, sJitterY * 0.5f * (F32)height);
@@ -580,6 +612,10 @@ namespace FSTAA
             if (use_motion)
             {
                 gGL.getTexUnit(motion_unit)->unbind(LLTexUnit::TT_TEXTURE);
+            }
+            if (cycle_ok)
+            {
+                gGL.getTexUnit(cycle_unit)->unbind(LLTexUnit::TT_TEXTURE); // <FS:Trish/>
             }
             if (unit_ok)
             {
@@ -674,6 +710,15 @@ namespace FSTAA
         return true;
     }
 
+    void setPresentedDepthSource(LLRenderTarget& present_depth, U32 width, U32 height, LLVertexBuffer* screen_triangle)
+    {
+        sPresentSource = &present_depth;
+        sPresentWidth = width;
+        sPresentHeight = height;
+        sPresentTriangle = screen_triangle;
+        sPresentSourceFrame = LLFrameTimer::getFrameCount();
+    }
+
     bool preparePresentedDepth(LLRenderTarget& present_depth, U32 width, U32 height, LLVertexBuffer* screen_triangle)
     {
         const U32 frame = LLFrameTimer::getFrameCount();
@@ -741,9 +786,20 @@ namespace FSTAA
         sBeaconsPending = false;
     }
 
-    PresentedDepthScope::PresentedDepthScope(bool replace)
+    PresentedDepthScope::PresentedDepthScope(bool replace, bool wanted)
     : mOn(false)
     {
+        if (!wanted)
+        {
+            return;
+        }
+        // built on first use this frame, from what renderFinalize recorded
+        const U32 frame_now = LLFrameTimer::getFrameCount();
+        if (sFrameActive && sPresentedDepthFrame != frame_now && sPresentSourceFrame == frame_now && sPresentSource)
+        {
+            preparePresentedDepth(*sPresentSource, sPresentWidth, sPresentHeight, sPresentTriangle);
+            glViewport(gGLViewport[0], gGLViewport[1], gGLViewport[2], gGLViewport[3]);
+        }
         if (!sFrameActive || gSnapshot || LLPipeline::sRenderingHUDs || LLPipeline::sReflectionRender ||
             !sPresentedDepth || !sPresentedDepth->getDepth() || sPresentedDepthFrame != LLFrameTimer::getFrameCount() ||
             !gFSTAADepthCopyProgram.isComplete() || !gPipeline.mScreenTriangleVB)

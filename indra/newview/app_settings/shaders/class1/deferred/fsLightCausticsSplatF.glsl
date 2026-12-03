@@ -176,7 +176,7 @@ void main()
             }
             float recv_area = dot(hp, hp) / max(dot(hn, normalize(-hp)), 0.1);
             vec3 e = energy * (cast_area / max(recv_area, 1e-4));
-            e = min(e, vec3(64.0));
+            e = min(e, vec3(8.0));  // 8192 a hit at most: a counter fills only after half a million hits on one texel
             // shared by the four texels around where it landed (bilinear), not snapped to one: snapping drew the
             // texel grid as a staircase along the patch's edges
             vec2 tp = sp.xy * fs_lc_size - 0.5;
