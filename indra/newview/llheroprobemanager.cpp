@@ -43,6 +43,7 @@
 #include "llviewermediafocus.h"
 #include "fsrender/lighting/fsmirrorplanar.h" // <FS:Trish/>
 #include "fsrender/lighting/fsheroprobemanager.h" // <FS:Trish/>
+#include "fsrender/budget/fsframebudget.h" // <FS:Trish/> FSRenderFrameBudget
 
 extern bool gCubeSnapshot;
 extern bool gSnapshot; // <FS:Trish/>
@@ -322,7 +323,10 @@ void LLHeroProbeManager::renderProbes()
         gPipeline.mReflectionMapManager.mRadiancePass = true;
         mRenderingMirror = true;
 
-        S32 rate = sUpdateRate;
+        // <FS:Trish> FSRenderFrameBudget
+        //S32 rate = sUpdateRate;
+        S32 rate = FSFrameBudget::applyInterval(FSBudgetKnob::MirrorUpdateRate, sUpdateRate, 6); // <FS:Trish/> FSRenderFrameBudget
+        // </FS:Trish>
 
         // rate must be divisor of 6 (1, 2, 3, or 6)
         if (rate < 1)

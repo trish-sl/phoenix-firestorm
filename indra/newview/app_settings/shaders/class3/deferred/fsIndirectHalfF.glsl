@@ -130,6 +130,9 @@ vec3 getGeoNorm(vec2 pos_screen);
 #define FS_IND_SLICES 2
 #endif
 #define FS_IND_STEPS 8
+// the steps actually walked per direction: FS_IND_STEPS, fewer while the frame budget (FSRenderFrameBudgetIndirect)
+// lowers it, never more
+uniform int fs_ind_steps;
 
 #define FS_IND_PI      3.14159265
 #define FS_IND_HALF_PI 1.57079633
@@ -351,6 +354,8 @@ void main()
         }
     }
 
+    int steps = clamp(fs_ind_steps, 1, FS_IND_STEPS);
+    float inv_steps = 1.0 / float(steps);
     for (int slice = 0; slice < slices; ++slice)
     {
         float phi = (float(slice) + slice_noise) * (FS_IND_PI / float(slices));
@@ -389,7 +394,9 @@ void main()
             float ao_low = side == 0 ? -sin_n : sin_n;
             float ao_h = ao_low;
 #endif
+            for (int i = 0; i < steps; ++i)
             {
+                float s = (float(i) + step_noise) * inv_steps;
                 s = s * s + min_s;
                 vec2 stc = tc + sgn * omega * radius_tc * s;
                 if (any(lessThan(stc, vec2(0.0))) || any(greaterThan(stc, vec2(1.0))))
@@ -397,6 +404,7 @@ void main()
 #ifdef FS_IND_AO
                     // This step and every one after it are off screen. GTAO takes each as an
                     // empty sample that eases the horizon down by the thickness share.
+                    ao_h = ao_low + (ao_h - ao_low) * pow(1.0 - FS_IND_AO_THICKNESS, float(steps - i));
 #endif
                     break;
                 }

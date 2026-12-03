@@ -622,6 +622,8 @@ void LLPipeline::bindReflectionProbes(LLGLSLShader& shader)
             static LLCachedControl<F32> traceMaxDepth(gSavedSettings, "RenderScreenSpaceReflectionMaxDepth", 256.f);
             static LLCachedControl<F32> traceMaxRoughness(gSavedSettings, "RenderScreenSpaceReflectionMaxRoughness", 1.f);
 
+            //shader.uniform1i(LLShaderMgr::DEFERRED_SSR_ITR_COUNT, traceIterations); // <FS:Trish/> FSRenderFrameBudget
+            shader.uniform1i(LLShaderMgr::DEFERRED_SSR_ITR_COUNT, FSFrameBudget::apply(FSBudgetKnob::SSRIterations, traceIterations, 16));
             shader.uniform1f(LLShaderMgr::DEFERRED_SSR_MAX_THICKNESS, traceMaxThickness);
 
             // Changed from GCP: hit tests: the surface thickness as a fraction of the view depth (capped by the

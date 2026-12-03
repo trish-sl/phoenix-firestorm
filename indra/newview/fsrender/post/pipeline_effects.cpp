@@ -603,6 +603,8 @@ void LLPipeline::renderSpotVolumetrics()
     // FSRenderSpotVolumetricTemporal: half the steps, a start offset that moves every
     // frame, and a resolve that blends with the last frames
     const bool temporal = temporal_setting && gFSSpotVolumetricTemporalProgram.isComplete();
+    const S32 budget_steps = FSFrameBudget::apply(FSBudgetKnob::SpotVolumetricSteps, (S32)steps, 4); // FSRenderFrameBudget
+    const S32 march_steps = temporal ? llmax(budget_steps / 2, 4) : budget_steps;
     const glm::mat4 trans(0.5f, 0.0f, 0.0f, 0.0f,
                           0.0f, 0.5f, 0.0f, 0.0f,
                           0.0f, 0.0f, 0.5f, 0.0f,
