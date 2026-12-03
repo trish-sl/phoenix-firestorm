@@ -209,6 +209,15 @@ namespace
         {
             fps *= 0.5f;
         }
+        // Adaptive, while it generates: the generated frames count toward the target, so the native frames only need
+        // FSRenderFSRFrameGenNativeFraction of it (0.75: 45 rendered, about 90 shown at 60) and the controllers stop
+        // lowering quality there. That target is still slower than a refresh, so it keeps generating; once a scene is
+        // light enough to fit a refresh without lowering anything, generation turns off and the full target applies.
+        else if (FSFSR::frameGenActive())
+        {
+            static LLCachedControl<F32> native_fraction(gSavedSettings, "FSRenderFSRFrameGenNativeFraction", 0.75f);
+            fps *= llclamp((F32)native_fraction, 0.5f, 1.f);
+        }
         return llclamp(fps, 15.f, 240.f);
     }
 

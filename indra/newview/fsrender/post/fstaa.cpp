@@ -335,6 +335,12 @@ namespace FSTAA
             FSFSR::nextJitter(screen.getWidth(), px_x, px_y);
             sJitterX = px_x * 2.f / w;
             sJitterY = px_y * 2.f / h;
+            // FSRenderJitterDebug: no jitter at all, to tell what the jitter causes from what it doesn't
+            static LLCachedControl<bool> no_jitter(gSavedSettings, "FSRenderJitterDebug", false);
+            if (no_jitter)
+            {
+                sJitterX = sJitterY = 0.f;
+            }
             FSFrameData::setJitter(sJitterX, sJitterY);
             FSTAAJitter::setLodBias(FSFSR::lodBias());
             sHistoryValid = false;
@@ -348,6 +354,11 @@ namespace FSTAA
         static const F32 mean_y = halton_mean(3);
         sJitterX = (fsHalton(sPhase + 1, 2) - mean_x) * 2.f / w;
         sJitterY = (fsHalton(sPhase + 1, 3) - mean_y) * 2.f / h;
+        static LLCachedControl<bool> no_jitter(gSavedSettings, "FSRenderJitterDebug", false);
+        if (no_jitter)
+        {
+            sJitterX = sJitterY = 0.f;  // FSRenderJitterDebug
+        }
         FSFrameData::setJitter(sJitterX, sJitterY);
 
         // the material shaders' texture LOD bias while the jitter is on
