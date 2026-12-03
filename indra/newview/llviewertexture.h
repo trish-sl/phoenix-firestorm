@@ -280,6 +280,7 @@ public:
 
     // estimated free memory for textures, by bias calculation
     static F32 sFreeVRAMMegabytes;
+    static F32 sTargetVRAMMegabytes; // <FS:Ansariel> Better texture memory diagnostics
     // <FS:Trish> The other inputs of that calculation, kept for the pipeline diagnostics log
     static F32 sVRAMUsedMegabytes;
     static F32 sVRAMTargetMegabytes;

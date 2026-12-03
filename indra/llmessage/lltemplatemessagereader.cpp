@@ -38,7 +38,6 @@
 #include "v3math.h"
 #include "v4math.h"
 
-#include "nd/ndexceptions.h" // <FS:ND/> For ndxran
 #include <chrono> // <FS:Trish/>
 
 LLTemplateMessageReader::LLTemplateMessageReader(message_template_number_map_t&

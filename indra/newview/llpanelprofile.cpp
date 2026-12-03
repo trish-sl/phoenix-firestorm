@@ -1531,12 +1531,12 @@ void LLPanelProfileSecondLife::fillAccountStatus(const LLAvatarData* avatar_data
     args["[FSDEV]"] = "";
     args["[FSQA]"] = "";
     args["[FSGW]"] = "";
-    S32 flags = FSData::getInstance()->getAgentFlags(avatar_data->avatar_id);
-    if (flags != -1)
+
+    if (auto flags = FSData::getInstance()->getAgentFlags(avatar_data->avatar_id))
     {
-        bool separator = false;
+        bool separator{ false };
         std::string text;
-        if (flags & (FSData::DEVELOPER | FSData::SUPPORT | FSData::QA | FSData::GATEWAY))
+        if (flags.value() & (FSData::DEVELOPER | FSData::SUPPORT | FSData::QA | FSData::GATEWAY))
         {
             // <FS:Trish> These flags mark Firestorm team members, so name the project, not this viewer
             //args["[FIRESTORM]"] = LLTrans::getString("APP_NAME");
@@ -1544,14 +1544,14 @@ void LLPanelProfileSecondLife::fillAccountStatus(const LLAvatarData* avatar_data
             // </FS:Trish>
         }
 
-        if (flags & FSData::DEVELOPER)
+        if (flags.value() & FSData::DEVELOPER)
         {
             text = getString("FSDev");
             args["[FSDEV]"] = text;
             separator = true;
         }
 
-        if (flags & FSData::SUPPORT)
+        if (flags.value() & FSData::SUPPORT)
         {
             text = getString("FSSupp");
             if (separator)
@@ -1562,7 +1562,7 @@ void LLPanelProfileSecondLife::fillAccountStatus(const LLAvatarData* avatar_data
             separator = true;
         }
 
-        if (flags & FSData::QA)
+        if (flags.value() & FSData::QA)
         {
             text = getString("FSQualityAssurance");
             if (separator)
@@ -1573,7 +1573,7 @@ void LLPanelProfileSecondLife::fillAccountStatus(const LLAvatarData* avatar_data
             separator = true;
         }
 
-        if (flags & FSData::GATEWAY)
+        if (flags.value() & FSData::GATEWAY)
         {
             text = getString("FSGW");
             if (separator)
