@@ -375,6 +375,8 @@ namespace
         { "FSRenderMotionVectors", CL, VN },
         { "FSRenderMotionVectorsObjects", CL, VN },
         { "FSRenderMotionVectorsDebug", CL, VN },
+        { "FSRenderFSR", CM, VM },
+        { "FSRenderFSRRatio", CS, VM },
         { "FSPerfProbeUpdatePriority", CS, VN },
         { "FSPerfProbeSkipUnchanged", CS, VN },
         { "FSPerfProbeMaxStaleSeconds", CS, VN },

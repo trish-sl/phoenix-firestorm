@@ -32,6 +32,7 @@
 
 #include "fsrender/core/pipeline_internal.h"
 #include "fsrender/post/fspostchain.h"
+#include "fsrender/post/fsfsr.h" // render-architecture: FSRenderFSR
 #include "fsrender/core/fsframehooks.h"
 
 // static
@@ -299,7 +300,7 @@ void FSPostChain::antiAlias()
 
     // <FS:Trish> Avatars only snapshot: anti-aliasing would blend the edges with the black background
     // if (RenderFSAAType == 1)
-    if (mAvatarsOnly || mTAADone) // FSRenderTAA: anti-aliased already
+    if (mAvatarsOnly || mTAADone || FSFSR::frameActive()) // FSRenderTAA: anti-aliased already; FSRenderFSR: anti-aliases itself
     {
     }
     else if (LLPipeline::RenderFSAAType == 1)

@@ -105,6 +105,7 @@
 #include "llpresetsmanager.h"
 #include "fsdata.h"
 #include "fsrender/budget/fsdynamicresolution.h" // <FS:Trish/> Dynamic resolution
+#include "fsrender/post/fsfsr.h" // <FS:Trish/> FSRenderFSR
 #include "fsrender/gbuffer/fsvrs.h" // <FS:Trish/> Variable rate shading
 #include "fsrender/geometry/fsgpuocclusion.h" // <FS:Trish/> FSRenderGPUOcclusionCulling
 #include "fsblocktimer.h" // <FS:Trish/> FSPerfProfileLogInterval render breakdown
@@ -995,6 +996,7 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
         {
             LL_PROFILE_ZONE_NAMED_CATEGORY_DISPLAY("display - 2")
             FSDynamicResolution::beginScene(for_snapshot); // <FS:Trish/> Dynamic resolution: may resize the screen targets, starts the GPU timing
+            FSFSR::beginFrame(for_snapshot); // <FS:Trish/> FSRenderFSR: its render scale, a resize when that changed
             if (gResizeScreenTexture)
             {
                 gPipeline.resizeScreenTexture();
@@ -1281,6 +1283,12 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
         if (LLPipeline::sRenderDeferred)
         {
             FS_RECORD_BLOCK_TIME(FTM_FS_RENDER_LIGHTING); // <FS:Trish/>
+            // <FS:Trish> FSRenderTAA, FSRenderFSR: the screen-space and lighting passes rebuild positions from the
+            // G-buffer's jittered depth, so they get its jittered projection (inv_proj). With the plain one, a
+            // surface lying on a reflection probe's box face moved in and out of the box with the jitter, and the
+            // probe's light strobed on it at grazing angles.
+            FSTAA::JitterScope fs_taa_lighting_jitter(FSFrameData::get().mActive);
+            // </FS:Trish>
             // <FS:Trish> GCP: the screen-space reflections, traced into the SSR buffer before the
             // lighting pass reads them; the scene they trace is copied at the end of the frame
             // (LLPipeline::renderFinalize)

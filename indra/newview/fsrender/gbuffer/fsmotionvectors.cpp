@@ -34,6 +34,7 @@
 #include "fsrender/core/fsrenderlifecycle.h"
 #include "fsrender/core/fsshaderutil.h"
 #include "fsrender/core/fstargetutil.h"
+#include "fsrender/post/fsfsr.h"
 
 #include "fsglstream.h"
 #include "fsreversez.h"
@@ -70,11 +71,6 @@ namespace
     U32 sMadeFrame = 0;                 // FSFrameData::mFrame the vectors in sTarget were made for, 0 none
     FSMotionVectors::Matrices sMatrices;
 
-    bool enabled()
-    {
-        static LLCachedControl<bool> on(gSavedSettings, "FSRenderMotionVectors", false);
-        return on;
-    }
 
     bool supported()
     {
@@ -163,7 +159,7 @@ namespace
     // AfterGBuffer: the camera's motion for every pixel
     void make(FSFrameHookContext& ctx)
     {
-        if (!enabled())
+        if (!FSMotionVectors::enabled())
         {
             if (sTarget || sMotion.mProgram)
             {
@@ -250,13 +246,20 @@ namespace
     LLTrace::BlockTimerStatHandle FTM_FS_MOTION_VECTORS("FS Motion Vectors");
     LLTrace::BlockTimerStatHandle FTM_FS_MOTION_VECTORS_DEBUG("FS Motion Vectors Debug");
     FSFrameHooks::Registration sMake(FSFramePoint::AfterGBuffer, 0, "FS Motion Vectors", FTM_FS_MOTION_VECTORS, &make);
-    FSFrameHooks::Registration sDebugView(FSFramePoint::PostAfterFinishing, 1000, "FS Motion Vectors Debug",
+    // after FSR's upscale (2000): FSR would accumulate the colours over frames and hide what the view is for
+    FSFrameHooks::Registration sDebugView(FSFramePoint::PostAfterFinishing, 3000, "FS Motion Vectors Debug",
                                           FTM_FS_MOTION_VECTORS_DEBUG, &debug);
     FSRenderLifecycle::Registration sLifecycle("FSMotionVectors", &unload_programs, &release_gl);
 }
 
 namespace FSMotionVectors
 {
+    bool enabled()
+    {
+        static LLCachedControl<bool> on(gSavedSettings, "FSRenderMotionVectors", false);
+        return on || FSFSR::wanted();
+    }
+
     LLRenderTarget* current()
     {
         return (sTarget && sMadeFrame != 0 && sMadeFrame == FSFrameData::get().mFrame) ? sTarget : nullptr;

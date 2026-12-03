@@ -4851,7 +4851,7 @@
                      bottom="-1">
                         <panel
                          follows="left|top"
-                         height="1080"
+                         height="1210"
                          layout="topleft"
                          left="0"
                          name="experimental_rendering_aa_settings"
@@ -5613,6 +5613,131 @@
                              name="fs_fsrendermotionvectorsdebug"
                              tool_tip="EXPERIMENTAL. Shows the motion vectors as colours instead of the image: grey where nothing moves, red and green with the sideways and up-down motion, bluer as it grows. For checking only."
                              top="1022"
+                             width="455" />
+                            <text
+                             follows="left|top"
+                             font="SansSerifBold"
+                             height="18"
+                             layout="topleft"
+                             left="15"
+                             name="fs_heading_fsr"
+                             top="1060"
+                             width="340">
+                                FSR 3.1 upscaling
+                            </text>
+                            <button
+                             follows="left|top"
+                             height="19"
+                             label="Reset to default"
+                             layout="topleft"
+                             left="370"
+                             name="reset_fs_heading_fsr"
+                             tool_tip="Set every option in &quot;FSR 3.1 upscaling&quot; back to its default value."
+                             top="1059"
+                             width="120">
+                                <button.commit_callback
+                                 function="FSExperimental.ResetSection"
+                                 parameter="FSRenderFSR,FSRenderFSRRatio,FSRenderFSRSharpness,FSRenderFSRDebug" />
+                            </button>
+                            <check_box
+                             control_name="FSRenderFSR"
+                             follows="left|top"
+                             height="20"
+                             label="AMD FSR 3.1 upscaling"
+                             layout="topleft"
+                             left="15"
+                             name="fs_fsrenderfsr"
+                             tool_tip="EXPERIMENTAL. Renders the scene below the window size and builds the full resolution image with AMD FidelityFX Super Resolution 3.1, from this frame and the ones before it. Anti-aliases too, so TAA, FXAA, SMAA and CAS are not used while it runs, and motion vectors are turned on with it. Snapshots render at full resolution. Windows with OpenGL 4.5. Switching it rebuilds the shaders."
+                             top="1086"
+                             width="475" />
+                            <text
+                             follows="left|top"
+                             height="18"
+                             layout="topleft"
+                             left="35"
+                             name="fs_fsrenderfsrratio_label"
+                             tool_tip="EXPERIMENTAL. How many times smaller than the window the scene renders on each axis. 1.2x is barely softer than native; 1.5x renders 44% of the pixels, 2x a quarter, 3x a ninth. Native AA renders at full size and only anti-aliases."
+                             top="1114"
+                             width="285">
+                                Render scale
+                            </text>
+                            <combo_box
+                             control_name="FSRenderFSRRatio"
+                             enabled_control="FSRenderFSR"
+                             follows="left|top"
+                             height="20"
+                             layout="topleft"
+                             left="330"
+                             name="fs_fsrenderfsrratio"
+                             tool_tip="EXPERIMENTAL. How many times smaller than the window the scene renders on each axis. 1.2x is barely softer than native; 1.5x renders 44% of the pixels, 2x a quarter, 3x a ninth. Native AA renders at full size and only anti-aliases."
+                             top="1112"
+                             width="160">
+                                <combo_box.item
+                                 label="Native AA (1x)"
+                                 name="fsr_100"
+                                 value="100" />
+                                <combo_box.item
+                                 label="1.2x"
+                                 name="fsr_120"
+                                 value="120" />
+                                <combo_box.item
+                                 label="1.35x"
+                                 name="fsr_135"
+                                 value="135" />
+                                <combo_box.item
+                                 label="1.5x"
+                                 name="fsr_150"
+                                 value="150" />
+                                <combo_box.item
+                                 label="1.75x"
+                                 name="fsr_175"
+                                 value="175" />
+                                <combo_box.item
+                                 label="2x"
+                                 name="fsr_200"
+                                 value="200" />
+                                <combo_box.item
+                                 label="3x"
+                                 name="fsr_300"
+                                 value="300" />
+                            </combo_box>
+                            <text
+                             follows="left|top"
+                             height="18"
+                             layout="topleft"
+                             left="35"
+                             name="fs_fsrenderfsrsharpness_label"
+                             tool_tip="EXPERIMENTAL. FSR's own sharpening (RCAS) after the upscale. 0 turns it off."
+                             top="1142"
+                             width="285">
+                                Sharpening
+                            </text>
+                            <spinner
+                             control_name="FSRenderFSRSharpness"
+                             decimal_digits="2"
+                             enabled_control="FSRenderFSR"
+                             follows="left|top"
+                             height="20"
+                             increment="0.05"
+                             layout="topleft"
+                             left="330"
+                             max_val="1.0"
+                             min_val="0.0"
+                             name="fs_fsrenderfsrsharpness"
+                             tool_tip="EXPERIMENTAL. FSR's own sharpening (RCAS) after the upscale. 0 turns it off."
+                             top="1140"
+                             width="100" />
+                            <check_box
+                             control_name="FSRenderFSRDebug"
+                             enabled_control="FSRenderFSR"
+                             follows="left|top"
+                             height="20"
+                             label="Show FSR debug view"
+                             layout="topleft"
+                             left="35"
+                             name="fs_fsrenderfsrdebug"
+                             tool_tip="EXPERIMENTAL. FSR's own debug view in place of the image: its inputs and internal buffers. For checking only."
+                             top="1168"
                              width="455" />
                         </panel>
                     </scroll_container>

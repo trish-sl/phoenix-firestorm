@@ -67,6 +67,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/budget/fsdynamicresolution.h"
+#include "fsrender/post/fsfsr.h" // render-architecture: FSRenderFSR
 #include "fsrender/budget/fsframebudget.h" // render-architecture: FSRenderFrameBudget
 
 #include "llglslshader.h"
@@ -78,6 +79,8 @@
 #include "llviewershadermgr.h"
 #include "llviewerwindow.h"
 #include "pipeline.h"
+
+#include <cmath>
 
 extern bool gCubeSnapshot;
 
@@ -104,6 +107,7 @@ namespace
     // Controller state. All of it is touched on the render thread only.
     F32 sScale = 1.f;               // scale the main targets should have
     F32 sAppliedScale = 1.f;        // scale they were last allocated with
+    F32 sTotalApplied = 1.f;        // render-architecture: with FSR's on top (scaleMainTarget), what the targets are at
     U32 sFullResX = 0;              // their size before scaling
     U32 sFullResY = 0;
     S32 sSuspended = 0;             // live SnapshotGuards
@@ -537,7 +541,8 @@ void FSDynamicResolution::beginScene(bool for_snapshot)
     static LLCachedControl<bool> enabled(gSavedSettings, "FSRenderDynamicResolution", false);
     // render-architecture: FSRenderFrameBudget runs on this timing too; the scale controller only with this on
     const bool budget = FSFrameBudget::enabled();
-    if (!enabled && !budget && sScale == 1.f && !sQueriesCreated)
+    // render-architecture: an FSR scale too must go to full size for a snapshot (below)
+    if (!enabled && !budget && sScale == 1.f && sTotalApplied >= 1.f && !sQueriesCreated)
     {
         FSFrameBudget::reset();
         return; // off: nothing else runs
@@ -549,7 +554,7 @@ void FSDynamicResolution::beginScene(bool for_snapshot)
         // A snapshot renders at full scale. A larger than window snapshot has already
         // reallocated the targets (at 1, scaleMainTarget forces it while suspended); otherwise
         // the targets at the reduced scale are reallocated once here, not for every snapshot.
-        if (sSuspended > 0 && !gCubeSnapshot && sAppliedScale < 1.f)
+        if (sSuspended > 0 && !gCubeSnapshot && sTotalApplied < 1.f) // render-architecture: FSR's scale too
         {
             reallocate_main("snapshot");
         }
@@ -647,17 +652,20 @@ void FSDynamicResolution::scaleMainTarget(U32& res_x, U32& res_y)
     sFullResX = res_x;
     sFullResY = res_y;
     sAppliedScale = sSuspended > 0 ? 1.f : sScale;
-    if (sAppliedScale < 1.f)
+    // render-architecture: FSRenderFSR renders below the window by its quality ratio, dynamic resolution's scale on top
+    const F32 total = sAppliedScale * (sSuspended > 0 ? 1.f : FSFSR::appliedScale());
+    sTotalApplied = total;
+    if (total < 1.f)
     {
-        res_x = llmax((U32)((F32)res_x * sAppliedScale + 0.5f), 16U);
-        res_y = llmax((U32)((F32)res_y * sAppliedScale + 0.5f), 16U);
+        res_x = llmax((U32)((F32)res_x * total + 0.5f), 16U);
+        res_y = llmax((U32)((F32)res_y * total + 0.5f), 16U);
     }
 }
 
 // static
 void FSDynamicResolution::shadowBaseSize(U32& res_x, U32& res_y)
 {
-    if (sAppliedScale < 1.f && sFullResX > 0 && sFullResY > 0)
+    if ((sAppliedScale < 1.f || FSFSR::appliedScale() < 1.f) && sFullResX > 0 && sFullResY > 0) // render-architecture: FSR too
     {
         res_x = sFullResX;
         res_y = sFullResY;
@@ -675,6 +683,10 @@ bool FSDynamicResolution::nisPresents(const LLRenderTarget* src, S32 out_width, 
 // static
 bool FSDynamicResolution::upscalerReplacesCAS(const LLRenderTarget* src)
 {
+    if (FSFSR::frameActive())
+    {
+        return true;    // render-architecture: FSR anti-aliases and sharpens (RCAS) the image itself
+    }
     // renderFinalize() asks before the present viewport is set, so compare with the world view
     // rectangle that viewport is made from
     const LLRect& rect = gViewerWindow->getWorldViewRectRaw();
@@ -726,7 +738,27 @@ void FSDynamicResolution::setupPresent(LLGLSLShader& shader)
 // static
 F32 FSDynamicResolution::getScale()
 {
-    return sAppliedScale;
+    return sAppliedScale * (sSuspended > 0 ? 1.f : FSFSR::appliedScale()); // render-architecture: FSR's scale too
+}
+
+// static
+bool FSDynamicResolution::suspended()
+{
+    return sSuspended > 0;
+}
+
+// static
+void FSDynamicResolution::ensureMainScale(const char* reason)
+{
+    if (sSuspended > 0 || gCubeSnapshot || gPipeline.mRT != &gPipeline.mMainRT)
+    {
+        return;
+    }
+    const F32 expected = sScale * FSFSR::appliedScale();
+    if (std::fabs(expected - sTotalApplied) > 0.0001f)
+    {
+        reallocate_main(reason);
+    }
 }
 
 // Only marks the snapshot: sScale is kept so the scale before it comes back afterwards, and the

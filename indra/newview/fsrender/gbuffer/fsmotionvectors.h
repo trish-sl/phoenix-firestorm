@@ -31,6 +31,7 @@
 #include "glm/mat4x4.hpp"
 
 class LLRenderTarget;
+class LLVertexBuffer;
 
 // The main view's motion vectors, made at the AfterGBuffer frame point (FSFrameHooks) once the G-buffer's
 // depth is complete, at the render resolution:
@@ -56,6 +57,17 @@ namespace FSMotionVectors
         bool mValid = false;                // there is a last frame to move from (else all motion is zero)
     };
     const Matrices& matrices();
+
+    // Whether motion vectors are made this frame's (the setting, or a feature that needs them: FSR)
+    bool enabled();
+
+    // The classic avatar body (LLViewerJointMesh::drawShape), recorded while the main view's G-buffer draws it
+    // and drawn again by fsmotionobjects.cpp with last frame's palette. palette: the 45 vec4 uploaded to
+    // matrixPalette (eye space: the joints times the view). A mesh without weights passes its modelview
+    // instead. Cheap no-ops while nothing records.
+    void noteAvatarPalette(const F32* palette);
+    void noteAvatarDraw(const void* mesh, LLVertexBuffer* vb, U32 start, U32 end, U32 count, U32 offset,
+                        const glm::mat4* modelview);
 }
 
 #endif // FS_MOTIONVECTORS_H

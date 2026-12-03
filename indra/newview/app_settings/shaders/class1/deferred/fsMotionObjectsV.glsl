@@ -29,7 +29,9 @@
 // model matrix that changed (moving objects, attachments, vehicles) and every rigged draw whose palette
 // changed. FS_MVO_RIGGED: the vertex is skinned twice, with this frame's palette and last frame's (the
 // blend of avatar/objectSkinV.glsl, without its skin-once and palette buffer paths: the palettes are this
-// program's own uniforms).
+// program's own uniforms). FS_MVO_AVATAR: the classic avatar body (avatar/avatarSkinV.glsl's blend of two of
+// 15 joints), whose palettes hold the view already: this frame's gives this frame's eye space, last frame's
+// last frame's, so last frame's unjittered projection finishes it (the skirt's wind is left out).
 
 in vec3 position;
 
@@ -42,6 +44,19 @@ uniform mat4 fs_mvo_eye_to_prev_clip;   // this frame's eye space -> last frame'
 out vec4 v_cur;                         // clip space, unjittered
 out vec4 v_prev;                        // last frame's clip space, unjittered
 out float v_eye_depth;                  // -z in this frame's eye space
+
+#ifdef FS_MVO_AVATAR
+in vec4 weight;
+
+uniform vec4 fs_mvo_av[45];             // rows of 15 joints at 0, 15 and 30, as matrixPalette (avatarSkinV.glsl)
+uniform vec4 fs_mvo_av_prev[45];
+uniform mat4 fs_mvo_prev_proj;          // last frame's projection, unjittered
+
+vec4 avatarEye(vec4 r0a, vec4 r0b, vec4 r1a, vec4 r1b, vec4 r2a, vec4 r2b, float x, vec4 p)
+{
+    return vec4(dot(mix(r0a, r0b, x), p), dot(mix(r1a, r1b, x), p), dot(mix(r2a, r2b, x), p), 1.0);
+}
+#endif
 
 #ifdef FS_MVO_RIGGED
 in vec4 weight4;
@@ -81,6 +96,19 @@ vec3 skinWith(mat3x4 j1, mat3x4 j2, mat3x4 j3, mat3x4 j4, vec4 w, vec3 p)
 
 void main()
 {
+#ifdef FS_MVO_AVATAR
+    int i = clamp(int(floor(weight.x)), 0, 14);
+    int n = min(i + 1, 14);
+    float x = fract(weight.x);
+    vec4 p = vec4(position, 1.0);
+    vec4 cur_eye = avatarEye(fs_mvo_av[i], fs_mvo_av[n], fs_mvo_av[i + 15], fs_mvo_av[n + 15], fs_mvo_av[i + 30], fs_mvo_av[n + 30], x, p);
+    vec4 prev_eye = avatarEye(fs_mvo_av_prev[i], fs_mvo_av_prev[n], fs_mvo_av_prev[i + 15], fs_mvo_av_prev[n + 15],
+                              fs_mvo_av_prev[i + 30], fs_mvo_av_prev[n + 30], x, p);
+    gl_Position = fs_mvo_depth_proj * cur_eye;
+    v_cur = fs_mvo_proj * cur_eye;
+    v_prev = fs_mvo_prev_proj * prev_eye;
+    v_eye_depth = -cur_eye.z;
+#else
 #ifdef FS_MVO_RIGGED
     ivec4 i;
     vec4 w;
@@ -99,4 +127,5 @@ void main()
     v_cur = fs_mvo_proj * cur_eye;
     v_prev = fs_mvo_eye_to_prev_clip * prev_eye;
     v_eye_depth = -cur_eye.z;
+#endif
 }

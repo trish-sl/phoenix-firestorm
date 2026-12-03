@@ -55,6 +55,7 @@
 #include "m4math.h"
 #include "llmatrix4a.h"
 #include "llperfstats.h"
+#include "fsrender/gbuffer/fsmotionvectors.h" // <FS:Trish/> FSRenderMotionVectorsObjects: the classic avatar body
 
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
@@ -179,6 +180,7 @@ void LLViewerJointMesh::uploadJointMatrices()
             LLGLSLShader::sCurBoundShaderPtr->uniform4fv(LLViewerShaderMgr::AVATAR_MATRIX, 45, mat);
             LLGLSLShader::sCurBoundShaderPtr->mFSPaletteSerial = 0; // <FS:Trish/> not an uploadMatrixPalette palette
         }
+        FSMotionVectors::noteAvatarPalette(mat); // <FS:Trish/> FSRenderMotionVectorsObjects: the palette the next draws use
         stop_glerror();
 }
 
@@ -286,6 +288,7 @@ U32 LLViewerJointMesh::drawShape( F32 pixelArea, bool first_pass, bool is_dummy)
 
         buff->setBuffer();
         buff->drawRange(LLRender::TRIANGLES, start, end, count, offset);
+        FSMotionVectors::noteAvatarDraw(this, buff, start, end, count, offset, nullptr); // <FS:Trish/> FSRenderMotionVectorsObjects
     }
     else
     {
@@ -294,6 +297,7 @@ U32 LLViewerJointMesh::drawShape( F32 pixelArea, bool first_pass, bool is_dummy)
         gGL.multMatrix((GLfloat*)jointToWorld.mMatrix);
         buff->setBuffer();
         buff->drawRange(LLRender::TRIANGLES, start, end, count, offset);
+        FSMotionVectors::noteAvatarDraw(this, buff, start, end, count, offset, &gGL.getModelviewMatrix()); // <FS:Trish/> FSRenderMotionVectorsObjects
         gGL.popMatrix();
     }
     gPipeline.addTrianglesDrawn(count);

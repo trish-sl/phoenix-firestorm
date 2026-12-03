@@ -29974,6 +29974,50 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>50.0</real>
     </map>
+    <key>FSRenderFSR</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. AMD FidelityFX Super Resolution 3.1 upscaling: the scene renders below the window by FSRenderFSRRatio, jittered, and FSR builds the full resolution image from this frame and the ones before it, following the motion vectors (turned on with it). Anti-aliases too: FXAA, SMAA, TAA's resolve and CAS are skipped while it runs. Windows, OpenGL 4.5. Switching it rebuilds the shaders.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSRenderFSRRatio</key>
+    <map>
+      <key>Comment</key>
+      <string>FSR 3.1: how many times smaller than the window the scene renders on each axis, in hundredths: 100 (native AA, anti-aliasing only), 120, 135, 150, 175, 200, 300. Any value from 100 to 300 works.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>S32</string>
+      <key>Value</key>
+      <integer>150</integer>
+    </map>
+    <key>FSRenderFSRSharpness</key>
+    <map>
+      <key>Comment</key>
+      <string>FSR 3.1 RCAS sharpening after the upscale, 0 (off) to 1.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>1.0</real>
+    </map>
+    <key>FSRenderFSRDebug</key>
+    <map>
+      <key>Comment</key>
+      <string>FSR 3.1's debug view in place of the image (its inputs and internal buffers in quadrants).</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
     <key>FSRenderFrameBudget</key>
     <map>
       <key>Comment</key>

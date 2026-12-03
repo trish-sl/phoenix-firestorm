@@ -32,6 +32,7 @@
 #include "fsrender/core/fsrendermath.h" // render-architecture: fsHalton
 #include "fsrender/core/fstargetutil.h" // render-architecture: shared target (re)allocation
 #include "fsrender/gbuffer/fsmotionvectors.h" // render-architecture: FSRenderMotionVectors
+#include "fsrender/post/fsfsr.h" // render-architecture: FSRenderFSR jitters through TAA
 
 #include "fsreversez.h"
 #include "fstaajitter.h"
@@ -63,7 +64,8 @@ namespace
 {
     constexpr U32 JITTER_PHASES = 8;
 
-    bool sFrameActive = false;      // TAA runs this frame
+    bool sFrameActive = false;      // TAA runs this frame (its jitter at least)
+    bool sJitterOnly = false;       // FSRenderFSR: the jitter and overlay depth for FSR, no resolve, no history
     bool sHistoryValid = false;     // the history holds last frame's result for this view
     F32 sCASSharpness = 0.f;        // the CAS sharpness for the frame the last resolve ran in
     U32 sPhase = 0;
@@ -269,7 +271,13 @@ namespace FSTAA
 {
     void beginFrame(const LLRenderTarget& screen)
     {
-        if (!setting_on())
+        // FSRenderFSR replaces the resolve: this runs for its jitter only
+        sJitterOnly = FSFSR::jitterWanted();
+        if (sJitterOnly && (sHistory[0] || sPreAlpha))
+        {
+            release();
+        }
+        if (!setting_on() && !sJitterOnly)
         {
             if (sFrameActive || sHistory[0] || sPreAlpha)
             {
@@ -311,9 +319,22 @@ namespace FSTAA
             sHistoryValid = false;
         }
 
-        sPhase = (sPhase + 1) % JITTER_PHASES;
         const F32 w = (F32)screen.getWidth();
         const F32 h = (F32)screen.getHeight();
+        if (sJitterOnly)
+        {
+            // FSR's own sequence and phase count, in render pixels
+            F32 px_x = 0.f;
+            F32 px_y = 0.f;
+            FSFSR::nextJitter(screen.getWidth(), px_x, px_y);
+            sJitterX = px_x * 2.f / w;
+            sJitterY = px_y * 2.f / h;
+            FSFrameData::setJitter(sJitterX, sJitterY);
+            FSTAAJitter::setLodBias(FSFSR::lodBias());
+            sHistoryValid = false;
+            return;
+        }
+        sPhase = (sPhase + 1) % JITTER_PHASES;
         // Halton from index 1: index 0 would be the corner of the pixel. In pixels, within half a
         // pixel, then in NDC (2 / width per pixel: NDC spans 2 over the width of the target the
         // scene is drawn into, which dynamic resolution sizes, so the jitter follows it)
@@ -354,7 +375,7 @@ namespace FSTAA
 
     void capturePreAlpha(LLRenderTarget& screen, bool main_view)
     {
-        if (!main_view || !sFrameActive)
+        if (!main_view || !sFrameActive || sJitterOnly)
         {
             return;
         }
@@ -388,7 +409,7 @@ namespace FSTAA
                  LLRenderTarget* exposure, LLVertexBuffer* screen_triangle)
     {
         sCASSharpness = 0.f;
-        if (!sFrameActive)
+        if (!sFrameActive || sJitterOnly)
         {
             return false; // beginFrame decided what becomes of the history
         }

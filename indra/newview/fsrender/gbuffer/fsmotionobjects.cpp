@@ -36,8 +36,11 @@
 // The draws come from the cull result's render maps, so it doesn't matter whether the G-buffer drew them the
 // stock way, with skin-once, the palette buffer or the GPU-driven multi-draws: this program doesn't ask for
 // object skinning (LLGLSLShader::mFeatures), so none of those paths touch its draws.
-// Not covered yet: the system avatar body (LLDrawPoolAvatar), trees and grass, flexible prims (their vertices
-// are rebuilt on the CPU), particles and blended alpha (not in the depth).
+//  - the classic avatar body (LLViewerJointMesh::drawShape): its draws and palettes are recorded while the
+//    main view's G-buffer draws them (noteAvatarPalette, noteAvatarDraw) and drawn again with last frame's
+//    palette of the same mesh. Its palettes hold the view, so last frame's lands in last frame's eye space.
+// Not covered yet: trees and grass, flexible prims (their vertices are rebuilt on the CPU), the classic
+// skirt's wind, particles and blended alpha (not in the depth).
 
 #include "llviewerprecompiledheaders.h"
 
@@ -51,7 +54,9 @@
 #include "llglslshader.h"
 #include "llrender.h"
 #include "llrendertarget.h"
+#include "llskinningutil.h"
 #include "llspatialpartition.h"
+#include "llvertexbuffer.h"
 #include "llviewercontrol.h"
 #include "llviewershadermgr.h"
 #include "llvoavatar.h"
@@ -98,9 +103,14 @@ namespace
         GLint mLocPaletteSize = -1;
         GLint mLocSkinOrigin = -1;
         GLint mLocPrevSkinOrigin = -1;
+        GLint mLocAvatar = -1;
+        GLint mLocAvatarPrev = -1;
+        GLint mLocPrevProj = -1;
     };
+    enum Kind { KIND_STATIC, KIND_RIGGED, KIND_AVATAR };
     Program sStatic;
     Program sRigged;
+    Program sAvatar;
 
     LLStaticHashedString sModelView("fs_mvo_modelview");
     LLStaticHashedString sPrevModelView("fs_mvo_prev_modelview");
@@ -152,10 +162,52 @@ namespace
     };
     std::unordered_map<SkinKey, SkinState, SkinKeyHash> sSkins;
 
+    // ---- the classic avatar body, recorded during the G-buffer ----
+    constexpr size_t AV_FLOATS = 45 * 4;
+    struct AvatarDraw
+    {
+        const void* mMesh;
+        LLPointer<LLVertexBuffer> mVB;
+        U32 mStart, mEnd, mCount, mOffset;
+        size_t mPalette;            // index of its palette in sAvPalettes, in AV_FLOATS
+    };
+    std::vector<F32> sAvPalettes;   // this frame's, AV_FLOATS each
+    std::vector<AvatarDraw> sAvDraws;
+    S64 sAvCurrent = -1;            // the palette the next weighted draws use
+    U32 sAvFrame = 0;               // the frame being recorded
+    U32 sAvClosed = 0;              // the frame whose motion pass ran: nothing more is recorded for it
+    struct AvatarState
+    {
+        std::vector<F32> mCur;
+        std::vector<F32> mPrev;
+        U32 mFrame = 0;
+        bool mHasPrev = false;
+    };
+    std::unordered_map<const void*, AvatarState> sAvStates;
+
     bool enabled()
     {
         static LLCachedControl<bool> on(gSavedSettings, "FSRenderMotionVectorsObjects", true);
-        return on;
+        return on && FSMotionVectors::enabled();
+    }
+
+    // The main view's G-buffer of this frame is being drawn, before its motion pass
+    bool recording_avatars()
+    {
+        const FSFrameData& f = FSFrameData::get();
+        if (!f.mActive || f.mFrame == sAvClosed || !enabled() || !FSFrameData::isScenePass() ||
+            !LLPipeline::sRenderDeferred || LLPipeline::isAvatarOnlyRender())
+        {
+            return false;
+        }
+        if (f.mFrame != sAvFrame)
+        {
+            sAvFrame = f.mFrame;
+            sAvPalettes.clear();
+            sAvDraws.clear();
+            sAvCurrent = -1;
+        }
+        return true;
     }
 
     void reset_program(Program& prog)
@@ -164,12 +216,14 @@ namespace
         prog.mTried = false;
         prog.mLocPalette = prog.mLocPrevPalette = prog.mLocPaletteSize = -1;
         prog.mLocSkinOrigin = prog.mLocPrevSkinOrigin = -1;
+        prog.mLocAvatar = prog.mLocAvatarPrev = prog.mLocPrevProj = -1;
     }
 
     void unload_programs()
     {
         reset_program(sStatic);
         reset_program(sRigged);
+        reset_program(sAvatar);
     }
 
     void release_gl()
@@ -177,18 +231,23 @@ namespace
         unload_programs();
         sModels.clear();
         sSkins.clear();
+        sAvStates.clear();
+        sAvDraws.clear();
+        sAvPalettes.clear();
+        sAvCurrent = -1;
     }
 
     // Built on first use, after each shader load: the global defines (REVERSE_Z) are those of the G-buffer
-    bool ensure(Program& prog, bool rigged)
+    bool ensure(Program& prog, Kind kind)
     {
+        const bool rigged = kind == KIND_RIGGED;
         if (prog.mTried)
         {
             return prog.mShader.isComplete();
         }
         prog.mTried = true;
         LLGLSLShader& shader = prog.mShader;
-        shader.mName = rigged ? "FS Motion Vectors Rigged" : "FS Motion Vectors Objects";
+        shader.mName = rigged ? "FS Motion Vectors Rigged" : kind == KIND_AVATAR ? "FS Motion Vectors Avatars" : "FS Motion Vectors Objects";
         shader.mShaderFiles.clear();
         shader.clearPermutations();
         shader.mShaderFiles.push_back(std::make_pair("deferred/fsMotionObjectsV.glsl", GL_VERTEX_SHADER));
@@ -196,12 +255,18 @@ namespace
         if (rigged)
         {
             shader.addPermutation("FS_MVO_RIGGED", "1");
+            // the shader manager defines it only for programs with object skinning, which this one isn't
+            shader.addPermutation("MAX_JOINTS_PER_MESH_OBJECT", std::to_string(LLSkinningUtil::getMaxJointCount()));
+        }
+        else if (kind == KIND_AVATAR)
+        {
+            shader.addPermutation("FS_MVO_AVATAR", "1");
         }
         shader.mShaderLevel = LLViewerShaderMgr::instance()->getShaderLevel(LLViewerShaderMgr::SHADER_DEFERRED);
         if (!shader.createShader())
         {
             LL_WARNS("ShaderLoading") << shader.mName << " failed to build, "
-                                      << (rigged ? "avatars keep" : "moving objects keep") << " the camera motion" << LL_ENDL;
+                                      << (kind == KIND_STATIC ? "moving objects keep" : "avatars keep") << " the camera motion" << LL_ENDL;
             shader.unload();
             return false;
         }
@@ -212,6 +277,12 @@ namespace
             prog.mLocPaletteSize = glGetUniformLocation(shader.mProgramObject, "fs_mvo_palette_size");
             prog.mLocSkinOrigin = glGetUniformLocation(shader.mProgramObject, "fs_mvo_skin_origin");
             prog.mLocPrevSkinOrigin = glGetUniformLocation(shader.mProgramObject, "fs_mvo_prev_skin_origin");
+        }
+        else if (kind == KIND_AVATAR)
+        {
+            prog.mLocAvatar = glGetUniformLocation(shader.mProgramObject, "fs_mvo_av");
+            prog.mLocAvatarPrev = glGetUniformLocation(shader.mProgramObject, "fs_mvo_av_prev");
+            prog.mLocPrevProj = glGetUniformLocation(shader.mProgramObject, "fs_mvo_prev_proj");
         }
         return true;
     }
@@ -394,9 +465,69 @@ namespace
         shader.unbindTexture(LLShaderMgr::DEFERRED_DEPTH);
     }
 
+    void draw_avatars(const FSMotionVectors::Matrices& mx, LLRenderTarget& gbuffer, U32 frame)
+    {
+        LLGLSLShader& shader = sAvatar.mShader;
+        shader.bind();
+        set_common(shader, mx, gbuffer);
+        const glm::mat4 prev_proj = FSFrameData::get().mPrevCamera.mProj;
+        glUniformMatrix4fv(sAvatar.mLocPrevProj, 1, GL_FALSE, glm::value_ptr(prev_proj));
+        const AvatarState* last = nullptr;
+        for (AvatarDraw& d : sAvDraws)
+        {
+            if (d.mVB.isNull())
+            {
+                continue;
+            }
+            const F32* palette = &sAvPalettes[d.mPalette * AV_FLOATS];
+            AvatarState& st = sAvStates[d.mMesh];
+            if (st.mFrame != frame)
+            {
+                st.mHasPrev = st.mFrame != 0 && st.mFrame + 1 == frame;
+                st.mPrev.swap(st.mCur);
+                st.mFrame = frame;
+                st.mCur.assign(palette, palette + AV_FLOATS);
+            }
+            else if (std::memcmp(st.mCur.data(), palette, AV_FLOATS * sizeof(F32)) != 0)
+            {
+                continue;   // a second palette for the same mesh this frame: which one was last frame's is unknown
+            }
+            if (!st.mHasPrev || st.mPrev.size() != AV_FLOATS ||
+                std::memcmp(st.mCur.data(), st.mPrev.data(), AV_FLOATS * sizeof(F32)) == 0)
+            {
+                continue;
+            }
+            // joint 0's translation (rows at 0, 15 and 30, w): a jump means another mesh at this address, or a teleport
+            const glm::vec3 t_cur(st.mCur[3], st.mCur[15 * 4 + 3], st.mCur[30 * 4 + 3]);
+            const glm::vec3 t_prev(st.mPrev[3], st.mPrev[15 * 4 + 3], st.mPrev[30 * 4 + 3]);
+            if (glm::length(t_cur - t_prev) > MAX_FRAME_MOVE)
+            {
+                continue;
+            }
+            if (&st != last)
+            {
+                last = &st;
+                glUniform4fv(sAvatar.mLocAvatar, 45, st.mCur.data());
+                glUniform4fv(sAvatar.mLocAvatarPrev, 45, st.mPrev.data());
+            }
+            d.mVB->setBuffer();
+            d.mVB->drawRange(LLRender::TRIANGLES, d.mStart, d.mEnd, d.mCount, d.mOffset);
+        }
+        shader.unbindTexture(LLShaderMgr::DEFERRED_DEPTH);
+        if ((frame & 127) == 0)
+        {
+            for (auto it = sAvStates.begin(); it != sAvStates.end();)
+            {
+                it = (it->second.mFrame + 2 < frame) ? sAvStates.erase(it) : std::next(it);
+            }
+        }
+    }
+
     // AfterGBuffer, after the camera motion
     void make(FSFrameHookContext& ctx)
     {
+        // the classic avatar body recorded for this frame stops here (its later alpha draws aren't in the depth)
+        sAvClosed = FSFrameData::get().mFrame;
         LLRenderTarget* motion = FSMotionVectors::current();
         if (!motion || !enabled())
         {
@@ -407,9 +538,10 @@ namespace
         {
             return;     // no last frame: everything stays zero
         }
-        const bool have_static = ensure(sStatic, false);
-        const bool have_rigged = ensure(sRigged, true);
-        if (!have_static && !have_rigged)
+        const bool have_static = ensure(sStatic, KIND_STATIC);
+        const bool have_rigged = ensure(sRigged, KIND_RIGGED);
+        const bool have_avatar = ensure(sAvatar, KIND_AVATAR) && sAvFrame == FSFrameData::get().mFrame && !sAvDraws.empty();
+        if (!have_static && !have_rigged && !have_avatar)
         {
             return;
         }
@@ -430,6 +562,10 @@ namespace
             {
                 draw_rigged(pipe, mx, gbuffer, frame);
             }
+            if (have_avatar)
+            {
+                draw_avatars(mx, gbuffer, frame);
+            }
             LLGLSLShader::unbind();
         }
         motion->flush();
@@ -439,4 +575,52 @@ namespace
     LLTrace::BlockTimerStatHandle FTM_FS_MOTION_OBJECTS("FS Motion Vectors Objects");
     FSFrameHooks::Registration sMake(FSFramePoint::AfterGBuffer, 10, "FS Motion Vectors Objects", FTM_FS_MOTION_OBJECTS, &make);
     FSRenderLifecycle::Registration sLifecycle("FSMotionObjects", &unload_programs, &release_gl);
+}
+
+namespace FSMotionVectors
+{
+    void noteAvatarPalette(const F32* palette)
+    {
+        if (!recording_avatars())
+        {
+            return;
+        }
+        sAvCurrent = (S64)(sAvPalettes.size() / AV_FLOATS);
+        sAvPalettes.insert(sAvPalettes.end(), palette, palette + AV_FLOATS);
+    }
+
+    void noteAvatarDraw(const void* mesh, LLVertexBuffer* vb, U32 start, U32 end, U32 count, U32 offset,
+                        const glm::mat4* modelview)
+    {
+        if (!vb || !count || !recording_avatars())
+        {
+            return;
+        }
+        size_t index;
+        if (modelview)
+        {
+            // no weights: the modelview as joint 0 (the weight attribute reads 0), rows as matrixPalette has them
+            index = sAvPalettes.size() / AV_FLOATS;
+            sAvPalettes.resize(sAvPalettes.size() + AV_FLOATS, 0.f);
+            F32* p = &sAvPalettes[index * AV_FLOATS];
+            const glm::mat4& m = *modelview;
+            for (int row = 0; row < 3; ++row)
+            {
+                F32* r = p + (size_t)row * 15 * 4;
+                r[0] = m[0][row];
+                r[1] = m[1][row];
+                r[2] = m[2][row];
+                r[3] = m[3][row];
+            }
+        }
+        else if (sAvCurrent >= 0)
+        {
+            index = (size_t)sAvCurrent;
+        }
+        else
+        {
+            return;     // a weighted draw whose palette wasn't seen (uploaded before recording began)
+        }
+        sAvDraws.push_back({ mesh, vb, start, end, count, offset, index });
+    }
 }

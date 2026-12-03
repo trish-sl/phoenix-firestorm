@@ -2745,6 +2745,36 @@ namespace
             FSGL_BLOB(glClearBufferSubData, 6)::record(bytes, target, ifmt, offset, size, fmt, type, data);
         }
     FSGL_END
+
+    // fsr3gl (FSRenderFSR) clears its counters and history resources every frame with the DSA forms: generic,
+    // each call waited for the render thread to replay everything queued (about 10 ms a frame)
+    FSGL_BEGIN(glClearNamedBufferData)
+        static void APIENTRY call(GLuint buffer, GLenum ifmt, GLenum fmt, GLenum type, const void* data)
+        {
+            if (!tRecording) { P::passthrough(buffer, ifmt, fmt, type, data); return; }
+            const size_t bytes = data ? clearTexelBytes(fmt, type) : 0;
+            if (bytes == SIZE_MAX)
+            {
+                P::sync(buffer, ifmt, fmt, type, data);
+                return;
+            }
+            FSGL_BLOB(glClearNamedBufferData, 4)::record(bytes, buffer, ifmt, fmt, type, data);
+        }
+    FSGL_END
+
+    FSGL_BEGIN(glClearNamedBufferSubData)
+        static void APIENTRY call(GLuint buffer, GLenum ifmt, GLintptr offset, GLsizeiptr size, GLenum fmt, GLenum type, const void* data)
+        {
+            if (!tRecording) { P::passthrough(buffer, ifmt, offset, size, fmt, type, data); return; }
+            const size_t bytes = data ? clearTexelBytes(fmt, type) : 0;
+            if (bytes == SIZE_MAX)
+            {
+                P::sync(buffer, ifmt, offset, size, fmt, type, data);
+                return;
+            }
+            FSGL_BLOB(glClearNamedBufferSubData, 6)::record(bytes, buffer, ifmt, offset, size, fmt, type, data);
+        }
+    FSGL_END
     // </FS:Trish>
 
     FSGL_BEGIN(glCompressedTexImage2D)

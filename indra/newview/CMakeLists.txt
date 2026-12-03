@@ -1056,6 +1056,7 @@ set(viewer_FSRENDER_SOURCE_FILES
     fsrender/lighting/pipeline_lights.cpp
     fsrender/lighting/pipeline_ssr.cpp
     fsrender/post/fslensflare.cpp
+    fsrender/post/fsfsr.cpp
     fsrender/post/fspostchain.cpp
     fsrender/post/fstaa.cpp
     fsrender/post/pipeline_effects.cpp
@@ -2063,6 +2064,7 @@ set(viewer_FSRENDER_HEADER_FILES
     fsrender/lighting/fsspotlightbatch.h
     fsrender/lighting/fstiledsoften.h
     fsrender/post/fslensflare.h
+    fsrender/post/fsfsr.h
     fsrender/post/fspostchain.h
     fsrender/post/fstaa.h
     fsrender/shadows/fsphotoshadows.h
@@ -2955,6 +2957,13 @@ endif (WINDOWS)
 # variables, PNG_PRELOAD_ARCHIVES and ZLIBNG_PRELOAD_ARCHIVES, get the archives
 # dumped into the target binary and runtime lookup will find the most
 # modern version.
+
+# <FS:Trish> FSRenderFSR: FSR 3.1 for OpenGL (indra/fsr3gl)
+if (WINDOWS)
+  target_link_libraries(${VIEWER_BINARY_NAME} fsr3gl)
+  target_compile_definitions(${VIEWER_BINARY_NAME} PRIVATE FS_HAVE_FSR3GL=1)
+endif (WINDOWS)
+# </FS:Trish>
 
 target_link_libraries(${VIEWER_BINARY_NAME}
         llaudio

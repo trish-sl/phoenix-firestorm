@@ -30,6 +30,7 @@
 #include <boost/lexical_cast.hpp>
 #include "fsreversez.h" // <FS:Trish/> FSRenderReverseZ
 #include "fsrender/post/fstaa.h" // <FS:Trish/> FSRenderTAA
+#include "fsrender/post/fsfsr.h" // <FS:Trish/> FSRenderFSR
 #include "fsrender/core/fsrenderlifecycle.h" // <FS:Trish/> render-architecture
 #include "fsrender/transparency/fsvboit.h" // <FS:Trish/> FSRenderAlphaVBOIT
 #include "fsrender/environment/fsvolumetricfog.h" // <FS:Trish/> FSRenderVolumetricFog
@@ -1668,11 +1669,12 @@ std::string LLViewerShaderMgr::loadBasicShaders()
     // <FS:Trish> FSRenderTAATextureBias: while TAA is on, the material shaders sample with its texture
     // LOD bias (LLShaderMgr::loadShaderFile, fstaajitter.h). A uniform, 0 outside the jittered passes.
     static LLCachedControl<bool> fs_taa(gSavedSettings, "FSRenderTAA", false);
-    if (fs_taa)
+    const bool fs_jitter_lod = fs_taa || FSFSR::configured(); // render-architecture: FSRenderFSR jitters through TAA
+    if (fs_jitter_lod)
     {
         attribs["FS_TAA_LOD_BIAS"] = "1";
     }
-    FSTAAJitter::setLodBiasCompiled(fs_taa);
+    FSTAAJitter::setLodBiasCompiled(fs_jitter_lod);
     // </FS:Trish>
 
     LLGLSLShader::sGlobalDefines = attribs;
