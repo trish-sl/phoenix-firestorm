@@ -112,6 +112,25 @@ class LLPipeline
     void fsLightPhotoShadows(FSLightingFrame& f);
     void fsLightSoften(FSLightingFrame& f);
     void fsLightLocalLights(FSLightingFrame& f);
+    // render-architecture 1c: the local lights stage's parts and what they share
+    struct FSLocalLightsFrame
+    {
+        std::list<LLVector4> fullscreen_lights;             // point lights the camera is inside
+        LLDrawable::drawable_list_t spot_lights;            // spotlights the camera is outside
+        LLDrawable::drawable_list_t fullscreen_spot_lights; // and inside
+        std::shared_ptr<LLSettingsSky> psky;
+        std::list<LLVector4> light_colors;
+        std::list<S32> fs_light_slots;                      // FSRenderLocalLightShadows: each full screen light's slot
+        U64 fs_count = 0;                                   // FSRenderGPUTimings: 1 when this view's lights are counted
+        bool fs_fast_lights = false;                        // FSPerfProbeFastLights
+        bool fs_batch_spots = false;                        // FSPerfBatchedSpotLights
+        S32 local_light_count = 0;                          // RenderLocalLightCount
+    };
+    void fsLocalLightVolumes(FSLightingFrame& f, FSLocalLightsFrame& l);
+    void fsLocalQueueBatchedSpots(FSLightingFrame& f, FSLocalLightsFrame& l);
+    void fsLocalSpotVolumes(FSLightingFrame& f, FSLocalLightsFrame& l);
+    void fsLocalFullscreenLights(FSLightingFrame& f, FSLocalLightsFrame& l);
+    void fsLocalFlushBatchedSpots(FSLightingFrame& f, FSLocalLightsFrame& l);
     void fsLightRlvSphereDepth(FSLightingFrame& f);
     void fsLightForwardPass(FSLightingFrame& f);
     // </FS:Trish>
@@ -134,8 +153,11 @@ class LLPipeline
         F32 near_clip = 0.f;
         bool skip_cascade[4] = { false, false, false, false };
         F32 dist[5] = {};
+        bool have_union_cull = false;           // RenderShadowCullMode 1: one cull for every cascade, in union_result
+        LLCullResult* union_result = nullptr;
     };
     void fsShadowSunCascades(FSSunShadowFrame& f);
+    void fsShadowCascade(FSSunShadowFrame& f, S32 j);
     void fsShadowProjectors(FSSunShadowFrame& f);
     // </FS:Trish>
 public:

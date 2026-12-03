@@ -1062,6 +1062,8 @@ void LLPipeline::fsShadowSunCascades(FSSunShadowFrame& f)
             }
         }
 
+        f.have_union_cull = have_union_cull;    // render-architecture 1c: for fsShadowCascade
+        f.union_result = &sUnionShadowResult;
         fsShadowSinglePassBegin(); // <FS:Trish/> FSPerfShadowSinglePass
         fsParallelShadowCullBegin(have_union_cull); // <FS:Trish/> FSPerfParallelShadowCull
         // <FS:Trish> FSPerfShadowCasterCulling: receiver masks for the main view's cascades. Not with the union cull
@@ -1077,602 +1079,7 @@ void LLPipeline::fsShadowSunCascades(FSSunShadowFrame& f)
         //for (S32 j = 0; j < (gCubeSnapshot ? 2 : 4); j++)
         for (S32 j = 0; !probe_shadow_done && j < (gCubeSnapshot ? 2 : 4); j++) // <FS:Trish/>
         {
-            FS_RECORD_BLOCK_TIME(FTM_FS_SHADOW_CASCADE); // <FS:Trish/>
-            // <FS:Trish> Far cascade throttle: keep the map, re-base its matrix on this frame's camera
-            if (skip_cascade[j])
-            {
-                static const glm::mat4 to_texture(0.5f, 0.0f, 0.0f, 0.0f,
-                                                  0.0f, 0.5f, 0.0f, 0.0f,
-                                                  0.0f, 0.0f, 0.5f, 0.0f,
-                                                  0.5f, 0.5f, 0.5f, 1.0f);
-                mSunShadowMatrix[j] = to_texture * mShadowProjection[j] * mShadowModelview[j] * inv_view;
-                continue;
-            }
-            if (!gCubeSnapshot)
-            {
-                mFarCascadeValid[j] = true;
-                mFarCascadeTex[j] = mRT->shadow[j].getDepth();
-            }
-            // </FS:Trish>
-            mColoredShadowCascade = prepareColoredShadowCascade((U32)j) ? j : -1; // <FS:Trish/> coloured shadows for this cascade
-            if (!hasRenderDebugMask(RENDER_DEBUG_SHADOW_FRUSTA) && !gCubeSnapshot)
-            {
-                mShadowFrustPoints[j].clear();
-            }
-
-            LLViewerCamera::sCurCameraID = (LLViewerCamera::eCameraID)(LLViewerCamera::CAMERA_SUN_SHADOW0+j);
-
-            //restore render matrices
-            set_current_modelview(saved_view);
-            set_current_projection(saved_proj);
-
-            LLVector3 eye = camera.getOrigin();
-            llassert(eye.isFinite());
-
-            //camera used for shadow cull/render
-            LLCamera shadow_cam;
-
-            //create world space camera frustum for this split
-            shadow_cam = camera;
-            shadow_cam.setFar(16.f);
-
-            LLViewerCamera::updateFrustumPlanes(shadow_cam, false, false, true);
-
-            LLVector3* frust = shadow_cam.mAgentFrustum;
-
-            LLVector3 pn = shadow_cam.getAtAxis();
-
-            LLVector3 min, max;
-
-            //construct 8 corners of split frustum section
-            for (U32 i = 0; i < 4; i++)
-            {
-                LLVector3 delta = frust[i+4]-eye;
-                delta += (frust[i+4]-frust[(i+2)%4+4])*0.05f;
-                delta.normVec();
-                F32 dp = delta*pn;
-                // <FS:Trish> FSRenderShadowCascadeBand: the slice reaches as far past its splits as
-                // the shaders blend (0.25 stock)
-                //frust[i] = eye + (delta*dist[j]*0.75f)/dp;
-                //frust[i+4] = eye + (delta*dist[j+1]*1.25f)/dp;
-                frust[i] = eye + (delta*dist[j]*(1.f - FSShadowBias::cascadeBand()))/dp;
-                frust[i+4] = eye + (delta*dist[j+1]*(1.f + FSShadowBias::cascadeBand()))/dp;
-                // </FS:Trish>
-            }
-
-            shadow_cam.calcAgentFrustumPlanes(frust);
-            shadow_cam.mFrustumCornerDist = 0.f;
-            // <FS:Trish> FSPerfShadowCasterCulling: the slice's corners, before updateFrustumPlanes replaces them
-            LLVector3 fs_slice[8];
-            for (U32 i = 0; i < 8; ++i)
-            {
-                fs_slice[i] = frust[i];
-            }
-            // </FS:Trish>
-
-            if (!gPipeline.hasRenderDebugMask(LLPipeline::RENDER_DEBUG_SHADOW_FRUSTA) && !gCubeSnapshot)
-            {
-                mShadowCamera[j] = shadow_cam;
-            }
-
-            // <FS:Trish> reused every cascade and frame
-            //std::vector<LLVector3> fp;
-            static std::vector<LLVector3> fp;
-            fp.clear();
-            // </FS:Trish>
-
-            if (!gPipeline.getVisiblePointCloud(shadow_cam, min, max, fp, lightDir)
-                || j > RenderShadowSplits)
-            {
-                //no possible shadow receivers
-                if (!gPipeline.hasRenderDebugMask(LLPipeline::RENDER_DEBUG_SHADOW_FRUSTA) && !gCubeSnapshot)
-                {
-                    mShadowExtents[j][0] = LLVector3();
-                    mShadowExtents[j][1] = LLVector3();
-                    mShadowCamera[j+4] = shadow_cam;
-                }
-
-                mRT->shadow[j].bindTarget();
-                {
-                    LLGLDepthTest depth(GL_TRUE);
-                    mRT->shadow[j].clear();
-                }
-                mRT->shadow[j].flush();
-
-                mShadowError.mV[j] = 0.f;
-                mShadowFOV.mV[j] = 0.f;
-
-                // <FS:Trish> FSRenderMovingShadowHold: a cleared map, its projection is an older one
-                if (!gCubeSnapshot)
-                {
-                    sFSCascadeHasProj[j] = false;
-                }
-                // </FS:Trish>
-
-                continue;
-            }
-
-            if (!gPipeline.hasRenderDebugMask(LLPipeline::RENDER_DEBUG_SHADOW_FRUSTA) && !gCubeSnapshot)
-            {
-                mShadowExtents[j][0] = min;
-                mShadowExtents[j][1] = max;
-                mShadowFrustPoints[j] = fp;
-            }
-
-
-            //find a good origin for shadow projection
-            LLVector3 origin;
-
-            // <FS:Trish> World size of the smallest texel in this cascade, set with the projection below
-            F32 min_texel_size = 0.f;
-            // FSRenderShadowTexelSnap: the near cascades cull with this tighter projection when set
-            bool fs_has_cull_proj = false;
-            glm::mat4 fs_cull_proj;
-            const F32 shadow_map_width = (F32)llmax(mRT->shadow[j].getWidth(), 1U);
-            const F32 shadow_map_height = (F32)llmax(mRT->shadow[j].getHeight(), 1U);
-            // </FS:Trish>
-
-            //get a temporary view projection
-            // <FS:Trish> FSPerfShadowStaticCache: cached far cascades follow the sun in small steps
-            //view[j] = look(camera.getOrigin(), lightDir, -up);
-            // and FSRenderPhotoShadows: the near cascades take this frame's point of the sun's disc
-            view[j] = look(camera.getOrigin(), FSPhotoShadows::jitterLightDir(gCubeSnapshot ? 4U : (U32)j, fsShadowCacheLightDir(j, lightDir)), -up);
-            // </FS:Trish>
-
-            // <FS:Trish> reused every cascade and frame
-            //std::vector<LLVector3> wpf;
-            static std::vector<LLVector3> wpf;
-            wpf.clear();
-            // </FS:Trish>
-
-            for (U32 i = 0; i < fp.size(); i++)
-            {
-                glm::vec3 p(fp[i]);
-                p = mul_mat4_vec3(view[j], p);
-                wpf.push_back(LLVector3(p));
-            }
-
-            min = wpf[0];
-            max = wpf[0];
-
-            for (U32 i = 0; i < fp.size(); ++i)
-            { //get AABB in camera space
-                update_min_max(min, max, wpf[i]);
-            }
-
-            // Construct a perspective transform with perspective along y-axis that contains
-            // points in wpf
-            //Known:
-            // - far clip plane
-            // - near clip plane
-            // - points in frustum
-            //Find:
-            // - origin
-
-            //get some "interesting" points of reference
-            LLVector3 center = (min+max)*0.5f;
-            LLVector3 size = (max-min)*0.5f;
-            LLVector3 near_center = center;
-            near_center.mV[1] += size.mV[1]*2.f;
-
-
-            //put all points in wpf in quadrant 0, reletive to center of min/max
-            //get the best fit line using least squares
-            F32 bfm = 0.f;
-            F32 bfb = 0.f;
-
-            for (U32 i = 0; i < wpf.size(); ++i)
-            {
-                wpf[i] -= center;
-                wpf[i].mV[0] = fabsf(wpf[i].mV[0]);
-                wpf[i].mV[2] = fabsf(wpf[i].mV[2]);
-            }
-
-            if (!wpf.empty())
-            {
-                F32 sx = 0.f;
-                F32 sx2 = 0.f;
-                F32 sy = 0.f;
-                F32 sxy = 0.f;
-
-                for (U32 i = 0; i < wpf.size(); ++i)
-                {
-                    sx += wpf[i].mV[0];
-                    sx2 += wpf[i].mV[0]*wpf[i].mV[0];
-                    sy += wpf[i].mV[1];
-                    sxy += wpf[i].mV[0]*wpf[i].mV[1];
-                }
-
-                bfm = (sy*sx-wpf.size()*sxy)/(sx*sx-wpf.size()*sx2);
-                bfb = (sx*sxy-sy*sx2)/(sx*sx-bfm*sx2);
-            }
-
-            // <FS:Trish> FSRenderShadowTexelSnap: an orthographic cascade around the bounding sphere of this
-            // split's frustum slice, whose size doesn't change as the camera turns, placed on whole shadow map
-            // texels of a grid fixed in the world, so texels don't move as the camera moves. The perspective
-            // warp isn't used here: its texels change size across the map, so it can't be snapped.
-            if (texel_snap)
-            {
-                // smallest sphere around the slice: its centre is on the view axis between the near and far rectangles
-                LLVector3 snap_near = (frust[0] + frust[1] + frust[2] + frust[3]) * 0.25f;
-                LLVector3 snap_far = (frust[4] + frust[5] + frust[6] + frust[7]) * 0.25f;
-                LLVector3 snap_axis = snap_far - snap_near;
-                const F32 snap_len = snap_axis.normVec();
-                F32 near_r2 = 0.f;
-                F32 far_r2 = 0.f;
-                for (U32 i = 0; i < 4; ++i)
-                {
-                    near_r2 = llmax(near_r2, (frust[i] - snap_near).magVecSquared());
-                    far_r2 = llmax(far_r2, (frust[i+4] - snap_far).magVecSquared());
-                }
-                const F32 t = snap_len > 0.f ? llclamp((snap_len * snap_len + far_r2 - near_r2) / (2.f * snap_len), 0.f, snap_len) : 0.f;
-                const LLVector3 sphere_center = snap_near + snap_axis * t;
-                F32 radius = 0.01f;
-                for (U32 i = 0; i < 8; ++i)
-                {
-                    radius = llmax(radius, dist_vec(frust[i], sphere_center));
-                }
-
-                // The split distances still follow the visible receivers. Keep each cascade's size while
-                // they drift, and only step it when the slice outgrows it or shrinks well inside it.
-                static F32 snap_radius[4] = { 0.f, 0.f, 0.f, 0.f };
-                const F32 slice_radius = radius; // FSPerfShadowStaticCacheStable
-                // FSRenderMovingShadowCache: a cached far cascade doesn't shrink while moving, so its map (and the
-                // cache's projection) stays put; it does once the camera is still
-                const bool fs_keep_size = j >= 2 && FSMoving::shadowCacheEnabled() && FSMoving::moving();
-                // ...and once still it takes the size the slice wants now: kept from the walk, it only ever grew
-                // there, and could stay a step or two coarser than the view needs for good
-                static bool fs_size_kept[4] = { false, false, false, false };
-                const bool fs_settle_size = fs_size_kept[j] && !fs_keep_size;
-                fs_size_kept[j] = fs_keep_size;
-                if (radius > snap_radius[j] || (radius < snap_radius[j] * 0.7f && !fs_keep_size) || fs_settle_size)
-                {
-                    const F32 step = powf(2.f, floorf(log2f(radius)) - 4.f);
-                    snap_radius[j] = ceilf(radius * 1.15f / step) * step;
-                }
-                radius = snap_radius[j];
-
-                // One texel more than the diameter, so flooring the corner onto the grid never uncovers the far edge
-                const F32 texel_x = 2.f * radius / llmax(shadow_map_width - 1.f, 1.f);
-                const F32 texel_y = 2.f * radius / llmax(shadow_map_height - 1.f, 1.f);
-
-                // light space position of the agent frame origin, the fixed point of the texel grid
-                const glm::vec3 grid_origin = mul_mat4_vec3(view[j], glm::vec3(0.f, 0.f, 0.f));
-                const glm::vec3 snap_center = mul_mat4_vec3(view[j], glm::vec3(sphere_center));
-                F32 left = floorf((snap_center.x - radius - grid_origin.x) / texel_x) * texel_x + grid_origin.x;
-                F32 bottom = floorf((snap_center.y - radius - grid_origin.y) / texel_y) * texel_y + grid_origin.y;
-                // FSPerfShadowStaticCacheStable: a cached far cascade keeps its window while the slice fits in it
-                fsShadowCacheSnapWindow(j, snap_center, slice_radius, texel_x, texel_y, grid_origin, left, bottom);
-
-                // depth range from the receivers as before, so the shadow bias means the same; casters
-                // outside it are depth clamped
-                F32 znear = -max.mV[2];
-                F32 zfar = -min.mV[2];
-                if (zfar - znear < 1.f)
-                {
-                    const F32 zmid = (znear + zfar) * 0.5f;
-                    znear = zmid - 0.5f;
-                    zfar = zmid + 0.5f;
-                }
-                fsShadowCacheSnapDepth(j, grid_origin.z, znear, zfar); // <FS:Trish/> FSPerfShadowStaticCache
-
-                proj[j] = glm::ortho(left, left + texel_x * shadow_map_width,
-                                     bottom, bottom + texel_y * shadow_map_height,
-                                     znear, zfar);
-                min_texel_size = llmin(texel_x, texel_y);
-
-                // The snapped window is a square around the whole slice, much wider than the light space footprint
-                // of the receivers in it, most of all in cascade 0's thin wedge. Casters outside that footprint
-                // (padded for the shadow filters, the PCSS blocker search and the photo jitter) can't shadow anything in view, so the near
-                // cascades cull to it. The far ones keep the whole window: the static cache and the hold test
-                // count on the map being complete.
-                if (j < 2)
-                {
-                    const F32 pad_x = llmax(texel_x * 32.f, (max.mV[0] - min.mV[0]) * 0.02f);
-                    const F32 pad_y = llmax(texel_y * 32.f, (max.mV[1] - min.mV[1]) * 0.02f);
-                    const F32 right = left + texel_x * shadow_map_width;
-                    const F32 top = bottom + texel_y * shadow_map_height;
-                    const F32 cull_left = llclamp(min.mV[0] - pad_x, left, right);
-                    const F32 cull_right = llclamp(max.mV[0] + pad_x, left, right);
-                    const F32 cull_bottom = llclamp(min.mV[1] - pad_y, bottom, top);
-                    const F32 cull_top = llclamp(max.mV[1] + pad_y, bottom, top);
-                    if (cull_right - cull_left > texel_x && cull_top - cull_bottom > texel_y)
-                    {
-                        fs_cull_proj = glm::ortho(cull_left, cull_right, cull_bottom, cull_top, znear, zfar);
-                        fs_has_cull_proj = true;
-                    }
-                }
-                mShadowError.mV[j] = 0.f;
-                mShadowFOV.mV[j] = -1.f;
-            }
-            else
-            // </FS:Trish>
-            {
-                // best fit line is y=bfm*x+bfb
-
-                //find point that is furthest to the right of line
-                F32 off_x = -1.f;
-                LLVector3 lp;
-
-                for (U32 i = 0; i < wpf.size(); ++i)
-                {
-                    //y = bfm*x+bfb
-                    //x = (y-bfb)/bfm
-                    F32 lx = (wpf[i].mV[1]-bfb)/bfm;
-
-                    lx = wpf[i].mV[0]-lx;
-
-                    if (off_x < lx)
-                    {
-                        off_x = lx;
-                        lp = wpf[i];
-                    }
-                }
-
-                //get line with slope bfm through lp
-                // bfb = y-bfm*x
-                bfb = lp.mV[1]-bfm*lp.mV[0];
-
-                //calculate error
-                mShadowError.mV[j] = 0.f;
-
-                for (U32 i = 0; i < wpf.size(); ++i)
-                {
-                    F32 lx = (wpf[i].mV[1]-bfb)/bfm;
-                    mShadowError.mV[j] += fabsf(wpf[i].mV[0]-lx);
-                }
-
-                mShadowError.mV[j] /= wpf.size();
-                mShadowError.mV[j] /= size.mV[0];
-
-                if (mShadowError.mV[j] > RenderShadowErrorCutoff)
-                { //just use ortho projection
-                    mShadowFOV.mV[j] = -1.f;
-                    origin.clearVec();
-                    proj[j] = glm::ortho(min.mV[0], max.mV[0],
-                                        min.mV[1], max.mV[1],
-                                        -max.mV[2], -min.mV[2]);
-                    // <FS:Trish/> Ortho texels are the same size everywhere
-                    min_texel_size = llmin((max.mV[0] - min.mV[0]) / shadow_map_width, (max.mV[1] - min.mV[1]) / shadow_map_height);
-                }
-                else
-                {
-                    //origin is where line x = 0;
-                    origin.setVec(0,bfb,0);
-
-                    F32 fovz = 1.f;
-                    F32 fovx = 1.f;
-
-                    LLVector3 zp;
-                    LLVector3 xp;
-
-                    for (U32 i = 0; i < wpf.size(); ++i)
-                    {
-                        LLVector3 atz = wpf[i]-origin;
-                        atz.mV[0] = 0.f;
-                        atz.normVec();
-                        if (fovz > -atz.mV[1])
-                        {
-                            zp = wpf[i];
-                            fovz = -atz.mV[1];
-                        }
-
-                        LLVector3 atx = wpf[i]-origin;
-                        atx.mV[2] = 0.f;
-                        atx.normVec();
-                        if (fovx > -atx.mV[1])
-                        {
-                            fovx = -atx.mV[1];
-                            xp = wpf[i];
-                        }
-                    }
-
-                    fovx = acos(fovx);
-                    fovz = acos(fovz);
-
-                    F32 cutoff = llmin((F32) RenderShadowFOVCutoff, 1.4f);
-
-                    mShadowFOV.mV[j] = fovx;
-
-                    if (fovx < cutoff && fovz > cutoff)
-                    {
-                        //x is a good fit, but z is too big, move away from zp enough so that fovz matches cutoff
-                        F32 d = zp.mV[2]/tan(cutoff);
-                        F32 ny = zp.mV[1] + fabsf(d);
-
-                        origin.mV[1] = ny;
-
-                        fovz = 1.f;
-                        fovx = 1.f;
-
-                        for (U32 i = 0; i < wpf.size(); ++i)
-                        {
-                            LLVector3 atz = wpf[i]-origin;
-                            atz.mV[0] = 0.f;
-                            atz.normVec();
-                            fovz = llmin(fovz, -atz.mV[1]);
-
-                            LLVector3 atx = wpf[i]-origin;
-                            atx.mV[2] = 0.f;
-                            atx.normVec();
-                            fovx = llmin(fovx, -atx.mV[1]);
-                        }
-
-                        fovx = acos(fovx);
-                        fovz = acos(fovz);
-
-                        mShadowFOV.mV[j] = cutoff;
-                    }
-
-
-                    origin += center;
-
-                    F32 ynear = -(max.mV[1]-origin.mV[1]);
-                    F32 yfar = -(min.mV[1]-origin.mV[1]);
-
-                    if (ynear < 0.1f) //keep a sensible near clip plane
-                    {
-                        F32 diff = 0.1f-ynear;
-                        origin.mV[1] += diff;
-                        ynear += diff;
-                        yfar += diff;
-                    }
-
-                    if (fovx > cutoff)
-                    { //just use ortho projection
-                        origin.clearVec();
-                        mShadowError.mV[j] = -1.f;
-                        proj[j] = glm::ortho(min.mV[0], max.mV[0],
-                                min.mV[1], max.mV[1],
-                                -max.mV[2], -min.mV[2]);
-                        // <FS:Trish/> Ortho texels are the same size everywhere
-                        min_texel_size = llmin((max.mV[0] - min.mV[0]) / shadow_map_width, (max.mV[1] - min.mV[1]) / shadow_map_height);
-                    }
-                    else
-                    {
-                        //get perspective projection
-                        view[j] = glm::inverse(view[j]);
-                        //llassert(origin.isFinite());
-
-                        glm::vec3 origin_agent(origin);
-
-                        //translate view to origin
-                        origin_agent = mul_mat4_vec3(view[j], origin_agent);
-
-                        eye = LLVector3(origin_agent);
-                        //llassert(eye.isFinite());
-                        if (!hasRenderDebugMask(LLPipeline::RENDER_DEBUG_SHADOW_FRUSTA) && !gCubeSnapshot)
-                        {
-                            mShadowFrustOrigin[j] = eye;
-                        }
-
-                        view[j] = look(LLVector3(origin_agent), lightDir, -up);
-
-                        F32 fx = 1.f/tanf(fovx);
-                        F32 fz = 1.f/tanf(fovz);
-
-                        proj[j] = glm::mat4(-fx, 0, 0, 0,
-                            0, (yfar + ynear) / (ynear - yfar), 0, -1.0f,
-                            0, 0, -fz, 0,
-                            0, (2.f * yfar * ynear) / (ynear - yfar), 0, 0);
-
-                        // <FS:Trish> Perspective texels grow with distance from the origin, so
-                        // the smallest ones are at the near plane: 2 * ynear * tan(fov) / resolution
-                        min_texel_size = 2.f * ynear * llmin(tanf(fovx) / shadow_map_width, tanf(fovz) / shadow_map_height);
-                        // </FS:Trish>
-                    }
-                }
-            }
-
-            // <FS:Trish> FSRenderPhotoShadows: the near cascades' maps shifted by this frame's fraction of a texel
-            if (!gCubeSnapshot)
-            {
-                FSPhotoShadows::jitterProjection((U32)j, proj[j], shadow_map_width, shadow_map_height);
-            }
-            // </FS:Trish>
-
-            //shadow_cam.setFar(128.f);
-            shadow_cam.setOriginAndLookAt(eye, up, center);
-
-            shadow_cam.setOrigin(0,0,0);
-
-            set_current_modelview(view[j]);
-            // <FS:Trish> FSRenderShadowTexelSnap: the near cascades cull to the receivers' footprint, and draw with proj
-            //set_current_projection(proj[j]);
-            set_current_projection(fs_has_cull_proj ? fs_cull_proj : proj[j]);
-            // </FS:Trish>
-
-            LLViewerCamera::updateFrustumPlanes(shadow_cam, false, false, true);
-
-            //shadow_cam.ignoreAgentFrustumPlane(LLCamera::AGENT_PLANE_NEAR);
-            shadow_cam.getAgentPlane(LLCamera::AGENT_PLANE_NEAR).set(shadow_near_clip);
-
-            //translate and scale to from [-1, 1] to [0, 1]
-            glm::mat4 trans(0.5f, 0.0f, 0.0f, 0.0f,
-                            0.0f, 0.5f, 0.0f, 0.0f,
-                            0.0f, 0.0f, 0.5f, 0.0f,
-                            0.5f, 0.5f, 0.5f, 1.0f);
-
-            set_current_modelview(view[j]);
-            set_current_projection(proj[j]);
-
-            set_last_modelview(mShadowModelview[j]);
-            set_last_projection(mShadowProjection[j]);
-
-            mShadowModelview[j] = view[j];
-            mShadowProjection[j] = proj[j];
-            mSunShadowMatrix[j] = trans*proj[j]*view[j]*inv_view;
-
-            // <FS:Trish> FSRenderMovingShadowHold, FSRenderMovingShadowCache: what this map is drawn with, worked out
-            // as below and in fsParallelShadowCullDefer
-            if (!gCubeSnapshot)
-            {
-                static LLCachedControl<F32> fs_min_caster_texels(gSavedSettings, "RenderShadowMinCasterTexels", 1.f);
-                sFSCascadeHasProj[j] = true;
-                sFSCascadeMinCaster[j] = (fs_min_caster_texels > 0.f && llfinite(min_texel_size))
-                    ? llmax(min_texel_size, 0.f) * fs_min_caster_texels * fs_shadow_cascade_caster_scale(j) : 0.f;
-            }
-            // </FS:Trish>
-
-            stop_glerror();
-
-            // <FS:Trish> FSPerfShadowCasterCulling: this cascade's receiver mask, before it is culled
-            FSShadowCasterCulling::buildCascade(j, view[j], fs_slice, camera.getOrigin(), min_texel_size,
-                                                (U32)llmax(shadow_map_width, shadow_map_height), texel_snap);
-            // </FS:Trish>
-
-            // <FS:Trish> FSPerfParallelShadowCull: culled with the other cascades after this loop, and drawn then
-            if (fsParallelShadowCullDefer(j, shadow_cam, min_texel_size))
-            {
-                continue;
-            }
-            // </FS:Trish>
-
-            mRT->shadow[j].bindTarget();
-            mRT->shadow[j].getViewport(gGLViewport);
-            mRT->shadow[j].clear();
-
-            {
-                // <FS:Trish> Casters smaller than this many of the cascade's smallest texels can't
-                // show up in it. Not applied to probe shadows, which use their own path.
-                static LLCachedControl<F32> min_caster_texels(gSavedSettings, "RenderShadowMinCasterTexels", 1.f);
-                // ...and more of them in the far cascades, where small objects barely show
-                const F32 cascade_caster_scale = fs_shadow_cascade_caster_scale(j); // and in motion
-                const F32 min_caster_size = (!gCubeSnapshot && min_caster_texels > 0.f && llfinite(min_texel_size))
-                    ? llmax(min_texel_size, 0.f) * min_caster_texels * cascade_caster_scale : 0.f;
-                // </FS:Trish>
-                static LLCullResult result[4];
-                if (have_union_cull)
-                {   // re-bucket the shared union cull down to this cascade's frustum
-                    // <FS:Trish>
-                    //bucketShadowCull(sUnionShadowResult, shadow_cam, result[j]);
-                    if (mFSShadowSharedSort) // FSPerfShadowSharedStateSort: with the cascade's render map
-                    {
-                        fs_bucket_shared_shadow_cull(sUnionShadowResult, shadow_cam, result[j], min_caster_size, j);
-                    }
-                    else
-                    {
-                        bucketShadowCull(sUnionShadowResult, shadow_cam, result[j], min_caster_size, j);
-                    }
-                    // </FS:Trish>
-                }
-                sShadowMinCasterSize = have_union_cull ? 0.f : min_caster_size; // <FS:Trish/> used by LLOctreeCullShadow
-                fsShadowCacheBeginCascade(j, proj[j], view[j]); // <FS:Trish/> FSPerfShadowStaticCache
-                fsShadowSinglePassBeginCascade(j, proj[j], view[j], result[j]); // <FS:Trish/> FSPerfShadowSinglePass
-                FSShadowCasterCulling::setSerialCascade(have_union_cull ? -1 : j); // <FS:Trish/> FSPerfShadowCasterCulling
-                renderShadow(view[j], proj[j], shadow_cam, result[j], true, !have_union_cull);
-                FSShadowCasterCulling::setSerialCascade(-1); // <FS:Trish/>
-                fsShadowSinglePassEndCascade(); // <FS:Trish/>
-                fsShadowCacheEndCascade(); // <FS:Trish/>
-                sShadowMinCasterSize = 0.f; // <FS:Trish/>
-            }
-
-            mRT->shadow[j].flush();
-
-            if (!gPipeline.hasRenderDebugMask(LLPipeline::RENDER_DEBUG_SHADOW_FRUSTA) && !gCubeSnapshot)
-            {
-                mShadowCamera[j+4] = shadow_cam;
-            }
+            fsShadowCascade(f, j);  // render-architecture 1c: the loop body, one cascade
         }
         // <FS:Trish> FSPerfProfileLogInterval
         {
@@ -1686,6 +1093,624 @@ void LLPipeline::fsShadowSunCascades(FSSunShadowFrame& f)
         mColoredShadowCascade = -1; // <FS:Trish/> not for the projector shadows below
     }
 
+}
+
+// render-architecture 1c: one sun cascade: the far cascade throttle, its frustum and projection (fitted, texel
+// snapped), the static cache, the caster cull and its render. From the loop of fsShadowSunCascades; returns where
+// that loop went on to the next cascade.
+void LLPipeline::fsShadowCascade(FSSunShadowFrame& f, S32 j)
+{
+    LLCamera& camera = *f.camera;
+    glm::mat4& saved_proj = f.saved_proj;
+    glm::mat4& saved_view = f.saved_view;
+    glm::mat4& inv_view = f.inv_view;
+    glm::mat4 (&view)[6] = f.view;
+    glm::mat4 (&proj)[6] = f.proj;
+    LLPlane& shadow_near_clip = f.shadow_near_clip;
+    LLVector3& lightDir = f.lightDir;
+    LLVector3& up = f.up;
+    bool& texel_snap = f.texel_snap;
+    LLCullResult*& fs_main_cull = f.fs_main_cull;
+    bool (&skip_cascade)[4] = f.skip_cascade;
+    F32 (&dist)[5] = f.dist;
+    const bool have_union_cull = f.have_union_cull;
+    LLCullResult& sUnionShadowResult = *f.union_result;
+    FS_RECORD_BLOCK_TIME(FTM_FS_SHADOW_CASCADE); // <FS:Trish/>
+    // <FS:Trish> Far cascade throttle: keep the map, re-base its matrix on this frame's camera
+    if (skip_cascade[j])
+    {
+        static const glm::mat4 to_texture(0.5f, 0.0f, 0.0f, 0.0f,
+                                          0.0f, 0.5f, 0.0f, 0.0f,
+                                          0.0f, 0.0f, 0.5f, 0.0f,
+                                          0.5f, 0.5f, 0.5f, 1.0f);
+        mSunShadowMatrix[j] = to_texture * mShadowProjection[j] * mShadowModelview[j] * inv_view;
+        return;
+    }
+    if (!gCubeSnapshot)
+    {
+        mFarCascadeValid[j] = true;
+        mFarCascadeTex[j] = mRT->shadow[j].getDepth();
+    }
+    // </FS:Trish>
+    mColoredShadowCascade = prepareColoredShadowCascade((U32)j) ? j : -1; // <FS:Trish/> coloured shadows for this cascade
+    if (!hasRenderDebugMask(RENDER_DEBUG_SHADOW_FRUSTA) && !gCubeSnapshot)
+    {
+        mShadowFrustPoints[j].clear();
+    }
+
+    LLViewerCamera::sCurCameraID = (LLViewerCamera::eCameraID)(LLViewerCamera::CAMERA_SUN_SHADOW0+j);
+
+    //restore render matrices
+    set_current_modelview(saved_view);
+    set_current_projection(saved_proj);
+
+    LLVector3 eye = camera.getOrigin();
+    llassert(eye.isFinite());
+
+    //camera used for shadow cull/render
+    LLCamera shadow_cam;
+
+    //create world space camera frustum for this split
+    shadow_cam = camera;
+    shadow_cam.setFar(16.f);
+
+    LLViewerCamera::updateFrustumPlanes(shadow_cam, false, false, true);
+
+    LLVector3* frust = shadow_cam.mAgentFrustum;
+
+    LLVector3 pn = shadow_cam.getAtAxis();
+
+    LLVector3 min, max;
+
+    //construct 8 corners of split frustum section
+    for (U32 i = 0; i < 4; i++)
+    {
+        LLVector3 delta = frust[i+4]-eye;
+        delta += (frust[i+4]-frust[(i+2)%4+4])*0.05f;
+        delta.normVec();
+        F32 dp = delta*pn;
+        // <FS:Trish> FSRenderShadowCascadeBand: the slice reaches as far past its splits as
+        // the shaders blend (0.25 stock)
+        //frust[i] = eye + (delta*dist[j]*0.75f)/dp;
+        //frust[i+4] = eye + (delta*dist[j+1]*1.25f)/dp;
+        frust[i] = eye + (delta*dist[j]*(1.f - FSShadowBias::cascadeBand()))/dp;
+        frust[i+4] = eye + (delta*dist[j+1]*(1.f + FSShadowBias::cascadeBand()))/dp;
+        // </FS:Trish>
+    }
+
+    shadow_cam.calcAgentFrustumPlanes(frust);
+    shadow_cam.mFrustumCornerDist = 0.f;
+    // <FS:Trish> FSPerfShadowCasterCulling: the slice's corners, before updateFrustumPlanes replaces them
+    LLVector3 fs_slice[8];
+    for (U32 i = 0; i < 8; ++i)
+    {
+        fs_slice[i] = frust[i];
+    }
+    // </FS:Trish>
+
+    if (!gPipeline.hasRenderDebugMask(LLPipeline::RENDER_DEBUG_SHADOW_FRUSTA) && !gCubeSnapshot)
+    {
+        mShadowCamera[j] = shadow_cam;
+    }
+
+    // <FS:Trish> reused every cascade and frame
+    //std::vector<LLVector3> fp;
+    static std::vector<LLVector3> fp;
+    fp.clear();
+    // </FS:Trish>
+
+    if (!gPipeline.getVisiblePointCloud(shadow_cam, min, max, fp, lightDir)
+        || j > RenderShadowSplits)
+    {
+        //no possible shadow receivers
+        if (!gPipeline.hasRenderDebugMask(LLPipeline::RENDER_DEBUG_SHADOW_FRUSTA) && !gCubeSnapshot)
+        {
+            mShadowExtents[j][0] = LLVector3();
+            mShadowExtents[j][1] = LLVector3();
+            mShadowCamera[j+4] = shadow_cam;
+        }
+
+        mRT->shadow[j].bindTarget();
+        {
+            LLGLDepthTest depth(GL_TRUE);
+            mRT->shadow[j].clear();
+        }
+        mRT->shadow[j].flush();
+
+        mShadowError.mV[j] = 0.f;
+        mShadowFOV.mV[j] = 0.f;
+
+        // <FS:Trish> FSRenderMovingShadowHold: a cleared map, its projection is an older one
+        if (!gCubeSnapshot)
+        {
+            sFSCascadeHasProj[j] = false;
+        }
+        // </FS:Trish>
+
+        return;
+    }
+
+    if (!gPipeline.hasRenderDebugMask(LLPipeline::RENDER_DEBUG_SHADOW_FRUSTA) && !gCubeSnapshot)
+    {
+        mShadowExtents[j][0] = min;
+        mShadowExtents[j][1] = max;
+        mShadowFrustPoints[j] = fp;
+    }
+
+
+    //find a good origin for shadow projection
+    LLVector3 origin;
+
+    // <FS:Trish> World size of the smallest texel in this cascade, set with the projection below
+    F32 min_texel_size = 0.f;
+    // FSRenderShadowTexelSnap: the near cascades cull with this tighter projection when set
+    bool fs_has_cull_proj = false;
+    glm::mat4 fs_cull_proj;
+    const F32 shadow_map_width = (F32)llmax(mRT->shadow[j].getWidth(), 1U);
+    const F32 shadow_map_height = (F32)llmax(mRT->shadow[j].getHeight(), 1U);
+    // </FS:Trish>
+
+    //get a temporary view projection
+    // <FS:Trish> FSPerfShadowStaticCache: cached far cascades follow the sun in small steps
+    //view[j] = look(camera.getOrigin(), lightDir, -up);
+    // and FSRenderPhotoShadows: the near cascades take this frame's point of the sun's disc
+    view[j] = look(camera.getOrigin(), FSPhotoShadows::jitterLightDir(gCubeSnapshot ? 4U : (U32)j, fsShadowCacheLightDir(j, lightDir)), -up);
+    // </FS:Trish>
+
+    // <FS:Trish> reused every cascade and frame
+    //std::vector<LLVector3> wpf;
+    static std::vector<LLVector3> wpf;
+    wpf.clear();
+    // </FS:Trish>
+
+    for (U32 i = 0; i < fp.size(); i++)
+    {
+        glm::vec3 p(fp[i]);
+        p = mul_mat4_vec3(view[j], p);
+        wpf.push_back(LLVector3(p));
+    }
+
+    min = wpf[0];
+    max = wpf[0];
+
+    for (U32 i = 0; i < fp.size(); ++i)
+    { //get AABB in camera space
+        update_min_max(min, max, wpf[i]);
+    }
+
+    // Construct a perspective transform with perspective along y-axis that contains
+    // points in wpf
+    //Known:
+    // - far clip plane
+    // - near clip plane
+    // - points in frustum
+    //Find:
+    // - origin
+
+    //get some "interesting" points of reference
+    LLVector3 center = (min+max)*0.5f;
+    LLVector3 size = (max-min)*0.5f;
+    LLVector3 near_center = center;
+    near_center.mV[1] += size.mV[1]*2.f;
+
+
+    //put all points in wpf in quadrant 0, reletive to center of min/max
+    //get the best fit line using least squares
+    F32 bfm = 0.f;
+    F32 bfb = 0.f;
+
+    for (U32 i = 0; i < wpf.size(); ++i)
+    {
+        wpf[i] -= center;
+        wpf[i].mV[0] = fabsf(wpf[i].mV[0]);
+        wpf[i].mV[2] = fabsf(wpf[i].mV[2]);
+    }
+
+    if (!wpf.empty())
+    {
+        F32 sx = 0.f;
+        F32 sx2 = 0.f;
+        F32 sy = 0.f;
+        F32 sxy = 0.f;
+
+        for (U32 i = 0; i < wpf.size(); ++i)
+        {
+            sx += wpf[i].mV[0];
+            sx2 += wpf[i].mV[0]*wpf[i].mV[0];
+            sy += wpf[i].mV[1];
+            sxy += wpf[i].mV[0]*wpf[i].mV[1];
+        }
+
+        bfm = (sy*sx-wpf.size()*sxy)/(sx*sx-wpf.size()*sx2);
+        bfb = (sx*sxy-sy*sx2)/(sx*sx-bfm*sx2);
+    }
+
+    // <FS:Trish> FSRenderShadowTexelSnap: an orthographic cascade around the bounding sphere of this
+    // split's frustum slice, whose size doesn't change as the camera turns, placed on whole shadow map
+    // texels of a grid fixed in the world, so texels don't move as the camera moves. The perspective
+    // warp isn't used here: its texels change size across the map, so it can't be snapped.
+    if (texel_snap)
+    {
+        // smallest sphere around the slice: its centre is on the view axis between the near and far rectangles
+        LLVector3 snap_near = (frust[0] + frust[1] + frust[2] + frust[3]) * 0.25f;
+        LLVector3 snap_far = (frust[4] + frust[5] + frust[6] + frust[7]) * 0.25f;
+        LLVector3 snap_axis = snap_far - snap_near;
+        const F32 snap_len = snap_axis.normVec();
+        F32 near_r2 = 0.f;
+        F32 far_r2 = 0.f;
+        for (U32 i = 0; i < 4; ++i)
+        {
+            near_r2 = llmax(near_r2, (frust[i] - snap_near).magVecSquared());
+            far_r2 = llmax(far_r2, (frust[i+4] - snap_far).magVecSquared());
+        }
+        const F32 t = snap_len > 0.f ? llclamp((snap_len * snap_len + far_r2 - near_r2) / (2.f * snap_len), 0.f, snap_len) : 0.f;
+        const LLVector3 sphere_center = snap_near + snap_axis * t;
+        F32 radius = 0.01f;
+        for (U32 i = 0; i < 8; ++i)
+        {
+            radius = llmax(radius, dist_vec(frust[i], sphere_center));
+        }
+
+        // The split distances still follow the visible receivers. Keep each cascade's size while
+        // they drift, and only step it when the slice outgrows it or shrinks well inside it.
+        static F32 snap_radius[4] = { 0.f, 0.f, 0.f, 0.f };
+        const F32 slice_radius = radius; // FSPerfShadowStaticCacheStable
+        // FSRenderMovingShadowCache: a cached far cascade doesn't shrink while moving, so its map (and the
+        // cache's projection) stays put; it does once the camera is still
+        const bool fs_keep_size = j >= 2 && FSMoving::shadowCacheEnabled() && FSMoving::moving();
+        // ...and once still it takes the size the slice wants now: kept from the walk, it only ever grew
+        // there, and could stay a step or two coarser than the view needs for good
+        static bool fs_size_kept[4] = { false, false, false, false };
+        const bool fs_settle_size = fs_size_kept[j] && !fs_keep_size;
+        fs_size_kept[j] = fs_keep_size;
+        if (radius > snap_radius[j] || (radius < snap_radius[j] * 0.7f && !fs_keep_size) || fs_settle_size)
+        {
+            const F32 step = powf(2.f, floorf(log2f(radius)) - 4.f);
+            snap_radius[j] = ceilf(radius * 1.15f / step) * step;
+        }
+        radius = snap_radius[j];
+
+        // One texel more than the diameter, so flooring the corner onto the grid never uncovers the far edge
+        const F32 texel_x = 2.f * radius / llmax(shadow_map_width - 1.f, 1.f);
+        const F32 texel_y = 2.f * radius / llmax(shadow_map_height - 1.f, 1.f);
+
+        // light space position of the agent frame origin, the fixed point of the texel grid
+        const glm::vec3 grid_origin = mul_mat4_vec3(view[j], glm::vec3(0.f, 0.f, 0.f));
+        const glm::vec3 snap_center = mul_mat4_vec3(view[j], glm::vec3(sphere_center));
+        F32 left = floorf((snap_center.x - radius - grid_origin.x) / texel_x) * texel_x + grid_origin.x;
+        F32 bottom = floorf((snap_center.y - radius - grid_origin.y) / texel_y) * texel_y + grid_origin.y;
+        // FSPerfShadowStaticCacheStable: a cached far cascade keeps its window while the slice fits in it
+        fsShadowCacheSnapWindow(j, snap_center, slice_radius, texel_x, texel_y, grid_origin, left, bottom);
+
+        // depth range from the receivers as before, so the shadow bias means the same; casters
+        // outside it are depth clamped
+        F32 znear = -max.mV[2];
+        F32 zfar = -min.mV[2];
+        if (zfar - znear < 1.f)
+        {
+            const F32 zmid = (znear + zfar) * 0.5f;
+            znear = zmid - 0.5f;
+            zfar = zmid + 0.5f;
+        }
+        fsShadowCacheSnapDepth(j, grid_origin.z, znear, zfar); // <FS:Trish/> FSPerfShadowStaticCache
+
+        proj[j] = glm::ortho(left, left + texel_x * shadow_map_width,
+                             bottom, bottom + texel_y * shadow_map_height,
+                             znear, zfar);
+        min_texel_size = llmin(texel_x, texel_y);
+
+        // The snapped window is a square around the whole slice, much wider than the light space footprint
+        // of the receivers in it, most of all in cascade 0's thin wedge. Casters outside that footprint
+        // (padded for the shadow filters, the PCSS blocker search and the photo jitter) can't shadow anything in view, so the near
+        // cascades cull to it. The far ones keep the whole window: the static cache and the hold test
+        // count on the map being complete.
+        if (j < 2)
+        {
+            const F32 pad_x = llmax(texel_x * 32.f, (max.mV[0] - min.mV[0]) * 0.02f);
+            const F32 pad_y = llmax(texel_y * 32.f, (max.mV[1] - min.mV[1]) * 0.02f);
+            const F32 right = left + texel_x * shadow_map_width;
+            const F32 top = bottom + texel_y * shadow_map_height;
+            const F32 cull_left = llclamp(min.mV[0] - pad_x, left, right);
+            const F32 cull_right = llclamp(max.mV[0] + pad_x, left, right);
+            const F32 cull_bottom = llclamp(min.mV[1] - pad_y, bottom, top);
+            const F32 cull_top = llclamp(max.mV[1] + pad_y, bottom, top);
+            if (cull_right - cull_left > texel_x && cull_top - cull_bottom > texel_y)
+            {
+                fs_cull_proj = glm::ortho(cull_left, cull_right, cull_bottom, cull_top, znear, zfar);
+                fs_has_cull_proj = true;
+            }
+        }
+        mShadowError.mV[j] = 0.f;
+        mShadowFOV.mV[j] = -1.f;
+    }
+    else
+    // </FS:Trish>
+    {
+        // best fit line is y=bfm*x+bfb
+
+        //find point that is furthest to the right of line
+        F32 off_x = -1.f;
+        LLVector3 lp;
+
+        for (U32 i = 0; i < wpf.size(); ++i)
+        {
+            //y = bfm*x+bfb
+            //x = (y-bfb)/bfm
+            F32 lx = (wpf[i].mV[1]-bfb)/bfm;
+
+            lx = wpf[i].mV[0]-lx;
+
+            if (off_x < lx)
+            {
+                off_x = lx;
+                lp = wpf[i];
+            }
+        }
+
+        //get line with slope bfm through lp
+        // bfb = y-bfm*x
+        bfb = lp.mV[1]-bfm*lp.mV[0];
+
+        //calculate error
+        mShadowError.mV[j] = 0.f;
+
+        for (U32 i = 0; i < wpf.size(); ++i)
+        {
+            F32 lx = (wpf[i].mV[1]-bfb)/bfm;
+            mShadowError.mV[j] += fabsf(wpf[i].mV[0]-lx);
+        }
+
+        mShadowError.mV[j] /= wpf.size();
+        mShadowError.mV[j] /= size.mV[0];
+
+        if (mShadowError.mV[j] > RenderShadowErrorCutoff)
+        { //just use ortho projection
+            mShadowFOV.mV[j] = -1.f;
+            origin.clearVec();
+            proj[j] = glm::ortho(min.mV[0], max.mV[0],
+                                min.mV[1], max.mV[1],
+                                -max.mV[2], -min.mV[2]);
+            // <FS:Trish/> Ortho texels are the same size everywhere
+            min_texel_size = llmin((max.mV[0] - min.mV[0]) / shadow_map_width, (max.mV[1] - min.mV[1]) / shadow_map_height);
+        }
+        else
+        {
+            //origin is where line x = 0;
+            origin.setVec(0,bfb,0);
+
+            F32 fovz = 1.f;
+            F32 fovx = 1.f;
+
+            LLVector3 zp;
+            LLVector3 xp;
+
+            for (U32 i = 0; i < wpf.size(); ++i)
+            {
+                LLVector3 atz = wpf[i]-origin;
+                atz.mV[0] = 0.f;
+                atz.normVec();
+                if (fovz > -atz.mV[1])
+                {
+                    zp = wpf[i];
+                    fovz = -atz.mV[1];
+                }
+
+                LLVector3 atx = wpf[i]-origin;
+                atx.mV[2] = 0.f;
+                atx.normVec();
+                if (fovx > -atx.mV[1])
+                {
+                    fovx = -atx.mV[1];
+                    xp = wpf[i];
+                }
+            }
+
+            fovx = acos(fovx);
+            fovz = acos(fovz);
+
+            F32 cutoff = llmin((F32) RenderShadowFOVCutoff, 1.4f);
+
+            mShadowFOV.mV[j] = fovx;
+
+            if (fovx < cutoff && fovz > cutoff)
+            {
+                //x is a good fit, but z is too big, move away from zp enough so that fovz matches cutoff
+                F32 d = zp.mV[2]/tan(cutoff);
+                F32 ny = zp.mV[1] + fabsf(d);
+
+                origin.mV[1] = ny;
+
+                fovz = 1.f;
+                fovx = 1.f;
+
+                for (U32 i = 0; i < wpf.size(); ++i)
+                {
+                    LLVector3 atz = wpf[i]-origin;
+                    atz.mV[0] = 0.f;
+                    atz.normVec();
+                    fovz = llmin(fovz, -atz.mV[1]);
+
+                    LLVector3 atx = wpf[i]-origin;
+                    atx.mV[2] = 0.f;
+                    atx.normVec();
+                    fovx = llmin(fovx, -atx.mV[1]);
+                }
+
+                fovx = acos(fovx);
+                fovz = acos(fovz);
+
+                mShadowFOV.mV[j] = cutoff;
+            }
+
+
+            origin += center;
+
+            F32 ynear = -(max.mV[1]-origin.mV[1]);
+            F32 yfar = -(min.mV[1]-origin.mV[1]);
+
+            if (ynear < 0.1f) //keep a sensible near clip plane
+            {
+                F32 diff = 0.1f-ynear;
+                origin.mV[1] += diff;
+                ynear += diff;
+                yfar += diff;
+            }
+
+            if (fovx > cutoff)
+            { //just use ortho projection
+                origin.clearVec();
+                mShadowError.mV[j] = -1.f;
+                proj[j] = glm::ortho(min.mV[0], max.mV[0],
+                        min.mV[1], max.mV[1],
+                        -max.mV[2], -min.mV[2]);
+                // <FS:Trish/> Ortho texels are the same size everywhere
+                min_texel_size = llmin((max.mV[0] - min.mV[0]) / shadow_map_width, (max.mV[1] - min.mV[1]) / shadow_map_height);
+            }
+            else
+            {
+                //get perspective projection
+                view[j] = glm::inverse(view[j]);
+                //llassert(origin.isFinite());
+
+                glm::vec3 origin_agent(origin);
+
+                //translate view to origin
+                origin_agent = mul_mat4_vec3(view[j], origin_agent);
+
+                eye = LLVector3(origin_agent);
+                //llassert(eye.isFinite());
+                if (!hasRenderDebugMask(LLPipeline::RENDER_DEBUG_SHADOW_FRUSTA) && !gCubeSnapshot)
+                {
+                    mShadowFrustOrigin[j] = eye;
+                }
+
+                view[j] = look(LLVector3(origin_agent), lightDir, -up);
+
+                F32 fx = 1.f/tanf(fovx);
+                F32 fz = 1.f/tanf(fovz);
+
+                proj[j] = glm::mat4(-fx, 0, 0, 0,
+                    0, (yfar + ynear) / (ynear - yfar), 0, -1.0f,
+                    0, 0, -fz, 0,
+                    0, (2.f * yfar * ynear) / (ynear - yfar), 0, 0);
+
+                // <FS:Trish> Perspective texels grow with distance from the origin, so
+                // the smallest ones are at the near plane: 2 * ynear * tan(fov) / resolution
+                min_texel_size = 2.f * ynear * llmin(tanf(fovx) / shadow_map_width, tanf(fovz) / shadow_map_height);
+                // </FS:Trish>
+            }
+        }
+    }
+
+    // <FS:Trish> FSRenderPhotoShadows: the near cascades' maps shifted by this frame's fraction of a texel
+    if (!gCubeSnapshot)
+    {
+        FSPhotoShadows::jitterProjection((U32)j, proj[j], shadow_map_width, shadow_map_height);
+    }
+    // </FS:Trish>
+
+    //shadow_cam.setFar(128.f);
+    shadow_cam.setOriginAndLookAt(eye, up, center);
+
+    shadow_cam.setOrigin(0,0,0);
+
+    set_current_modelview(view[j]);
+    // <FS:Trish> FSRenderShadowTexelSnap: the near cascades cull to the receivers' footprint, and draw with proj
+    //set_current_projection(proj[j]);
+    set_current_projection(fs_has_cull_proj ? fs_cull_proj : proj[j]);
+    // </FS:Trish>
+
+    LLViewerCamera::updateFrustumPlanes(shadow_cam, false, false, true);
+
+    //shadow_cam.ignoreAgentFrustumPlane(LLCamera::AGENT_PLANE_NEAR);
+    shadow_cam.getAgentPlane(LLCamera::AGENT_PLANE_NEAR).set(shadow_near_clip);
+
+    //translate and scale to from [-1, 1] to [0, 1]
+    glm::mat4 trans(0.5f, 0.0f, 0.0f, 0.0f,
+                    0.0f, 0.5f, 0.0f, 0.0f,
+                    0.0f, 0.0f, 0.5f, 0.0f,
+                    0.5f, 0.5f, 0.5f, 1.0f);
+
+    set_current_modelview(view[j]);
+    set_current_projection(proj[j]);
+
+    set_last_modelview(mShadowModelview[j]);
+    set_last_projection(mShadowProjection[j]);
+
+    mShadowModelview[j] = view[j];
+    mShadowProjection[j] = proj[j];
+    mSunShadowMatrix[j] = trans*proj[j]*view[j]*inv_view;
+
+    // <FS:Trish> FSRenderMovingShadowHold, FSRenderMovingShadowCache: what this map is drawn with, worked out
+    // as below and in fsParallelShadowCullDefer
+    if (!gCubeSnapshot)
+    {
+        static LLCachedControl<F32> fs_min_caster_texels(gSavedSettings, "RenderShadowMinCasterTexels", 1.f);
+        sFSCascadeHasProj[j] = true;
+        sFSCascadeMinCaster[j] = (fs_min_caster_texels > 0.f && llfinite(min_texel_size))
+            ? llmax(min_texel_size, 0.f) * fs_min_caster_texels * fs_shadow_cascade_caster_scale(j) : 0.f;
+    }
+    // </FS:Trish>
+
+    stop_glerror();
+
+    // <FS:Trish> FSPerfShadowCasterCulling: this cascade's receiver mask, before it is culled
+    FSShadowCasterCulling::buildCascade(j, view[j], fs_slice, camera.getOrigin(), min_texel_size,
+                                        (U32)llmax(shadow_map_width, shadow_map_height), texel_snap);
+    // </FS:Trish>
+
+    // <FS:Trish> FSPerfParallelShadowCull: culled with the other cascades after this loop, and drawn then
+    if (fsParallelShadowCullDefer(j, shadow_cam, min_texel_size))
+    {
+        return;
+    }
+    // </FS:Trish>
+
+    mRT->shadow[j].bindTarget();
+    mRT->shadow[j].getViewport(gGLViewport);
+    mRT->shadow[j].clear();
+
+    {
+        // <FS:Trish> Casters smaller than this many of the cascade's smallest texels can't
+        // show up in it. Not applied to probe shadows, which use their own path.
+        static LLCachedControl<F32> min_caster_texels(gSavedSettings, "RenderShadowMinCasterTexels", 1.f);
+        // ...and more of them in the far cascades, where small objects barely show
+        const F32 cascade_caster_scale = fs_shadow_cascade_caster_scale(j); // and in motion
+        const F32 min_caster_size = (!gCubeSnapshot && min_caster_texels > 0.f && llfinite(min_texel_size))
+            ? llmax(min_texel_size, 0.f) * min_caster_texels * cascade_caster_scale : 0.f;
+        // </FS:Trish>
+        static LLCullResult result[4];
+        if (have_union_cull)
+        {   // re-bucket the shared union cull down to this cascade's frustum
+            // <FS:Trish>
+            //bucketShadowCull(sUnionShadowResult, shadow_cam, result[j]);
+            if (mFSShadowSharedSort) // FSPerfShadowSharedStateSort: with the cascade's render map
+            {
+                fs_bucket_shared_shadow_cull(sUnionShadowResult, shadow_cam, result[j], min_caster_size, j);
+            }
+            else
+            {
+                bucketShadowCull(sUnionShadowResult, shadow_cam, result[j], min_caster_size, j);
+            }
+            // </FS:Trish>
+        }
+        sShadowMinCasterSize = have_union_cull ? 0.f : min_caster_size; // <FS:Trish/> used by LLOctreeCullShadow
+        fsShadowCacheBeginCascade(j, proj[j], view[j]); // <FS:Trish/> FSPerfShadowStaticCache
+        fsShadowSinglePassBeginCascade(j, proj[j], view[j], result[j]); // <FS:Trish/> FSPerfShadowSinglePass
+        FSShadowCasterCulling::setSerialCascade(have_union_cull ? -1 : j); // <FS:Trish/> FSPerfShadowCasterCulling
+        renderShadow(view[j], proj[j], shadow_cam, result[j], true, !have_union_cull);
+        FSShadowCasterCulling::setSerialCascade(-1); // <FS:Trish/>
+        fsShadowSinglePassEndCascade(); // <FS:Trish/>
+        fsShadowCacheEndCascade(); // <FS:Trish/>
+        sShadowMinCasterSize = 0.f; // <FS:Trish/>
+    }
+
+    mRT->shadow[j].flush();
+
+    if (!gPipeline.hasRenderDebugMask(LLPipeline::RENDER_DEBUG_SHADOW_FRUSTA) && !gCubeSnapshot)
+    {
+        mShadowCamera[j+4] = shadow_cam;
+    }
 }
 
 // Projector shadows: the two stock slots, then FSRenderExtraSpotShadows' slots

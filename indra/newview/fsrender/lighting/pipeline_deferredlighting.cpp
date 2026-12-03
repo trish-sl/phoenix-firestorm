@@ -596,21 +596,17 @@ void LLPipeline::fsLightSoften(FSLightingFrame& f)
 // Local lights: point, spot, projector, full screen and multi light passes
 void LLPipeline::fsLightLocalLights(FSLightingFrame& f)
 {
-    F32& light_scale = f.light_scale;
-    LLRenderTarget*& screen_target = f.screen_target;
-    LLViewerCamera*& camera = f.camera;
-    glm::mat4& mat = f.mat;
-    bool& fs_cl_collected = f.fs_cl_collected;
     static LLCachedControl<S32> local_light_count(gSavedSettings, "RenderLocalLightCount", 256);
     static LLCachedControl<S32> probe_level(gSavedSettings, "RenderReflectionProbeLevel", 0);
 
     if (local_light_count > 0 && (!gCubeSnapshot || probe_level > 0))
     {
+        // render-architecture: the lists and flags its parts share (FSLocalLightsFrame), then one part per kind of
+        // light, in the order they always ran
+        FSLocalLightsFrame l;
+        l.local_light_count = local_light_count;
         gGL.setSceneBlendType(LLRender::BT_ADD);
-        std::list<LLVector4>        fullscreen_lights;
-        LLDrawable::drawable_list_t spot_lights;
-        LLDrawable::drawable_list_t fullscreen_spot_lights;
-        LLSettingsSky::ptr_t        psky        = LLEnvironment::instance().getCurrentSky();
+        l.psky = LLEnvironment::instance().getCurrentSky();
 
         if (!gCubeSnapshot)
         {
@@ -621,476 +617,573 @@ void LLPipeline::fsLightLocalLights(FSLightingFrame& f)
             }
         }
 
-        std::list<LLVector4> light_colors;
-        std::list<S32> fs_light_slots; // <FS:Trish/> FSRenderLocalLightShadows: with fullscreen_lights, each one's shadow map slot
-
         // <FS:Trish> FSRenderGPUTimings: count the main view's lights only, not probe captures'
         static LLCachedControl<bool> fs_gpu_timings(gSavedSettings, "FSRenderGPUTimings", false);
-        const U64 fs_count = (fs_gpu_timings && !gCubeSnapshot) ? 1 : 0;
+        l.fs_count = (fs_gpu_timings && !gCubeSnapshot) ? 1 : 0;
         // FSPerfProbeFastLights: reflection probe faces use the clustered point lights and batched
         // spotlights too, where those are on for the main view (each face otherwise drew one light
         // volume per light). Both work from the current camera, projection and target.
         static LLCachedControl<bool> fs_probe_fast_lights(gSavedSettings, "FSPerfProbeFastLights", false);
-        const bool fs_fast_lights = !gCubeSnapshot || fs_probe_fast_lights;
+        l.fs_fast_lights = !gCubeSnapshot || fs_probe_fast_lights;
         // </FS:Trish>
 
         LLVertexBuffer::unbind();
 
-        {
-            LL_PROFILE_ZONE_NAMED_CATEGORY_PIPELINE("renderDeferredLighting - local lights");
-            FS_RECORD_BLOCK_TIME(FTM_FS_LIGHT_LOCAL); // <FS:Trish/>
-            LL_PROFILE_GPU_ZONE("local lights");
-            // <FS:Trish> Bound at the first light that takes this path (fs_bind_light_program): with the
-            // clustered or batched lights on, often none does
-            //bindDeferredShader(gDeferredLightProgram);
-            //gDeferredLightProgram.uniform1i(LLShaderMgr::CLASSIC_MODE, (psky->canAutoAdjust()) ? 1 : 0); // <FS:Trish/> once, not per light
-            bool fs_light_program_bound = false;
-            bool fs_lls_bound = false; // FSRenderLocalLightShadows: the program samples the shadow maps
-            static LLStaticHashedString s_fs_lls_slot("fs_lls_slot");
-            auto fs_bind_light_program = [&]()
-            {
-                if (!fs_light_program_bound)
-                {
-                    fs_light_program_bound = true;
-                    bindDeferredShader(gDeferredLightProgram);
-                    gDeferredLightProgram.uniform1i(LLShaderMgr::CLASSIC_MODE, (psky->canAutoAdjust()) ? 1 : 0); // once, not per light
-                    fs_lls_bound = gFSPointLightShadows.bind(gDeferredLightProgram, gDeferredLightProgram.mActiveTextureChannels);
-                    mCubeVB->setBuffer();
-                }
-            };
-            // FSRenderLocalLightShadows: what the light programs sample in this pass, and the main
-            // view's point lights ranked for next frame's shadow maps
-            gFSPointLightShadows.beginLightPass(camera->getOrigin());
-            // </FS:Trish>
-            const bool fs_batch_lights = gFSPointLightBatch.begin(); // <FS:Trish/> FSPerfBatchedLocalLights
-            // <FS:Trish> FSRenderClusteredLights: the main view's point lights are handed over and
-            // shaded together after the loop; probe captures keep the stock passes. The point
-            // light glow (FSRenderPointLightScatter) takes the same lights, drawn or not.
-            // FSPerfTiledClusteredLights: not when the tiled sun pass collected them already (fs_cl_collected)
-            const bool fs_clustered = !fs_cl_collected && fs_fast_lights &&
-                gFSClusteredLights.begin(mat, get_current_projection(), screen_target->getWidth(), screen_target->getHeight(), gCubeSnapshot);
-            // </FS:Trish>
-
-            if (mCubeVB.isNull())
-            {
-                mCubeVB = ll_create_cube_vb(LLVertexBuffer::MAP_VERTEX);
-            }
-
-            //mCubeVB->setBuffer(); // <FS:Trish/> with the program (fs_bind_light_program)
-
-            LLGLDepthTest depth(GL_TRUE, GL_FALSE);
-            // mNearbyLights already includes distance calculation and excludes muted avatars.
-            // It is calculated from mLights
-            // mNearbyLights also provides fade value to gracefully fade-out out of range lights
-            S32 count = 0;
-            { // <FS:Trish> The loop's own time: the clustered binning and upload after it are timed apart
-            FS_RECORD_BLOCK_TIME(FTM_FS_LIGHT_LOCAL_LOOP);
-            // </FS:Trish>
-            for (light_set_t::iterator iter = mNearbyLights.begin(); iter != mNearbyLights.end(); ++iter)
-            {
-                count++;
-                if (count > local_light_count)
-                { //stop collecting lights once we hit the limit
-                    break;
-                }
-
-                LLDrawable * drawablep = iter->drawable;
-                LLVOVolume * volume = drawablep->getVOVolume();
-                if (!volume)
-                {
-                    continue;
-                }
-
-                if (volume->isAttachment())
-                {
-                    if (!sRenderAttachedLights)
-                    {
-                        continue;
-                    }
-                }
-
-                LLVector4a center;
-                center.load3(drawablep->getPositionAgent().mV);
-                const F32 *c = center.getF32ptr();
-                F32        s = volume->getLightRadius() * 1.5f;
-
-                // <FS:Beq> relocated above colour calc for early exit on small lights
-                if (s <= 0.001f)
-                {
-                    continue;
-                }
-                // </FS:Beq>
-                // send light color to shader in linear space
-                LLColor3 col = volume->getLightLinearColor() * light_scale;
-
-                if (col.magVecSquared() < 0.001f)
-                {
-                    continue;
-                }
-                // <FS:Beq> relocated above colour calc for early exit on small lights
-                // if (s <= 0.001f)
-                // {
-                //     continue;
-                // }
-                // </FS:Beq>
-                // <FS:Trish> FSRenderLocalLightShadows: ranked for the shadow maps in view or not, so that
-                // turning the camera doesn't hand the maps from one light to another
-                if (!volume->isLightSpotlight())
-                {
-                    //gFSPointLightShadows.rank(drawablep, drawablep->getPositionAgent(), s, col);
-                    gFSPointLightShadows.rank(drawablep, LLVector3(c), s, col); // the position just taken above
-                }
-                // </FS:Trish>
-                LLVector4a sa;
-                sa.splat(s);
-                if (camera->AABBInFrustumNoFarClip(center, sa) == 0)
-                {
-                    continue;
-                }
-                // <FS:Trish> A reflection probe or mirror face draws nothing past its far plane
-                // (RenderReflectionProbeDrawDistance, 64 m), so a light that can't reach that far lights nothing
-                // in it; the test above ignores the far plane, and every face still set up projector matrices and
-                // binned point lights from across the region
-                if (gCubeSnapshot)
-                {
-                    const F32 reach = camera->getFar() + s;
-                    if (dist_vec_squared(LLVector3(c), camera->getOrigin()) > reach * reach)
-                    {
-                        continue;
-                    }
-                }
-                // </FS:Trish>
-
-                sVisibleLightCount++;
-
-                // <FS:Trish> FSRenderLocalLightShadows: its shadow map slot if it has one
-                const S32 fs_lls_slot = volume->isLightSpotlight() ? -1 : gFSPointLightShadows.slotOf(drawablep);
-                // </FS:Trish>
-
-                if (camera->getOrigin().mV[0] > c[0] + s + 0.2f || camera->getOrigin().mV[0] < c[0] - s - 0.2f ||
-                    camera->getOrigin().mV[1] > c[1] + s + 0.2f || camera->getOrigin().mV[1] < c[1] - s - 0.2f ||
-                    camera->getOrigin().mV[2] > c[2] + s + 0.2f || camera->getOrigin().mV[2] < c[2] - s - 0.2f)
-                {  // draw box if camera is outside box
-                    if (volume->isLightSpotlight())
-                    {
-                        drawablep->getVOVolume()->updateSpotLightPriority();
-                        spot_lights.push_back(drawablep);
-                        sFSLightStats.mBoxSpot += fs_count; // <FS:Trish/>
-                        continue;
-                    }
-                    sFSLightStats.mBoxPoint += fs_count; // <FS:Trish/>
-
-                    // <FS:Trish> Clustered: shaded with the others after the loop (kept for the glow either way)
-                    if (fs_cl_collected)
-                    {
-                        continue; // FSPerfTiledClusteredLights: collected and lit with the tiled sun pass
-                    }
-                    if (fs_clustered && gFSClusteredLights.add(c, s, col, volume->getLightFalloff(DEFERRED_LIGHT_FALLOFF), fs_lls_slot))
-                    {
-                        continue;
-                    }
-                    // </FS:Trish>
-
-                    // <FS:Trish> Batched: queue the light, drawn instanced after the loop. A light with a shadow
-                    // map takes the stock light volume below, which samples it.
-                    if (fs_batch_lights && fs_lls_slot < 0)
-                    {
-                        gFSPointLightBatch.add(c, s, col, volume->getLightFalloff(DEFERRED_LIGHT_FALLOFF));
-                        continue;
-                    }
-                    // </FS:Trish>
-
-                    fs_bind_light_program(); // <FS:Trish/>
-                    // <FS:Trish> FSRenderLocalLightShadows
-                    if (fs_lls_bound)
-                    {
-                        gDeferredLightProgram.uniform1i(s_fs_lls_slot, fs_lls_slot);
-                    }
-                    // </FS:Trish>
-                    gDeferredLightProgram.uniform3fv(LLShaderMgr::LIGHT_CENTER, 1, c);
-                    gDeferredLightProgram.uniform1f(LLShaderMgr::LIGHT_SIZE, s);
-                    gDeferredLightProgram.uniform3fv(LLShaderMgr::DIFFUSE_COLOR, 1, col.mV);
-                    gDeferredLightProgram.uniform1f(LLShaderMgr::LIGHT_FALLOFF, volume->getLightFalloff(DEFERRED_LIGHT_FALLOFF));
-                    //gDeferredLightProgram.uniform1i(LLShaderMgr::CLASSIC_MODE, (psky->canAutoAdjust()) ? 1 : 0); // <FS:Trish/> set once after the bind
-
-                    gGL.syncMatrices();
-
-                    mCubeVB->drawRange(LLRender::TRIANGLE_FAN, 0, 7, 8, get_box_fan_indices(camera, center));
-                }
-                else
-                {
-                    if (volume->isLightSpotlight())
-                    {
-                        drawablep->getVOVolume()->updateSpotLightPriority();
-                        fullscreen_spot_lights.push_back(drawablep);
-                        sFSLightStats.mInsideSpot += fs_count; // <FS:Trish/>
-                        continue;
-                    }
-                    sFSLightStats.mInsidePoint += fs_count; // <FS:Trish/>
-
-                    // <FS:Trish> Clustered: shaded with the others after the loop (kept for the glow either way)
-                    if (fs_cl_collected)
-                    {
-                        continue; // FSPerfTiledClusteredLights: collected and lit with the tiled sun pass
-                    }
-                    if (fs_clustered && gFSClusteredLights.add(c, s, col, volume->getLightFalloff(DEFERRED_LIGHT_FALLOFF), fs_lls_slot))
-                    {
-                        continue;
-                    }
-                    // </FS:Trish>
-
-                    glm::vec3 tc(center);
-                    tc = mul_mat4_vec3(mat, tc);
-
-                    fullscreen_lights.push_back(LLVector4(tc.x, tc.y, tc.z, s));
-                    light_colors.push_back(LLVector4(col.mV[0], col.mV[1], col.mV[2], volume->getLightFalloff(DEFERRED_LIGHT_FALLOFF)));
-                    fs_light_slots.push_back(fs_lls_slot); // <FS:Trish/>
-                }
-            }
-            } // <FS:Trish/> the loop's time
-
-            // Bookmark comment to allow searching for mSpecialRenderMode == 3 (avatar edit mode),
-            // prev site of appended deferred character light, removed by SL-13522 09/20
-
-            // <FS:Trish> Only if a light bound it
-            //unbindDeferredShader(gDeferredLightProgram);
-            if (fs_light_program_bound)
-            {
-                if (fs_lls_bound)
-                {
-                    gFSPointLightShadows.unbind();
-                }
-                unbindDeferredShader(gDeferredLightProgram);
-            }
-            gFSPointLightShadows.endLightPass(); // FSRenderLocalLightShadows: the lights for next frame's maps
-            // </FS:Trish>
-
-            // <FS:Trish> Draw the queued point lights: one upload, one instanced draw per 512
-            if (fs_batch_lights)
-            {
-                gFSPointLightBatch.flush(camera);
-            }
-            // </FS:Trish>
-
-            // <FS:Trish> FSRenderClusteredLights: every handed over point light in one full screen pass
-            if (fs_clustered)
-            {
-                gFSClusteredLights.flush(mScreenTriangleVB);
-            }
-            // </FS:Trish>
-        }
-
-        // <FS:Trish> FSPerfBatchedSpotLights: the spotlights without a shadow slot are queued here and
-        // drawn instanced after the stock loops, which keep the shadowed ones. Every light is first
-        // ranked for next frame's shadow slots in the stock order (box lights, then the camera-inside
-        // ones), exactly as setupSpotLight would have ranked it, and the stock loops skip that step.
-        // Reflection probe captures keep the stock path throughout.
-        // (and the probe faces with FSPerfProbeFastLights: ranking does nothing in them, as in setupSpotLight)
-        const bool fs_batch_spots = fs_fast_lights && gFSSpotLightBatch.begin();
-        if (fs_batch_spots)
-        {
-            for (const LLPointer<LLDrawable>& drawablep : spot_lights)
-            {
-                fsRankSpotShadowCandidate(drawablep.get());
-            }
-            for (const LLPointer<LLDrawable>& drawablep : fullscreen_spot_lights)
-            {
-                fsRankSpotShadowCandidate(drawablep.get());
-            }
-
-            auto fs_queue_spots = [&](LLDrawable::drawable_list_t& lights, bool inside)
-            {
-                for (LLDrawable::drawable_list_t::iterator iter = lights.begin(); iter != lights.end();)
-                {
-                    if (fsHasSpotShadowSlot(iter->get()))
-                    {
-                        ++iter;
-                        continue;
-                    }
-                    sVisibleLightCount++;
-                    LLVOVolume* volume = (*iter)->getVOVolume();
-                    // send light color to shader in linear space, as the stock loops do
-                    gFSSpotLightBatch.add(iter->get(), inside, volume->getLightLinearColor() * light_scale,
-                                          volume->getLightFalloff(DEFERRED_LIGHT_FALLOFF));
-                    iter = lights.erase(iter);
-                }
-            };
-            fs_queue_spots(spot_lights, false);
-            fs_queue_spots(fullscreen_spot_lights, true);
-        }
-        // </FS:Trish>
-
-        if (!spot_lights.empty())
-        {
-            LL_PROFILE_ZONE_NAMED_CATEGORY_PIPELINE("renderDeferredLighting - projectors");
-            FS_RECORD_BLOCK_TIME(FTM_FS_LIGHT_PROJECTORS); // <FS:Trish/>
-            LL_PROFILE_GPU_ZONE("projectors");
-            LLGLDepthTest depth(GL_TRUE, GL_FALSE);
-            bindDeferredShader(gDeferredSpotLightProgram);
-            fsBeginExtraSpotShadows(gDeferredSpotLightProgram); // <FS:Trish/>
-
-            mCubeVB->setBuffer();
-
-            gDeferredSpotLightProgram.enableTexture(LLShaderMgr::DEFERRED_PROJECTION);
-
-            for (LLDrawable::drawable_list_t::iterator iter = spot_lights.begin(); iter != spot_lights.end(); ++iter)
-            {
-                LLDrawable *drawablep = *iter;
-
-                LLVOVolume *volume = drawablep->getVOVolume();
-
-                LLVector4a center;
-                center.load3(drawablep->getPositionAgent().mV);
-                const F32* c = center.getF32ptr();
-                F32        s = volume->getLightRadius() * 1.5f;
-
-                sVisibleLightCount++;
-
-                //setupSpotLight(gDeferredSpotLightProgram, drawablep);
-                setupSpotLight(gDeferredSpotLightProgram, drawablep, !fs_batch_spots); // <FS:Trish/> ranked above when batching
-
-                // send light color to shader in linear space
-                LLColor3 col = volume->getLightLinearColor() * light_scale;
-
-                gDeferredSpotLightProgram.uniform3fv(LLShaderMgr::LIGHT_CENTER, 1, c);
-                gDeferredSpotLightProgram.uniform1f(LLShaderMgr::LIGHT_SIZE, s);
-                gDeferredSpotLightProgram.uniform3fv(LLShaderMgr::DIFFUSE_COLOR, 1, col.mV);
-                gDeferredSpotLightProgram.uniform1f(LLShaderMgr::LIGHT_FALLOFF, volume->getLightFalloff(DEFERRED_LIGHT_FALLOFF));
-                gDeferredSpotLightProgram.uniform1i(LLShaderMgr::CLASSIC_MODE, (psky->canAutoAdjust()) ? 1 : 0);
-
-                gGL.syncMatrices();
-
-                mCubeVB->drawRange(LLRender::TRIANGLE_FAN, 0, 7, 8, get_box_fan_indices(camera, center));
-            }
-            gDeferredSpotLightProgram.disableTexture(LLShaderMgr::DEFERRED_PROJECTION);
-            fsEndExtraSpotShadows(); // <FS:Trish/>
-            unbindDeferredShader(gDeferredSpotLightProgram);
-        }
-
-        {
-            LL_PROFILE_ZONE_NAMED_CATEGORY_PIPELINE("renderDeferredLighting - fullscreen lights");
-            FS_RECORD_BLOCK_TIME(FTM_FS_LIGHT_FULLSCREEN); // <FS:Trish/>
-            LLGLDepthTest depth(GL_FALSE);
-            LL_PROFILE_GPU_ZONE("fullscreen lights");
-
-            U32 count = 0;
-
-            const U32 max_count = LL_DEFERRED_MULTI_LIGHT_COUNT;
-            LLVector4 light[max_count];
-            LLVector4 col[max_count];
-            GLint fs_slots[max_count]; // <FS:Trish/> FSRenderLocalLightShadows: each one's shadow map slot
-            static LLStaticHashedString s_fs_lls_slots("fs_lls_slots"); // <FS:Trish/>
-
-            F32 far_z = 0.f;
-
-            while (!fullscreen_lights.empty())
-            {
-                light[count] = fullscreen_lights.front();
-                fullscreen_lights.pop_front();
-                col[count] = light_colors.front();
-                light_colors.pop_front();
-                // <FS:Trish>
-                fs_slots[count] = fs_light_slots.empty() ? -1 : fs_light_slots.front();
-                if (!fs_light_slots.empty())
-                {
-                    fs_light_slots.pop_front();
-                }
-                // </FS:Trish>
-
-                far_z = llmin(light[count].mV[2] - light[count].mV[3], far_z);
-                count++;
-                if (count == max_count || fullscreen_lights.empty())
-                {
-                    U32 idx = count - 1;
-                    sFSLightStats.mInsidePasses += fs_count; // <FS:Trish/>
-                    bindDeferredShader(gDeferredMultiLightProgram[idx]);
-                    gDeferredMultiLightProgram[idx].uniform1i(LLShaderMgr::MULTI_LIGHT_COUNT, count);
-                    gDeferredMultiLightProgram[idx].uniform4fv(LLShaderMgr::MULTI_LIGHT, count, (GLfloat*)light);
-                    gDeferredMultiLightProgram[idx].uniform4fv(LLShaderMgr::MULTI_LIGHT_COL, count, (GLfloat*)col);
-                    gDeferredMultiLightProgram[idx].uniform1f(LLShaderMgr::MULTI_LIGHT_FAR_Z, far_z);
-                    gDeferredMultiLightProgram[idx].uniform1i(LLShaderMgr::CLASSIC_MODE, (psky->canAutoAdjust()) ? 1 : 0);
-                    // <FS:Trish> FSRenderLocalLightShadows
-                    const bool fs_lls_multi = gFSPointLightShadows.bind(gDeferredMultiLightProgram[idx],
-                                                                        gDeferredMultiLightProgram[idx].mActiveTextureChannels);
-                    if (fs_lls_multi)
-                    {
-                        gDeferredMultiLightProgram[idx].uniform1iv(s_fs_lls_slots, count, fs_slots);
-                    }
-                    // </FS:Trish>
-                    far_z = 0.f;
-                    count = 0;
-                    mScreenTriangleVB->setBuffer();
-                    mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
-                    // <FS:Trish>
-                    if (fs_lls_multi)
-                    {
-                        gFSPointLightShadows.unbind();
-                    }
-                    // </FS:Trish>
-                    unbindDeferredShader(gDeferredMultiLightProgram[idx]);
-                }
-            }
-
-            if (!fullscreen_spot_lights.empty()) // <FS:Trish/> nothing to set up for no light
-            {
-            bindDeferredShader(gDeferredMultiSpotLightProgram);
-            fsBeginExtraSpotShadows(gDeferredMultiSpotLightProgram); // <FS:Trish/>
-
-            gDeferredMultiSpotLightProgram.enableTexture(LLShaderMgr::DEFERRED_PROJECTION);
-
-            mScreenTriangleVB->setBuffer();
-
-            for (LLDrawable::drawable_list_t::iterator iter = fullscreen_spot_lights.begin(); iter != fullscreen_spot_lights.end(); ++iter)
-            {
-                LLDrawable* drawablep = *iter;
-                LLVOVolume* volume = drawablep->getVOVolume();
-                LLVector3   center = drawablep->getPositionAgent();
-                F32         light_size_final = volume->getLightRadius() * 1.5f;
-                F32         light_falloff_final = volume->getLightFalloff(DEFERRED_LIGHT_FALLOFF);
-
-                sVisibleLightCount++;
-
-                glm::vec3 tc(center);
-                tc = mul_mat4_vec3(mat, tc);
-
-                //setupSpotLight(gDeferredMultiSpotLightProgram, drawablep);
-                setupSpotLight(gDeferredMultiSpotLightProgram, drawablep, !fs_batch_spots); // <FS:Trish/> ranked above when batching
-
-                // send light color to shader in linear space
-                LLColor3 col = volume->getLightLinearColor() * light_scale;
-
-                gDeferredMultiSpotLightProgram.uniform3fv(LLShaderMgr::LIGHT_CENTER, 1, glm::value_ptr(tc));
-                gDeferredMultiSpotLightProgram.uniform1f(LLShaderMgr::LIGHT_SIZE, light_size_final);
-                gDeferredMultiSpotLightProgram.uniform3fv(LLShaderMgr::DIFFUSE_COLOR, 1, col.mV);
-                gDeferredMultiSpotLightProgram.uniform1f(LLShaderMgr::LIGHT_FALLOFF, light_falloff_final);
-                gDeferredMultiSpotLightProgram.uniform1i(LLShaderMgr::CLASSIC_MODE, (psky->canAutoAdjust()) ? 1 : 0);
-
-                mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
-            }
-
-            gDeferredMultiSpotLightProgram.disableTexture(LLShaderMgr::DEFERRED_PROJECTION);
-            fsEndExtraSpotShadows(); // <FS:Trish/>
-            unbindDeferredShader(gDeferredMultiSpotLightProgram);
-            } // <FS:Trish/>
-        }
-
-        // <FS:Trish> Draw the queued unshadowed spotlights: one upload, a few instanced draws per texture
-        if (fs_batch_spots)
-        {
-            gFSSpotLightBatch.flush(camera);
-            sFSLightStats.mBatchedSpot += fs_count * gFSSpotLightBatch.frameLights();
-            sFSLightStats.mBatchedSpotGroups += fs_count * gFSSpotLightBatch.frameGroups();
-            sFSLightStats.mBatchedSpotDraws += fs_count * gFSSpotLightBatch.frameDraws();
-        }
-        // </FS:Trish>
+        fsLocalLightVolumes(f, l);          // point lights (volumes, batched, clustered); sorts the spotlights
+        fsLocalQueueBatchedSpots(f, l);     // FSPerfBatchedSpotLights: shadow slot ranking, the unshadowed queued
+        fsLocalSpotVolumes(f, l);           // projectors and spotlights the camera is outside
+        fsLocalFullscreenLights(f, l);      // lights the camera is inside
+        fsLocalFlushBatchedSpots(f, l);     // FSPerfBatchedSpotLights: the queued ones, instanced
 
         // <FS:Trish> FSRenderGPUTimings: one main view frame counted
-        if (fs_count)
+        if (l.fs_count)
         {
             fs_log_light_stats();
         }
         // </FS:Trish>
     }
+}
+
+// render-architecture 1c: local lights, point lights: light volumes, batched or clustered; spotlights sorted into spot_lights and fullscreen_spot_lights
+void LLPipeline::fsLocalLightVolumes(FSLightingFrame& f, FSLocalLightsFrame& l)
+{
+    F32& light_scale = f.light_scale;
+    LLRenderTarget*& screen_target = f.screen_target;
+    LLViewerCamera*& camera = f.camera;
+    glm::mat4& mat = f.mat;
+    bool& fs_cl_collected = f.fs_cl_collected;
+    std::list<LLVector4>& fullscreen_lights = l.fullscreen_lights;
+    LLDrawable::drawable_list_t& spot_lights = l.spot_lights;
+    LLDrawable::drawable_list_t& fullscreen_spot_lights = l.fullscreen_spot_lights;
+    std::shared_ptr<LLSettingsSky>& psky = l.psky;
+    std::list<LLVector4>& light_colors = l.light_colors;
+    std::list<S32>& fs_light_slots = l.fs_light_slots;
+    const U64 fs_count = l.fs_count;
+    const bool fs_fast_lights = l.fs_fast_lights;
+    const S32 local_light_count = l.local_light_count;
+    {
+        LL_PROFILE_ZONE_NAMED_CATEGORY_PIPELINE("renderDeferredLighting - local lights");
+        FS_RECORD_BLOCK_TIME(FTM_FS_LIGHT_LOCAL); // <FS:Trish/>
+        LL_PROFILE_GPU_ZONE("local lights");
+        // <FS:Trish> Bound at the first light that takes this path (fs_bind_light_program): with the
+        // clustered or batched lights on, often none does
+        //bindDeferredShader(gDeferredLightProgram);
+        //gDeferredLightProgram.uniform1i(LLShaderMgr::CLASSIC_MODE, (psky->canAutoAdjust()) ? 1 : 0); // <FS:Trish/> once, not per light
+        bool fs_light_program_bound = false;
+        bool fs_lls_bound = false; // FSRenderLocalLightShadows: the program samples the shadow maps
+        static LLStaticHashedString s_fs_lls_slot("fs_lls_slot");
+        auto fs_bind_light_program = [&]()
+        {
+            if (!fs_light_program_bound)
+            {
+                fs_light_program_bound = true;
+                bindDeferredShader(gDeferredLightProgram);
+                gDeferredLightProgram.uniform1i(LLShaderMgr::CLASSIC_MODE, (psky->canAutoAdjust()) ? 1 : 0); // once, not per light
+                fs_lls_bound = gFSPointLightShadows.bind(gDeferredLightProgram, gDeferredLightProgram.mActiveTextureChannels);
+                mCubeVB->setBuffer();
+            }
+        };
+        // FSRenderLocalLightShadows: what the light programs sample in this pass, and the main
+        // view's point lights ranked for next frame's shadow maps
+        gFSPointLightShadows.beginLightPass(camera->getOrigin());
+        // </FS:Trish>
+        const bool fs_batch_lights = gFSPointLightBatch.begin(); // <FS:Trish/> FSPerfBatchedLocalLights
+        // <FS:Trish> FSRenderClusteredLights: the main view's point lights are handed over and
+        // shaded together after the loop; probe captures keep the stock passes. The point
+        // light glow (FSRenderPointLightScatter) takes the same lights, drawn or not.
+        // FSPerfTiledClusteredLights: not when the tiled sun pass collected them already (fs_cl_collected)
+        const bool fs_clustered = !fs_cl_collected && fs_fast_lights &&
+            gFSClusteredLights.begin(mat, get_current_projection(), screen_target->getWidth(), screen_target->getHeight(), gCubeSnapshot);
+        // </FS:Trish>
+
+        if (mCubeVB.isNull())
+        {
+            mCubeVB = ll_create_cube_vb(LLVertexBuffer::MAP_VERTEX);
+        }
+
+        //mCubeVB->setBuffer(); // <FS:Trish/> with the program (fs_bind_light_program)
+
+        LLGLDepthTest depth(GL_TRUE, GL_FALSE);
+        // mNearbyLights already includes distance calculation and excludes muted avatars.
+        // It is calculated from mLights
+        // mNearbyLights also provides fade value to gracefully fade-out out of range lights
+        S32 count = 0;
+        { // <FS:Trish> The loop's own time: the clustered binning and upload after it are timed apart
+        FS_RECORD_BLOCK_TIME(FTM_FS_LIGHT_LOCAL_LOOP);
+        // </FS:Trish>
+        for (light_set_t::iterator iter = mNearbyLights.begin(); iter != mNearbyLights.end(); ++iter)
+        {
+            count++;
+            if (count > local_light_count)
+            { //stop collecting lights once we hit the limit
+                break;
+            }
+
+            LLDrawable * drawablep = iter->drawable;
+            LLVOVolume * volume = drawablep->getVOVolume();
+            if (!volume)
+            {
+                continue;
+            }
+
+            if (volume->isAttachment())
+            {
+                if (!sRenderAttachedLights)
+                {
+                    continue;
+                }
+            }
+
+            LLVector4a center;
+            center.load3(drawablep->getPositionAgent().mV);
+            const F32 *c = center.getF32ptr();
+            F32        s = volume->getLightRadius() * 1.5f;
+
+            // <FS:Beq> relocated above colour calc for early exit on small lights
+            if (s <= 0.001f)
+            {
+                continue;
+            }
+            // </FS:Beq>
+            // send light color to shader in linear space
+            LLColor3 col = volume->getLightLinearColor() * light_scale;
+
+            if (col.magVecSquared() < 0.001f)
+            {
+                continue;
+            }
+            // <FS:Beq> relocated above colour calc for early exit on small lights
+            // if (s <= 0.001f)
+            // {
+            //     continue;
+            // }
+            // </FS:Beq>
+            // <FS:Trish> FSRenderLocalLightShadows: ranked for the shadow maps in view or not, so that
+            // turning the camera doesn't hand the maps from one light to another
+            if (!volume->isLightSpotlight())
+            {
+                //gFSPointLightShadows.rank(drawablep, drawablep->getPositionAgent(), s, col);
+                gFSPointLightShadows.rank(drawablep, LLVector3(c), s, col); // the position just taken above
+            }
+            // </FS:Trish>
+            LLVector4a sa;
+            sa.splat(s);
+            if (camera->AABBInFrustumNoFarClip(center, sa) == 0)
+            {
+                continue;
+            }
+            // <FS:Trish> A reflection probe or mirror face draws nothing past its far plane
+            // (RenderReflectionProbeDrawDistance, 64 m), so a light that can't reach that far lights nothing
+            // in it; the test above ignores the far plane, and every face still set up projector matrices and
+            // binned point lights from across the region
+            if (gCubeSnapshot)
+            {
+                const F32 reach = camera->getFar() + s;
+                if (dist_vec_squared(LLVector3(c), camera->getOrigin()) > reach * reach)
+                {
+                    continue;
+                }
+            }
+            // </FS:Trish>
+
+            sVisibleLightCount++;
+
+            // <FS:Trish> FSRenderLocalLightShadows: its shadow map slot if it has one
+            const S32 fs_lls_slot = volume->isLightSpotlight() ? -1 : gFSPointLightShadows.slotOf(drawablep);
+            // </FS:Trish>
+
+            if (camera->getOrigin().mV[0] > c[0] + s + 0.2f || camera->getOrigin().mV[0] < c[0] - s - 0.2f ||
+                camera->getOrigin().mV[1] > c[1] + s + 0.2f || camera->getOrigin().mV[1] < c[1] - s - 0.2f ||
+                camera->getOrigin().mV[2] > c[2] + s + 0.2f || camera->getOrigin().mV[2] < c[2] - s - 0.2f)
+            {  // draw box if camera is outside box
+                if (volume->isLightSpotlight())
+                {
+                    drawablep->getVOVolume()->updateSpotLightPriority();
+                    spot_lights.push_back(drawablep);
+                    sFSLightStats.mBoxSpot += fs_count; // <FS:Trish/>
+                    continue;
+                }
+                sFSLightStats.mBoxPoint += fs_count; // <FS:Trish/>
+
+                // <FS:Trish> Clustered: shaded with the others after the loop (kept for the glow either way)
+                if (fs_cl_collected)
+                {
+                    continue; // FSPerfTiledClusteredLights: collected and lit with the tiled sun pass
+                }
+                if (fs_clustered && gFSClusteredLights.add(c, s, col, volume->getLightFalloff(DEFERRED_LIGHT_FALLOFF), fs_lls_slot))
+                {
+                    continue;
+                }
+                // </FS:Trish>
+
+                // <FS:Trish> Batched: queue the light, drawn instanced after the loop. A light with a shadow
+                // map takes the stock light volume below, which samples it.
+                if (fs_batch_lights && fs_lls_slot < 0)
+                {
+                    gFSPointLightBatch.add(c, s, col, volume->getLightFalloff(DEFERRED_LIGHT_FALLOFF));
+                    continue;
+                }
+                // </FS:Trish>
+
+                fs_bind_light_program(); // <FS:Trish/>
+                // <FS:Trish> FSRenderLocalLightShadows
+                if (fs_lls_bound)
+                {
+                    gDeferredLightProgram.uniform1i(s_fs_lls_slot, fs_lls_slot);
+                }
+                // </FS:Trish>
+                gDeferredLightProgram.uniform3fv(LLShaderMgr::LIGHT_CENTER, 1, c);
+                gDeferredLightProgram.uniform1f(LLShaderMgr::LIGHT_SIZE, s);
+                gDeferredLightProgram.uniform3fv(LLShaderMgr::DIFFUSE_COLOR, 1, col.mV);
+                gDeferredLightProgram.uniform1f(LLShaderMgr::LIGHT_FALLOFF, volume->getLightFalloff(DEFERRED_LIGHT_FALLOFF));
+                //gDeferredLightProgram.uniform1i(LLShaderMgr::CLASSIC_MODE, (psky->canAutoAdjust()) ? 1 : 0); // <FS:Trish/> set once after the bind
+
+                gGL.syncMatrices();
+
+                mCubeVB->drawRange(LLRender::TRIANGLE_FAN, 0, 7, 8, get_box_fan_indices(camera, center));
+            }
+            else
+            {
+                if (volume->isLightSpotlight())
+                {
+                    drawablep->getVOVolume()->updateSpotLightPriority();
+                    fullscreen_spot_lights.push_back(drawablep);
+                    sFSLightStats.mInsideSpot += fs_count; // <FS:Trish/>
+                    continue;
+                }
+                sFSLightStats.mInsidePoint += fs_count; // <FS:Trish/>
+
+                // <FS:Trish> Clustered: shaded with the others after the loop (kept for the glow either way)
+                if (fs_cl_collected)
+                {
+                    continue; // FSPerfTiledClusteredLights: collected and lit with the tiled sun pass
+                }
+                if (fs_clustered && gFSClusteredLights.add(c, s, col, volume->getLightFalloff(DEFERRED_LIGHT_FALLOFF), fs_lls_slot))
+                {
+                    continue;
+                }
+                // </FS:Trish>
+
+                glm::vec3 tc(center);
+                tc = mul_mat4_vec3(mat, tc);
+
+                fullscreen_lights.push_back(LLVector4(tc.x, tc.y, tc.z, s));
+                light_colors.push_back(LLVector4(col.mV[0], col.mV[1], col.mV[2], volume->getLightFalloff(DEFERRED_LIGHT_FALLOFF)));
+                fs_light_slots.push_back(fs_lls_slot); // <FS:Trish/>
+            }
+        }
+        } // <FS:Trish/> the loop's time
+
+        // Bookmark comment to allow searching for mSpecialRenderMode == 3 (avatar edit mode),
+        // prev site of appended deferred character light, removed by SL-13522 09/20
+
+        // <FS:Trish> Only if a light bound it
+        //unbindDeferredShader(gDeferredLightProgram);
+        if (fs_light_program_bound)
+        {
+            if (fs_lls_bound)
+            {
+                gFSPointLightShadows.unbind();
+            }
+            unbindDeferredShader(gDeferredLightProgram);
+        }
+        gFSPointLightShadows.endLightPass(); // FSRenderLocalLightShadows: the lights for next frame's maps
+        // </FS:Trish>
+
+        // <FS:Trish> Draw the queued point lights: one upload, one instanced draw per 512
+        if (fs_batch_lights)
+        {
+            gFSPointLightBatch.flush(camera);
+        }
+        // </FS:Trish>
+
+        // <FS:Trish> FSRenderClusteredLights: every handed over point light in one full screen pass
+        if (fs_clustered)
+        {
+            gFSClusteredLights.flush(mScreenTriangleVB);
+        }
+        // </FS:Trish>
+    }
+}
+
+// render-architecture 1c: local lights, FSPerfBatchedSpotLights: ranking for next frame's shadow slots, unshadowed spotlights queued
+void LLPipeline::fsLocalQueueBatchedSpots(FSLightingFrame& f, FSLocalLightsFrame& l)
+{
+    F32& light_scale = f.light_scale;
+    LLRenderTarget*& screen_target = f.screen_target;
+    LLViewerCamera*& camera = f.camera;
+    glm::mat4& mat = f.mat;
+    bool& fs_cl_collected = f.fs_cl_collected;
+    std::list<LLVector4>& fullscreen_lights = l.fullscreen_lights;
+    LLDrawable::drawable_list_t& spot_lights = l.spot_lights;
+    LLDrawable::drawable_list_t& fullscreen_spot_lights = l.fullscreen_spot_lights;
+    std::shared_ptr<LLSettingsSky>& psky = l.psky;
+    std::list<LLVector4>& light_colors = l.light_colors;
+    std::list<S32>& fs_light_slots = l.fs_light_slots;
+    const U64 fs_count = l.fs_count;
+    const bool fs_fast_lights = l.fs_fast_lights;
+    const S32 local_light_count = l.local_light_count;
+    // <FS:Trish> FSPerfBatchedSpotLights: the spotlights without a shadow slot are queued here and
+    // drawn instanced after the stock loops, which keep the shadowed ones. Every light is first
+    // ranked for next frame's shadow slots in the stock order (box lights, then the camera-inside
+    // ones), exactly as setupSpotLight would have ranked it, and the stock loops skip that step.
+    // Reflection probe captures keep the stock path throughout.
+    // (and the probe faces with FSPerfProbeFastLights: ranking does nothing in them, as in setupSpotLight)
+    l.fs_batch_spots = fs_fast_lights && gFSSpotLightBatch.begin();
+        const bool fs_batch_spots = l.fs_batch_spots;
+    if (fs_batch_spots)
+    {
+        for (const LLPointer<LLDrawable>& drawablep : spot_lights)
+        {
+            fsRankSpotShadowCandidate(drawablep.get());
+        }
+        for (const LLPointer<LLDrawable>& drawablep : fullscreen_spot_lights)
+        {
+            fsRankSpotShadowCandidate(drawablep.get());
+        }
+
+        auto fs_queue_spots = [&](LLDrawable::drawable_list_t& lights, bool inside)
+        {
+            for (LLDrawable::drawable_list_t::iterator iter = lights.begin(); iter != lights.end();)
+            {
+                if (fsHasSpotShadowSlot(iter->get()))
+                {
+                    ++iter;
+                    continue;
+                }
+                sVisibleLightCount++;
+                LLVOVolume* volume = (*iter)->getVOVolume();
+                // send light color to shader in linear space, as the stock loops do
+                gFSSpotLightBatch.add(iter->get(), inside, volume->getLightLinearColor() * light_scale,
+                                      volume->getLightFalloff(DEFERRED_LIGHT_FALLOFF));
+                iter = lights.erase(iter);
+            }
+        };
+        fs_queue_spots(spot_lights, false);
+        fs_queue_spots(fullscreen_spot_lights, true);
+    }
+    // </FS:Trish>
+}
+
+// render-architecture 1c: local lights, projectors and spotlights the camera is outside
+void LLPipeline::fsLocalSpotVolumes(FSLightingFrame& f, FSLocalLightsFrame& l)
+{
+    F32& light_scale = f.light_scale;
+    LLRenderTarget*& screen_target = f.screen_target;
+    LLViewerCamera*& camera = f.camera;
+    glm::mat4& mat = f.mat;
+    bool& fs_cl_collected = f.fs_cl_collected;
+    std::list<LLVector4>& fullscreen_lights = l.fullscreen_lights;
+    LLDrawable::drawable_list_t& spot_lights = l.spot_lights;
+    LLDrawable::drawable_list_t& fullscreen_spot_lights = l.fullscreen_spot_lights;
+    std::shared_ptr<LLSettingsSky>& psky = l.psky;
+    std::list<LLVector4>& light_colors = l.light_colors;
+    std::list<S32>& fs_light_slots = l.fs_light_slots;
+    const U64 fs_count = l.fs_count;
+    const bool fs_fast_lights = l.fs_fast_lights;
+    const S32 local_light_count = l.local_light_count;
+    const bool fs_batch_spots = l.fs_batch_spots;
+    if (!spot_lights.empty())
+    {
+        LL_PROFILE_ZONE_NAMED_CATEGORY_PIPELINE("renderDeferredLighting - projectors");
+        FS_RECORD_BLOCK_TIME(FTM_FS_LIGHT_PROJECTORS); // <FS:Trish/>
+        LL_PROFILE_GPU_ZONE("projectors");
+        LLGLDepthTest depth(GL_TRUE, GL_FALSE);
+        bindDeferredShader(gDeferredSpotLightProgram);
+        fsBeginExtraSpotShadows(gDeferredSpotLightProgram); // <FS:Trish/>
+
+        mCubeVB->setBuffer();
+
+        gDeferredSpotLightProgram.enableTexture(LLShaderMgr::DEFERRED_PROJECTION);
+
+        for (LLDrawable::drawable_list_t::iterator iter = spot_lights.begin(); iter != spot_lights.end(); ++iter)
+        {
+            LLDrawable *drawablep = *iter;
+
+            LLVOVolume *volume = drawablep->getVOVolume();
+
+            LLVector4a center;
+            center.load3(drawablep->getPositionAgent().mV);
+            const F32* c = center.getF32ptr();
+            F32        s = volume->getLightRadius() * 1.5f;
+
+            sVisibleLightCount++;
+
+            //setupSpotLight(gDeferredSpotLightProgram, drawablep);
+            setupSpotLight(gDeferredSpotLightProgram, drawablep, !fs_batch_spots); // <FS:Trish/> ranked above when batching
+
+            // send light color to shader in linear space
+            LLColor3 col = volume->getLightLinearColor() * light_scale;
+
+            gDeferredSpotLightProgram.uniform3fv(LLShaderMgr::LIGHT_CENTER, 1, c);
+            gDeferredSpotLightProgram.uniform1f(LLShaderMgr::LIGHT_SIZE, s);
+            gDeferredSpotLightProgram.uniform3fv(LLShaderMgr::DIFFUSE_COLOR, 1, col.mV);
+            gDeferredSpotLightProgram.uniform1f(LLShaderMgr::LIGHT_FALLOFF, volume->getLightFalloff(DEFERRED_LIGHT_FALLOFF));
+            gDeferredSpotLightProgram.uniform1i(LLShaderMgr::CLASSIC_MODE, (psky->canAutoAdjust()) ? 1 : 0);
+
+            gGL.syncMatrices();
+
+            mCubeVB->drawRange(LLRender::TRIANGLE_FAN, 0, 7, 8, get_box_fan_indices(camera, center));
+        }
+        gDeferredSpotLightProgram.disableTexture(LLShaderMgr::DEFERRED_PROJECTION);
+        fsEndExtraSpotShadows(); // <FS:Trish/>
+        unbindDeferredShader(gDeferredSpotLightProgram);
+    }
+}
+
+// render-architecture 1c: local lights, the lights the camera is inside (full screen)
+void LLPipeline::fsLocalFullscreenLights(FSLightingFrame& f, FSLocalLightsFrame& l)
+{
+    F32& light_scale = f.light_scale;
+    LLRenderTarget*& screen_target = f.screen_target;
+    LLViewerCamera*& camera = f.camera;
+    glm::mat4& mat = f.mat;
+    bool& fs_cl_collected = f.fs_cl_collected;
+    std::list<LLVector4>& fullscreen_lights = l.fullscreen_lights;
+    LLDrawable::drawable_list_t& spot_lights = l.spot_lights;
+    LLDrawable::drawable_list_t& fullscreen_spot_lights = l.fullscreen_spot_lights;
+    std::shared_ptr<LLSettingsSky>& psky = l.psky;
+    std::list<LLVector4>& light_colors = l.light_colors;
+    std::list<S32>& fs_light_slots = l.fs_light_slots;
+    const U64 fs_count = l.fs_count;
+    const bool fs_fast_lights = l.fs_fast_lights;
+    const S32 local_light_count = l.local_light_count;
+    const bool fs_batch_spots = l.fs_batch_spots;
+    {
+        LL_PROFILE_ZONE_NAMED_CATEGORY_PIPELINE("renderDeferredLighting - fullscreen lights");
+        FS_RECORD_BLOCK_TIME(FTM_FS_LIGHT_FULLSCREEN); // <FS:Trish/>
+        LLGLDepthTest depth(GL_FALSE);
+        LL_PROFILE_GPU_ZONE("fullscreen lights");
+
+        U32 count = 0;
+
+        const U32 max_count = LL_DEFERRED_MULTI_LIGHT_COUNT;
+        LLVector4 light[max_count];
+        LLVector4 col[max_count];
+        GLint fs_slots[max_count]; // <FS:Trish/> FSRenderLocalLightShadows: each one's shadow map slot
+        static LLStaticHashedString s_fs_lls_slots("fs_lls_slots"); // <FS:Trish/>
+
+        F32 far_z = 0.f;
+
+        while (!fullscreen_lights.empty())
+        {
+            light[count] = fullscreen_lights.front();
+            fullscreen_lights.pop_front();
+            col[count] = light_colors.front();
+            light_colors.pop_front();
+            // <FS:Trish>
+            fs_slots[count] = fs_light_slots.empty() ? -1 : fs_light_slots.front();
+            if (!fs_light_slots.empty())
+            {
+                fs_light_slots.pop_front();
+            }
+            // </FS:Trish>
+
+            far_z = llmin(light[count].mV[2] - light[count].mV[3], far_z);
+            count++;
+            if (count == max_count || fullscreen_lights.empty())
+            {
+                U32 idx = count - 1;
+                sFSLightStats.mInsidePasses += fs_count; // <FS:Trish/>
+                bindDeferredShader(gDeferredMultiLightProgram[idx]);
+                gDeferredMultiLightProgram[idx].uniform1i(LLShaderMgr::MULTI_LIGHT_COUNT, count);
+                gDeferredMultiLightProgram[idx].uniform4fv(LLShaderMgr::MULTI_LIGHT, count, (GLfloat*)light);
+                gDeferredMultiLightProgram[idx].uniform4fv(LLShaderMgr::MULTI_LIGHT_COL, count, (GLfloat*)col);
+                gDeferredMultiLightProgram[idx].uniform1f(LLShaderMgr::MULTI_LIGHT_FAR_Z, far_z);
+                gDeferredMultiLightProgram[idx].uniform1i(LLShaderMgr::CLASSIC_MODE, (psky->canAutoAdjust()) ? 1 : 0);
+                // <FS:Trish> FSRenderLocalLightShadows
+                const bool fs_lls_multi = gFSPointLightShadows.bind(gDeferredMultiLightProgram[idx],
+                                                                    gDeferredMultiLightProgram[idx].mActiveTextureChannels);
+                if (fs_lls_multi)
+                {
+                    gDeferredMultiLightProgram[idx].uniform1iv(s_fs_lls_slots, count, fs_slots);
+                }
+                // </FS:Trish>
+                far_z = 0.f;
+                count = 0;
+                mScreenTriangleVB->setBuffer();
+                mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
+                // <FS:Trish>
+                if (fs_lls_multi)
+                {
+                    gFSPointLightShadows.unbind();
+                }
+                // </FS:Trish>
+                unbindDeferredShader(gDeferredMultiLightProgram[idx]);
+            }
+        }
+
+        if (!fullscreen_spot_lights.empty()) // <FS:Trish/> nothing to set up for no light
+        {
+        bindDeferredShader(gDeferredMultiSpotLightProgram);
+        fsBeginExtraSpotShadows(gDeferredMultiSpotLightProgram); // <FS:Trish/>
+
+        gDeferredMultiSpotLightProgram.enableTexture(LLShaderMgr::DEFERRED_PROJECTION);
+
+        mScreenTriangleVB->setBuffer();
+
+        for (LLDrawable::drawable_list_t::iterator iter = fullscreen_spot_lights.begin(); iter != fullscreen_spot_lights.end(); ++iter)
+        {
+            LLDrawable* drawablep = *iter;
+            LLVOVolume* volume = drawablep->getVOVolume();
+            LLVector3   center = drawablep->getPositionAgent();
+            F32         light_size_final = volume->getLightRadius() * 1.5f;
+            F32         light_falloff_final = volume->getLightFalloff(DEFERRED_LIGHT_FALLOFF);
+
+            sVisibleLightCount++;
+
+            glm::vec3 tc(center);
+            tc = mul_mat4_vec3(mat, tc);
+
+            //setupSpotLight(gDeferredMultiSpotLightProgram, drawablep);
+            setupSpotLight(gDeferredMultiSpotLightProgram, drawablep, !fs_batch_spots); // <FS:Trish/> ranked above when batching
+
+            // send light color to shader in linear space
+            LLColor3 col = volume->getLightLinearColor() * light_scale;
+
+            gDeferredMultiSpotLightProgram.uniform3fv(LLShaderMgr::LIGHT_CENTER, 1, glm::value_ptr(tc));
+            gDeferredMultiSpotLightProgram.uniform1f(LLShaderMgr::LIGHT_SIZE, light_size_final);
+            gDeferredMultiSpotLightProgram.uniform3fv(LLShaderMgr::DIFFUSE_COLOR, 1, col.mV);
+            gDeferredMultiSpotLightProgram.uniform1f(LLShaderMgr::LIGHT_FALLOFF, light_falloff_final);
+            gDeferredMultiSpotLightProgram.uniform1i(LLShaderMgr::CLASSIC_MODE, (psky->canAutoAdjust()) ? 1 : 0);
+
+            mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
+        }
+
+        gDeferredMultiSpotLightProgram.disableTexture(LLShaderMgr::DEFERRED_PROJECTION);
+        fsEndExtraSpotShadows(); // <FS:Trish/>
+        unbindDeferredShader(gDeferredMultiSpotLightProgram);
+        } // <FS:Trish/>
+    }
+}
+
+// render-architecture 1c: local lights, FSPerfBatchedSpotLights: the queued spotlights drawn instanced
+void LLPipeline::fsLocalFlushBatchedSpots(FSLightingFrame& f, FSLocalLightsFrame& l)
+{
+    F32& light_scale = f.light_scale;
+    LLRenderTarget*& screen_target = f.screen_target;
+    LLViewerCamera*& camera = f.camera;
+    glm::mat4& mat = f.mat;
+    bool& fs_cl_collected = f.fs_cl_collected;
+    std::list<LLVector4>& fullscreen_lights = l.fullscreen_lights;
+    LLDrawable::drawable_list_t& spot_lights = l.spot_lights;
+    LLDrawable::drawable_list_t& fullscreen_spot_lights = l.fullscreen_spot_lights;
+    std::shared_ptr<LLSettingsSky>& psky = l.psky;
+    std::list<LLVector4>& light_colors = l.light_colors;
+    std::list<S32>& fs_light_slots = l.fs_light_slots;
+    const U64 fs_count = l.fs_count;
+    const bool fs_fast_lights = l.fs_fast_lights;
+    const S32 local_light_count = l.local_light_count;
+    const bool fs_batch_spots = l.fs_batch_spots;
+    // <FS:Trish> Draw the queued unshadowed spotlights: one upload, a few instanced draws per texture
+    if (fs_batch_spots)
+    {
+        gFSSpotLightBatch.flush(camera);
+        sFSLightStats.mBatchedSpot += fs_count * gFSSpotLightBatch.frameLights();
+        sFSLightStats.mBatchedSpotGroups += fs_count * gFSSpotLightBatch.frameGroups();
+        sFSLightStats.mBatchedSpotDraws += fs_count * gFSSpotLightBatch.frameDraws();
+    }
+    // </FS:Trish>
 }
 
 // RLVa @setsphere: the opaque depth it may use
