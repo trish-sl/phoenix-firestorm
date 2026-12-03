@@ -372,6 +372,8 @@ namespace
         { "FSRenderVRS", CS, VN },
         { "FSRenderVRSQuality", CL, VM },
         { "FSRenderVRSPeriphery", CS, VN },
+        { "FSRenderMotionVectors", CL, VN },
+        { "FSRenderMotionVectorsDebug", CL, VN },
         { "FSPerfProbeUpdatePriority", CS, VN },
         { "FSPerfProbeSkipUnchanged", CS, VN },
         { "FSPerfProbeMaxStaleSeconds", CS, VN },

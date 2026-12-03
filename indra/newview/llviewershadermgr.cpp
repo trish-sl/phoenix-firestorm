@@ -30,6 +30,7 @@
 #include <boost/lexical_cast.hpp>
 #include "fsreversez.h" // <FS:Trish/> FSRenderReverseZ
 #include "fsrender/post/fstaa.h" // <FS:Trish/> FSRenderTAA
+#include "fsrender/core/fsrenderlifecycle.h" // <FS:Trish/> render-architecture
 #include "fsrender/transparency/fsvboit.h" // <FS:Trish/> FSRenderAlphaVBOIT
 #include "fsrender/environment/fsvolumetricfog.h" // <FS:Trish/> FSRenderVolumetricFog
 #include "fsrender/environment/fsaerialperspective.h" // <FS:Trish/> FSRenderAerialPerspectiveLUT
@@ -4967,6 +4968,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         FSTiledSoften::loadShaders(); // built on first use from the soften program (FSPerfTiledSoftenLight)
         FSProbeBlend::loadShaders(); // built on first use (FSRenderProbeRefreshBlend)
         FSProbeRelight::loadShaders(); // built on first use (FSPerfProbeRelight)
+        FSRenderLifecycle::shadersLoaded(); // registered modules: built on first use
     }
     // </FS:Trish>
 

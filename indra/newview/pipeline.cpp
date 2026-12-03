@@ -27,6 +27,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/core/pipeline_internal.h"
+#include "fsrender/core/fsrenderlifecycle.h" // <FS:Trish/> render-architecture
 
 
 bool gShiftFrame = false;
@@ -1632,6 +1633,7 @@ void LLPipeline::releaseGLBuffers()
     FSShadowScreenFilter::release(); // <FS:Trish/>
     FSTAA::release(); // <FS:Trish/> FSRenderTAA
     FSPhotoShadows::release(); // <FS:Trish/> FSRenderPhotoShadows
+    FSRenderLifecycle::releaseGL(); // <FS:Trish/> render-architecture: registered modules
 
     mWaterExclusionMask.release();
 

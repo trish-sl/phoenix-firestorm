@@ -4851,7 +4851,7 @@
                      bottom="-1">
                         <panel
                          follows="left|top"
-                         height="940"
+                         height="1050"
                          layout="topleft"
                          left="0"
                          name="experimental_rendering_aa_settings"
@@ -5554,6 +5554,54 @@
                              tool_tip="EXPERIMENTAL. NVIDIA RTX and GTX 16xx only. The rigged alpha pass of the main view (hair, sheer clothing and tinted mesh bodies drawn blended, the costliest pass in a crowd) shades once per 2x2 pixels: a quarter of the lighting work. Depth and triangle edges stay per pixel. Blended avatar parts are a little blockier, most visible on fine hair up close. Independent of variable rate shading above."
                              top="908"
                              width="475" />
+                            <text
+                             follows="left|top"
+                             font="SansSerifBold"
+                             height="18"
+                             layout="topleft"
+                             left="15"
+                             name="fs_heading_motionvectors"
+                             top="944"
+                             width="340">
+                                Motion vectors
+                            </text>
+                            <button
+                             follows="left|top"
+                             height="19"
+                             label="Reset to default"
+                             layout="topleft"
+                             left="370"
+                             name="reset_fs_heading_motionvectors"
+                             tool_tip="Set every option in &quot;Motion vectors&quot; back to its default value."
+                             top="943"
+                             width="120">
+                                <button.commit_callback
+                                 function="FSExperimental.ResetSection"
+                                 parameter="FSRenderMotionVectors,FSRenderMotionVectorsDebug,FSRenderMotionVectorsDebugScale" />
+                            </button>
+                            <check_box
+                             control_name="FSRenderMotionVectors"
+                             follows="left|top"
+                             height="20"
+                             label="Motion vectors"
+                             layout="topleft"
+                             left="15"
+                             name="fs_fsrendermotionvectors"
+                             tool_tip="EXPERIMENTAL. Works out how far every pixel moved since the last frame, for temporal upscaling (FSR) and other temporal effects. For now only the camera's own motion; moving objects and avatars come later. Changes nothing on screen by itself. About a tenth of a millisecond at 1440p."
+                             top="970"
+                             width="475" />
+                            <check_box
+                             control_name="FSRenderMotionVectorsDebug"
+                             enabled_control="FSRenderMotionVectors"
+                             follows="left|top"
+                             height="20"
+                             label="Show motion vectors"
+                             layout="topleft"
+                             left="35"
+                             name="fs_fsrendermotionvectorsdebug"
+                             tool_tip="EXPERIMENTAL. Shows the motion vectors as colours instead of the image: grey where nothing moves, red and green with the sideways and up-down motion, bluer as it grows. For checking only."
+                             top="996"
+                             width="455" />
                         </panel>
                     </scroll_container>
                 </panel>
