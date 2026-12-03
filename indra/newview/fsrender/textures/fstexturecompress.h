@@ -24,6 +24,8 @@
 
 #include "stdtypes.h"
 
+// (LLImageGL::fsAdoptCompressed). Only textures of one role (LLImageGL::mFSRoles): colour (diffuse, base colour,
+// FSRenderTextureCompressMetallicRoughness); not legacy normal or specular maps, which keep a value in alpha. With
 
     struct Stats
     {

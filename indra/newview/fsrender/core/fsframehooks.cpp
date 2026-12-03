@@ -43,6 +43,7 @@ namespace
         const char* mName;
         LLTrace::BlockTimerStatHandle* mTimer;
         FSFrameHooks::run_t mRun;
+        bool (*mActive)();
         std::vector<FSPassUse> mUses;
     };
 
@@ -55,6 +56,7 @@ namespace
 
     const char* POINT_NAMES[] = {
         "BeforeShadows", "AfterShadows", "AfterGBuffer", "BeforeLighting", "BeforeForward",
+        "PostHDRScene", "PostAfterAntiAlias", "PostAfterFinishing", "AfterPresent"
     };
     static_assert(sizeof(POINT_NAMES) / sizeof(POINT_NAMES[0]) == (size_t)FSFramePoint::COUNT, "a name per point");
 }
@@ -69,6 +71,7 @@ void FSFrameHookContext::swap()
 
 namespace FSFrameHooks
 {
+    Registration::Registration(FSFramePoint point, S32 order, const char* name, LLTrace::BlockTimerStatHandle& timer, run_t run,
     {
         std::vector<Hook>& list = hooks()[(size_t)point];
         // stable: passes registered at the same order keep their registration order
@@ -92,6 +95,9 @@ namespace FSFrameHooks
         FSFrameHookContext ctx{ pipe, point, source, target };
         for (Hook& hook : list)
         {
+            {
+                continue;
+            }
             LL_RECORD_BLOCK_TIME(*hook.mTimer);
             LLFSGPUZone::Scope gpu_zone(hook.mName);
             hook.mRun(ctx);

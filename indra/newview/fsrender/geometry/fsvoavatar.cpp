@@ -360,6 +360,16 @@ void LLVOAvatar::fsAnimLODSkippedFrame()
     }
 }
 
+void LLVOAvatar::fsImpostorCard(LLVector3& centre, LLVector3& left, LLVector3& up) const
+{
+    centre = getRenderPosition() + mImpostorOffset;
+    LLVector3 at = centre - LLViewerCamera::getInstance()->getOrigin();
+    at.normalize();
+    left = LLViewerCamera::getInstance()->getUpAxis() % at;
+    up = at % left;
+    left *= mImpostorDim.mV[0];
+    up *= mImpostorDim.mV[1];
+}
 
 // FSExperimentalRepairAnimations
 void LLVOAvatar::repairAnimations()

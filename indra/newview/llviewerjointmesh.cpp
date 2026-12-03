@@ -201,6 +201,13 @@ int compare_int(const void *a, const void *b)
     else return 0;
 }
 
+U64 LLViewerJointMesh::fsMotionOwner() const
+{
+    const LLViewerObject* object = mFace ? mFace->getViewerObject() : nullptr;
+    return object ? object->getID().getDigest64() : 0;
+}
+// </FS:Trish>
+
 //--------------------------------------------------------------------
 // LLViewerJointMesh::drawShape()
 //--------------------------------------------------------------------

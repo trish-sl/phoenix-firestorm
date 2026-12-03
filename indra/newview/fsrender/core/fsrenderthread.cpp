@@ -28,6 +28,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/core/fsrenderthread.h"
+#include "fsrender/post/fsfsr.h" // render-architecture: FSRenderFSRFrameGen
 
 #include "fsglstream.h"
 #include "llappviewer.h"
@@ -36,6 +37,7 @@
 #include "lltimer.h"
 #include "llviewercontrol.h"
 #include "llviewerwindow.h"
+
 
 #if LL_WINDOWS
 #include "llwindowwin32.h"
@@ -59,6 +61,73 @@ namespace
     HDC sDC = nullptr;
     HGLRC sRC = nullptr;
 
+    // FSRenderFSRFrameGen, render thread: the smoothed time between generated frames' presents (seconds); 0 for the
+    // first after a gap (frames without one), measured again before anything is held back
+    F64 frame_gen_interval()
+    {
+        static F64 last = 0.0;
+        static F64 interval = 0.0;
+        const F64 now = LLTimer::getTotalSeconds();
+        if (last > 0.0 && now - last < 0.1)
+        {
+            const F64 dt = now - last;
+            interval = interval > 0.0 ? interval * 0.875 + dt * 0.125 : dt;
+        }
+        else
+        {
+            interval = 0.0;
+        }
+        last = now;
+        return interval;
+    }
+
+    // With vsync: the generated frame's present, recorded before the real one's; the next swap's vblank spaces them
+    void frame_gen_first_swap(U64 dc)
+    {
+        SwapBuffers(reinterpret_cast<HDC>(dc));
+        frame_gen_interval();
+    }
+
+    // Without vsync (overlapped): the real frame's present, scheduled (FSGLStream::scheduleOnRender) half an interval
+    // after the generated one; the render thread replays the next frame meanwhile. Its window copy W into the back
+    // buffer with DSA calls (no binding changes), the scissor test as it was: the recorder's state stays true.
+    struct HeldPresent
+    {
+        HDC mDC = nullptr;
+        GLuint mWindowTexture = 0;
+        S32 mWidth = 0;
+        S32 mHeight = 0;
+        U32 mQueued = 2;
+    };
+    HeldPresent sHeldPresent;   // render thread
+    GLuint sHeldFBO = 0;        // render thread
+    void frame_gen_real_swap(U64)
+    {
+        const HeldPresent& h = sHeldPresent;
+        if (h.mWindowTexture && h.mWidth > 0 && h.mHeight > 0)
+        {
+            if (!sHeldFBO)
+            {
+                glCreateFramebuffers(1, &sHeldFBO);
+            }
+            glNamedFramebufferTexture(sHeldFBO, GL_COLOR_ATTACHMENT0, h.mWindowTexture, 0);
+            const GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
+            if (scissor)
+            {
+                glDisable(GL_SCISSOR_TEST);
+            }
+            glBlitNamedFramebuffer(sHeldFBO, 0, 0, 0, h.mWidth, h.mHeight, 0, 0, h.mWidth, h.mHeight, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+            // detached again: a deleted texture still attached here would keep its storage alive
+            glNamedFramebufferTexture(sHeldFBO, GL_COLOR_ATTACHMENT0, 0, 0);
+            if (scissor)
+            {
+                glEnable(GL_SCISSOR_TEST);
+            }
+        }
+        SwapBuffers(h.mDC);
+        FSGLStream::limitQueuedFrames(h.mQueued);
+    }
+
     bool swapHook()
     {
         if (!FSGLStream::isRecording())
@@ -69,6 +138,28 @@ namespace
         // FSRenderMaxFramesQueued: read here on the main thread, applied by the render thread after its swap
         static LLCachedControl<U32> max_queued(gSavedSettings, "FSRenderMaxFramesQueued", 2);
         const U32 queued = max_queued;
+        // FSRenderFSRFrameGen: an interpolated frame first, when there is one this frame
+        static LLCachedControl<bool> vsync(gSavedSettings, "RenderVSyncEnable", false);
+        const bool overlap = !vsync;
+        if (FSFSR::beforeSwap(&frame_gen_first_swap, reinterpret_cast<U64>(dc), overlap) && overlap)
+        {
+            U32 window_texture = 0;
+            S32 width = 0;
+            S32 height = 0;
+            FSFSR::frameGenWindow(window_texture, width, height);
+            FSGLStream::present([dc, queued, window_texture, width, height]()
+            {
+                // A real frame still held from last time is older than this generated one: show it first,
+                // before sHeldPresent is overwritten (it would have blitted this frame's window, out of order)
+                FSGLStream::runScheduledOnRender();
+                SwapBuffers(dc);    // the generated frame
+                const F64 interval = frame_gen_interval();
+                sHeldPresent = HeldPresent{ dc, window_texture, width, height, queued };
+                const U64 delay_ns = interval > 0.0 ? (U64)(llmin(interval * 0.5, 0.025) * 1e9) : 0;
+                FSGLStream::scheduleOnRender(&frame_gen_real_swap, 0, delay_ns);
+            });
+            return true;
+        }
         FSGLStream::present([dc, queued]()
         {
             SwapBuffers(dc);

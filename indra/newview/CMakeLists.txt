@@ -1068,6 +1068,7 @@ set(viewer_FSRENDER_SOURCE_FILES
     fsrender/post/fshudnametag.cpp
     fsrender/post/fsjitter.cpp
     fsrender/post/fslensflare.cpp
+    fsrender/post/fsfsr.cpp
     fsrender/post/fspostchain.cpp
     fsrender/post/fsuicap.cpp
     fsrender/post/pipeline_effects.cpp
@@ -2096,6 +2097,7 @@ set(viewer_FSRENDER_HEADER_FILES
     fsrender/post/fshudnametag.h
     fsrender/post/fsjitter.h
     fsrender/post/fslensflare.h
+    fsrender/post/fsfsr.h
     fsrender/post/fspostchain.h
     fsrender/post/fsuicap.h
     fsrender/shadows/fsphotoshadows.h
@@ -2994,6 +2996,13 @@ endif (WINDOWS)
 # variables, PNG_PRELOAD_ARCHIVES and ZLIBNG_PRELOAD_ARCHIVES, get the archives
 # dumped into the target binary and runtime lookup will find the most
 # modern version.
+
+# <FS:Trish> FSRenderFSR: FSR 3.1 for OpenGL (indra/fsr3gl)
+if (WINDOWS OR LINUX)
+  target_link_libraries(${VIEWER_BINARY_NAME} fsr3gl)
+  target_compile_definitions(${VIEWER_BINARY_NAME} PRIVATE FS_HAVE_FSR3GL=1)
+endif ()
+# </FS:Trish>
 
 target_link_libraries(${VIEWER_BINARY_NAME}
         llaudio

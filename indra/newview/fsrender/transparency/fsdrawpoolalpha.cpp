@@ -527,6 +527,8 @@ void LLDrawPoolAlpha::renderCorePrepass(bool vboit_only)
 {
     static LLCachedControl<bool> prepass(gSavedSettings, "FSRenderAlphaCorePrepass", true);
     const bool rigged = gPipeline.beginRiggedAlphaGroups() != gPipeline.endRiggedAlphaGroups();
+    if ((!prepass && !vboit_only) || LLPipeline::sImpostorRender || gCubeSnapshot || LLPipeline::sRenderingHUDs ||
+        (!rigged && !vboit_only))
     {
         return;
     }

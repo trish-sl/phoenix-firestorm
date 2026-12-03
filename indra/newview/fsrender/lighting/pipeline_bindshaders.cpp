@@ -1226,6 +1226,10 @@ LLRenderTarget* fs_render_indirect(LLRenderTarget* screen)
             shader.uniform1i(s_hist, fs_hist_unit);
         }
         shader.uniform1i(s_hist_valid, fs_hist_bound ? 1 : 0);
+        // a history there is but no unit to read it from is not a disocclusion: no boost, rather than every pixel's
+        const bool fs_hist_unbindable = history && !fs_hist_bound;
+        shader.uniform1i(s_boost, fs_hist_unbindable ? 2 : llclamp((S32)boost_slices, 2, 8));
+        // the bounce's colour only from last frame's picture of this place (fsIndSenderSeen checks each sample)
         gPipeline.mScreenTriangleVB->setBuffer();
         gPipeline.mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
         if (fs_hist_bound)

@@ -1224,6 +1224,9 @@ void LLPipeline::fsLightForwardPass(FSLightingFrame& f)
                           END_RENDER_TYPES);
 
         // <FS:Trish> FSRenderFSR: alpha and water with the G-buffer's jitter, or their depth tests would not line up
+        //renderGeomPostDeferred(*LLViewerCamera::getInstance());
+        {
+            FSJitter::JitterScope fs_jitter(fs_jitter_main_view(*this, *LLViewerCamera::getInstance()));
             mInForwardAlphaPass = true; // <FS:Trish/> GCP: alpha traces its own screen-space reflections
             renderGeomPostDeferred(*LLViewerCamera::getInstance());
             mInForwardAlphaPass = false; // <FS:Trish/> GCP

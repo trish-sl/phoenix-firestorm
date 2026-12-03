@@ -55,6 +55,8 @@ public:
     // GL teardown (LLPipeline::destroyGL): the timer queries go while the context is alive; a new one makes its own
     static void releaseGL();
 
+    // allocateScreenBufferInternal(), main view only: scales the internal size (and by FSFSR::appliedScale()
+    // while FSRenderFSR is on).
     static void scaleMainTarget(U32& res_x, U32& res_y);
     // resizeShadowTexture(): the size the shadow maps are allocated from, unscaled.
     static void shadowBaseSize(U32& res_x, U32& res_y);
@@ -73,6 +75,18 @@ public:
     static bool upscalerReplacesCAS(const LLRenderTarget* src);
 
     static F32 getScale();
+    // render-architecture: a SnapshotGuard lives (the main view renders at full resolution)
+    static bool suspended();
+    // render-architecture: the smoothed GPU and CPU time of the scene (ms), measured while dynamic resolution or
+    // the frame budget is on; false when there is no measurement
+    static bool sceneTimings(F32& gpu_ms, F32& cpu_ms);
+    // render-architecture: FSRenderFSR, every frame outside snapshots: reallocates the main view's targets when the
+    // scale they were allocated at isn't dynamic resolution's times FSR's (FSR turned on or off, its ratio changed, a
+    // snapshot just ended). Through the same reallocation as dynamic resolution's own steps: the shadow maps stay.
+    static void ensureMainScale(const char* reason);
+    // render-architecture: the frame rate target as set (FSRenderDynamicResolutionTargetFPS, else the frame rate limit),
+    // for the frames shown; the controllers aim at half of it for rendered frames while frame generation runs
+    static F32 targetFPS();
 
     // Snapshots render at full resolution: the scale goes back to 1 while one of these lives.
     class SnapshotGuard

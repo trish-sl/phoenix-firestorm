@@ -54,6 +54,7 @@ public:
     // Render time method to upload batches of joint matrices
     void uploadJointMatrices();
 
+
     // overloaded from base class
     U32 drawShape( F32 pixelArea, bool first_pass, bool is_dummy ) override;
 

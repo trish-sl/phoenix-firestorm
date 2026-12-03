@@ -100,6 +100,7 @@
 #include "llpresetsmanager.h"
 #include "fsdata.h"
 #include "fsrender/budget/fsdynamicresolution.h" // <FS:Trish/> Dynamic resolution
+#include "fsrender/post/fsfsr.h" // <FS:Trish/> FSRenderFSR
 #include "fsblocktimer.h" // <FS:Trish/> FSPerfProfileLogInterval render breakdown
 #include "fsrender/core/fsviewerdisplay.h" // <FS:Trish/> render phase timers, fork steps of the frame
 #include "fsrender/post/fsuicap.h" // <FS:Trish/> FSRenderUICap
@@ -991,6 +992,7 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
         {
             LL_PROFILE_ZONE_NAMED_CATEGORY_DISPLAY("display - 2")
             FSDynamicResolution::beginScene(for_snapshot); // <FS:Trish/> Dynamic resolution: may resize the screen targets, starts the GPU timing
+            FSFSR::beginFrame(for_snapshot); // <FS:Trish/> FSRenderFSR: its render scale, a resize when that changed
             if (gResizeScreenTexture)
             {
                 gPipeline.resizeScreenTexture();
@@ -1257,6 +1259,11 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
         {
             FS_RECORD_BLOCK_TIME(FTM_FS_RENDER_LIGHTING); // <FS:Trish/>
             // <FS:Trish> FSRenderFSR: the screen-space and lighting passes rebuild positions from the
+            // G-buffer's jittered depth, so they get its jittered projection (inv_proj). With the plain one, a
+            // surface lying on a reflection probe's box face moved in and out of the box with the jitter, and the
+            // probe's light strobed on it at grazing angles.
+            FSJitter::JitterScope fs_lighting_jitter(FSFrameData::get().mActive);
+            // </FS:Trish>
             FSViewerDisplay::renderSSR(); // <FS:Trish/> GCP: the screen-space reflections, before the lighting reads them
             FSFrameHooks::run(FSFramePoint::BeforeLighting, gPipeline, FSFrameData::get().mActive); // <FS:Trish/> render-architecture
             gPipeline.renderDeferredLighting();
@@ -1714,7 +1721,9 @@ void render_ui(F32 zoom_factor, int subfield)
 {
     LLPerfStats::RecordSceneTime T ( LLPerfStats::StatType_t::RENDER_UI ); // render time capture - Primary UI stat can have HUD time overlap (TODO)
     LL_PROFILE_ZONE_SCOPED_CATEGORY_UI; //LL_RECORD_BLOCK_TIME(FTM_RENDER_UI);
-    LL_PROFILE_GPU_ZONE("ui");
+    // <FS:Trish> FSRenderGPUTimings: "ui" from after renderFinalize (its own zone), so the post chain isn't counted as UI
+    //LL_PROFILE_GPU_ZONE("ui");
+    // </FS:Trish>
     LLGLState::checkStates();
 
     glm::mat4 saved_view = get_current_modelview();
@@ -1743,6 +1752,8 @@ void render_ui(F32 zoom_factor, int subfield)
 
     // <FS:Trish>
     {
+    // </FS:Trish>
+        LL_PROFILE_GPU_ZONE("ui"); // <FS:Trish/> FSRenderGPUTimings: the HUD and UI only (see above)
         LLGLState::checkStates();
 
 
@@ -1796,10 +1807,13 @@ void render_ui(F32 zoom_factor, int subfield)
         if (render_ui)
         {
             LL_PROFILE_ZONE_NAMED_CATEGORY_UI("UI 2D"); //LL_RECORD_BLOCK_TIME(FTM_RENDER_UI_2D);
-            LLHUDObject::renderAll();
             FS_RECORD_BLOCK_TIME(FTM_FS_RENDER_UI_2D); // <FS:Trish/>
             // <FS:Trish> FSRenderFSR: name tags test against the steadied depth, as the outlines and
+            // parcel lines do (render_hud_elements), not the jittered one the present wrote: where something stood in
+            // front of a tag, its edge moved by a pixel with the jitter every frame
+            //LLHUDObject::renderAll();
             FSViewerDisplay::renderHUDObjects();
+            // </FS:Trish>
             render_ui_2d();
         }
         // <FS:Beq> FIRE-33239 - particles do not sie when UI is disabled
@@ -1996,8 +2010,10 @@ void render_ui_3d()
     if (gPipeline.hasRenderDebugFeatureMask(LLPipeline::RENDER_DEBUG_FEATURE_UI))
     {
         // Render debugging beacons.
-        gObjectList.renderObjectBeacons();
+        // <FS:Trish> FSRenderFSR: tested against the steadied depth, not the jittered one
+        //gObjectList.renderObjectBeacons();
         FSViewerDisplay::renderObjectBeacons();
+        // </FS:Trish>
         gObjectList.resetObjectBeacons();
         gSky.addSunMoonBeacons();
     }

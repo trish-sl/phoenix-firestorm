@@ -44,6 +44,8 @@
 #include "llcoros.h"
 #include "llcorehttputil.h"
 
+#include <atomic> // <FS:Trish/> FSRenderFSRMediaMask
+
 class LLViewerMediaImpl;
 class LLUUID;
 class LLViewerMediaTexture;
@@ -531,6 +533,12 @@ private:
     // when the media has been at low priority (-1: it isn't)
     bool mFSHalfSize = false;
     F64 mFSLowPrioritySince = -1.0;
+    // </FS:Trish>
+    // <FS:Trish> FSRenderFSRMediaMask: when doMediaTexUpdate last wrote the picture (LLTimer seconds; it may run on a worker)
+    std::atomic<F64> mFSPictureChangedAt{ -1000.0 };
+public:
+    F64 fsPictureChangedAt() const { return mFSPictureChangedAt.load(std::memory_order_relaxed); }
+private:
     // </FS:Trish>
     bool mVisible;
     ECursorType mLastSetCursor;

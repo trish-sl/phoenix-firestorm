@@ -38,6 +38,9 @@
 #include "llagent.h"
 #include "llapp.h"
 #include "llstartup.h"
+#include "llviewercamera.h"
+#include "llviewercontrol.h"
+#include "llviewerdisplay.h"
 #include "llviewertexturelist.h"
 #include "pipeline.h"
 #include "fsblocktimer.h" // FSPerfProfileLogInterval

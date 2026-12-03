@@ -50,6 +50,9 @@ class LLRenderTarget;
 //   BeforeLighting      screen-space reflections traced and filtered
 //   BeforeForward       sun, sky, probes and local lights in the scene buffer; alpha, water and glow next
 //   PostHDRScene        the lit HDR scene with its alpha, before bloom, exposure and tone
+//                       mapping (*mSource is the screen target; FSR builds its reactive mask here)
+//   PostAfterAntiAlias  display encoded and anti-aliased (FXAA or SMAA); FSR's upscale, after which *mSource and
+//                       *mTarget are a window sized pair: later passes size themselves from their target
 //   PostAfterFinishing  lens effects, vignette and snapshot frame applied; what present shows next
 //   AfterPresent        on the back buffer, before the UI (frame generation)
 enum class FSFramePoint : U8
@@ -59,6 +62,7 @@ enum class FSFramePoint : U8
     AfterGBuffer,
     BeforeLighting,
     BeforeForward,
+    PostHDRScene,
     PostAfterAntiAlias,
     PostAfterFinishing,
     AfterPresent,
@@ -121,7 +125,10 @@ namespace FSFrameHooks
     // as the program, as a literal does). The pass decides itself whether its setting is on.
     struct Registration
     {
+        // active (optional): whether the pass runs this frame, asked before its timer and GPU zone open, so a pass
+        // whose feature is off costs one call
         // uses: the frame resources it reads and writes (FSFrameResource names, FSGPU::Access bits)
+        Registration(FSFramePoint point, S32 order, const char* name, LLTrace::BlockTimerStatHandle& timer, run_t run,
     };
 
     // Runs the passes at point. main_view: this is the main view (not a reflection probe, mirror, impostor,

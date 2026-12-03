@@ -42,6 +42,8 @@ public:
     // avatar's bakes (Bakes on Mesh: an IMG_USE_BAKED_* diffuse, or PBR base colour), set by registerFace,
     // which never puts bake and other faces in one batch
     bool mFSSkinBake = false;
+    // with mModelMatrix the key of its motion history (an address alone can be reused by another object)
+    U64 mFSOwner = 0;
     // the index it went to there, so later cascades add their bit to that entry instead of a duplicate
     U32 mFSShadowSPStamp = 0;
     U32 mFSShadowSPIndex = 0;

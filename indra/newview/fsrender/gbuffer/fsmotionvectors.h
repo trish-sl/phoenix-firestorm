@@ -31,6 +31,9 @@
 #include "glm/mat4x4.hpp"
 
 class LLRenderTarget;
+class LLVertexBuffer;
+class LLViewerObject;
+class LLVOAvatar;
 
 // The main view's motion vectors, made at the AfterGBuffer frame point (FSFrameHooks) once the G-buffer's
 // depth is complete, at the render resolution:
@@ -57,9 +60,32 @@ namespace FSMotionVectors
         bool mValid = false;                // there is a last frame to move from (else all motion is zero)
     };
     const Matrices& matrices();
+
+    // Whether motion vectors are made this frame: FSR or the debug view wants them
+    bool enabled();
     // FSRenderMotionVectorsMinPixels squared: avatars smaller on screen than this keep the camera's motion (their own
     // is under a pixel or two; drawing them again for it cost most of the object pass in a crowd)
     F32 minPixelArea();
+    // R8 at the motion vectors' size: how much of each pixel rigged alpha (hair, clothing layers) that wrote its own motion
+    // this frame covers, its layers together (1 - the product of 1 - alpha); null when there is none this frame. FSR's
+    // reactive mask leaves the pixels it covers nearly whole to FSR's history (their motion vectors and depth agree
+    // there) instead of the raw jittered frame; its soft edges, part background, stay reactive.
+    LLRenderTarget* riggedAlphaMask();
+    // Whether an object (an avatar, or the mesh of one) of pixel_area on screen keeps the camera's motion: under
+    // minPixelArea and moving (its own velocity, or its vehicle's) by less than about a pixel a frame
+    bool tooSmallForMotion(const LLViewerObject* object, F32 pixel_area);
+
+    // The classic avatar body (LLViewerJointMesh::drawShape), recorded while the main view's G-buffer draws it
+    // and drawn again by fsmotionobjects.cpp with last frame's palette. palette: the 45 vec4 uploaded to
+    // matrixPalette (eye space: the joints times the view). A mesh without weights passes its modelview
+    // instead. Cheap no-ops while nothing records.
+    void noteAvatarPalette(const F32* palette);
+    // avatar: a stable id of the mesh's avatar (LLUUID::getDigest64), so history never crosses to another avatar
+    void noteAvatarDraw(const void* mesh, U64 avatar, LLVertexBuffer* vb, U32 start, U32 end, U32 count, U32 offset,
+                        const glm::mat4* modelview);
+    // An avatar's impostor card, drawn into the main view's G-buffer (LLDrawPoolAvatar::renderAvatars) just now:
+    // drawn again by fsmotionobjects.cpp with last frame's card, so the picture moves with the avatar and turns with
+    void noteImpostorDraw(LLVOAvatar* avatar, bool with_depth);
 }
 
 #endif // FS_MOTIONVECTORS_H

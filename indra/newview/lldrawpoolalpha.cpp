@@ -413,7 +413,8 @@ void LLDrawPoolAlpha::forwardRender(bool rigged, EWBOITPhase wboit_phase)
         // NOTE -- hacky call here protected by !rigged instead of alongside "forwardRender"
         // so renderDebugAlpha is executed while gls_pipeline_alpha and depth GL state
         // variables above are still in scope
-        renderDebugAlpha();
+        // <FS:Trish> FSRenderFSR: the main view draws it after FSR's reactive mask (fsdrawpoolalpha.cpp)
+        //renderDebugAlpha();
         fsRenderDebugAlpha();
         // </FS:Trish>
     }

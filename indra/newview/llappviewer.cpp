@@ -28,6 +28,7 @@
 
 #include "llappviewer.h"
 #include "fsrender/core/fsrenderthread.h" // <FS:Trish/> FSRenderThread
+#include "fsrender/post/fsfsr.h" // <FS:Trish/> FSRenderFSRFrameGenHalveLimit
 #include "fsdiskthread.h" // <FS:Trish/> FSPerfDiskThread
 #include <mutex> // <FS:Trish/> FSPerfDiskThread: writeDebugInfo
 #include "llkeyframemotion.h" // <FS:Trish/> FSPerfDiskThread
@@ -659,7 +660,12 @@ static void settings_to_globals()
 #endif
     LLRender::sNsightDebugSupport = gSavedSettings.getBOOL("RenderNsightDebugSupport");
     LLRender::sAnisotropicFilteringLevel = static_cast<F32>(gSavedSettings.getU32("RenderAnisotropicLevel"));
-    LLImageGL::sCompressTextures        = gSavedSettings.getBOOL("RenderCompressTextures");
+    // <FS:Trish> RenderCompressTextures off for good: the driver's compression at upload (CPU, inside the upload call,
+    // format and quality up to the driver, data maps and normal-map alpha too) is replaced by FSRenderTextureCompress,
+    // which encodes on the GPU after upload, by role; with both, ours found nothing left to encode
+    //LLImageGL::sCompressTextures        = gSavedSettings.getBOOL("RenderCompressTextures");
+    LLImageGL::sCompressTextures        = false;
+    // </FS:Trish>
     LLVOVolume::sLODFactor              = llclamp(gSavedSettings.getF32("RenderVolumeLODFactor"), 0.01f, MAX_LOD_FACTOR);
     LLVOVolume::sDistanceFactor         = 1.f-LLVOVolume::sLODFactor * 0.1f;
     LLVolumeImplFlexible::sUpdateFactor = gSavedSettings.getF32("RenderFlexTimeFactor");
@@ -2356,13 +2362,23 @@ bool LLAppViewer::doFrame()
             // <FS:Ansariel> FIRE-22297: FPS limiter not working properly on Mac/Linux
             static LLCachedControl<U32> max_fps(gSavedSettings, "FramePerSecondLimit");
             static LLCachedControl<bool> fsLimitFramerate(gSavedSettings, "FSLimitFramerate");
-            if (fsLimitFramerate && LLStartUp::getStartupState() == STATE_STARTED && !gTeleportDisplay && !logoutRequestSent() && max_fps > F_APPROXIMATELY_ZERO)
+            // <FS:Trish> FSRenderFSRFrameGenHalveLimit: with frame generation showing frames, rendered frames are held to
+            // half the cap (FSFSR::frameGenRenderedCap), with or without the frame rate limit
+            //if (fsLimitFramerate && LLStartUp::getStartupState() == STATE_STARTED && !gTeleportDisplay && !logoutRequestSent() && max_fps > F_APPROXIMATELY_ZERO)
+            const F32 fs_fg_cap = FSFSR::frameGenRenderedCap();
+            if ((fs_fg_cap > 0.f || (fsLimitFramerate && max_fps > F_APPROXIMATELY_ZERO)) && LLStartUp::getStartupState() == STATE_STARTED &&
+                !gTeleportDisplay && !logoutRequestSent())
+            // </FS:Trish>
             {
                 // Sleep a while to limit frame rate.
                 LLPerfStats::RecordSceneTime T ( LLPerfStats::StatType_t::RENDER_FPSLIMIT );
                 F32 min_frame_time = 1.f / (F32)max_fps;
                 S32 milliseconds_to_sleep = llclamp((S32)((min_frame_time - frameTimer.getElapsedTimeF64()) * 1000.f), 0, 1000);
                 if (milliseconds_to_sleep > 0)
+                // <FS:Trish> FSRenderFSRFrameGenHalveLimit
+                //F32 min_frame_time = 1.f / (F32)max_fps;
+                F32 min_frame_time = fs_fg_cap > 0.f ? 1.f / fs_fg_cap : 1.f / (F32)max_fps;
+                // </FS:Trish>
                 {
                     LL_PROFILE_ZONE_NAMED_CATEGORY_APP("sleep2");
             // <FS:Trish> FSMenuFPSLimit: the startup, login, loading, teleport and logout screens

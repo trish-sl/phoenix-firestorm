@@ -150,6 +150,7 @@ void main()
             vec2 mv = texelFetch(fs_tf_motion, clamp(ivec2(tc * vec2(msize)), ivec2(0), msize - 1), 0).rg;
             vec2 by_motion = tc - fs_tf_cur_jitter + mv;   // motion vectors are between unjittered positions
             // where the object moved on its own, its depth then isn't known: this frame's stands in
+            if (length((by_motion - prev_tc) * vec2(size)) > 0.25) // in pixels on both axes
             {
                 prev_z = z;
             }

@@ -78,6 +78,8 @@
 #include "fsrender/core/fsgpu.h"
 #include "fsrender/core/fsdrawutil.h" // render-architecture: fsDrawScreenTriangle
 #include "fsrender/core/fsframedata.h" // render-architecture: FSFrameData::isScenePass
+#include "fsrender/core/fsrenderlifecycle.h"
+#include "fsrender/core/fsshaderutil.h"
 
 #include "fsrender/environment/fsfoginterior.h"
 #include "fsrender/lighting/fsprobeblend.h" // FSProbeBlend::shCoeffs, for the column setup's sky ambient

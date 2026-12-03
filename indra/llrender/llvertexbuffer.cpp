@@ -257,6 +257,8 @@ static GLWorkQueue* sQueue = nullptr;
 
 #endif
 
+// The pairs stay matched: both names are redirected for the whole rest of the file. (Outside ENABLE_GL_WORK_QUEUE, which
+// is off: inside it, the redirect was compiled out and the pool never ran.)
 //============================================================================
 // Pool of reusable VertexBuffer state
 

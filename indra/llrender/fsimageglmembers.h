@@ -101,6 +101,12 @@ public:
     bool fsIsCompressed()                       { return isCompressed(); }
     F32 mFSNoBindlessUntil = 0.f;               // sLastFrameTime until which it gets no handle
     U8 mFSMoves = 0;                            // times it moved off a locked texture
+    // DATA, like specular maps). ORM: a PBR occlusion-roughness-metallic map, linear data BC1 can hold (no alpha).
+    enum : U8 { FS_ROLE_COLOR = 1, FS_ROLE_DATA = 2, FS_ROLE_NORMAL = 4, FS_ROLE_ORM = 8 };
+    U8 mFSCompressedRole = 0;                   // the role its BC texture was encoded for (with mFSCompressedFormat)
+        // texture also as a normal map or a metallic-roughness map): back to the uncompressed texture
+        if (mFSCompressedFormat && mFSRoles != mFSCompressedRole)
+            fsDecompress();
 
     // readBackRaw (uncompressed) without the main thread waiting for the render thread: with
     // FSRenderThread on, the level is copied into a pixel pack buffer in stream order and read by the render

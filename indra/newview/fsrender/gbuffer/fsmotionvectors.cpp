@@ -35,6 +35,7 @@
 #include "fsrender/core/fsrenderlifecycle.h"
 #include "fsrender/core/fsshaderutil.h"
 #include "fsrender/core/fstargetutil.h"
+#include "fsrender/post/fsfsr.h"
 
 #include "fsglstream.h"
 #include "fsreversez.h"
@@ -166,6 +167,7 @@ namespace
     // AfterGBuffer: the camera's motion for every pixel
     void make(FSFrameHookContext& ctx)
     {
+        if (!FSMotionVectors::enabled())
         {
             if (sTarget || sMotion.mProgram)
             {
@@ -292,8 +294,15 @@ namespace
     LLTrace::BlockTimerStatHandle FTM_FS_MOTION_VECTORS("FS Motion Vectors");
     LLTrace::BlockTimerStatHandle FTM_FS_MOTION_VECTORS_DEBUG("FS Motion Vectors Debug");
     LLTrace::BlockTimerStatHandle FTM_FS_MOTION_VECTORS_WATER("FS Motion Vectors Water");
+    bool debug_active()
     {
         static LLCachedControl<bool> show(gSavedSettings, "FSRenderMotionVectorsDebug", false);
+        return show || sDebugTarget;    // once more after it is turned off, to free its target
+    }
+    bool make_active()
+    {
+        return FSMotionVectors::enabled() || sTarget || sMotion.mProgram;  // once more after it is turned off, to free
+    }
     FSFrameHooks::Registration sMake(FSFramePoint::AfterGBuffer, 0, "FS Motion Vectors", FTM_FS_MOTION_VECTORS, &make, &make_active,
                                      { FSFrameHooks::reads(FSFrameResource::DEPTH, FSGPU::SAMPLED_READ),
                                        FSFrameHooks::writes(FSFrameResource::MOTION, FSGPU::IMAGE_WRITE) });
@@ -305,6 +314,8 @@ namespace
                                           &water, &water_active,
                                           { FSFrameHooks::reads(FSFrameResource::DEPTH, FSGPU::SAMPLED_READ),
                                             FSFrameHooks::readsWrites(FSFrameResource::MOTION, FSGPU::IMAGE_READ, FSGPU::IMAGE_WRITE) });
+    // after FSR's upscale (PostAfterAntiAlias): FSR would accumulate the colours over frames and hide what the view is for
+    FSFrameHooks::Registration sDebugView(FSFramePoint::PostAfterFinishing, 3000, "FS Motion Vectors Debug",
                                           FTM_FS_MOTION_VECTORS_DEBUG, &debug, &debug_active,
                                           { FSFrameHooks::reads(FSFrameResource::MOTION, FSGPU::SAMPLED_READ),
                                             FSFrameHooks::readsWrites(FSFrameResource::DEBUG_VIEW, FSGPU::PIXEL_TRANSFER, FSGPU::IMAGE_WRITE),
@@ -314,11 +325,18 @@ namespace
 
 namespace FSMotionVectors
 {
+    bool enabled()
+    {
+        // Made only for what needs them: FSR can't upscale without them, and the debug view shows them. The other
+        // readers (the SSR/caustics temporal filter, the SSGI history, the steadied overlay depth) use them when
+        // present and fall back to the camera's motion when not, so for them alone they would cost a compute pass
         // and an object pass every frame for nothing.
         // The settings are read rather than FSFSR::frameActive(): that goes false for a snapshot frame, and turning
         // the vectors off for one frame frees their target and programs only to make them again the next.
         static LLCachedControl<bool> debug(gSavedSettings, "FSRenderMotionVectorsDebug", false);
         return FSFSR::wanted() || debug;
+    }
+
     LLRenderTarget* current()
     {
         return (sTarget && sMadeFrame != 0 && sMadeFrame == FSFrameData::get().mFrame) ? sTarget : nullptr;

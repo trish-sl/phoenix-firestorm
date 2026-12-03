@@ -42,6 +42,9 @@
 #include "llimage.h"
 #include "llimagegl.h"
 #include "llstartup.h"
+#include "llviewercamera.h"
+#include "llviewercontrol.h"
+#include "llviewerdisplay.h"
 #include "llviewermenufile.h" // can_upload_dropped_files, upload_dropped_files
 #include "llviewertexture.h"
 #include "pipeline.h"

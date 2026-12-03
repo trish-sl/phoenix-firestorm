@@ -25,6 +25,7 @@
 #include "fsrender/core/fsgpu.h"
 #include "fsrender/core/fsframehooks.h"
 #include "fsrender/core/fsrenderlifecycle.h"
+#include "fsrender/core/fsshaderutil.h"
 #include "llviewertexture.h"
     // The whole source of a mode's encoder, empty when the file can't be read
     std::string program_source(U32 mode)
@@ -47,6 +48,18 @@
         }
             const std::string source = program_source(i);
             if (source.empty())
+        // alpha): anything taken for more than one use, or as other data (legacy normal, specular), stays as it is
+        const bool as_orm = img->mFSRoles == LLImageGL::FS_ROLE_ORM;
+        if (img->mFSRoles != LLImageGL::FS_ROLE_COLOR && !as_normal && !as_orm)
+        static LLCachedControl<bool> orm_maps(gSavedSettings, "FSRenderTextureCompressMetallicRoughness", true);
+        if (as_orm && !orm_maps)
+        {
+            return false;
+        }
+        else if (as_orm)
+        {
+            alpha = false;
+        }
             FSComputePass pass(prog.mProgram);
             pass.texture(SOURCE_UNIT, img->getTexName());
             glUniform1i(prog.mSRGB, srgb ? 1 : 0);
@@ -135,4 +148,14 @@
 void LLViewerTexture::fsNoteTextureRole(U32 ch)
 {
     // FSRenderTextureCompress: what it is used as
+        // PBR faces bind their material's maps here too: base colour and emissive are colour, the GLTF normal a normal map,
+        // the metallic-roughness map an ORM map.
+        {
+            role = LLImageGL::FS_ROLE_NORMAL;
+        }
+        else if (ch == LLRender::METALLIC_ROUGHNESS_MAP)
+        {
+            role = LLImageGL::FS_ROLE_ORM;
+        }
+        mGLTexturep->fsAddRole(role);
 }

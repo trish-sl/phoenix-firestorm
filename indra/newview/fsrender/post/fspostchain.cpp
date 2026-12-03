@@ -145,6 +145,16 @@ void FSPostChain::prepareHDRScene()
         return;
     }
 
+    {
+        // The HDR scene with its alpha (FSR's reactive mask); the screen target stays the source
+        LLRenderTarget* hdr_source = &pipe.mRT->screen;
+        LLRenderTarget* hdr_target = nullptr;
+        FSFrameHooks::run(FSFramePoint::PostHDRScene, mPipe, FSFrameData::get().mActive, &hdr_source, &hdr_target);
+    }
+    // The highlights and debug displays the alpha pass held back (FSJitter::beginDeferOverlays): into the HDR scene
+    // after the reactive mask, so they aren't counted as reactive, and go through bloom and tone mapping as before
+    bool fs_held_debug_alpha = false;
+    const bool fs_held_overlays = FSJitter::takeDeferredOverlays(fs_held_debug_alpha);
     // every jittered frame, recorded: the steadied depth for the draws after the present (FSJitter::PresentedDepthScope),
     // built by the first of them that draws against it
     if (FSJitter::frameActive())
@@ -282,6 +292,12 @@ void FSPostChain::finishingEffects()
     //LLRenderTarget* auxTargetBuffer = RenderFSAAType ? &mRT->screen : &mPostPingMap;
     LLRenderTarget* auxTargetBuffer = LLPipeline::RenderFSAAType ? &pipe.mRT->screen : (mSource == &pipe.mPostPingMap ? &pipe.mPostPongMap : &pipe.mPostPingMap);
     // A frame point replaced the chain's image with one of its own (FSR's window sized upscale):
+    // the finishing effects go on in the pair it gave, at its size
+    if (mTarget && mSource != &pipe.mRT->screen && mSource != &pipe.mPostPingMap && mSource != &pipe.mPostPongMap)
+    {
+        auxTargetBuffer = mTarget;
+    }
+    // FSRenderMergePostPasses: the vignette in the lens effects pass, when nothing runs between them
     sFSFoldVignette = !mAvatarsOnly && fs_merge_post_passes() && LLPipeline::RenderVignette.mV[0] > 0.f &&
                       !RlvActions::hasBehaviour(RLV_BHVR_SETSPHERE) &&
                       !sFSTonemapVignette; // FSRenderVignetteInTonemap: done already

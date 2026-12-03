@@ -42,6 +42,8 @@
 #include "lltoolmgr.h"
 #include "llui.h"
 #include "llview.h"
+#include "llviewercontrol.h"
+#include "llviewerdisplay.h"
 #include "llviewermedia.h"
 #include "llviewershadermgr.h"
 #include "llviewerwindow.h"

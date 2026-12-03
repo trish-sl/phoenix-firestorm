@@ -51,6 +51,10 @@ void render_hud_elements()
         // <FS:Trish> FSRenderFSR: the outlines, beacons, the measured path and the parcel lines all
         // tested against the steadied depth, not the jittered one (only the outlines were, so under FSR the
         // parcel lines flickered through the ground with the jitter)
+        //gViewerWindow->renderSelections(false, false, false); // For HUD version in render_ui_3d()
+        // Only when something below draws: selections and hover outlines, the tracker's beacon, the measured path,
+        // property lines, a parcel selection, ban lines. Replacing the depth everywhere is right unless the physics
+        // shapes, drawn after the present, wrote theirs.
         gViewerWindow->renderSelections(false, false, false); // For HUD version in render_ui_3d()
         // </FS:Trish>
 
@@ -203,6 +207,8 @@ void LLPipeline::renderHighlights()
 U32 LLPipeline::sCurRenderPoolType = 0 ;
 
 // <FS:Trish> FSRenderFSR: the main camera's own passes, the only ones drawn with the sub-pixel
+// jitter. Never reflection probes, mirrors, impostors, HUDs, shadow maps or avatars only passes.
+bool fs_jitter_main_view(const LLPipeline& pipe, const LLCamera& camera)
 {
     return FSJitter::frameActive() && FSFrameData::isMainView(pipe, camera);
 }

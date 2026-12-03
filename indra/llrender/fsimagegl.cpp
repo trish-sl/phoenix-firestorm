@@ -929,3 +929,4 @@ LLImageGL::EFSReadback LLImageGL::fsReadBackRawAsync(S32 discard_level, LLImageR
 }
     const GLuint old_name = mTexName;
     gGL.getTexUnit(0)->bindManual(mBindTarget, fresh);
+    mFSCompressedRole = mFSRoles;   // FSTextureCompress encodes only a texture of one role

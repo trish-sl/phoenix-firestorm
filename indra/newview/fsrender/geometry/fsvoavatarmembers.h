@@ -94,6 +94,8 @@ public:
     F32         mFSImpostorAgeCheckTime = 0.f;  // gFrameTimeSeconds of the next unchanged pose check
 
 public:
+    // half its width and height along the camera-facing axes (texcoord (u, v) is at centre + left (1 - 2u) + up (2v - 1))
+    void        fsImpostorCard(LLVector3& centre, LLVector3& left, LLVector3& up) const;
 
 public:
     // attachments, animesh included
