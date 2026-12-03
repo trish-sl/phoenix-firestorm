@@ -538,6 +538,7 @@ namespace
         { "FSTextureReleaseFaceless", CS, VL },
         { "FSTextureReleaseFacelessDelay", CS, VN },
         { "FSRenderTextureCompress", CS, VN },
+        { "FSRenderTextureCompressNormals", CS, VN },
 
         // Avatar
         { "FSExperimentalRepairAnimations", CL, VN },

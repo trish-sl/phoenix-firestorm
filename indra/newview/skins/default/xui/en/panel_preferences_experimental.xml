@@ -12492,7 +12492,7 @@
              bottom="-1">
                 <panel
                  follows="left|top"
-                 height="1563"
+                 height="1591"
                  layout="topleft"
                  left="0"
                  name="experimental_textures_settings"
@@ -13275,7 +13275,7 @@
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
-                         parameter="FSTexturePriorityHiddenFaces,FSTexturePriorityHiddenGrace,FSTextureOccludedDiscard,FSTexturePriorityGLTFScale,FSTextureAvatarSmallParts,FSTextureAvatarSmallPartsSize,FSTextureMaterialMapReduce,FSTextureMaterialMapDistance,FSTextureReleaseFaceless,FSTextureReleaseFacelessDelay,FSTextureCameraBoostMaxLevels,FSTextureDiscardRoundNearest,FSTextureDownscalesPerFrame,FSObjectRetentionFollowsTextureBudget,FSRenderTextureCompress" />
+                         parameter="FSTexturePriorityHiddenFaces,FSTexturePriorityHiddenGrace,FSTextureOccludedDiscard,FSTexturePriorityGLTFScale,FSTextureAvatarSmallParts,FSTextureAvatarSmallPartsSize,FSTextureMaterialMapReduce,FSTextureMaterialMapDistance,FSTextureReleaseFaceless,FSTextureReleaseFacelessDelay,FSTextureCameraBoostMaxLevels,FSTextureDiscardRoundNearest,FSTextureDownscalesPerFrame,FSObjectRetentionFollowsTextureBudget,FSRenderTextureCompress,FSRenderTextureCompressNormals" />
                     </button>
                     <check_box
                      control_name="FSTexturePriorityHiddenFaces"
@@ -13533,6 +13533,18 @@
                      tool_tip="Colour textures (diffuse, base colour, emissive) are encoded on the GPU a few frames after they load: an eighth of the video memory without alpha, a quarter with it. More textures then fit the texture budget at full resolution. Normal, specular and metallic-roughness maps stay as they are. Smooth gradients can band slightly. Textures already compressed stay so until they reload after it is turned off."
                      top="1531"
                      width="475" />
+                    <check_box
+                     control_name="FSRenderTextureCompressNormals"
+                     enabled_control="FSRenderTextureCompress"
+                     follows="left|top"
+                     height="20"
+                     label="Also compress PBR normal maps (BC5)"
+                     layout="topleft"
+                     left="35"
+                     name="fs_fsrendertexturecompressnormals"
+                     tool_tip="PBR (GLTF) normal maps are compressed too, as BC5: their x and y at full quality in a quarter of the memory, z rebuilt by the shaders. Legacy normal maps (which keep a value in their alpha), specular and metallic-roughness maps stay as they are. Textures already compressed stay so until they reload after it is turned off."
+                     top="1559"
+                     width="455" />
                 </panel>
             </scroll_container>
         </panel>
