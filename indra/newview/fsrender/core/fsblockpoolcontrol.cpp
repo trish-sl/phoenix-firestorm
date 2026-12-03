@@ -57,12 +57,12 @@ namespace
         {
             last_log = now;
             const FSBlockPool::Stats st = FSBlockPool::takeStats();
-            if (st.mAllocations)
-            {
-                LL_INFOS("FSBlockPool") << "Pooled allocations, last 30 s: " << st.mAllocations << " ("
-                                        << (st.mFromCache * 100 / st.mAllocations) << "% from the caches, off the heap's lock); "
-                                        << (st.mCachedBytes >> 20) << " MB cached now" << LL_ENDL;
-            }
+            LL_INFOS("FSBlockPool") << "Block pool " << (FSBlockPool::enabled() ? "on" : "off") << ", last 30 s: "
+                                    << st.mAllocations << " pooled allocations ("
+                                    << (st.mAllocations ? st.mFromCache * 100 / st.mAllocations : 0)
+                                    << "% from the caches, off the heap's lock), " << st.mDirect
+                                    << " straight from the C runtime (4 KB or less, or pooling off); "
+                                    << (st.mCachedBytes >> 20) << " MB cached now" << LL_ENDL;
         }
     }
 

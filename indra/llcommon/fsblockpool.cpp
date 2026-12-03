@@ -70,6 +70,7 @@ namespace
     std::atomic<U64> sSharedBytes{ 0 };
     std::atomic<U64> sAllocations{ 0 };
     std::atomic<U64> sFromCache{ 0 };
+    std::atomic<U64> sDirect{ 0 };
 
     struct InitClasses
     {
@@ -193,6 +194,7 @@ namespace FSBlockPool
         const U32 k = (sEnabled.load(std::memory_order_relaxed) && size > SMALL) ? class_for(size) : NO_CLASS;
         if (k == NO_CLASS)
         {
+            sDirect.fetch_add(1, std::memory_order_relaxed);
             Header* h = raw_allocate(size, NO_CLASS);
             return h ? data_of(h) : nullptr;
         }
@@ -307,6 +309,7 @@ namespace FSBlockPool
         Stats st;
         st.mAllocations = sAllocations.exchange(0, std::memory_order_relaxed);
         st.mFromCache = sFromCache.exchange(0, std::memory_order_relaxed);
+        st.mDirect = sDirect.exchange(0, std::memory_order_relaxed);
         st.mCachedBytes = sSharedBytes.load(std::memory_order_relaxed);
         return st;
     }

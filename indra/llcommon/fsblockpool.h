@@ -57,7 +57,8 @@ namespace FSBlockPool
 
     struct Stats
     {
-        U64 mAllocations = 0;   // since the last takeStats
+        U64 mAllocations = 0;   // since the last takeStats (pooled sizes only)
+        U64 mDirect = 0;        // and those that went straight to the C runtime (small, too large, or pooling off)
         U64 mFromCache = 0;     // of them served from a cache
         U64 mCachedBytes = 0;   // in the shared caches now
     };
