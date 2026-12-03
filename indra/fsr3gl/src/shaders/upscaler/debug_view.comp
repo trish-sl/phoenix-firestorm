@@ -1,0 +1,22 @@
+// fsr3-opengl: OpenGL compute entry point for an FSR 3.1 upscaler pass.
+// Derived from ffx_fsr3upscaler_debug_view_pass.glsl, AMD FidelityFX SDK v1.1.4
+// (sdk/src/backends/vk/shaders/fsr3upscaler), Copyright (C) 2024 Advanced Micro Devices, Inc., MIT.
+// Changes: GL resource numbering; output image format comes from FSR3GL_OUTPUT_FORMAT.
+
+#define FSR3UPSCALER_BIND_SRV_DILATED_REACTIVE_MASKS                0
+#define FSR3UPSCALER_BIND_SRV_DILATED_MOTION_VECTORS                1
+#define FSR3UPSCALER_BIND_SRV_DILATED_DEPTH                         2
+#define FSR3UPSCALER_BIND_SRV_INTERNAL_UPSCALED                     3
+#define FSR3UPSCALER_BIND_SRV_INPUT_EXPOSURE                        4
+#define FSR3UPSCALER_BIND_UAV_UPSCALED_OUTPUT                       0
+#define FSR3UPSCALER_BIND_CB_FSR3UPSCALER                           0
+
+#include "fsr3gl_upscaler_callbacks.glsl"
+#include "fsr3upscaler/ffx_fsr3upscaler_common.h"
+#include "fsr3upscaler/ffx_fsr3upscaler_debug_view.h"
+
+layout (local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+void main()
+{
+    DebugView(FfxInt32x2(gl_GlobalInvocationID.xy));
+}

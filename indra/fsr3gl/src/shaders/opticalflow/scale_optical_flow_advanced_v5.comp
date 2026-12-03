@@ -1,0 +1,26 @@
+// fsr3-opengl: OpenGL compute entry point for an FSR 3.1 optical flow pass.
+// Derived from ffx_opticalflow_scale_optical_flow_advanced_pass_v5.glsl, AMD FidelityFX SDK v1.1.4
+// (sdk/src/backends/vk/shaders/opticalflow), Copyright (C) 2024 Advanced Micro Devices, Inc., MIT.
+// Changes: GL resource numbering (texture units, image units, UBO and SSBO bindings are numbered
+// separately per pass); #version, extensions and permutation defines are prepended by the library.
+
+#define FFX_OPTICALFLOW_BIND_SRV_OPTICAL_FLOW_INPUT 0
+#define FFX_OPTICALFLOW_BIND_SRV_OPTICAL_FLOW_PREVIOUS_INPUT 1
+#define FFX_OPTICALFLOW_BIND_SRV_OPTICAL_FLOW 2
+#define FFX_OPTICALFLOW_BIND_UAV_OPTICAL_FLOW_NEXT_LEVEL 0
+#define FFX_OPTICALFLOW_BIND_UAV_OPTICAL_FLOW_SCD_OUTPUT 1
+#define FFX_OPTICALFLOW_BIND_CB_COMMON 0
+
+#define FFX_OPTICALFLOW_THREAD_GROUP_WIDTH 4
+#define FFX_OPTICALFLOW_THREAD_GROUP_HEIGHT 4
+#define FFX_OPTICALFLOW_THREAD_GROUP_DEPTH 4
+
+#include "fsr3gl_opticalflow_callbacks.glsl"
+#include "opticalflow/ffx_opticalflow_common.h"
+#include "opticalflow/ffx_opticalflow_scale_optical_flow_advanced_v5.h"
+
+layout (local_size_x = FFX_OPTICALFLOW_THREAD_GROUP_WIDTH, local_size_y = FFX_OPTICALFLOW_THREAD_GROUP_HEIGHT, local_size_z = FFX_OPTICALFLOW_THREAD_GROUP_DEPTH) in;
+void main()
+{
+    ScaleOpticalFlowAdvanced(FfxInt32x3(gl_GlobalInvocationID.xyz), FfxInt32x3(gl_LocalInvocationID.xyz));
+}

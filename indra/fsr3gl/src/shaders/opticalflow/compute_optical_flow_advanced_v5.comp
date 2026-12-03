@@ -1,0 +1,27 @@
+// fsr3-opengl: OpenGL compute entry point for an FSR 3.1 optical flow pass.
+// Derived from ffx_opticalflow_compute_optical_flow_advanced_pass_v5.glsl, AMD FidelityFX SDK v1.1.4
+// (sdk/src/backends/vk/shaders/opticalflow), Copyright (C) 2024 Advanced Micro Devices, Inc., MIT.
+// Changes: GL resource numbering (texture units, image units, UBO and SSBO bindings are numbered
+// separately per pass); #version, extensions and permutation defines are prepended by the library.
+// FFX_WAVE (+ GL_KHR_shader_subgroup_* extensions) is defined by the library only when the driver
+// exposes subgroup arithmetic in compute with a 32 or 64 lane subgroup; otherwise the
+// shared-memory fallback in fsr3gl_opticalflow_callbacks.glsl is used.
+#define FFX_OPTICALFLOW_BIND_SRV_OPTICAL_FLOW_INPUT 0
+#define FFX_OPTICALFLOW_BIND_SRV_OPTICAL_FLOW_PREVIOUS_INPUT 1
+#define FFX_OPTICALFLOW_BIND_UAV_OPTICAL_FLOW 0
+#define FFX_OPTICALFLOW_BIND_UAV_OPTICAL_FLOW_SCD_OUTPUT 1
+#define FFX_OPTICALFLOW_BIND_CB_COMMON 0
+
+#define FFX_OPTICALFLOW_THREAD_GROUP_WIDTH 64
+#define FFX_OPTICALFLOW_THREAD_GROUP_HEIGHT 1
+#define FFX_OPTICALFLOW_THREAD_GROUP_DEPTH 1
+
+#include "fsr3gl_opticalflow_callbacks.glsl"
+#include "opticalflow/ffx_opticalflow_common.h"
+#include "opticalflow/ffx_opticalflow_compute_optical_flow_v5.h"
+
+layout (local_size_x = FFX_OPTICALFLOW_THREAD_GROUP_WIDTH, local_size_y = FFX_OPTICALFLOW_THREAD_GROUP_HEIGHT, local_size_z = FFX_OPTICALFLOW_THREAD_GROUP_DEPTH) in;
+void main()
+{
+    ComputeOpticalFlowAdvanced(FfxInt32x2(gl_GlobalInvocationID.xy), FfxInt32x2(gl_LocalInvocationID.xy), FfxInt32x2(gl_WorkGroupID.xy), FfxInt32(gl_LocalInvocationIndex));
+}

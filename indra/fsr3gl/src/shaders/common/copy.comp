@@ -1,0 +1,14 @@
+// fsr3-opengl: texture -> image copy (no FidelityFX code). Used to keep the previous
+// interpolation source; format-agnostic on the source side, unlike glCopyImageSubData.
+
+layout (binding = FSR3GL_TEX(0)) uniform sampler2D u_source;
+layout (binding = FSR3GL_IMG(0), FSR3GL_COPY_FORMAT) writeonly uniform image2D u_target;
+layout (location = 0) uniform ivec2 u_size;
+
+layout (local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+void main()
+{
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (p.x < u_size.x && p.y < u_size.y)
+        imageStore(u_target, p, texelFetch(u_source, p, 0));
+}

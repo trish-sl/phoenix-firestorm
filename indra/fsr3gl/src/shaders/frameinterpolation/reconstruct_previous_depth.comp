@@ -1,0 +1,22 @@
+// fsr3-opengl: OpenGL compute entry point for an FSR 3.1 frame interpolation pass.
+// Derived from ffx_frameinterpolation_reconstruct_previous_depth_pass.glsl, AMD FidelityFX SDK v1.1.4
+// (sdk/src/backends/vk/shaders/frameinterpolation), Copyright (C) 2024 Advanced Micro Devices, Inc., MIT.
+// Changes: GL resource numbering (texture units, image units, UBO and SSBO bindings are numbered
+// separately per pass); #version, extensions and permutation defines are prepended by the library.
+
+#define FFX_FRAMEINTERPOLATION_BIND_SRV_DILATED_MOTION_VECTORS 0
+#define FFX_FRAMEINTERPOLATION_BIND_SRV_DILATED_DEPTH 1
+#define FFX_FRAMEINTERPOLATION_BIND_SRV_CURRENT_INTERPOLATION_SOURCE 2
+#define FFX_FRAMEINTERPOLATION_BIND_SRV_DISTORTION_FIELD 3
+#define FFX_FRAMEINTERPOLATION_BIND_UAV_RECONSTRUCTED_DEPTH_INTERPOLATED_FRAME 0
+#define FFX_FRAMEINTERPOLATION_BIND_CB_FRAMEINTERPOLATION 0
+
+#include "fsr3gl_frameinterpolation_callbacks.glsl"
+#include "frameinterpolation/ffx_frameinterpolation_common.h"
+#include "frameinterpolation/ffx_frameinterpolation_reconstruct_previous_depth.h"
+
+layout (local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+void main()
+{
+    reconstructPreviousDepth(FfxInt32x2(gl_GlobalInvocationID.xy));
+}

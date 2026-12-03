@@ -1,0 +1,21 @@
+Pinned subset of the AMD FidelityFX SDK
+  Repository: https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+  Tag:        v1.1.4
+  Commit:     c6efa6bf7f2027b3ec94f28578bb5965eabb9e55
+  Licence:    MIT (LICENSE.txt in this directory, identical to sdk/LICENSE.txt)
+
+Files are copied byte-for-byte from that commit; nothing here is modified.
+Only the parts needed by fsr3-opengl are kept:
+  LICENSE.txt, sdk/LICENSE.txt
+  sdk/include/FidelityFX/gpu/ffx_*.h (core GPU/CPU headers)
+  sdk/include/FidelityFX/gpu/{fsr3upscaler,spd,fsr1,opticalflow,frameinterpolation,fsr3}/
+  sdk/include/FidelityFX/host/ (types/interface + the fsr3upscaler/opticalflow/frameinterpolation/fsr3 headers, reference only)
+  sdk/src/components/{fsr3upscaler,opticalflow,frameinterpolation,fsr3}/ (host logic, reference for the GL port)
+  sdk/src/backends/vk/shaders/{fsr3upscaler,opticalflow,frameinterpolation}/ (Vulkan pass entry points, reference)
+  docs/techniques/{super-resolution-upscaler,super-resolution-interpolation,frame-interpolation,optical-flow}.md
+
+To update: check out the new tag, re-copy the same paths (see update_fidelityfx_sdk.sh), then diff
+  sdk/include/FidelityFX/gpu/*/ *_callbacks_glsl.h   against src/shaders/*/fsr3gl_*_callbacks.glsl
+  sdk/src/backends/vk/shaders/*                      against src/shaders/*/*.comp
+  sdk/src/components/*/*.cpp                         against src/upscaler.cpp / src/frame_interpolation.cpp
+and port the changes.
