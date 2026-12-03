@@ -30084,6 +30084,17 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>64</integer>
     </map>
+    <key>FSRenderMotionVectorsMinPixels</key>
+    <map>
+      <key>Comment</key>
+      <string>FSRenderMotionVectorsObjects: avatars and their rigged meshes smaller on screen than about this many pixels across keep the camera's motion instead of being drawn again for their own (which is then under a pixel or two). In a crowd most avatars are small, and drawing them all again was most of the object motion pass. 0 draws every avatar.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>U32</string>
+      <key>Value</key>
+      <integer>24</integer>
+    </map>
     <key>FSRenderMotionVectorsObjects</key>
     <map>
       <key>Comment</key>

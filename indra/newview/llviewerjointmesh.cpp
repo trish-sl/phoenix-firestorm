@@ -296,7 +296,12 @@ U32 LLViewerJointMesh::drawShape( F32 pixelArea, bool first_pass, bool is_dummy)
 
         buff->setBuffer();
         buff->drawRange(LLRender::TRIANGLES, start, end, count, offset);
-        FSMotionVectors::noteAvatarDraw(this, fsMotionOwner(), buff, start, end, count, offset, nullptr); // <FS:Trish/> FSRenderMotionVectorsObjects
+        // <FS:Trish> FSRenderMotionVectorsObjects: not for an avatar too small on screen to move by more than a pixel or two
+        if (pixelArea >= FSMotionVectors::minPixelArea())
+        {
+            FSMotionVectors::noteAvatarDraw(this, fsMotionOwner(), buff, start, end, count, offset, nullptr);
+        }
+        // </FS:Trish>
     }
     else
     {
@@ -305,7 +310,12 @@ U32 LLViewerJointMesh::drawShape( F32 pixelArea, bool first_pass, bool is_dummy)
         gGL.multMatrix((GLfloat*)jointToWorld.mMatrix);
         buff->setBuffer();
         buff->drawRange(LLRender::TRIANGLES, start, end, count, offset);
-        FSMotionVectors::noteAvatarDraw(this, fsMotionOwner(), buff, start, end, count, offset, &gGL.getModelviewMatrix()); // <FS:Trish/> FSRenderMotionVectorsObjects
+        // <FS:Trish> FSRenderMotionVectorsObjects, as above
+        if (pixelArea >= FSMotionVectors::minPixelArea())
+        {
+            FSMotionVectors::noteAvatarDraw(this, fsMotionOwner(), buff, start, end, count, offset, &gGL.getModelviewMatrix());
+        }
+        // </FS:Trish>
         gGL.popMatrix();
     }
     gPipeline.addTrianglesDrawn(count);

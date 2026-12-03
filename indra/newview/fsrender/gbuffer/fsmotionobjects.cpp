@@ -735,6 +735,7 @@ namespace
 
     void draw_rigged(LLPipeline& pipe, Program& prog, bool alpha, const FSMotionVectors::Matrices& mx, LLRenderTarget& gbuffer, U32 frame)
     {
+        const F32 min_area = FSMotionVectors::minPixelArea();
         LLGLSLShader& shader = prog.mShader;
         shader.bind();
         set_common(shader, mx, gbuffer);
@@ -743,9 +744,10 @@ namespace
         const SkinState* last_skin = nullptr;
         for_each_draw(pipe, true, alpha, [&](LLDrawInfo& params)
         {
-            if (!params.mCount || !params.mVertexBuffer || params.mAvatar.isNull() || params.mSkinInfo.isNull())
+            if (!params.mCount || !params.mVertexBuffer || params.mAvatar.isNull() || params.mSkinInfo.isNull() ||
+                params.mAvatar->getPixelArea() < min_area)
             {
-                return;
+                return;     // (too small on screen: its own motion is under a pixel or two, the camera's stands)
             }
             const SkinState* skin = visit_skin(params.mAvatar.get(), params.mSkinInfo.get(), frame);
             if (!skin || !skin->mHasPrev)
@@ -942,6 +944,13 @@ namespace
 
 namespace FSMotionVectors
 {
+    F32 minPixelArea()
+    {
+        static LLCachedControl<U32> min_pixels(gSavedSettings, "FSRenderMotionVectorsMinPixels", 24);
+        const F32 side = (F32)llmin((U32)min_pixels, 512u);
+        return side * side;
+    }
+
     void noteAvatarPalette(const F32* palette)
     {
         if (!recording_avatars())

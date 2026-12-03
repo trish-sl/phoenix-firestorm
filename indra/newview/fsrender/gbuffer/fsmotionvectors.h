@@ -60,6 +60,9 @@ namespace FSMotionVectors
 
     // Whether motion vectors are made this frame's (the setting, or a feature that needs them: FSR)
     bool enabled();
+    // FSRenderMotionVectorsMinPixels squared: avatars smaller on screen than this keep the camera's motion (their own
+    // is under a pixel or two; drawing them again for it cost most of the object pass in a crowd)
+    F32 minPixelArea();
 
     // The classic avatar body (LLViewerJointMesh::drawShape), recorded while the main view's G-buffer draws it
     // and drawn again by fsmotionobjects.cpp with last frame's palette. palette: the 45 vec4 uploaded to
