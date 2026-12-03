@@ -1045,6 +1045,41 @@ source_group("Source Files\\GLTF" FILES ${viewer_GLTF_SOURCE_FILES})
 list(APPEND viewer_SOURCE_FILES ${viewer_GLTF_SOURCE_FILES})
 # </FS:Ansariel> Group GLTF files into their subfolders
 
+# <FS:Trish> render-architecture: the pipeline, split into subsystems
+set(viewer_FSRENDER_SOURCE_FILES
+    fsrender/avatars/pipeline_avataronly.cpp
+    fsrender/avatars/pipeline_impostors.cpp
+    fsrender/core/pipeline_rendertypes.cpp
+    fsrender/debug/pipeline_beacons.cpp
+    fsrender/debug/pipeline_debug.cpp
+    fsrender/debug/pipeline_pick.cpp
+    fsrender/gbuffer/pipeline_drawobjects.cpp
+    fsrender/gbuffer/pipeline_gbuffer.cpp
+    fsrender/geometry/pipeline_cull.cpp
+    fsrender/geometry/pipeline_objects.cpp
+    fsrender/geometry/pipeline_pools.cpp
+    fsrender/geometry/pipeline_rebuild.cpp
+    fsrender/geometry/pipeline_statesort.cpp
+    fsrender/lighting/pipeline_bindshaders.cpp
+    fsrender/lighting/pipeline_deferredlighting.cpp
+    fsrender/lighting/pipeline_lightingsupport.cpp
+    fsrender/lighting/pipeline_lights.cpp
+    fsrender/lighting/pipeline_ssr.cpp
+    fsrender/post/pipeline_effects.cpp
+    fsrender/post/pipeline_exposure.cpp
+    fsrender/post/pipeline_postchain.cpp
+    fsrender/shadows/pipeline_coloredshadows.cpp
+    fsrender/shadows/pipeline_shadowrender.cpp
+    fsrender/shadows/pipeline_sharedshadowsort.cpp
+    fsrender/shadows/pipeline_spotshadows.cpp
+    fsrender/shadows/pipeline_sunshadow.cpp
+    fsrender/transparency/pipeline_postdeferred.cpp
+    )
+
+source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/fsrender PREFIX "Source Files\\Render" FILES ${viewer_FSRENDER_SOURCE_FILES})
+list(APPEND viewer_SOURCE_FILES ${viewer_FSRENDER_SOURCE_FILES})
+# </FS:Trish>
+
 if (OPENSIM)
     list(APPEND viewer_SOURCE_FILES
                 fsgridhandler.cpp
@@ -2023,6 +2058,17 @@ source_group("Header Files\\GLTF" FILES ${viewer_GLTF_HEADER_FILES})
 list(APPEND viewer_HEADER_FILES ${viewer_GLTF_HEADER_FILES})
 # </FS:Ansariel> Group GLTF files into their subfolders
 
+# <FS:Trish> render-architecture: the pipeline, split into subsystems
+set(viewer_FSRENDER_HEADER_FILES
+    fsrender/core/pipeline_internal.h
+    fsrender/geometry/pipeline_postsort.h
+    fsrender/shadows/pipeline_shadows_internal.h
+    )
+
+source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/fsrender PREFIX "Header Files\\Render" FILES ${viewer_FSRENDER_HEADER_FILES})
+list(APPEND viewer_HEADER_FILES ${viewer_FSRENDER_HEADER_FILES})
+# </FS:Trish>
+
 if (USE_BUGSPLAT)
     list(APPEND viewer_SOURCE_FILES
                 bugsplatattributes.cpp
@@ -2561,6 +2607,9 @@ add_executable(${VIEWER_BINARY_NAME}
     )
 
 target_include_directories(${VIEWER_BINARY_NAME} PUBLIC ${CMAKE_CURRENT_BINARY_DIR})
+# <FS:Trish> render-architecture: fsrender/ files include newview headers as pipeline.cpp did
+target_include_directories(${VIEWER_BINARY_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+# </FS:Trish>
 
 # add package files
 file(GLOB EVENT_HOST_SCRIPT_GLOB_LIST
