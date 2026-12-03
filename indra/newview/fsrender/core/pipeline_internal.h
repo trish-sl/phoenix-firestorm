@@ -180,6 +180,7 @@
 #include "fsrender/core/fsframedata.h" // render-architecture: the main view's per-frame data
 #include "fsrender/core/fstargetutil.h" // render-architecture: shared target (re)allocation
 #include "fsrender/core/fsdrawutil.h" // render-architecture: fsDrawScreenTriangle
+#include "fsrender/core/fsframehooks.h" // render-architecture: the frame points
 #include "fsrender/shadows/fsphotoshadows.h" // <FS:Trish/> FSRenderPhotoShadows
 #include "fsrender/post/fslensflare.h" // <FS:Trish/> FSRenderLensFlareHQ
 

@@ -31,6 +31,7 @@
 #include "fsreversez.h" // <FS:Trish/> FSRenderReverseZ
 #include "fsrender/post/fstaa.h" // <FS:Trish/> FSRenderTAA
 #include "fsrender/core/fsframedata.h" // <FS:Trish/> render-architecture
+#include "fsrender/core/fsframehooks.h" // <FS:Trish/> render-architecture
 #include "fsrender/shadows/fsphotoshadows.h" // <FS:Trish/> FSRenderPhotoShadows
 
 #include "fsyspath.h"
@@ -1010,6 +1011,7 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
             FSFrameData::beginFrame(gPipeline.mRT->screen, for_snapshot); // <FS:Trish/> render-architecture: the main view's camera history, resolutions
             FSTAA::beginFrame(gPipeline.mRT->screen); // <FS:Trish/> FSRenderTAA: whether it runs this frame, and its jitter
             FSPhotoShadows::beginFrame(gPipeline.mRT->screen); // <FS:Trish/> FSRenderPhotoShadows: whether this frame blends, its sun disc point
+            FSFrameHooks::run(FSFramePoint::BeforeShadows, gPipeline, FSFrameData::get().mActive); // <FS:Trish/> render-architecture
 
             LLGLState::checkStates();
 
@@ -1021,6 +1023,7 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
                     FS_RECORD_BLOCK_TIME(FTM_FS_RENDER_SUN_SHADOW); // <FS:Trish/>
                     gPipeline.generateSunShadow(*LLViewerCamera::getInstance());
                 }
+                FSFrameHooks::run(FSFramePoint::AfterShadows, gPipeline, FSFrameData::get().mActive); // <FS:Trish/> render-architecture
 
                 LLVertexBuffer::unbind();
 
@@ -1255,6 +1258,7 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
             gPipeline.renderGeomDeferred(*LLViewerCamera::getInstance(), true);
             FSGPUOcclusion::endFrame(); // <FS:Trish/> FSRenderGPUOcclusionCulling
             FSVRS::endGBuffer(); // <FS:Trish/> Variable rate shading
+            FSFrameHooks::run(FSFramePoint::AfterGBuffer, gPipeline, FSFrameData::get().mActive); // <FS:Trish/> render-architecture
         }
 
         {
@@ -1290,6 +1294,7 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
             gPipeline.renderSSRWater();
             gPipeline.filterSSRBuffer();
             // </FS:Trish>
+            FSFrameHooks::run(FSFramePoint::BeforeLighting, gPipeline, FSFrameData::get().mActive); // <FS:Trish/> render-architecture
             gPipeline.renderDeferredLighting();
         }
 

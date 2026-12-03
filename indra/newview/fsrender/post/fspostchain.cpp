@@ -32,6 +32,7 @@
 
 #include "fsrender/core/pipeline_internal.h"
 #include "fsrender/post/fspostchain.h"
+#include "fsrender/core/fsframehooks.h"
 
 // static
 void FSPostChain::render(LLPipeline& pipe)
@@ -98,9 +99,12 @@ void FSPostChain::run()
 
     glowAndDepthOfField();
     antiAlias();
+    FSFrameHooks::run(FSFramePoint::PostAfterAntiAlias, mPipe, FSFrameData::get().mActive && !mAvatarsOnly, &mSource, &mTarget);
     finishingEffects();
+    FSFrameHooks::run(FSFramePoint::PostAfterFinishing, mPipe, FSFrameData::get().mActive && !mAvatarsOnly, &mSource, &mTarget);
     visualize();
     present();
+    FSFrameHooks::run(FSFramePoint::AfterPresent, mPipe, FSFrameData::get().mActive && !mAvatarsOnly);
     overlays();
 
     LLVertexBuffer::unbind();
@@ -386,6 +390,7 @@ void FSPostChain::finishingEffects()
     };
 
     mSource = auxActiveBuffer;
+    mTarget = auxTargetBuffer; // render-architecture: the free one, for the passes at PostAfterFinishing
     // </FS:Beq>
 }
 

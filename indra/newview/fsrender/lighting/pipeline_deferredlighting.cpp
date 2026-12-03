@@ -169,6 +169,8 @@ void LLPipeline::renderDeferredLighting()
     // fullbright pools (fs_take_tag_depth)
     // </FS:Trish>
 
+    FSFrameHooks::run(FSFramePoint::BeforeForward, *this, FSFrameData::get().mActive && FSFrameData::isMainView(*this, *LLViewerCamera::getInstance())); // <FS:Trish/> render-architecture
+
     fsLightRlvSphereDepth(f); // <FS:Trish/> render-architecture 1c
 
     fsLightForwardPass(f); // <FS:Trish/> render-architecture 1c

@@ -995,6 +995,7 @@ set(viewer_FSRENDER_SOURCE_FILES
     fsrender/budget/fsdynamicresolution.cpp
     fsrender/budget/fslighterwhilemoving.cpp
     fsrender/core/fsframedata.cpp
+    fsrender/core/fsframehooks.cpp
     fsrender/core/fsrenderthread.cpp
     fsrender/core/fsshaderutil.cpp
     fsrender/core/fstargetutil.cpp
@@ -2011,6 +2012,7 @@ set(viewer_FSRENDER_HEADER_FILES
     fsrender/budget/fslighterwhilemoving.h
     fsrender/core/fsdrawutil.h
     fsrender/core/fsframedata.h
+    fsrender/core/fsframehooks.h
     fsrender/core/fsrendermath.h
     fsrender/core/fsrenderthread.h
     fsrender/core/fsshaderutil.h
