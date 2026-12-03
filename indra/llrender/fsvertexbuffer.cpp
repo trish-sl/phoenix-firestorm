@@ -54,6 +54,9 @@
 
 // FSPerfPooledAllocator: the CPU copies freed or allocated here are llvertexbuffer.cpp's, which come from the block
 // pool (the same redirect as there): the pairs stay matched across both files.
+#include "fsblockpool.h"
+#define ll_aligned_malloc_16(size) FSBlockPool::allocate(size)
+#define ll_aligned_free_16(ptr) FSBlockPool::release(ptr)
 
 // CPU copies the pool lets go of are freed on a worker thread. A pool entry's copy can be megabytes:
 // its free goes back to the OS through the process heap, whose lock the decode and mesh threads share, and
