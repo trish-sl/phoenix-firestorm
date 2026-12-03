@@ -31,6 +31,7 @@
 #include "fsrender/core/fsdrawutil.h" // render-architecture: fsDrawScreenTriangle
 #include "fsrender/core/fsrendermath.h" // render-architecture: fsHalton
 #include "fsrender/core/fstargetutil.h" // render-architecture: shared target (re)allocation
+#include "fsrender/gbuffer/fsmotionvectors.h" // render-architecture: FSRenderMotionVectors
 
 #include "fsreversez.h"
 #include "fstaajitter.h"
@@ -115,6 +116,8 @@ namespace
     LLStaticHashedString sJitterNDC("fs_taa_jitter_ndc");
     LLStaticHashedString sViewport("fs_taa_viewport");
     LLStaticHashedString sDebugView("fs_taa_debug");
+    LLStaticHashedString sMotionMap("fs_taa_motion");
+    LLStaticHashedString sUseMotion("fs_taa_use_motion");
 
     // The mean of the jitter's 8 Halton offsets: the base 2 sequence from index 1 to 8 (1/2, 1/4,
     // 3/4, 1/8, 5/8, 3/8, 7/8, 1/16) averages 0.4453, not 0.5, so taking 0.5 off left the image
@@ -481,6 +484,25 @@ namespace FSTAA
             {
                 reset = true;
             }
+            // the motion vectors, on the next unit, when they are this frame's at this resolution
+            LLRenderTarget* motion = FSMotionVectors::current();
+            const S32 motion_unit = unit + 1;
+            const bool use_motion = unit_ok && motion && FSMotionVectors::matrices().mValid &&
+                                    motion->getWidth() == width && motion->getHeight() == height &&
+                                    motion_unit < llmin(gGLManager.mNumTextureImageUnits, (S32)LL_NUM_TEXTURE_LAYERS);
+            if (use_motion)
+            {
+                LLTexUnit* tex_unit = gGL.getTexUnit(motion_unit);
+                tex_unit->bind(motion);
+                tex_unit->setTextureFilteringOption(LLTexUnit::TFO_POINT);
+                tex_unit->setTextureAddressMode(LLTexUnit::TAM_CLAMP);
+                shader.uniform1i(sMotionMap, motion_unit);
+            }
+            else if (unit_ok)
+            {
+                shader.uniform1i(sMotionMap, unit);     // a 2D texture all the same; unread
+            }
+            shader.uniform1f(sUseMotion, use_motion ? 1.f : 0.f);
 
             shader.uniform2f(LLShaderMgr::DEFERRED_SCREEN_RES, (F32)width, (F32)height);
             shader.uniform2f(sJitter, sJitterX * 0.5f * (F32)width, sJitterY * 0.5f * (F32)height);
@@ -507,6 +529,10 @@ namespace FSTAA
                 next.bindTarget();
             }
 
+            if (use_motion)
+            {
+                gGL.getTexUnit(motion_unit)->unbind(LLTexUnit::TT_TEXTURE);
+            }
             if (unit_ok)
             {
                 gGL.getTexUnit(unit)->unbind(LLTexUnit::TT_TEXTURE);

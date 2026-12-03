@@ -29933,13 +29933,24 @@ Change of this parameter will affect the layout of buttons in notification toast
     <key>FSRenderMotionVectors</key>
     <map>
       <key>Comment</key>
-      <string>EXPERIMENTAL. Makes the motion of every pixel since the last frame after the opaque pass (a compute pass, about 0.1 ms at 1440p), for temporal upscaling (FSR) and other temporal passes. Step 1: the camera's motion only; moving objects and avatars come next. Shows nothing by itself (see FSRenderMotionVectorsDebug).</string>
+      <string>EXPERIMENTAL. Makes the motion of every pixel since the last frame after the opaque pass (a compute pass, about 0.1 ms at 1440p), for temporal upscaling (FSR) and other temporal passes. The camera's motion, then moving objects and avatars over it (FSRenderMotionVectorsObjects). FSRenderTAA uses them when on: walking avatars and moving objects keep their anti-aliasing without trails. Shows nothing by itself (see FSRenderMotionVectorsDebug).</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
       <string>Boolean</string>
       <key>Value</key>
       <integer>0</integer>
+    </map>
+    <key>FSRenderMotionVectorsObjects</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSRenderMotionVectors on, draws the motion of moving objects, attachments and rigged meshes (avatars, animesh) over the camera's: only what moved since the last frame is drawn again. Off: everything moves with the camera only. Not yet covered: the system avatar body, trees and grass, flexible prims.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
     </map>
     <key>FSRenderMotionVectorsDebug</key>
     <map>

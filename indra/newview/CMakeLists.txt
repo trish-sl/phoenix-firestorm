@@ -1016,6 +1016,7 @@ set(viewer_FSRENDER_SOURCE_FILES
     fsrender/environment/fswaterppr.cpp
     fsrender/environment/fswaterripples.cpp
     fsrender/environment/fswindfield.cpp
+    fsrender/gbuffer/fsmotionobjects.cpp
     fsrender/gbuffer/fsmotionvectors.cpp
     fsrender/gbuffer/fsvrs.cpp
     fsrender/gbuffer/pipeline_drawobjects.cpp

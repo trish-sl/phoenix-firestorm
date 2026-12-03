@@ -68,6 +68,7 @@ namespace
     LLRenderTarget* sTarget = nullptr;  // RG16F at the render resolution
     LLRenderTarget* sDebugTarget = nullptr;
     U32 sMadeFrame = 0;                 // FSFrameData::mFrame the vectors in sTarget were made for, 0 none
+    FSMotionVectors::Matrices sMatrices;
 
     bool enabled()
     {
@@ -189,6 +190,12 @@ namespace
         const glm::mat4 inv_depth_proj(glm::inverse(depth_proj));
         const bool valid = frame.mHasPrevCamera && !frame.mOriginShifted && !frame.mCameraCut;
         const glm::mat4 eye_to_prev_clip = valid ? glm::mat4(frame.eyeToPrevClip()) : glm::mat4(1.f);
+        sMatrices.mDepthProj = glm::mat4(depth_proj);
+        sMatrices.mInvDepthProj = inv_depth_proj;
+        sMatrices.mProj = frame.mCamera.mProj;
+        sMatrices.mView = frame.mCamera.mView;
+        sMatrices.mEyeToPrevClip = eye_to_prev_clip;
+        sMatrices.mValid = valid;
 
         bind_input(gbuffer.getDepth());
         glUseProgram(sMotion.mProgram);
@@ -253,5 +260,10 @@ namespace FSMotionVectors
     LLRenderTarget* current()
     {
         return (sTarget && sMadeFrame != 0 && sMadeFrame == FSFrameData::get().mFrame) ? sTarget : nullptr;
+    }
+
+    const Matrices& matrices()
+    {
+        return sMatrices;
     }
 }

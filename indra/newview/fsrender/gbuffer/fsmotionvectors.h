@@ -28,20 +28,34 @@
 #ifndef FS_MOTIONVECTORS_H
 #define FS_MOTIONVECTORS_H
 
+#include "glm/mat4x4.hpp"
+
 class LLRenderTarget;
 
 // The main view's motion vectors, made at the AfterGBuffer frame point (FSFrameHooks) once the G-buffer's
 // depth is complete, at the render resolution:
 //   RG16F, previous UV - current UV, 0..1 texture units, GL texture space (+y up), unjittered
 // (FSR 3.1's convention, see fsr3gl). Zero where there is no previous camera or after an origin shift or a
-// camera cut (FSFrameData). Step 1 is the camera's motion for every pixel (fsMotionVectorsC.glsl); moving
-// objects and avatars draw their own motion over it next.
+// camera cut (FSFrameData). The camera's motion for every pixel first (fsMotionVectorsC.glsl), then moving
+// objects and avatars draw their own over it (FSRenderMotionVectorsObjects, fsmotionobjects.cpp).
 // FSRenderMotionVectorsDebug shows them as colours over the final image (fsMotionVectorsDebugC.glsl).
 // Off (FSRenderMotionVectors, the default), nothing runs and nothing is allocated.
 namespace FSMotionVectors
 {
     // This frame's motion vectors, or null when they weren't made this frame
     LLRenderTarget* current();
+
+    // What this frame's vectors were made with, for the passes that add to them; set when current() isn't null
+    struct Matrices
+    {
+        glm::mat4 mDepthProj{ 1.f };        // the projection the G-buffer was drawn with: depth convention, jitter
+        glm::mat4 mInvDepthProj{ 1.f };
+        glm::mat4 mProj{ 1.f };             // unjittered
+        glm::mat4 mView{ 1.f };
+        glm::mat4 mEyeToPrevClip{ 1.f };    // this frame's eye space -> last frame's clip space, unjittered
+        bool mValid = false;                // there is a last frame to move from (else all motion is zero)
+    };
+    const Matrices& matrices();
 }
 
 #endif // FS_MOTIONVECTORS_H

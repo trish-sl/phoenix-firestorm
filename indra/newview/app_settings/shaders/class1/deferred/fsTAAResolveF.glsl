@@ -46,6 +46,8 @@ uniform float fs_taa_reactive;      // weight of this frame where blended alpha 
 uniform float fs_taa_reset;         // 1: no history
 uniform vec2 fs_taa_pre_alpha;      // x: sceneMap holds this frame, y: sceneDepth does
 uniform vec4 fs_taa_debug;          // x: FSRenderTAADebug view (0 off), y: this frame's jitter phase (0 to 7)
+uniform sampler2D fs_taa_motion;    // FSRenderMotionVectors (fsmotionvectors.h): previous UV - current UV, unjittered
+uniform float fs_taa_use_motion;    // 1: fs_taa_motion is this frame's, at this resolution
 
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 
@@ -259,6 +261,25 @@ void main()
         velocity = vec2(0.0);
     }
 
+    // Motion vectors: where the closest surface moved by itself (an avatar, a moving object), its own motion
+    // instead of the camera's. Its depth last frame isn't known, so the depth check below can't apply there:
+    // the colour clipping alone keeps its history honest.
+    bool object_motion = false;
+    if (fs_taa_use_motion > 0.5 && use_history)
+    {
+        vec2 mv = texelFetch(fs_taa_motion, best_pix, 0).rg;
+        if (!any(isnan(mv)) && length((mv - velocity) * screen_res) > 0.25)
+        {
+            object_motion = true;
+            velocity = mv;
+            history_uv = centre / screen_res + velocity;
+            if (any(lessThan(history_uv, vec2(0.0))) || any(greaterThan(history_uv, vec2(1.0))))
+            {
+                use_history = false;
+            }
+        }
+    }
+
     // Motion here, in pixels: fast motion blurs the resampled history, so it gets less weight.
     // still: the pixel moved under a tenth of a pixel, the history lies on it texel for texel,
     // and any difference from this frame is the jitter's or a real change.
@@ -324,6 +345,10 @@ void main()
         if (isnan(disocclusion))
         {
             disocclusion = 1.0;
+        }
+        if (object_motion)
+        {
+            disocclusion = 0.0;
         }
 
         history = compress(finiteColor(historyCatmullRom(history_uv)), e);

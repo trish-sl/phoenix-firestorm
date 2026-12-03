@@ -4851,7 +4851,7 @@
                      bottom="-1">
                         <panel
                          follows="left|top"
-                         height="1050"
+                         height="1080"
                          layout="topleft"
                          left="0"
                          name="experimental_rendering_aa_settings"
@@ -4890,7 +4890,7 @@
                              layout="topleft"
                              left="15"
                              name="fs_fsrendertaa"
-                             tool_tip="EXPERIMENTAL. Moves the camera by a fraction of a pixel every frame and blends each frame with the ones before it, following the camera's movement and checking depth and the colours around each pixel. Smooths edges, thin geometry, foliage, hair and shimmering highlights far better than FXAA or SMAA, which it replaces while on. Snapshots keep the anti-aliasing chosen in Graphics. Needs HDR. Objects that move by themselves, such as walking avatars, can leave faint trails. About half a millisecond at 1440p. Switching it rebuilds the shaders."
+                             tool_tip="EXPERIMENTAL. Moves the camera by a fraction of a pixel every frame and blends each frame with the ones before it, following the camera's movement and checking depth and the colours around each pixel. Smooths edges, thin geometry, foliage, hair and shimmering highlights far better than FXAA or SMAA, which it replaces while on. Snapshots keep the anti-aliasing chosen in Graphics. Needs HDR. Objects that move by themselves, such as walking avatars, can leave faint trails unless Motion vectors (below) is on. About half a millisecond at 1440p. Switching it rebuilds the shaders."
                              top="36"
                              width="475" />
                             <text
@@ -5577,7 +5577,7 @@
                              width="120">
                                 <button.commit_callback
                                  function="FSExperimental.ResetSection"
-                                 parameter="FSRenderMotionVectors,FSRenderMotionVectorsDebug,FSRenderMotionVectorsDebugScale" />
+                                 parameter="FSRenderMotionVectors,FSRenderMotionVectorsObjects,FSRenderMotionVectorsDebug,FSRenderMotionVectorsDebugScale" />
                             </button>
                             <check_box
                              control_name="FSRenderMotionVectors"
@@ -5587,9 +5587,21 @@
                              layout="topleft"
                              left="15"
                              name="fs_fsrendermotionvectors"
-                             tool_tip="EXPERIMENTAL. Works out how far every pixel moved since the last frame, for temporal upscaling (FSR) and other temporal effects. For now only the camera's own motion; moving objects and avatars come later. Changes nothing on screen by itself. About a tenth of a millisecond at 1440p."
+                             tool_tip="EXPERIMENTAL. Works out how far every pixel moved since the last frame, for temporal upscaling (FSR) and other temporal effects. Used by temporal anti-aliasing: walking avatars and moving objects keep their smoothing without leaving trails. Changes nothing on screen by itself. About a tenth of a millisecond at 1440p for the camera, more in a crowd of moving avatars."
                              top="970"
                              width="475" />
+                            <check_box
+                             control_name="FSRenderMotionVectorsObjects"
+                             enabled_control="FSRenderMotionVectors"
+                             follows="left|top"
+                             height="20"
+                             label="Include moving objects and avatars"
+                             layout="topleft"
+                             left="35"
+                             name="fs_fsrendermotionvectorsobjects"
+                             tool_tip="EXPERIMENTAL. Adds the motion of moving objects, attachments, avatars and animesh, drawing again only what moved since the last frame. Off, everything is treated as moving with the camera only. Not yet covered: the classic avatar body, trees and grass, flexible prims."
+                             top="996"
+                             width="455" />
                             <check_box
                              control_name="FSRenderMotionVectorsDebug"
                              enabled_control="FSRenderMotionVectors"
@@ -5600,7 +5612,7 @@
                              left="35"
                              name="fs_fsrendermotionvectorsdebug"
                              tool_tip="EXPERIMENTAL. Shows the motion vectors as colours instead of the image: grey where nothing moves, red and green with the sideways and up-down motion, bluer as it grows. For checking only."
-                             top="996"
+                             top="1022"
                              width="455" />
                         </panel>
                     </scroll_container>
