@@ -28,6 +28,17 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/core/pipeline_internal.h"
+#include "fsrender/core/fsrenderlifecycle.h"  // <FS:Trish/> FSRenderTemporalFilter
+#include "fsrender/core/fstemporalfilter.h"
+
+// <FS:Trish> FSRenderTemporalFilter: the SSR buffer's level 0 history (filterSSRBuffer)
+namespace
+{
+    FSTemporalFilter sFSSSRTemporal("SSR");
+    FSRenderLifecycle::Registration sFSSSRTemporalLife("FSTemporalFilterSSR", &FSTemporalFilter::unloadProgram,
+                                                       []() { sFSSSRTemporal.release(); });
+}
+// </FS:Trish>
 
 // ---- pipeline.cpp lines 10855-11530 (from LLPipeline::fsStageScreenSpaceReflections) ----
 
@@ -532,6 +543,21 @@ void LLPipeline::filterSSRBuffer()
     if (!gGaussianProgram.isComplete()) return;
 
     LL_PROFILE_GPU_ZONE("SSR mip chain");
+
+    // <FS:Trish> FSRenderTemporalFilter: level 0 blended with its reprojected history before the blurred levels are
+    // made from it. A reflection is traced fresh every frame, so small or grazing ones flickered as the rays found
+    // a slightly different hit each frame; the blurred levels inherit the stability.
+    {
+        static LLCachedControl<F32> s_ssr_weight(gSavedSettings, "FSRenderTemporalFilterSSR", 0.85f);
+        const U32 w = mSSRBuffer.getWidth();
+        const U32 h = mSSRBuffer.getHeight();
+        if (s_ssr_weight > 0.f && sFSSSRTemporal.apply(*this, mSSRBuffer.getTexture(), w, h, GL_RGBA16F, s_ssr_weight, 0.25f))
+        {
+            glCopyImageSubData(sFSSSRTemporal.texture(), GL_TEXTURE_2D, 0, 0, 0, 0,
+                               mSSRBuffer.getTexture(), GL_TEXTURE_2D, 0, 0, 0, 0, (GLsizei)w, (GLsizei)h, 1);
+        }
+    }
+    // </FS:Trish>
 
     U32 mipLevels = mSSRBuffer.getMipLevels();
     if (mipLevels <= 1) return;

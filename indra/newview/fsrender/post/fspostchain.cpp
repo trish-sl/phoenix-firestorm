@@ -166,7 +166,8 @@ void FSPostChain::prepareHDRScene()
     {
         FSTAA::prepareOverlayDepth(pipe.mRT->deferredScreen, pipe.mRT->screen.getWidth(), pipe.mRT->screen.getHeight(), pipe.mScreenTriangleVB);
     }
-    if (FSTAA::frameActive() && fs_taa_presented_overlays_visible(pipe))
+    // every jittered frame: the parcel lines are drawn with nothing selected (TAA and FSR alike)
+    if (FSTAA::frameActive())
     {
         // from the depth the present will write (the same test as there): the depth before alpha
         // when name tags ignore alpha, what the outlines were tested against before

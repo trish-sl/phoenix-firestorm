@@ -185,6 +185,8 @@ namespace
         shader.bindTexture(LLShaderMgr::DEFERRED_DEPTH, &depth_source, true);
         shader.uniform2f(LLShaderMgr::DEFERRED_SCREEN_RES, (F32)width, (F32)height);
         shader.uniform2f(sJitterNDC, sJitterX, sJitterY);
+        static LLStaticHashedString sOverlayFar("fs_overlay_far");
+        shader.uniform1i(sOverlayFar, 1);   // TAA and FSR alike: see fsTAAOverlayDepthF.glsl
         fsDrawScreenTriangle(screen_triangle);
         shader.unbind();
         target->flush();
@@ -552,6 +554,9 @@ namespace FSTAA
             shader.uniformMatrix4fv(sInvProj, 1, GL_FALSE, glm::value_ptr(inv_proj_f));
             shader.uniformMatrix4fv(sReproject, 1, GL_FALSE, glm::value_ptr(reproject_f));
             shader.uniform1f(sBlend, 1.f - llclamp((F32)history_weight, 0.5f, 0.98f));
+            static LLCachedControl<F32> still_weight(gSavedSettings, "FSRenderTAAStillWeight", 0.25f);
+            static LLStaticHashedString s_still("fs_taa_still");
+            shader.uniform1f(s_still, llclamp((F32)still_weight, 0.04f, 1.f));
             shader.uniform1f(sReactive, llclamp((F32)reactive, 0.f, 1.f));
             shader.uniform1f(sReset, reset ? 1.f : 0.f);
             shader.uniform2f(sPreAlphaValid, pre_alpha ? 1.f : 0.f, have_pre_alpha_depth ? 1.f : 0.f);
@@ -792,8 +797,27 @@ namespace FSTAA
 
         // The conservative depth where it is nearer than what is there: what was drawn over the
         // world since the present (HUDs, the physics shapes' depth) stays in front
-        write_depth(sPresentedDepth->getDepth(), GL_LEQUAL);
+        // <FS:Trish> FSRenderTAA, FSRenderFSR: in place of the present's depth, which is the jittered scene's. Kept only where
+        // nearer, the jittered depth stayed wherever it was nearer than the stable one, so the lines still tested
+        // against it and flickered with the jitter. (Nothing is drawn over the world between the present and here
+        // under FSR that writes a depth of its own to keep.)
+        //write_depth(sPresentedDepth->getDepth(), GL_LEQUAL);
+        write_depth(sPresentedDepth->getDepth(), GL_ALWAYS);   // TAA and FSR alike
+        // FSRenderOverlayDepthDebug: the far plane everywhere, so the overlays pass their depth test wherever they are
+        // drawn. What still moves then isn't moved by any depth.
+        static LLCachedControl<bool> no_depth(gSavedSettings, "FSRenderOverlayDepthDebug", false);
+        if (no_depth)
+        {
+            gGL.flush();
+            LLGLDepthTest clear_depth(GL_TRUE, GL_TRUE, GL_ALWAYS);
+            const bool reversed = FSReverseZ::active();
+            glClearDepth(reversed ? 0.0 : 1.0);    // the far plane under either convention
+            glClear(GL_DEPTH_BUFFER_BIT);
+            FSReverseZ::applyState();               // the clear value back as the convention has it
+        }
+        // </FS:Trish>
         mOn = true;
+        LL_INFOS_ONCE("FSTAA") << "Overlays after the present test against the stable overlay depth" << LL_ENDL;
     }
 
     PresentedDepthScope::~PresentedDepthScope()

@@ -29941,6 +29941,28 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>0</integer>
     </map>
+    <key>FSRenderSSRJitterDebug</key>
+    <map>
+      <key>Comment</key>
+      <string>Debug aid for the screen-space reflections under FSR or TAA: 0 corrects the scene map's lookups for the jitter between its frame and this one, 1 doesn't, 2 corrects the other way. For finding which keeps small reflections still.</string>
+      <key>Persist</key>
+      <integer>0</integer>
+      <key>Type</key>
+      <string>U32</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSRenderOverlayDepthDebug</key>
+    <map>
+      <key>Comment</key>
+      <string>Debug aid with TAA or FSR: the outlines, beacons and parcel lines drawn after the present pass their depth test everywhere (they show through what stands in front). Tells whether anything that still moves is moved by the depth they test against.</string>
+      <key>Persist</key>
+      <integer>0</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
     <key>FSRenderJitterDebug</key>
     <map>
       <key>Comment</key>
@@ -30017,6 +30039,39 @@ Change of this parameter will affect the layout of buttons in notification toast
       <string>U32</string>
       <key>Value</key>
       <integer>24</integer>
+    </map>
+    <key>FSRenderTemporalFilter</key>
+    <map>
+      <key>Comment</key>
+      <string>Screen-space effects traced fresh every frame (screen-space reflections, reflected sunlight caustics) are blended with their own history, found through the motion vectors where they are made (FSR, or FSRenderMotionVectors) or the camera's motion otherwise, kept within this frame's neighbourhood and dropped where another surface was. Steadier, less grainy; independent of TAA. Each effect's weight: FSRenderTemporalFilterSSR, FSRenderTemporalFilterCaustics.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSRenderTemporalFilterSSR</key>
+    <map>
+      <key>Comment</key>
+      <string>FSRenderTemporalFilter: how much of the screen-space reflections' history is kept each frame (0 off, 0.85 about seven frames). Higher is steadier but trails more behind fast changes.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>0.85</real>
+    </map>
+    <key>FSRenderTemporalFilterCaustics</key>
+    <map>
+      <key>Comment</key>
+      <string>FSRenderTemporalFilter: how much of the reflected sunlight caustics' history is kept each frame (0 off, 0.9 about ten frames).</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>0.9</real>
     </map>
     <key>FSRenderTextureCompress</key>
     <map>
@@ -30820,6 +30875,17 @@ Change of this parameter will affect the layout of buttons in notification toast
       <string>F32</string>
       <key>Value</key>
       <real>0.5</real>
+    </map>
+    <key>FSRenderTAAStillWeight</key>
+    <map>
+      <key>Comment</key>
+      <string>Temporal anti-aliasing while the camera is still: this frame's weight as a fraction of its usual one (1 - FSRenderTAAHistory). The jitter's 8 positions leave a ripple on hard, high-contrast edges (edges next to outlines and parcel lines, small bright reflections) of about this weight times the edge's contrast; lower shrinks it, but a change while still (a light switched on) then settles more slowly. 0.25 as before; try 0.1. 0.04 to 1.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>0.25</real>
     </map>
     <key>FSRenderTAATextureBias</key>
     <map>

@@ -42,6 +42,7 @@ uniform vec2 fs_taa_jitter;         // this frame's jitter, in pixels
 uniform mat4 fs_taa_inv_proj;       // this frame's NDC, as rasterised -> view space
 uniform mat4 fs_taa_reproject;      // this frame's view space -> last frame's clip space
 uniform float fs_taa_blend;         // weight of this frame where the history is good
+uniform float fs_taa_still;         // <FS:Trish/> FSRenderTAAStillWeight: that weight's fraction where the camera is still
 uniform float fs_taa_reactive;      // weight of this frame where blended alpha or water was drawn
 uniform float fs_taa_reset;         // 1: no history
 uniform vec2 fs_taa_pre_alpha;      // x: sceneMap holds this frame, y: sceneDepth does
@@ -411,7 +412,11 @@ void main()
         // Where still, a quarter of this frame's weight: an exponential average of the jitter's 8
         // positions keeps a ripple with the 8 frame cycle. On a hard edge, with the filter above,
         // that ripple is 4.3% of the edge's contrast at 0.05 and 2.1% at 0.025.
-        float base = mix(fs_taa_blend, max(fs_taa_blend * 0.25, min(fs_taa_blend, 0.015)), still);
+        // <FS:Trish> FSRenderTAAStillWeight: the fraction (0.25 as before); the ripple shrinks with it, at the cost of
+        // slower settling after a change while still (a light switched on)
+        //float base = mix(fs_taa_blend, max(fs_taa_blend * 0.25, min(fs_taa_blend, 0.015)), still);
+        float base = mix(fs_taa_blend, max(fs_taa_blend * fs_taa_still, min(fs_taa_blend, 0.004)), still);
+        // </FS:Trish>
         alpha = base + 0.15 * clamp(speed / 40.0, 0.0, 1.0);
         alpha = max(alpha, 0.5 * moved);
         alpha = max(alpha, reactive * fs_taa_reactive);

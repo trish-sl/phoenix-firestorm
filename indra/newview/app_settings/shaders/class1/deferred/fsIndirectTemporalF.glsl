@@ -49,6 +49,11 @@ uniform mat4 fs_ind_inv_proj;               // this frame's inverse projection
 uniform mat4 fs_ind_to_prev_view;           // this frame's camera space to last frame's
 uniform mat4 fs_ind_proj;                   // the projection (last frame's is taken to be the same)
 uniform float fs_ind_history;               // weight of the history, 0 when there is none
+// <FS:Trish> FSRenderTemporalFilter: the motion vectors (RG16F, last frame's UV - this frame's), where they were made
+// this frame: a moving avatar or vehicle finds its own history instead of what stood behind it
+uniform sampler2D fs_ind_motion;
+uniform int fs_ind_use_motion;
+// </FS:Trish>
 
 #ifdef FS_BICUBIC
 vec4 fsCatmullRom(sampler2D tex, vec2 uv); // fsBicubicF.glsl, FSRenderBicubicUpsample
@@ -126,6 +131,19 @@ void main()
         if (prev.w > 0.0)
         {
             vec2 prev_tc = prev.xy / prev.w * 0.5 + 0.5;
+            // <FS:Trish> FSRenderTemporalFilter: through the motion vectors where they differ from the camera's motion
+            // (the object moved on its own); its depth then isn't known, so this frame's stands in for the test below
+            float fs_prev_z = -prev_view.z;
+            if (fs_ind_use_motion != 0)
+            {
+                vec2 by_motion = tc + texture(fs_ind_motion, tc).rg;
+                if (distance(by_motion, prev_tc) * float(size.x) > 0.25)
+                {
+                    prev_tc = by_motion;
+                    fs_prev_z = z;
+                }
+            }
+            // </FS:Trish>
             if (all(greaterThanEqual(prev_tc, vec2(0.0))) && all(lessThanEqual(prev_tc, vec2(1.0))))
             {
                 gi_h = texture(fs_indirect_gi_history, prev_tc);
@@ -135,7 +153,7 @@ void main()
 #endif
                 bend_h = texture(fs_indirect_bent_history, prev_tc).xyz;
                 // the history saw another surface there (disocclusion): start over
-                float prev_z = -prev_view.z;
+                float prev_z = fs_prev_z; // <FS:Trish/> FSRenderTemporalFilter
                 float rel = abs(gi_h.a - prev_z) / max(prev_z, 0.1);
                 w_hist = gi_h.a > 0.0 ? fs_ind_history * (1.0 - smoothstep(0.03, 0.12, rel)) : 0.0;
                 // last frame's camera space to this one's: the inverse of the rotation above

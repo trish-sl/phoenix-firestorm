@@ -32,6 +32,7 @@
 #include "fsrender/core/fsdrawutil.h"
 #include "fsrender/core/fsframedata.h"
 #include "fsrender/core/fsrenderlifecycle.h"
+#include "fsrender/core/fstemporalfilter.h"
 
 #include "llenvironment.h"
 #include "llglslshader.h"
@@ -61,6 +62,8 @@ namespace
     U32 sHeight = 0;
 
     bool sRendered = false;                 // this frame's caustics are in sTarget
+    FSTemporalFilter sTemporal("Light caustics");   // FSRenderTemporalFilter: their history
+    bool sFiltered = false;                 // this frame's are in sTemporal
     U32 sRenderedFrame = 0;
     S32 sBoundUnit = -1;
 
@@ -97,6 +100,7 @@ namespace
 
     void unload_programs()
     {
+        FSTemporalFilter::unloadProgram();
         sSplat.unload();
         sResolve.unload();
         sSplatTried = sResolveTried = false;
@@ -106,6 +110,7 @@ namespace
     {
         unload_programs();
         release_images();
+        sTemporal.release();
         sRendered = false;
     }
 
@@ -179,6 +184,7 @@ namespace FSLightCaustics
     void render(LLPipeline& pipe, LLRenderTarget* light_map)
     {
         sRendered = false;
+        sFiltered = false;
         if (!enabled() || gCubeSnapshot || !FSFrameData::isScenePass() || !LLEnvironment::instance().getIsSunUp())
         {
             return;
@@ -264,6 +270,12 @@ namespace FSLightCaustics
         }
         pipe.unbindDeferredShader(sResolve);
         sTarget.flush();
+        // FSRenderTemporalFilter: the splats change with every frame's step offsets; their history smooths the grain
+        static LLCachedControl<F32> weight(gSavedSettings, "FSRenderTemporalFilterCaustics", 0.9f);
+        if (sRendered && weight > 0.f)
+        {
+            sFiltered = sTemporal.apply(pipe, sTarget.getTexture(), width, height, GL_RGBA16F, weight, 0.5f);
+        }
     }
 
     void bindSoften(LLGLSLShader& shader)
@@ -286,7 +298,7 @@ namespace FSLightCaustics
         // a texture on the unit either way, so the sampler never reads an unbound one
         if (sTarget.isComplete())
         {
-            gGL.getTexUnit(unit)->bindManual(LLTexUnit::TT_TEXTURE, sTarget.getTexture());
+            gGL.getTexUnit(unit)->bindManual(LLTexUnit::TT_TEXTURE, sFiltered ? sTemporal.texture() : sTarget.getTexture());
             gGL.getTexUnit(unit)->setTextureFilteringOption(LLTexUnit::TFO_BILINEAR);
             shader.uniform1i(sSoftenMap, unit);
             sBoundUnit = unit;

@@ -51,12 +51,12 @@ void render_hud_elements()
 
     if (!LLPipeline::sReflectionRender && gPipeline.hasRenderDebugFeatureMask(LLPipeline::RENDER_DEBUG_FEATURE_UI))
     {
-        // <FS:Trish> FSRenderTAA: the outlines tested against the conservative depth, not the jittered one
+        // <FS:Trish> FSRenderTAA, FSRenderFSR: the outlines, beacons, the measured path and the parcel lines all
+        // tested against the conservative depth, not the jittered one (only the outlines were, so under FSR the
+        // parcel lines flickered through the ground with the jitter)
         //gViewerWindow->renderSelections(false, false, false); // For HUD version in render_ui_3d()
-        {
-            FSTAA::PresentedDepthScope fs_taa_depth;
-            gViewerWindow->renderSelections(false, false, false); // For HUD version in render_ui_3d()
-        }
+        FSTAA::PresentedDepthScope fs_taa_depth;
+        gViewerWindow->renderSelections(false, false, false); // For HUD version in render_ui_3d()
         // </FS:Trish>
 
         // Draw the tracking overlays

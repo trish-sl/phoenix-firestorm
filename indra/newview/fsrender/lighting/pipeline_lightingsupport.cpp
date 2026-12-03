@@ -667,6 +667,17 @@ void LLPipeline::bindReflectionProbes(LLGLSLShader& shader)
                 fs_jitter_u += fs_frame.mPrevJitterX * 0.5f;
                 fs_jitter_v += fs_frame.mPrevJitterY * 0.5f;
             }
+            // FSRenderSSRJitterDebug: 1 no correction, 2 the correction reversed (for testing which is right)
+            static LLCachedControl<U32> fs_ssr_jitter_debug(gSavedSettings, "FSRenderSSRJitterDebug", 0);
+            if (fs_ssr_jitter_debug == 1)
+            {
+                fs_jitter_u = fs_jitter_v = 0.f;
+            }
+            else if (fs_ssr_jitter_debug == 2)
+            {
+                fs_jitter_u = -fs_jitter_u;
+                fs_jitter_v = -fs_jitter_v;
+            }
             shader.uniform2f(sSSRJitterOffset, fs_jitter_u, fs_jitter_v);
             // </FS:Trish>
 

@@ -28,6 +28,8 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/core/pipeline_internal.h"
+#include "fsrender/core/fstemporalfilter.h" // <FS:Trish/> FSRenderTemporalFilter
+#include "fsrender/gbuffer/fsmotionvectors.h"
 
 // ---- pipeline.cpp lines 12916-14117 (from LLPipeline::bindBrdfLut) ----
 
@@ -1187,8 +1189,25 @@ LLRenderTarget* fs_render_indirect(LLRenderTarget* screen)
         shader.uniformMatrix4fv(s_to_prev, 1, GL_FALSE, glm::value_ptr(gGLInverseDeltaModelView));
         shader.uniformMatrix4fv(s_proj, 1, GL_FALSE, glm::value_ptr(proj));
         shader.uniform1f(s_history, history ? 0.9f : 0.f);
+        // <FS:Trish> FSRenderTemporalFilter: the motion vectors, on the unit past the program's own
+        static LLStaticHashedString s_motion("fs_ind_motion");
+        static LLStaticHashedString s_use_motion("fs_ind_use_motion");
+        LLRenderTarget* fs_motion = FSTemporalFilter::enabled() ? FSMotionVectors::current() : nullptr;
+        const S32 fs_motion_unit = shader.mActiveTextureChannels;
+        const bool fs_motion_bound = fs_motion && fs_motion_unit < llmin(gGLManager.mNumTextureImageUnits, (S32)LL_NUM_TEXTURE_LAYERS);
+        if (fs_motion_bound)
+        {
+            gGL.getTexUnit(fs_motion_unit)->bindManual(LLTexUnit::TT_TEXTURE, fs_motion->getTexture());
+            shader.uniform1i(s_motion, fs_motion_unit);
+        }
+        shader.uniform1i(s_use_motion, fs_motion_bound ? 1 : 0);
+        // </FS:Trish>
         gPipeline.mScreenTriangleVB->setBuffer();
         gPipeline.mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
+        if (fs_motion_bound)
+        {
+            gGL.getTexUnit(fs_motion_unit)->unbind(LLTexUnit::TT_TEXTURE); // <FS:Trish/>
+        }
         shader.unbind();
         next.flush();
     }

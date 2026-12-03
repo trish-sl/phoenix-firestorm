@@ -998,6 +998,7 @@ set(viewer_FSRENDER_SOURCE_FILES
     fsrender/core/fsframedata.cpp
     fsrender/core/fsframehooks.cpp
     fsrender/core/fsrenderlifecycle.cpp
+    fsrender/core/fstemporalfilter.cpp
     fsrender/core/fsrenderthread.cpp
     fsrender/core/fsshaderutil.cpp
     fsrender/core/fstargetutil.cpp
@@ -2022,6 +2023,7 @@ set(viewer_FSRENDER_HEADER_FILES
     fsrender/core/fsframedata.h
     fsrender/core/fsframehooks.h
     fsrender/core/fsrenderlifecycle.h
+    fsrender/core/fstemporalfilter.h
     fsrender/core/fsrendermath.h
     fsrender/core/fsrenderthread.h
     fsrender/core/fsshaderutil.h

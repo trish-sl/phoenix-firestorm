@@ -35,6 +35,7 @@ out vec4 frag_color;
 uniform sampler2D depthMap;         // the scene's depth, rasterised with the jitter
 uniform vec2 screen_res;            // the size of the target written
 uniform vec2 fs_taa_jitter_ndc;     // this frame's jitter, NDC
+uniform int fs_overlay_far;         // <FS:Trish/> the farthest of a fixed window instead (see main); 1 whenever it is built
 
 float nearer(float a, float b)
 {
@@ -49,6 +50,33 @@ void main()
 {
     ivec2 size = textureSize(depthMap, 0);
     ivec2 last = max(size - 1, ivec2(0));
+    // <FS:Trish> FSRenderFSR: the overlays drawn after the upscale (outlines, parcel lines, beacons) are window sized
+    // and unjittered over a picture that no longer moves, so any choice of depth that follows the jitter shows. The
+    // farthest of the 4x4 render texels around the pixel's own centre: a line on a surface is never behind it, so it
+    // passes every frame; what stands in front still hides it, but for a fringe of a pixel or two at its silhouette,
+    // which is the same every frame.
+    if (fs_overlay_far != 0)
+    {
+        vec2 centre = gl_FragCoord.xy * (vec2(size) / max(screen_res, vec2(1.0)));
+        ivec2 b = ivec2(floor(centre - 0.5)) - ivec2(1);
+        float f = texelFetch(depthMap, clamp(b, ivec2(0), last), 0).r;
+        for (int y = 0; y < 4; ++y)
+        {
+            for (int x = 0; x < 4; ++x)
+            {
+                float d = texelFetch(depthMap, clamp(b + ivec2(x, y), ivec2(0), last), 0).r;
+#ifdef REVERSE_Z
+                f = min(f, d);
+#else
+                f = max(f, d);
+#endif
+            }
+        }
+        gl_FragDepth = f;
+        frag_color = vec4(0.0);
+        return;
+    }
+    // </FS:Trish>
     // This pixel's centre in the depth texture's texels (it may be sized differently), moved to
     // where the jittered projection drew that point
     vec2 pos = gl_FragCoord.xy * (vec2(size) / max(screen_res, vec2(1.0))) + fs_taa_jitter_ndc * 0.5 * vec2(size);
@@ -80,7 +108,20 @@ void main()
     }
     else
     {
-        gl_FragDepth = nearer(nearer(d0, d1), nearer(d2, d3));
+        // An edge: the nearest over the 4x4 texels around the pixel's own (unjittered) centre. The four around the
+        // jittered position changed with the jitter, so an outline along the edge was in front some frames and
+        // behind others; a window wider than the jitter's reach sees the same surfaces every frame.
+        vec2 centre = gl_FragCoord.xy * (vec2(size) / max(screen_res, vec2(1.0)));
+        ivec2 b4 = ivec2(floor(centre - 0.5)) - ivec2(1);
+        float n = d0;
+        for (int y = 0; y < 4; ++y)
+        {
+            for (int x = 0; x < 4; ++x)
+            {
+                n = nearer(n, texelFetch(depthMap, clamp(b4 + ivec2(x, y), ivec2(0), last), 0).r);
+            }
+        }
+        gl_FragDepth = n;
     }
     // </FS:Trish>
     frag_color = vec4(0.0);     // the target has no colour attachment
