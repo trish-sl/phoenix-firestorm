@@ -66,6 +66,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsshadowsinglepass.h"
+#include "fsrender/core/fsdrawutil.h" // render-architecture: fsDrawScreenTriangle
 
 #include "fsgpudrivendraws.h"
 #include "fsgpudrivenshadowalpha.h"
@@ -920,8 +921,7 @@ void LLPipeline::fsShadowSinglePassFinish()
                 gGL.getTexUnit(channel)->bind(&mFSShadowAtlas, true);
             }
             gFSShadowSPMergeProgram.uniform2f(sCell, (F32)mFSShadowSPCell[c][0], (F32)mFSShadowSPCell[c][1]);
-            mScreenTriangleVB->setBuffer();
-            mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
+            fsDrawScreenTriangle(mScreenTriangleVB);
             if (channel >= 0)
             {
                 gGL.getTexUnit(channel)->unbind(LLTexUnit::TT_TEXTURE);

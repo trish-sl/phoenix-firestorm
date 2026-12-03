@@ -28,6 +28,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fswaterripples.h"
+#include "fsrender/core/fsdrawutil.h" // render-architecture: fsDrawScreenTriangle
 
 #include "fswaterobstacles.h"
 #include "fswindfield.h"
@@ -794,8 +795,7 @@ namespace
                 sSimProgram.uniform4fv(s_waterline, 1, waterline);
             }
             sWaterlineClock = fmod(sWaterlineClock + STEP, WATERLINE_CLOCK_WRAP);
-            screen_triangle->setBuffer();
-            screen_triangle->drawArrays(LLRender::TRIANGLES, 0, 3);
+            fsDrawScreenTriangle(screen_triangle);
             write.flush();
             sCurrent = 1 - sCurrent;
         }

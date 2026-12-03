@@ -55,6 +55,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsvrs.h"
+#include "fsrender/core/fsdrawutil.h" // render-architecture: fsDrawScreenTriangle
 #include "fsreversez.h"
 
 #include "fsglstream.h"
@@ -746,8 +747,7 @@ void FSVRS::buildRateImage(LLRenderTarget* color, LLRenderTarget* depth)
                                    dof.mTanPixelAngle * -dof.mFocalDistance);
         sClassifyProgram.uniform1f(s_dof_max, dof.mMaxCoF);
 
-        gPipeline.mScreenTriangleVB->setBuffer();
-        gPipeline.mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
+        fsDrawScreenTriangle(gPipeline.mScreenTriangleVB);
 
         sClassifyProgram.unbind();
         sLevels.flush();
@@ -763,8 +763,7 @@ void FSVRS::buildRateImage(LLRenderTarget* color, LLRenderTarget* depth)
         sRateProgram.bindTexture(LLShaderMgr::DEFERRED_DIFFUSE, &sLevels, false, LLTexUnit::TFO_POINT);
         sRateProgram.uniform2i(s_tiles, (GLint)sTilesX, (GLint)sTilesY);
 
-        gPipeline.mScreenTriangleVB->setBuffer();
-        gPipeline.mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
+        fsDrawScreenTriangle(gPipeline.mScreenTriangleVB);
 
         sRateProgram.unbind();
 

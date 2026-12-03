@@ -56,15 +56,10 @@ void LLPipeline::releaseFSPostTargets()
     FSLensFlare::release(); // <FS:Trish/> FSRenderLensFlareHQ
 }
 
-// (Re)allocate a post target when its size or format no longer matches
+// (Re)allocate a post target when its size no longer matches; true when it is usable
 bool fs_ensure_target(LLRenderTarget& target, U32 width, U32 height, U32 format)
 {
-    if (target.isComplete() && target.getWidth() == width && target.getHeight() == height)
-    {
-        return true;
-    }
-    target.release();
-    return target.allocate(width, height, format);
+    return fsEnsureTarget(target, width, height, format) != FSTargetResult::Failed;
 }
 
 // <FS:Trish> Underwater light rays: sUnderWaterRender is reset before renderFinalize, which runs
@@ -74,12 +69,6 @@ static bool fs_camera_under_water()
     return LLViewerCamera::getInstance()->cameraUnderWater() && LLWorld::getInstance()->getAllowRenderWater();
 }
 // </FS:Trish>
-
-void fs_draw_screen_triangle(LLVertexBuffer* vb)
-{
-    vb->setBuffer();
-    vb->drawArrays(LLRender::TRIANGLES, 0, 3);
-}
 
 // <FS:Trish> FSRenderMergePostPasses: full screen post passes that can be one are drawn as one, with the
 // same math: the rays' composite with the projector light's, the vignette in the lens effects pass
@@ -104,7 +93,7 @@ void fs_composite_rays(LLRenderTarget& screen, LLRenderTarget& depth, LLVertexBu
     gFSSunRaysCompositeProgram.bindTexture(LLShaderMgr::DEFERRED_DEPTH, &depth, true);
     gFSSunRaysCompositeProgram.uniform2f(LLShaderMgr::DEFERRED_SCREEN_RES, (GLfloat)screen.getWidth(), (GLfloat)screen.getHeight());
     gFSSunRaysCompositeProgram.uniform3fv(s_ray_color, 1, color.mV);
-    fs_draw_screen_triangle(tri);
+    fsDrawScreenTriangle(tri);
     gFSSunRaysCompositeProgram.unbind();
 
     gGL.setSceneBlendType(LLRender::BT_ALPHA);
@@ -247,7 +236,7 @@ void LLPipeline::renderSunRays()
         gFSSunRaysProgram.uniform1f(s_ray_anisotropy, llclamp((F32)anisotropy, 0.f, 0.95f));
         gFSSunRaysProgram.uniform1f(s_ray_height_falloff, llclamp((F32)height_falloff, 0.f, 0.1f));
         gFSSunRaysProgram.uniform3fv(s_ray_up, 1, up_view.mV);
-        fs_draw_screen_triangle(mScreenTriangleVB);
+        fsDrawScreenTriangle(mScreenTriangleVB);
         unbindDeferredShader(gFSSunRaysProgram);
         mSunRayMap.flush();
     }
@@ -273,7 +262,7 @@ void LLPipeline::renderSunRays()
         gFSSunRaysCompositeProgram.bindTexture(LLShaderMgr::DEFERRED_DEPTH, &mRT->deferredScreen, true);
         gFSSunRaysCompositeProgram.uniform2f(LLShaderMgr::DEFERRED_SCREEN_RES, (GLfloat)mRT->screen.getWidth(), (GLfloat)mRT->screen.getHeight());
         gFSSunRaysCompositeProgram.uniform3fv(s_ray_color, 1, light.mV);
-        fs_draw_screen_triangle(mScreenTriangleVB);
+        fsDrawScreenTriangle(mScreenTriangleVB);
         gFSSunRaysCompositeProgram.unbind();
         mFSDustSunColor = light * (1.f / (F32)strength); // <FS:Trish/> Dust motes
         mFSDustSunValid = true; // <FS:Trish/> Dust motes
@@ -383,7 +372,7 @@ void LLPipeline::renderUnderwaterRays()
         gFSUnderwaterRaysProgram.uniform1f(s_ray_shafts, llclamp((F32)shafts, 0.f, 1.f));
         gFSUnderwaterRaysProgram.uniform4f(s_caustic_params, 1.f, 1.f / llclamp((F32)caustic_scale, 0.1f, 20.f), phase, 0.f);
         gFSUnderwaterRaysProgram.uniformMatrix4fv(s_caustic_inv_view, 1, GL_FALSE, glm::value_ptr(inv_view));
-        fs_draw_screen_triangle(mScreenTriangleVB);
+        fsDrawScreenTriangle(mScreenTriangleVB);
         unbindDeferredShader(gFSUnderwaterRaysProgram);
         mUnderwaterRayMap.flush();
     }
@@ -407,7 +396,7 @@ void LLPipeline::renderUnderwaterRays()
         gFSSunRaysCompositeProgram.bindTexture(LLShaderMgr::DEFERRED_DEPTH, &mRT->deferredScreen, true);
         gFSSunRaysCompositeProgram.uniform2f(LLShaderMgr::DEFERRED_SCREEN_RES, (GLfloat)mRT->screen.getWidth(), (GLfloat)mRT->screen.getHeight());
         gFSSunRaysCompositeProgram.uniform3fv(s_ray_color, 1, light.mV);
-        fs_draw_screen_triangle(mScreenTriangleVB);
+        fsDrawScreenTriangle(mScreenTriangleVB);
         gFSSunRaysCompositeProgram.unbind();
 
         gGL.setSceneBlendType(LLRender::BT_ALPHA);
@@ -769,11 +758,11 @@ void LLPipeline::renderSpotVolumetrics()
             {
                 LLGLEnable scissor_test(GL_SCISSOR_TEST);
                 glScissor(scissor_rect[0], scissor_rect[1], scissor_rect[2], scissor_rect[3]);
-                fs_draw_screen_triangle(mScreenTriangleVB);
+                fsDrawScreenTriangle(mScreenTriangleVB);
             }
             else
             {
-                fs_draw_screen_triangle(mScreenTriangleVB);
+                fsDrawScreenTriangle(mScreenTriangleVB);
             }
         }
 
@@ -824,7 +813,7 @@ void LLPipeline::renderSpotVolumetrics()
             resolve.uniform1f(s_history, history ? 0.85f : 0.f);
             {
                 LLGLDisable blend(GL_BLEND);
-                fs_draw_screen_triangle(mScreenTriangleVB);
+                fsDrawScreenTriangle(mScreenTriangleVB);
             }
             resolve.unbind();
             next.flush();
@@ -861,7 +850,7 @@ void LLPipeline::renderSpotVolumetrics()
             merged.uniform2f(LLShaderMgr::DEFERRED_SCREEN_RES, (GLfloat)mRT->screen.getWidth(), (GLfloat)mRT->screen.getHeight());
             merged.uniform3fv(s_ray_color, 1, sFSPendingRayColor.mV);
             merged.uniform1f(s_vol_strength, fs_spots ? (F32)strength : 1.f);
-            fs_draw_screen_triangle(mScreenTriangleVB);
+            fsDrawScreenTriangle(mScreenTriangleVB);
             merged.unbind();
             sFSPendingRayMap = nullptr;
         }
@@ -872,7 +861,7 @@ void LLPipeline::renderSpotVolumetrics()
         gFSSpotVolumetricCompositeProgram.bindTexture(LLShaderMgr::DEFERRED_DIFFUSE, fs_volume, false, LLTexUnit::TFO_POINT); // <FS:Trish/>
         gFSSpotVolumetricCompositeProgram.bindTexture(LLShaderMgr::DEFERRED_DEPTH, &mRT->deferredScreen, true);
         gFSSpotVolumetricCompositeProgram.uniform1f(s_vol_strength, fs_spots ? (F32)strength : 1.f); // <FS:Trish/> the glow scales itself
-        fs_draw_screen_triangle(mScreenTriangleVB);
+        fsDrawScreenTriangle(mScreenTriangleVB);
         gFSSpotVolumetricCompositeProgram.unbind();
         } // <FS:Trish/>
 
@@ -1167,7 +1156,7 @@ static void fs_apply_lens_dirt(LLRenderTarget& bloom, LLRenderTarget& mask, F32&
             gFSLensDirtProgram.bind();
             gFSLensDirtProgram.uniform2f(LLShaderMgr::DEFERRED_SCREEN_RES, (F32)width, (F32)height);
             gFSLensDirtProgram.uniform1f(s_strength, dirt);
-            fs_draw_screen_triangle(vb);
+            fsDrawScreenTriangle(vb);
             gFSLensDirtProgram.unbind();
             mask.flush();
             mask_strength = dirt;
@@ -1187,7 +1176,7 @@ static void fs_apply_lens_dirt(LLRenderTarget& bloom, LLRenderTarget& mask, F32&
     {
         gCopyProgram.bind();
         gCopyProgram.bindTexture(LLShaderMgr::DIFFUSE_MAP, &mask, false, LLTexUnit::TFO_POINT);
-        fs_draw_screen_triangle(vb);
+        fsDrawScreenTriangle(vb);
         gCopyProgram.unbindTexture(LLShaderMgr::DIFFUSE_MAP);
         gCopyProgram.unbind();
     }
@@ -1196,7 +1185,7 @@ static void fs_apply_lens_dirt(LLRenderTarget& bloom, LLRenderTarget& mask, F32&
         gFSLensDirtProgram.bind();
         gFSLensDirtProgram.uniform2f(LLShaderMgr::DEFERRED_SCREEN_RES, (F32)width, (F32)height);
         gFSLensDirtProgram.uniform1f(s_strength, dirt);
-        fs_draw_screen_triangle(vb);
+        fsDrawScreenTriangle(vb);
         gFSLensDirtProgram.unbind();
     }
     // </FS:Trish>
@@ -1293,7 +1282,7 @@ void LLPipeline::renderBloom()
         // <FS:Trish> FSRenderBloomHQFilter: firefly weights that keep the shape of evenly bright areas
         gFSBloomPrefilterProgram.uniform1i(s_bloom_hq, bloom_hq ? 1 : 0);
         // </FS:Trish>
-        fs_draw_screen_triangle(mScreenTriangleVB);
+        fsDrawScreenTriangle(mScreenTriangleVB);
         gFSBloomPrefilterProgram.unbind();
         mBloomLevels[0].flush();
 
@@ -1325,7 +1314,7 @@ void LLPipeline::renderBloom()
             fs_down_program.bindTexture(LLShaderMgr::DEFERRED_DIFFUSE, &src, false, LLTexUnit::TFO_BILINEAR);
             fs_down_program.uniform2f(s_src_texel, 1.f / (F32)src.getWidth(), 1.f / (F32)src.getHeight());
             // </FS:Trish>
-            fs_draw_screen_triangle(mScreenTriangleVB);
+            fsDrawScreenTriangle(mScreenTriangleVB);
             mBloomLevels[i].flush();
         }
         // <FS:Trish> FSRenderDualFilterBlur
@@ -1365,7 +1354,7 @@ void LLPipeline::renderBloom()
                 pass_dst[i]->bindTarget();
                 gFSBloomStreakProgram.bindTexture(LLShaderMgr::DEFERRED_DIFFUSE, pass_src[i], false, LLTexUnit::TFO_BILINEAR);
                 gFSBloomStreakProgram.uniform1f(s_streak_step, pass_step[i]);
-                fs_draw_screen_triangle(mScreenTriangleVB);
+                fsDrawScreenTriangle(mScreenTriangleVB);
                 pass_dst[i]->flush();
             }
             gFSBloomStreakProgram.unbind();
@@ -1412,7 +1401,7 @@ void LLPipeline::renderBloom()
             fs_up_program.bindTexture(LLShaderMgr::DEFERRED_DIFFUSE, &src, false, LLTexUnit::TFO_BILINEAR);
             fs_up_program.uniform2f(s_src_texel, 1.f / (F32)src.getWidth(), 1.f / (F32)src.getHeight());
             // </FS:Trish>
-            fs_draw_screen_triangle(mScreenTriangleVB);
+            fsDrawScreenTriangle(mScreenTriangleVB);
             mBloomLevels[i - 1].flush();
         }
         // <FS:Trish> FSRenderDualFilterBlur
@@ -1431,7 +1420,7 @@ void LLPipeline::renderBloom()
             gFSBloomStreakProgram.uniform1f(s_streak_step, 0.f);
             const F32 gain = streak_strength * 6.f * (F32)count;
             gFSBloomStreakProgram.uniform3f(s_streak_gain, 0.55f * gain, 0.75f * gain, 1.2f * gain);
-            fs_draw_screen_triangle(mScreenTriangleVB);
+            fsDrawScreenTriangle(mScreenTriangleVB);
             mBloomLevels[0].flush();
             gFSBloomStreakProgram.unbind();
         }
@@ -1897,7 +1886,7 @@ bool LLPipeline::renderLensEffects(LLRenderTarget* src, LLRenderTarget* dst)
         shader.uniform3f(s_vignette, 0.f, 0.f, 0.f);
     }
 
-    fs_draw_screen_triangle(mScreenTriangleVB);
+    fsDrawScreenTriangle(mScreenTriangleVB);
     shader.unbind();
     dst->flush();
     return true;

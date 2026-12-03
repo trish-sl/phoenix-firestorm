@@ -34,6 +34,8 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fslensflare.h"
+#include "fsrender/core/fsdrawutil.h" // render-architecture: fsDrawScreenTriangle
+#include "fsrender/core/fstargetutil.h" // render-architecture: shared target (re)allocation
 
 #include "llenvironment.h"
 #include "llframetimer.h"
@@ -135,42 +137,14 @@ namespace
     // whatever was there before, and the state is read back as its own history
     bool ensure_target(LLRenderTarget*& target, U32 width, U32 height, bool& made, U32 format = GL_RGBA16F)
     {
-        made = false;
-        if (!target)
-        {
-            target = new LLRenderTarget();
-        }
-        if (target->isComplete() && target->getWidth() == width && target->getHeight() == height)
-        {
-            return true;
-        }
-        target->release();
-        if (!target->allocate(width, height, format))
-        {
-            return false;
-        }
-        target->bindTarget();
-        glClearColor(0.f, 0.f, 0.f, 0.f);
-        target->clear(GL_COLOR_BUFFER_BIT);
-        target->flush();
-        made = true;
-        return true;
+        const FSTargetResult result = fsEnsureTarget(target, width, height, format, true);
+        made = result == FSTargetResult::Allocated;
+        return result != FSTargetResult::Failed;
     }
 
     void free_target(LLRenderTarget*& target)
     {
-        if (target)
-        {
-            target->release();
-            delete target;
-            target = nullptr;
-        }
-    }
-
-    void draw_triangle(LLVertexBuffer* tri)
-    {
-        tri->setBuffer();
-        tri->drawArrays(LLRender::TRIANGLES, 0, 3);
+        fsDeleteTarget(target);
     }
 
     LLStaticHashedString sFlareSun("fs_flare_sun");
@@ -231,14 +205,14 @@ void FSLensFlare::pickLights(LLRenderTarget* levels, U32 count, LLRenderTarget& 
     gFSLensFlarePickProgram.uniform4f(sFlareSun, sun.mU, sun.mV, sun.mRadius, sun.mFade);
     gFSLensFlarePickProgram.uniform2f(LLShaderMgr::DEFERRED_SCREEN_RES, (F32)depth.getWidth(), (F32)depth.getHeight());
     gFSLensFlarePickProgram.uniform1f(sPickArea, texel * texel);
-    draw_triangle(tri);
+    fsDrawScreenTriangle(tri);
     gFSLensFlarePickProgram.unbind();
     sPicks->flush();
 
     sLights->bindTarget();
     gFSLensFlareSelectProgram.bind();
     gFSLensFlareSelectProgram.bindTexture(LLShaderMgr::DEFERRED_DIFFUSE, sPicks, false, LLTexUnit::TFO_POINT);
-    draw_triangle(tri);
+    fsDrawScreenTriangle(tri);
     gFSLensFlareSelectProgram.unbind();
     sLights->flush();
 
@@ -319,7 +293,7 @@ void FSLensFlare::measureSun(LLRenderTarget& screen, LLRenderTarget& depth, LLRe
     gFSLensFlareStateProgram.uniform2f(LLShaderMgr::DEFERRED_SCREEN_RES, (F32)screen.getWidth(), (F32)screen.getHeight());
     gFSLensFlareStateProgram.uniform4f(sFlareSun, sun.mU, sun.mV, sun.mRadius, sun.mFade);
     gFSLensFlareStateProgram.uniform2f(sFlareRate, rise, fall);
-    draw_triangle(tri);
+    fsDrawScreenTriangle(tri);
     gFSLensFlareStateProgram.unbind();
     next->flush();
 
@@ -358,7 +332,7 @@ void FSLensFlare::prepareLights(bool hq, U32 width, U32 height, LLRenderTarget& 
     gFSLensFlarePrepareProgram.bindTexture(LLShaderMgr::EXPOSURE_MAP, &exposure);
     gFSLensFlarePrepareProgram.uniform1f(sExposure, llclamp((F32)render_exposure, 0.5f, 4.f)); // as tonemap() clamps it
     gFSLensFlarePrepareProgram.uniform2f(LLShaderMgr::DEFERRED_SCREEN_RES, (F32)width, (F32)height);
-    draw_triangle(tri);
+    fsDrawScreenTriangle(tri);
     gFSLensFlarePrepareProgram.unbind();
     sPrepared->flush();
 

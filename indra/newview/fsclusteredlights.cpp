@@ -28,6 +28,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsclusteredlights.h"
+#include "fsrender/core/fsdrawutil.h" // render-architecture: fsDrawScreenTriangle
 #include "fsblocktimer.h"
 #include "fspointlightshadows.h"
 #include "fswindfield.h"
@@ -721,8 +722,7 @@ void FSClusteredLights::flush(LLVertexBuffer* screen_tri)
         shader.uniform1i(s_lls_count, (GLint)mapped);
         shader.uniform1iv(s_lls_index, FSPointLightShadows::MAX_LIGHTS, index);
     }
-    screen_tri->setBuffer();
-    screen_tri->drawArrays(LLRender::TRIANGLES, 0, 3);
+    fsDrawScreenTriangle(screen_tri);
     if (maps_bound)
     {
         gFSPointLightShadows.unbind();
@@ -901,8 +901,7 @@ bool FSClusteredLights::drawScatter(LLRenderTarget& depth_source, LLVertexBuffer
             shader.uniform3fv(s_scatter_noise_basis, 3, basis);
         }
         setAirUniforms(shader, true);
-        screen_tri->setBuffer();
-        screen_tri->drawArrays(LLRender::TRIANGLES, 0, 3);
+        fsDrawScreenTriangle(screen_tri);
         unbindBuffers();
     }
     shader.unbind();

@@ -30,6 +30,7 @@
 #include "fsmirrorplanar.h" // <FS:Trish/>
 #include "fsreversez.h" // <FS:Trish/> FSRenderReverseZ
 #include "fstaa.h" // <FS:Trish/> FSRenderTAA
+#include "fsrender/core/fsframedata.h" // <FS:Trish/> render-architecture
 #include "fsphotoshadows.h" // <FS:Trish/> FSRenderPhotoShadows
 
 #include "fsyspath.h"
@@ -1006,6 +1007,7 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
             // each frame (a restored context starts from GL's defaults)
             FSReverseZ::applyState();
             // </FS:Trish>
+            FSFrameData::beginFrame(gPipeline.mRT->screen, for_snapshot); // <FS:Trish/> render-architecture: the main view's camera history, resolutions
             FSTAA::beginFrame(gPipeline.mRT->screen); // <FS:Trish/> FSRenderTAA: whether it runs this frame, and its jitter
             FSPhotoShadows::beginFrame(gPipeline.mRT->screen); // <FS:Trish/> FSRenderPhotoShadows: whether this frame blends, its sun disc point
 
@@ -1226,6 +1228,7 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
             static LLCachedControl<bool> render_depth_pre_pass(gSavedSettings, "RenderDepthPrePass", false);
             if (render_depth_pre_pass)
             {
+                FSFrameData::captureCamera(); // <FS:Trish/> render-architecture: the camera as culling saw it
                 FSTAA::JitterScope fs_taa_jitter(true); // <FS:Trish/> FSRenderTAA: the same jitter as the G-buffer it lays depth for
                 gGL.setColorMask(false, false);
 

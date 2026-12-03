@@ -28,6 +28,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fslowresparticles.h"
+#include "fsrender/core/fsdrawutil.h" // render-architecture: fsDrawScreenTriangle
 
 #include "fsreversez.h"
 #include "fssoftparticles.h"
@@ -114,8 +115,7 @@ namespace
 
     void draw_screen_triangle()
     {
-        gPipeline.mScreenTriangleVB->setBuffer();
-        gPipeline.mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
+        fsDrawScreenTriangle(gPipeline.mScreenTriangleVB);
     }
 }
 

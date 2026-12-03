@@ -49,6 +49,8 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsvolumetricfog.h"
+#include "fsrender/core/fsdrawutil.h" // render-architecture: fsDrawScreenTriangle
+#include "fsrender/core/fsframedata.h" // render-architecture: FSFrameData::isScenePass
 
 #include "fsfoginterior.h"
 
@@ -98,12 +100,6 @@ namespace
     F32 sProj[4] = { 1.f, 1.f, 0.f, 0.f };
 
     std::vector<F32> sLightData;
-
-    bool rendering_main_view()
-    {
-        return !gCubeSnapshot && !LLPipeline::sShadowRender && !LLPipeline::sReflectionRender
-            && !LLPipeline::sImpostorRender && !LLPipeline::sRenderingHUDs;
-    }
 
     void release_textures()
     {
@@ -259,7 +255,7 @@ namespace FSVolumetricFog
 
     void render()
     {
-        if (!rendering_main_view())
+        if (!FSFrameData::isScenePass())
         {
             return;     // this frame's grid, if any, stays for the main view's passes
         }
@@ -381,8 +377,7 @@ namespace FSVolumetricFog
 
             // the fragments only store into the image: no colour writes into the grid sized target
             gGL.setColorMask(false, false);
-            gPipeline.mScreenTriangleVB->setBuffer();
-            gPipeline.mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
+            fsDrawScreenTriangle(gPipeline.mScreenTriangleVB);
             gGL.setColorMask(true, true);
             gPipeline.unbindDeferredShader(shader);
         }
@@ -401,7 +396,7 @@ namespace FSVolumetricFog
             return;
         }
         static LLStaticHashedString s_vfog("fs_vfog");
-        const bool active = sVolume && sBuiltFrame == LLFrameTimer::getFrameCount() && rendering_main_view();
+        const bool active = sVolume && sBuiltFrame == LLFrameTimer::getFrameCount() && FSFrameData::isScenePass();
         if (!active)
         {
             shader.uniform4f(s_vfog, 0.f, 0.f, 1.f, 1.f);

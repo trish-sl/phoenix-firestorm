@@ -28,6 +28,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsfoginterior.h"
+#include "fsrender/core/fsframedata.h" // render-architecture: FSFrameData::isScenePass
 #include "fsvolumetricfog.h"
 
 #include "llagent.h"
@@ -470,11 +471,6 @@ namespace
         s.mSun += (t.mSun - s.mSun) * k;
     }
 
-    bool rendering_main_view()
-    {
-        return !gCubeSnapshot && !LLPipeline::sShadowRender && !LLPipeline::sReflectionRender
-            && !LLPipeline::sImpostorRender && !LLPipeline::sRenderingHUDs;
-    }
 }
 
 void FSFogInterior::uploadUniforms(LLGLSLShader& shader)
@@ -488,7 +484,7 @@ void FSFogInterior::uploadUniforms(LLGLSLShader& shader)
     FSVolumetricFog::uploadUniforms(shader);
 
     static LLCachedControl<bool> enabled(gSavedSettings, "FSRenderHeightFogInteriors", false);
-    if (!enabled || !rendering_main_view())
+    if (!enabled || !FSFrameData::isScenePass())
     {
         // The plain fog: zero start, no sheltered stretch
         shader.uniform4f(sInterior, 0.f, 0.f, 0.f, 0.f);
@@ -859,7 +855,7 @@ void FSFogInterior::uploadProbeInteriorMask(LLGLSLShader& shader)
         return;
     }
 
-    if (rendering_main_view())
+    if (FSFrameData::isScenePass())
     {
         roof_update();
     }

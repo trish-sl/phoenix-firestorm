@@ -177,6 +177,9 @@
 #include "fsblocktimer.h" // <FS:Trish/> FSPerfProfileLogInterval render breakdown
 #include "fslighterwhilemoving.h" // <FS:Trish/> FSRenderLighterWhileMoving
 #include "fstaa.h" // <FS:Trish/> FSRenderTAA
+#include "fsrender/core/fsframedata.h" // render-architecture: the main view's per-frame data
+#include "fsrender/core/fstargetutil.h" // render-architecture: shared target (re)allocation
+#include "fsrender/core/fsdrawutil.h" // render-architecture: fsDrawScreenTriangle
 #include "fsphotoshadows.h" // <FS:Trish/> FSRenderPhotoShadows
 #include "fslensflare.h" // <FS:Trish/> FSRenderLensFlareHQ
 
@@ -280,7 +283,6 @@ LLVector3 fs_shadow_matrix_eye(const glm::mat4& m);
 void fs_unbind_sun_shadow_extras(LLGLSLShader& shader);
 
 // ---- from fsrender/post/pipeline_effects.cpp ----
-void fs_draw_screen_triangle(LLVertexBuffer* vb);
 bool fs_ensure_target(LLRenderTarget& target, U32 width, U32 height, U32 format);
 void fs_composite_rays(LLRenderTarget& screen, LLRenderTarget& depth, LLVertexBuffer* tri, LLRenderTarget* map,
                        const LLColor3& color);

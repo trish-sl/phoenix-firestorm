@@ -24,6 +24,9 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsphotoshadows.h"
+#include "fsrender/core/fsdrawutil.h" // render-architecture: fsDrawScreenTriangle
+#include "fsrender/core/fsrendermath.h" // render-architecture: fsHalton
+#include "fsrender/core/fstargetutil.h" // render-architecture: shared target (re)allocation
 
 #include "llenvironment.h"
 #include "llgl.h"
@@ -79,52 +82,16 @@ namespace
         return photo;
     }
 
-    F32 halton(U32 index, U32 base)
-    {
-        F32 f = 1.f;
-        F32 r = 0.f;
-        while (index > 0)
-        {
-            f /= (F32)base;
-            r += f * (F32)(index % base);
-            index /= base;
-        }
-        return r;
-    }
-
     // Allocated at size and cleared (a new target's contents are undefined, on AMD they can hold
     // NaN, which the history would then carry on forever). True when (re)allocated.
     bool ensure_target(LLRenderTarget*& target, U32 width, U32 height)
     {
-        if (target && target->isComplete() && target->getWidth() == width && target->getHeight() == height)
-        {
-            return false;
-        }
-        if (!target)
-        {
-            target = new LLRenderTarget();
-        }
-        target->release();
-        if (!target->allocate(width, height, GL_RGBA16F))
-        {
-            target->release();
-            return true;
-        }
-        target->bindTarget();
-        glClearColor(0.f, 0.f, 0.f, 0.f);
-        target->clear(GL_COLOR_BUFFER_BIT);
-        target->flush();
-        return true;
+        return fsEnsureTarget(target, width, height, GL_RGBA16F, true) != FSTargetResult::Reused;
     }
 
     void delete_target(LLRenderTarget*& target)
     {
-        if (target)
-        {
-            target->release();
-            delete target;
-            target = nullptr;
-        }
+        fsDeleteTarget(target);
     }
 
     bool same_vec(const LLVector3& a, const LLVector3& b, F32 eps)
@@ -233,8 +200,8 @@ namespace FSPhotoShadows
         {
             // Halton (2, 3) over the unit square, onto the disc with the same area everywhere
             // (Shirley's concentric map), so the samples cover it evenly at any count
-            const F32 a = 2.f * halton(sSample, 2) - 1.f;
-            const F32 b = 2.f * halton(sSample, 3) - 1.f;
+            const F32 a = 2.f * fsHalton(sSample, 2) - 1.f;
+            const F32 b = 2.f * fsHalton(sSample, 3) - 1.f;
             F32 r = 0.f;
             F32 phi = 0.f;
             if (a * a > b * b)
@@ -250,8 +217,8 @@ namespace FSPhotoShadows
             sDiscX = r * cosf(phi);
             sDiscY = r * sinf(phi);
             // Halton (5, 7) for the texel shift, independent of the disc point
-            sTexelX = halton(sSample, 5) - 0.5f;
-            sTexelY = halton(sSample, 7) - 0.5f;
+            sTexelX = fsHalton(sSample, 5) - 0.5f;
+            sTexelY = fsHalton(sSample, 7) - 0.5f;
         }
     }
 
@@ -344,8 +311,7 @@ namespace FSPhotoShadows
             // pixel over (share of its depth), w: how far outside this frame's neighbourhood the
             // history may be before the pixel starts over
             shader.uniform4f(sParams, sHistoryValid ? 1.f : 0.f, frames, 0.02f, 0.5f);
-            screen_triangle->setBuffer();
-            screen_triangle->drawArrays(LLRender::TRIANGLES, 0, 3);
+            fsDrawScreenTriangle(screen_triangle);
             shader.unbind();
             next->flush();
         }
@@ -357,8 +323,7 @@ namespace FSPhotoShadows
             gGL.setColorMask(true, false, false, false);
             shader.bind();
             shader.bindTexture(LLShaderMgr::DEFERRED_DIFFUSE, next, false, LLTexUnit::TFO_POINT);
-            screen_triangle->setBuffer();
-            screen_triangle->drawArrays(LLRender::TRIANGLES, 0, 3);
+            fsDrawScreenTriangle(screen_triangle);
             shader.unbind();
             gGL.setColorMask(true, true);
             light_map.flush();

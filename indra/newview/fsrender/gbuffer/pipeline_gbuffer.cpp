@@ -211,9 +211,7 @@ U32 LLPipeline::sCurRenderPoolType = 0 ;
 // jitter. Never reflection probes, mirrors, impostors, HUDs, shadow maps or avatars only passes.
 bool fs_taa_main_view(const LLPipeline& pipe, const LLCamera& camera)
 {
-    return FSTAA::frameActive() && &camera == LLViewerCamera::getInstance() && pipe.mRT == &pipe.mMainRT &&
-           !gCubeSnapshot && !LLPipeline::sReflectionRender && !LLPipeline::sImpostorRender &&
-           !LLPipeline::sShadowRender && !LLPipeline::sRenderingHUDs && !LLPipeline::isAvatarOnlyRender();
+    return FSTAA::frameActive() && FSFrameData::isMainView(pipe, camera);
 }
 
 // FSRenderTAA: the render type mask of the alpha pass that held the overlays back (fs_render_taa_overlays)
@@ -250,6 +248,12 @@ void LLPipeline::renderGeomDeferred(LLCamera& camera, bool do_occlusion)
     }
 
     // <FS:Trish> FSRenderTAA: the G-buffer with this frame's sub-pixel jitter (GPU projection only)
+    // <FS:Trish> render-architecture: the main view's camera as culling saw it (FSFrameData)
+    if (FSFrameData::isMainView(*this, camera))
+    {
+        FSFrameData::captureCamera();
+    }
+    // </FS:Trish>
     FSTAA::JitterScope fs_taa_jitter(fs_taa_main_view(*this, camera));
     // </FS:Trish>
 

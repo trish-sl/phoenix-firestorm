@@ -36,6 +36,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fswaterppr.h"
+#include "fsrender/core/fsshaderutil.h" // render-architecture: shared compute program build
 
 #include "fsglstream.h"
 
@@ -84,18 +85,7 @@ namespace
 
     std::string read_shader(const std::string& file)
     {
-        const std::string& delim = gDirUtilp->getDirDelimiter();
-        const std::string path = gDirUtilp->getExpandedFilename(LL_PATH_APP_SETTINGS, "shaders",
-                                                                "class1" + delim + "deferred" + delim + file);
-        llifstream in(path.c_str());
-        if (!in.is_open())
-        {
-            LL_WARNS("ShaderLoading") << "FSRenderWaterPPR: can't open " << path << LL_ENDL;
-            return std::string();
-        }
-        std::stringstream text;
-        text << in.rdbuf();
-        return text.str();
+        return FSShaderUtil::readShaderFile("deferred", file, "FSRenderWaterPPR");
     }
 
     // Once per GL context (releaseGL starts over)
@@ -119,35 +109,9 @@ namespace
             source += "#define REVERSE_Z 1\n";
         }
         source += body;
-        const GLchar* text = source.c_str();
-        GLuint shader = glCreateShader(GL_COMPUTE_SHADER);
-        if (!shader)
+        GLuint program = FSShaderUtil::buildComputeProgram(source, "FSRenderWaterPPR", "the projection");
+        if (!program)
         {
-            return false;
-        }
-        glShaderSource(shader, 1, &text, nullptr);
-        glCompileShader(shader);
-        GLint ok = GL_FALSE;
-        glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
-        if (ok != GL_TRUE)
-        {
-            GLchar log[2048] = {};
-            glGetShaderInfoLog(shader, sizeof(log) - 1, nullptr, log);
-            LL_WARNS("ShaderLoading") << "FSRenderWaterPPR: the projection failed to compile: " << log << LL_ENDL;
-            glDeleteShader(shader);
-            return false;
-        }
-        GLuint program = glCreateProgram();
-        glAttachShader(program, shader);
-        glLinkProgram(program);
-        glDeleteShader(shader);
-        glGetProgramiv(program, GL_LINK_STATUS, &ok);
-        if (ok != GL_TRUE)
-        {
-            GLchar log[2048] = {};
-            glGetProgramInfoLog(program, sizeof(log) - 1, nullptr, log);
-            LL_WARNS("ShaderLoading") << "FSRenderWaterPPR: the projection failed to link: " << log << LL_ENDL;
-            glDeleteProgram(program);
             return false;
         }
         sProgram = program;

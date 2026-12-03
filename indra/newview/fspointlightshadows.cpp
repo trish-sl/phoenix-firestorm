@@ -28,6 +28,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fspointlightshadows.h"
+#include "fsrender/core/fsdrawutil.h" // render-architecture: fsDrawScreenTriangle
 #include "fsblocktimer.h"
 #include "fsclusteredlights.h"
 
@@ -927,8 +928,7 @@ void FSPointLightShadows::drawDebugAtlas(LLRenderTarget* dst, LLVertexBuffer* sc
     }
     shader.uniform4fv(s_depth, MAX_LIGHTS, mUniDepth);
     shader.uniform4f(s_info, (F32)FACES, (F32)mRows, 0.f, 0.f);
-    screen_tri->setBuffer();
-    screen_tri->drawArrays(LLRender::TRIANGLES, 0, 3);
+    fsDrawScreenTriangle(screen_tri);
     if (channel >= 0)
     {
         gGL.getTexUnit(channel)->activate();

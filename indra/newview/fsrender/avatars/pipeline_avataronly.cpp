@@ -530,7 +530,7 @@ bool LLPipeline::renderAvatarOnlyMatte()
         // Where white is after exposure, for additive light (attachment particles)
         gFSAvatarMatteProgram.bindTexture(LLShaderMgr::EXPOSURE_MAP, &mExposureMap);
         gFSAvatarMatteProgram.uniform1f(s_exposure, llclamp((F32)exposure, 0.5f, 4.f)); // as the tone mapper clamps it
-        fs_draw_screen_triangle(mScreenTriangleVB);
+        fsDrawScreenTriangle(mScreenTriangleVB);
         gFSAvatarMatteProgram.unbind();
         dst.flush();
     }
@@ -560,7 +560,7 @@ void LLPipeline::presentAvatarOnlyAlpha()
     gDeferredPostNoDoFProgram.uniform2f(LLShaderMgr::DEFERRED_SCREEN_RES, (GLfloat)mAvatarOnlyAlpha.getWidth(), (GLfloat)mAvatarOnlyAlpha.getHeight());
     {
         LLGLDepthTest depth_test(GL_TRUE, GL_TRUE, GL_ALWAYS);
-        fs_draw_screen_triangle(mScreenTriangleVB);
+        fsDrawScreenTriangle(mScreenTriangleVB);
     }
     gDeferredPostNoDoFProgram.unbind();
 

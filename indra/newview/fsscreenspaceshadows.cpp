@@ -49,6 +49,8 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsscreenspaceshadows.h"
+#include "fsrender/core/fsdrawutil.h" // render-architecture: fsDrawScreenTriangle
+#include "fsrender/core/fsshaderutil.h" // render-architecture: shared compute program build
 
 #include "fsglstream.h"
 #include "fsreversez.h"
@@ -147,18 +149,7 @@ namespace
 
     std::string read_shader(const std::string& file)
     {
-        const std::string& delim = gDirUtilp->getDirDelimiter();
-        const std::string path = gDirUtilp->getExpandedFilename(LL_PATH_APP_SETTINGS, "shaders",
-                                                                "class1" + delim + "deferred" + delim + file);
-        llifstream in(path.c_str());
-        if (!in.is_open())
-        {
-            LL_WARNS("ShaderLoading") << "FSRenderScreenSpaceShadows: can't open " << path << LL_ENDL;
-            return std::string();
-        }
-        std::stringstream text;
-        text << in.rdbuf();
-        return text.str();
+        return FSShaderUtil::readShaderFile("deferred", file, "FSRenderScreenSpaceShadows");
     }
 
     // Once per shader load (loadShaders starts over): fsScreenSpaceShadowsUtil.glsl, then body_file
@@ -190,37 +181,9 @@ namespace
         source += util;
         source += "\n";
         source += body;
-        const GLchar* text = source.c_str();
-        GLuint shader = glCreateShader(GL_COMPUTE_SHADER);
-        if (!shader)
+        GLuint program = FSShaderUtil::buildComputeProgram(source, "FSRenderScreenSpaceShadows", std::string(body_file) + " (" + defines + ")", "the fragment march is used");
+        if (!program)
         {
-            return false;
-        }
-        glShaderSource(shader, 1, &text, nullptr);
-        glCompileShader(shader);
-        GLint ok = GL_FALSE;
-        glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
-        if (ok != GL_TRUE)
-        {
-            GLchar log[2048] = {};
-            glGetShaderInfoLog(shader, sizeof(log) - 1, nullptr, log);
-            LL_WARNS("ShaderLoading") << "FSRenderScreenSpaceShadows: " << body_file << " (" << defines
-                                      << ") failed to compile, the fragment march is used: " << log << LL_ENDL;
-            glDeleteShader(shader);
-            return false;
-        }
-        GLuint program = glCreateProgram();
-        glAttachShader(program, shader);
-        glLinkProgram(program);
-        glDeleteShader(shader);
-        glGetProgramiv(program, GL_LINK_STATUS, &ok);
-        if (ok != GL_TRUE)
-        {
-            GLchar log[2048] = {};
-            glGetProgramInfoLog(program, sizeof(log) - 1, nullptr, log);
-            LL_WARNS("ShaderLoading") << "FSRenderScreenSpaceShadows: " << body_file << " (" << defines
-                                      << ") failed to link, the fragment march is used: " << log << LL_ENDL;
-            glDeleteProgram(program);
             return false;
         }
         prog.mProgram = program;
@@ -681,8 +644,7 @@ namespace FSScreenSpaceShadows
         }
         if (ready)
         {
-            screen_triangle->setBuffer();
-            screen_triangle->drawArrays(LLRender::TRIANGLES, 0, 3);
+            fsDrawScreenTriangle(screen_triangle);
         }
         if (computed)
         {

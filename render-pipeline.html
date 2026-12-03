@@ -454,12 +454,15 @@ details[open]::details-content { block-size: auto; }
 <tr><td><code>pipeline.cpp</code></td><td>2,007</td><td>37</td><td>LLPipeline&#x27;s lifetime: construction, init and cleanup, settings, render targets and their allocation</td></tr>
 <tr><td><code>avatars/pipeline_avataronly.cpp</code></td><td>578</td><td>16</td><td>avatar shadow distance and avatar-only rendering</td></tr>
 <tr><td><code>avatars/pipeline_impostors.cpp</code></td><td>538</td><td>4</td><td>avatar impostors</td></tr>
+<tr><td><code>core/fsframedata.cpp</code></td><td>151</td><td>8</td><td>What one frame of the main view is rendered with (see fsframedata.h).</td></tr>
+<tr><td><code>core/fsshaderutil.cpp</code></td><td>94</td><td>0</td><td>Raw GL compute programs: reading their source and building them (see fsshaderutil.h).</td></tr>
+<tr><td><code>core/fstargetutil.cpp</code></td><td>74</td><td>3</td><td>Render targets a feature owns (see fstargetutil.h).</td></tr>
 <tr><td><code>core/pipeline_rendertypes.cpp</code></td><td>766</td><td>69</td><td>render type, debug and beacon masks, hidden objects</td></tr>
 <tr><td><code>debug/pipeline_beacons.cpp</code></td><td>212</td><td>6</td><td>beacons</td></tr>
 <tr><td><code>debug/pipeline_debug.cpp</code></td><td>1,150</td><td>4</td><td>snapshot guides, physics display and debug rendering</td></tr>
 <tr><td><code>debug/pipeline_pick.cpp</code></td><td>322</td><td>3</td><td>picking</td></tr>
 <tr><td><code>gbuffer/pipeline_drawobjects.cpp</code></td><td>204</td><td>5</td><td>object draw helpers</td></tr>
-<tr><td><code>gbuffer/pipeline_gbuffer.cpp</code></td><td>470</td><td>8</td><td>HUD elements, highlights and the deferred geometry pass</td></tr>
+<tr><td><code>gbuffer/pipeline_gbuffer.cpp</code></td><td>474</td><td>8</td><td>HUD elements, highlights and the deferred geometry pass</td></tr>
 <tr><td><code>geometry/pipeline_cull.cpp</code></td><td>498</td><td>10</td><td>culling and occlusion</td></tr>
 <tr><td><code>geometry/pipeline_objects.cpp</code></td><td>926</td><td>30</td><td>draw pools, drawables, objects and moves</td></tr>
 <tr><td><code>geometry/pipeline_pools.cpp</code></td><td>422</td><td>5</td><td>pool lists and quick lookup</td></tr>
@@ -470,7 +473,7 @@ details[open]::details-content { block-size: auto; }
 <tr><td><code>lighting/pipeline_lightingsupport.cpp</code></td><td>729</td><td>12</td><td>atmospherics, water haze, spot light setup and probes</td></tr>
 <tr><td><code>lighting/pipeline_lights.cpp</code></td><td>1,015</td><td>15</td><td>light selection and fixed-function light setup</td></tr>
 <tr><td><code>lighting/pipeline_ssr.cpp</code></td><td>709</td><td>9</td><td>screen-space reflections and Hi-Z</td></tr>
-<tr><td><code>post/pipeline_effects.cpp</code></td><td>1,905</td><td>17</td><td>rays, volumetrics, dust, bloom, lens effects and colour grading</td></tr>
+<tr><td><code>post/pipeline_effects.cpp</code></td><td>1,894</td><td>16</td><td>rays, volumetrics, dust, bloom, lens effects and colour grading</td></tr>
 <tr><td><code>post/pipeline_exposure.cpp</code></td><td>554</td><td>13</td><td>luminance, exposure, tonemap and gamma</td></tr>
 <tr><td><code>post/pipeline_postchain.cpp</code></td><td>1,436</td><td>11</td><td>glow, anti-aliasing, CAS, DoF and the post chain (renderFinalize)</td></tr>
 <tr><td><code>shadows/pipeline_coloredshadows.cpp</code></td><td>373</td><td>9</td><td>coloured shadows and shadow geometry</td></tr>
@@ -479,6 +482,11 @@ details[open]::details-content { block-size: auto; }
 <tr><td><code>shadows/pipeline_spotshadows.cpp</code></td><td>1,671</td><td>34</td><td>projector shadows</td></tr>
 <tr><td><code>shadows/pipeline_sunshadow.cpp</code></td><td>2,041</td><td>12</td><td>sun shadow cascades</td></tr>
 <tr><td><code>transparency/pipeline_postdeferred.cpp</code></td><td>686</td><td>10</td><td>passes after lighting: fog, alpha, WBOIT, overlays</td></tr>
+<tr><td><code>core/fsdrawutil.h</code></td><td></td><td></td><td>Draw helpers the render passes share.</td></tr>
+<tr><td><code>core/fsframedata.h</code></td><td></td><td></td><td>What one frame of the main view is rendered with: the camera (and last frame&#x27;s), the jitter, the render and output resolutions, and whether last frame&#x27;s picture can be reused.</td></tr>
+<tr><td><code>core/fsrendermath.h</code></td><td></td><td></td><td>Small maths the render features share: sample sequences for jitter and stochastic sampling.</td></tr>
+<tr><td><code>core/fsshaderutil.h</code></td><td></td><td></td><td>Raw GL compute programs: reading their source and building them. Shared by the features that build their own compute programs outside LLShaderMgr (GPU occlusion, SPD, screen-space shadows, skin once, VBOIT, water PPR...).</td></tr>
+<tr><td><code>core/fstargetutil.h</code></td><td></td><td></td><td>Render targets a feature owns: made or remade when the size they are needed at changes.</td></tr>
 <tr><td><code>core/pipeline_internal.h</code></td><td></td><td></td><td>pipeline.cpp&#x27;s includes, and the file-scope symbols more than one split file uses, grouped by the file that owns them</td></tr>
 <tr><td><code>geometry/pipeline_postsort.h</code></td><td></td><td></td><td>the post sort&#x27;s per-group draw info lists, shared by state sort and the shadow cascades&#x27; shared sort</td></tr>
 <tr><td><code>shadows/pipeline_shadows_internal.h</code></td><td></td><td></td><td>the cascades&#x27; shared sort lists and the projector shadow slot keys and stats, read by the sun shadow pass</td></tr>

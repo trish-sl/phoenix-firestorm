@@ -81,6 +81,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsgpuocclusion.h"
+#include "fsrender/core/fsshaderutil.h" // render-architecture: shared compute program build
 
 #include "fsglstream.h"
 #include "fsskinpalettebuffer.h"
@@ -192,18 +193,7 @@ namespace
 
     std::string read_shader(const std::string& file)
     {
-        const std::string& delim = gDirUtilp->getDirDelimiter();
-        const std::string path = gDirUtilp->getExpandedFilename(LL_PATH_APP_SETTINGS, "shaders",
-                                                                "class1" + delim + "deferred" + delim + file);
-        llifstream in(path.c_str());
-        if (!in.is_open())
-        {
-            LL_WARNS("ShaderLoading") << "FSRenderGPUOcclusionCulling: can't open " << path << LL_ENDL;
-            return std::string();
-        }
-        std::stringstream text;
-        text << in.rdbuf();
-        return text.str();
+        return FSShaderUtil::readShaderFile("deferred", file, "FSRenderGPUOcclusionCulling");
     }
 
     GLuint compile_compute(const std::string& file, const char* defines, const char* name)
@@ -216,39 +206,7 @@ namespace
         std::string source = "#version 430 core\n";
         source += defines;
         source += body;
-        const GLchar* text = source.c_str();
-
-        GLuint shader = glCreateShader(GL_COMPUTE_SHADER);
-        if (!shader)
-        {
-            return 0;
-        }
-        glShaderSource(shader, 1, &text, nullptr);
-        glCompileShader(shader);
-        GLint ok = GL_FALSE;
-        glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
-        if (ok != GL_TRUE)
-        {
-            GLchar log[2048] = {};
-            glGetShaderInfoLog(shader, sizeof(log) - 1, nullptr, log);
-            LL_WARNS("ShaderLoading") << "FSRenderGPUOcclusionCulling: " << name << " failed to compile: " << log << LL_ENDL;
-            glDeleteShader(shader);
-            return 0;
-        }
-        GLuint program = glCreateProgram();
-        glAttachShader(program, shader);
-        glLinkProgram(program);
-        glDeleteShader(shader);     // goes with the program
-        glGetProgramiv(program, GL_LINK_STATUS, &ok);
-        if (ok != GL_TRUE)
-        {
-            GLchar log[2048] = {};
-            glGetProgramInfoLog(program, sizeof(log) - 1, nullptr, log);
-            LL_WARNS("ShaderLoading") << "FSRenderGPUOcclusionCulling: " << name << " failed to link: " << log << LL_ENDL;
-            glDeleteProgram(program);
-            return 0;
-        }
-        return program;
+        return FSShaderUtil::buildComputeProgram(source, "FSRenderGPUOcclusionCulling", name);
     }
 
     void delete_programs()

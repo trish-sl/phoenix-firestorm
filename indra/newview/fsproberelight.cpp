@@ -28,6 +28,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsproberelight.h"
+#include "fsrender/core/fsdrawutil.h" // render-architecture: fsDrawScreenTriangle
 #include "fsreversez.h"
 
 #include "llappviewer.h"
@@ -1011,8 +1012,7 @@ namespace
             LLGLDisable blend(GL_BLEND);
             LLGLDisable cull(GL_CULL_FACE);
             gGL.setColorMask(true, true);
-            gPipeline.mScreenTriangleVB->setBuffer();
-            gPipeline.mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
+            fsDrawScreenTriangle(gPipeline.mScreenTriangleVB);
         }
 
         glActiveTexture(GL_TEXTURE0 + FS_RELIGHT_SETUP_UNIT);

@@ -1049,6 +1049,9 @@ list(APPEND viewer_SOURCE_FILES ${viewer_GLTF_SOURCE_FILES})
 set(viewer_FSRENDER_SOURCE_FILES
     fsrender/avatars/pipeline_avataronly.cpp
     fsrender/avatars/pipeline_impostors.cpp
+    fsrender/core/fsframedata.cpp
+    fsrender/core/fsshaderutil.cpp
+    fsrender/core/fstargetutil.cpp
     fsrender/core/pipeline_rendertypes.cpp
     fsrender/debug/pipeline_beacons.cpp
     fsrender/debug/pipeline_debug.cpp
@@ -2060,6 +2063,11 @@ list(APPEND viewer_HEADER_FILES ${viewer_GLTF_HEADER_FILES})
 
 # <FS:Trish> render-architecture: the pipeline, split into subsystems
 set(viewer_FSRENDER_HEADER_FILES
+    fsrender/core/fsdrawutil.h
+    fsrender/core/fsframedata.h
+    fsrender/core/fsrendermath.h
+    fsrender/core/fsshaderutil.h
+    fsrender/core/fstargetutil.h
     fsrender/core/pipeline_internal.h
     fsrender/geometry/pipeline_postsort.h
     fsrender/shadows/pipeline_shadows_internal.h

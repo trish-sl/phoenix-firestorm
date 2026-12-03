@@ -28,6 +28,9 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fstaa.h"
+#include "fsrender/core/fsdrawutil.h" // render-architecture: fsDrawScreenTriangle
+#include "fsrender/core/fsrendermath.h" // render-architecture: fsHalton
+#include "fsrender/core/fstargetutil.h" // render-architecture: shared target (re)allocation
 
 #include "fsreversez.h"
 #include "fstaajitter.h"
@@ -43,6 +46,7 @@
 #include "llviewercontrol.h"
 #include "llviewerdisplay.h"
 #include "pipeline.h"
+#include "fsrender/core/fsframedata.h"
 
 #include <glm/gtc/type_ptr.hpp>
 
@@ -57,11 +61,9 @@ extern bool gShiftFrame;
 namespace
 {
     constexpr U32 JITTER_PHASES = 8;
-    constexpr F32 CAMERA_CUT_METRES = 32.f;     // a camera move this long in one frame starts over
 
     bool sFrameActive = false;      // TAA runs this frame
     bool sHistoryValid = false;     // the history holds last frame's result for this view
-    bool sCameraTaken = false;      // this frame's camera matrices are in sCurView/sCurProj
     F32 sCASSharpness = 0.f;        // the CAS sharpness for the frame the last resolve ran in
     U32 sPhase = 0;
     F32 sJitterX = 0.f;             // this frame's jitter, NDC
@@ -69,9 +71,7 @@ namespace
     U32 sWidth = 0;
     U32 sHeight = 0;
 
-    glm::mat4 sCurView(1.f), sCurProj(1.f);
-    glm::mat4 sPrevView(1.f), sPrevProj(1.f);
-    LLVector3 sPrevCameraOrigin;
+    // This frame's and last frame's camera, and the camera cut tests: FSFrameData
 
     // Heap allocated: a static LLRenderTarget would release GL objects after the context is gone
     LLRenderTarget* sHistory[2] = { nullptr, nullptr };
@@ -116,19 +116,6 @@ namespace
     LLStaticHashedString sViewport("fs_taa_viewport");
     LLStaticHashedString sDebugView("fs_taa_debug");
 
-    F32 halton(U32 index, U32 base)
-    {
-        F32 f = 1.f;
-        F32 r = 0.f;
-        while (index > 0)
-        {
-            f /= (F32)base;
-            r += f * (F32)(index % base);
-            index /= base;
-        }
-        return r;
-    }
-
     // The mean of the jitter's 8 Halton offsets: the base 2 sequence from index 1 to 8 (1/2, 1/4,
     // 3/4, 1/8, 5/8, 3/8, 7/8, 1/16) averages 0.4453, not 0.5, so taking 0.5 off left the image
     // 0.055 pixel off centre on average, against everything drawn unjittered (the overlays, the
@@ -136,12 +123,7 @@ namespace
     // a pixel (-0.38 to +0.43).
     F32 halton_mean(U32 base)
     {
-        F32 sum = 0.f;
-        for (U32 i = 1; i <= JITTER_PHASES; ++i)
-        {
-            sum += halton(i, base);
-        }
-        return sum / (F32)JITTER_PHASES;
+        return fsHaltonMean(base, JITTER_PHASES);
     }
 
     bool setting_on()
@@ -154,35 +136,12 @@ namespace
     // NaN, which the history would then carry on forever)
     bool ensure_target(LLRenderTarget*& target, U32 width, U32 height)
     {
-        if (target && target->isComplete() && target->getWidth() == width && target->getHeight() == height)
-        {
-            return false;
-        }
-        if (!target)
-        {
-            target = new LLRenderTarget();
-        }
-        target->release();
-        if (!target->allocate(width, height, GL_RGBA16F))
-        {
-            target->release();
-            return true;
-        }
-        target->bindTarget();
-        glClearColor(0.f, 0.f, 0.f, 0.f);
-        target->clear(GL_COLOR_BUFFER_BIT);
-        target->flush();
-        return true;
+        return fsEnsureTarget(target, width, height, GL_RGBA16F, true) != FSTargetResult::Reused;
     }
 
     void delete_target(LLRenderTarget*& target)
     {
-        if (target)
-        {
-            target->release();
-            delete target;
-            target = nullptr;
-        }
+        fsDeleteTarget(target);
     }
 
     // The conservative depth for the overlays, at width x height, from the jittered scene depth:
@@ -221,8 +180,7 @@ namespace
         shader.bindTexture(LLShaderMgr::DEFERRED_DEPTH, &depth_source, true);
         shader.uniform2f(LLShaderMgr::DEFERRED_SCREEN_RES, (F32)width, (F32)height);
         shader.uniform2f(sJitterNDC, sJitterX, sJitterY);
-        screen_triangle->setBuffer();
-        screen_triangle->drawArrays(LLRender::TRIANGLES, 0, 3);
+        fsDrawScreenTriangle(screen_triangle);
         shader.unbind();
         target->flush();
         return true;
@@ -281,8 +239,7 @@ namespace
             unit->bindManual(LLTexUnit::TT_TEXTURE, depth_tex);
         }
         shader.uniform4f(sViewport, (F32)gGLViewport[0], (F32)gGLViewport[1], (F32)gGLViewport[2], (F32)gGLViewport[3]);
-        triangle->setBuffer();
-        triangle->drawArrays(LLRender::TRIANGLES, 0, 3);
+        fsDrawScreenTriangle(triangle);
         if (unit)
         {
             if (prev_tex && prev_type != LLTexUnit::TT_NONE)
@@ -303,24 +260,12 @@ namespace
         LLVertexBuffer::unbind();
     }
 
-    // The jitter as a matrix, the way FSTAAJitter::apply adds it
-    glm::dmat4 jittered(const glm::dmat4& proj, F64 x, F64 y)
-    {
-        glm::dmat4 j = proj;
-        for (int c = 0; c < 4; ++c)
-        {
-            j[c][0] += x * proj[c][3];
-            j[c][1] += y * proj[c][3];
-        }
-        return j;
-    }
 }
 
 namespace FSTAA
 {
     void beginFrame(const LLRenderTarget& screen)
     {
-        sCameraTaken = false;
         if (!setting_on())
         {
             if (sFrameActive || sHistory[0] || sPreAlpha)
@@ -352,12 +297,11 @@ namespace FSTAA
 
         // Teleports, region crossings (the agent origin the matrices are relative to moves) and
         // camera cuts: last frame's picture is of somewhere else
-        const LLVector3 origin = LLViewerCamera::getInstance()->getOrigin();
-        if (gTeleportDisplay || gShiftFrame || dist_vec(origin, sPrevCameraOrigin) > CAMERA_CUT_METRES)
+        // (FSFrameData::beginFrame tests them, just before this)
+        if (!FSFrameData::get().mHistoryValid)
         {
             sHistoryValid = false;
         }
-        sPrevCameraOrigin = origin;
 
         if (screen.getWidth() != sWidth || screen.getHeight() != sHeight)
         {
@@ -372,8 +316,9 @@ namespace FSTAA
         // scene is drawn into, which dynamic resolution sizes, so the jitter follows it)
         static const F32 mean_x = halton_mean(2);
         static const F32 mean_y = halton_mean(3);
-        sJitterX = (halton(sPhase + 1, 2) - mean_x) * 2.f / w;
-        sJitterY = (halton(sPhase + 1, 3) - mean_y) * 2.f / h;
+        sJitterX = (fsHalton(sPhase + 1, 2) - mean_x) * 2.f / w;
+        sJitterY = (fsHalton(sPhase + 1, 3) - mean_y) * 2.f / h;
+        FSFrameData::setJitter(sJitterX, sJitterY);
 
         // the material shaders' texture LOD bias while the jitter is on
         static LLCachedControl<F32> lod_bias(gSavedSettings, "FSRenderTAATextureBias", -0.5f);
@@ -392,13 +337,7 @@ namespace FSTAA
         {
             return;
         }
-        if (!sCameraTaken)
-        {
-            // the C++ side's matrices stay unjittered: this is the camera as culling saw it
-            sCurView = get_current_modelview();
-            sCurProj = get_current_projection();
-            sCameraTaken = true;
-        }
+        FSFrameData::captureCamera(); // the camera as culling saw it, if the G-buffer didn't take it yet
         FSTAAJitter::set(sJitterX, sJitterY);
     }
 
@@ -450,7 +389,8 @@ namespace FSTAA
         {
             return false; // beginFrame decided what becomes of the history
         }
-        if (!sCameraTaken || !screen_triangle || !exposure || !screen.isComplete())
+        const FSFrameData& fdata = FSFrameData::get();
+        if (!fdata.mCameraTaken || !screen_triangle || !exposure || !screen.isComplete())
         {
             sHistoryValid = false;
             return false;
@@ -486,10 +426,10 @@ namespace FSTAA
         // This frame's depth is decoded with the projection it was rasterised with: the depth
         // convention (reverse-Z) and the jitter. In double: the view matrices hold agent space
         // positions, and the difference of two nearly equal cameras is what matters here.
-        const glm::dmat4 cur_proj = jittered(glm::dmat4(FSReverseZ::depthProjection(sCurProj)), sJitterX, sJitterY);
+        const glm::dmat4 cur_proj = FSFrameData::jittered(glm::dmat4(FSReverseZ::depthProjection(fdata.mCamera.mProj)), sJitterX, sJitterY);
         const glm::dmat4 inv_proj = glm::inverse(cur_proj);
         // this frame's view space -> last frame's clip space (unjittered: the history is)
-        const glm::dmat4 reproject = glm::dmat4(sPrevProj) * glm::dmat4(sPrevView) * glm::inverse(glm::dmat4(sCurView));
+        const glm::dmat4 reproject = fdata.eyeToPrevClip();
         const glm::mat4 inv_proj_f(inv_proj);
         const glm::mat4 reproject_f(reproject);
 
@@ -552,8 +492,7 @@ namespace FSTAA
             shader.uniform2f(sPreAlphaValid, pre_alpha ? 1.f : 0.f, have_pre_alpha_depth ? 1.f : 0.f);
             shader.uniform4f(sDebugView, 0.f, (F32)sPhase, 0.f, 0.f);
 
-            screen_triangle->setBuffer();
-            screen_triangle->drawArrays(LLRender::TRIANGLES, 0, 3);
+            fsDrawScreenTriangle(screen_triangle);
 
             if (show_debug)
             {
@@ -562,8 +501,7 @@ namespace FSTAA
                 next.flush();
                 sDebug->bindTarget();
                 shader.uniform4f(sDebugView, (F32)debug, (F32)sPhase, 0.f, 0.f);
-                screen_triangle->setBuffer();
-                screen_triangle->drawArrays(LLRender::TRIANGLES, 0, 3);
+                fsDrawScreenTriangle(screen_triangle);
                 shader.uniform4f(sDebugView, 0.f, (F32)sPhase, 0.f, 0.f);
                 sDebug->flush();
                 next.bindTarget();
@@ -590,8 +528,7 @@ namespace FSTAA
             shader.uniform2f(LLShaderMgr::DEFERRED_SCREEN_RES, (F32)width, (F32)height);
             shader.uniform1f(sSharpness, 0.f);
             sCASSharpness = show_debug ? 0.f : llclamp((F32)sharpness, 0.f, 1.f);
-            screen_triangle->setBuffer();
-            screen_triangle->drawArrays(LLRender::TRIANGLES, 0, 3);
+            fsDrawScreenTriangle(screen_triangle);
             shader.unbind();
             gGL.setColorMask(true, true);
             screen.flush();
@@ -599,8 +536,6 @@ namespace FSTAA
 
         sHistoryIndex = 1 - sHistoryIndex;
         sHistoryValid = true;
-        sPrevView = sCurView;
-        sPrevProj = sCurProj;
         return true;
     }
 

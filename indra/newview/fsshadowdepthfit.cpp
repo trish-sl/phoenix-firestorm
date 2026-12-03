@@ -43,6 +43,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsshadowdepthfit.h"
+#include "fsrender/core/fsdrawutil.h" // render-architecture: fsDrawScreenTriangle
 #include "fsreversez.h"
 
 #include "fsglstream.h"
@@ -347,8 +348,7 @@ namespace
     {
         glBindFramebuffer(GL_FRAMEBUFFER, level.mFBO);
         glViewport(0, 0, level.mWidth, level.mHeight);
-        screen_triangle->setBuffer();
-        screen_triangle->drawArrays(LLRender::TRIANGLES, 0, 3);
+        fsDrawScreenTriangle(screen_triangle);
     }
 
     // rounded up (down) to steps of 1/16 of the power of two below x: about 3 to 6 %

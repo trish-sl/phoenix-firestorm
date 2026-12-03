@@ -47,6 +47,8 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsaerialperspective.h"
+#include "fsrender/core/fsdrawutil.h" // render-architecture: fsDrawScreenTriangle
+#include "fsrender/core/fsframedata.h" // render-architecture: FSFrameData::isScenePass
 
 #include "llenvironment.h"
 #include "llframetimer.h"
@@ -82,12 +84,6 @@ namespace
     F32 sAP[4] = { 0.f, 1.f, 0.f, 1.f };        // fs_ap without its x
     F32 sGrid[4] = { 1.f, 1.f, 1.f, 0.f };      // fs_ap_grid
     F32 sProj[4] = { 1.f, 1.f, 0.f, 0.f };      // fs_ap_proj
-
-    bool rendering_main_view()
-    {
-        return !gCubeSnapshot && !LLPipeline::sShadowRender && !LLPipeline::sReflectionRender
-            && !LLPipeline::sImpostorRender && !LLPipeline::sRenderingHUDs;
-    }
 
     void release_textures()
     {
@@ -159,7 +155,7 @@ namespace FSAerialPerspective
 
     void render()
     {
-        if (!rendering_main_view())
+        if (!FSFrameData::isScenePass())
         {
             return;     // this frame's table, if any, stays for the main view's passes
         }
@@ -270,8 +266,7 @@ namespace FSAerialPerspective
 
             // the fragments only store into the image: no colour writes into the grid sized target
             gGL.setColorMask(false, false);
-            gPipeline.mScreenTriangleVB->setBuffer();
-            gPipeline.mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
+            fsDrawScreenTriangle(gPipeline.mScreenTriangleVB);
             gGL.setColorMask(true, true);
             gPipeline.unbindDeferredShader(shader);
         }
@@ -290,7 +285,7 @@ namespace FSAerialPerspective
             return;
         }
         static LLStaticHashedString s_ap("fs_ap");
-        const bool active = sVolume && sBuiltFrame == LLFrameTimer::getFrameCount() && rendering_main_view();
+        const bool active = sVolume && sBuiltFrame == LLFrameTimer::getFrameCount() && FSFrameData::isScenePass();
         if (!active)
         {
             shader.uniform4f(s_ap, 0.f, 1.f, 0.f, 1.f);
