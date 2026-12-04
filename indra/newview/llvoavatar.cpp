@@ -1590,6 +1590,7 @@ void LLVOAvatar::onShift(const LLVector4a& shift_vector)
     const LLVector3& shift = reinterpret_cast<const LLVector3&>(shift_vector);
     mLastAnimExtents[0] += shift;
     mLastAnimExtents[1] += shift;
+    mFSExtentRenderPos += shift; // <FS:Trish/> the origin moved under both: no motion of its own
 }
 
 void LLVOAvatar::updateSpatialExtents(LLVector4a& newMin, LLVector4a &newMax)
@@ -1599,6 +1600,7 @@ void LLVOAvatar::updateSpatialExtents(LLVector4a& newMin, LLVector4a &newMax)
         return;
     }
 
+    bool fs_followed_render_pos = false; // <FS:Trish/>
     if (mNeedsExtentUpdate)
     {
         calculateSpatialExtents(newMin,newMax);
@@ -1619,6 +1621,7 @@ void LLVOAvatar::updateSpatialExtents(LLVector4a& newMin, LLVector4a &newMax)
         mLastAnimExtents[1] += shift;
         mFSExtentRenderPos = render_pos;
         mLastAnimBasePos = mPelvisp->getWorldPosition();
+        fs_followed_render_pos = true;
     }
     // </FS:Trish>
     else
@@ -1633,8 +1636,13 @@ void LLVOAvatar::updateSpatialExtents(LLVector4a& newMin, LLVector4a &newMax)
 
     if (isImpostor() && !needsImpostorUpdate())
     {
-        LLVector3 delta = getRenderPosition() -
+        // <FS:Trish> Extents that followed the render position above already hold its motion since the impostor was
+        // made: the delta (that same motion) would move them twice
+        //LLVector3 delta = getRenderPosition() -
+        //    ((LLVector3(mDrawable->getPositionGroup().getF32ptr())-mImpostorOffset));
+        LLVector3 delta = fs_followed_render_pos ? LLVector3::zero : getRenderPosition() -
             ((LLVector3(mDrawable->getPositionGroup().getF32ptr())-mImpostorOffset));
+        // </FS:Trish>
 
         newMin.load3( (mLastAnimExtents[0] + delta).mV);
         newMax.load3( (mLastAnimExtents[1] + delta).mV);

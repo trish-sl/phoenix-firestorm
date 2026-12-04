@@ -117,6 +117,8 @@ namespace
                 glDisable(GL_SCISSOR_TEST);
             }
             glBlitNamedFramebuffer(sHeldFBO, 0, 0, 0, h.mWidth, h.mHeight, 0, 0, h.mWidth, h.mHeight, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+            // detached again: a deleted texture still attached here would keep its storage alive
+            glNamedFramebufferTexture(sHeldFBO, GL_COLOR_ATTACHMENT0, 0, 0);
             if (scissor)
             {
                 glEnable(GL_SCISSOR_TEST);

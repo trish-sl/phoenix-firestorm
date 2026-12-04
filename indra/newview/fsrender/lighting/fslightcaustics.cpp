@@ -186,6 +186,12 @@ namespace FSLightCaustics
     {
         sRendered = false;
         sFiltered = false;
+        if (!setting() && sWidth)
+        {
+            // turned off: its images and history go (the programs stay, the temporal filter's is shared with SSR)
+            release_images();
+            sTemporal.release();
+        }
         if (!enabled() || gCubeSnapshot || !FSFrameData::isScenePass() || !LLEnvironment::instance().getIsSunUp())
         {
             return;

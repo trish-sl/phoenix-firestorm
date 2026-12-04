@@ -165,25 +165,32 @@ namespace
         sFlexis.clear();
     }
 
-    // The rigged programs' two palettes: one uniform buffer, written again (orphaned) for each skin drawn
+    // The rigged programs' two palettes: one uniform buffer, orphaned for each skin drawn and written with only the
+    // joints that skin has (the shader indexes no others), not the whole maximum for both halves
     constexpr GLuint PALETTE_BINDING = 12;  // past LLGLSLShader's UB_* blocks (0 to 4), below the fork's (13 to 15)
     GLuint sPaletteBuffer = 0;
-    std::vector<F32> sPaletteScratch;
 
     void upload_palettes(const std::vector<F32>& cur, const std::vector<F32>& prev)
     {
         const size_t joint_floats = 12;
         const size_t max_joints = (size_t)LLSkinningUtil::getMaxJointCount();
         const size_t half = max_joints * joint_floats;
-        sPaletteScratch.assign(half * 2, 0.f);
-        std::copy(cur.begin(), cur.begin() + llmin(cur.size(), half), sPaletteScratch.begin());
-        std::copy(prev.begin(), prev.begin() + llmin(prev.size(), half), sPaletteScratch.begin() + half);
         if (!sPaletteBuffer)
         {
             glGenBuffers(1, &sPaletteBuffer);
         }
         glBindBuffer(GL_UNIFORM_BUFFER, sPaletteBuffer);
-        glBufferData(GL_UNIFORM_BUFFER, (GLsizeiptr)(sPaletteScratch.size() * sizeof(F32)), sPaletteScratch.data(), GL_STREAM_DRAW);
+        glBufferData(GL_UNIFORM_BUFFER, (GLsizeiptr)(half * 2 * sizeof(F32)), nullptr, GL_STREAM_DRAW);
+        const size_t cur_floats = llmin(cur.size(), half);
+        const size_t prev_floats = llmin(prev.size(), half);
+        if (cur_floats)
+        {
+            glBufferSubData(GL_UNIFORM_BUFFER, 0, (GLsizeiptr)(cur_floats * sizeof(F32)), cur.data());
+        }
+        if (prev_floats)
+        {
+            glBufferSubData(GL_UNIFORM_BUFFER, (GLintptr)(half * sizeof(F32)), (GLsizeiptr)(prev_floats * sizeof(F32)), prev.data());
+        }
         glBindBufferBase(GL_UNIFORM_BUFFER, PALETTE_BINDING, sPaletteBuffer);
         glBindBuffer(GL_UNIFORM_BUFFER, 0);
     }

@@ -491,6 +491,9 @@ namespace
 
     void release_gl()
     {
+        // a held real frame reads the window copy deleted below (the lifecycle's release comes without the flush the
+        // FSR-off path does; nothing to do when nothing is held)
+        FSGLStream::flushScheduledOnRender();
         unload_programs();
         fsDeleteTarget(sOutput);
         fsDeleteTarget(sOutputPair);
@@ -733,6 +736,19 @@ namespace FSFSR
         {
             FSGLStream::flushScheduledOnRender();   // a held real frame reads the window copy released below
             release_gl();
+        }
+        // frame generation off with FSR still on: its four targets (about 230 MB at 4K) go too
+        if (setting_on() && !frame_gen_setting() && (sFGWindow || sFGNoUi || sFGWithUi || sFGInterp))
+        {
+            FSGLStream::flushScheduledOnRender();
+            fsDeleteTarget(sFGWindow);
+            fsDeleteTarget(sFGNoUi);
+            sFGNoUiTaken = false;
+            fsDeleteTarget(sFGWithUi);
+            fsDeleteTarget(sFGInterp);
+            sFGPrepared = false;
+            sFGReset = true;
+            sFGShown = 0;
         }
 #endif
         if (snapshot)
