@@ -86,6 +86,9 @@ namespace FSFSR
     // FSRenderFSR and supported(), whatever happened at run time: what the shaders are built for (FS_TAA_LOD_BIAS)
     bool configured();
     bool frameGenActive();  // interpolated frames are being shown (real frames are half the displayed ones)
+    // FSRenderFSRFrameGenHalveLimit: frame generation shows frames and the frame rate limit is on, so the limit counts
+    // shown frames: the limiter holds rendered frames to half of it (45 rendered no longer show as 90 under a 60 limit)
+    bool frameGenHalvesLimit();
     // overlap (vsync off): nothing presented here and W isn't copied back; the caller presents the generated frame
     // and schedules the real one (FSGLStream::scheduleOnRender) from W (frameGenWindow), so the render thread replays
     // the next frame while it waits instead of sleeping half a frame

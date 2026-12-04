@@ -213,6 +213,12 @@ namespace
         // FSRenderFSRFrameGenNativeFraction of it (0.75: 45 rendered, about 90 shown at 60) and the controllers stop
         // lowering quality there. That target is still slower than a refresh, so it keeps generating; once a scene is
         // light enough to fit a refresh without lowering anything, generation turns off and the full target applies.
+        // FSRenderFSRFrameGenHalveLimit: the limiter holds rendered frames to half the limit then, so half is the target
+        // (aiming higher would lower quality for frames the limiter doesn't render)
+        else if (FSFSR::frameGenHalvesLimit())
+        {
+            fps *= 0.5f;
+        }
         else if (FSFSR::frameGenActive())
         {
             static LLCachedControl<F32> native_fraction(gSavedSettings, "FSRenderFSRFrameGenNativeFraction", 0.75f);

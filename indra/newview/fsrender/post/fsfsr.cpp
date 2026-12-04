@@ -849,6 +849,14 @@ namespace FSFSR
 #endif
     }
 
+    bool frameGenHalvesLimit()
+    {
+        static LLCachedControl<bool> halve(gSavedSettings, "FSRenderFSRFrameGenHalveLimit", true);
+        static LLCachedControl<bool> limit_framerate(gSavedSettings, "FSLimitFramerate", true);
+        static LLCachedControl<U32> max_fps(gSavedSettings, "FramePerSecondLimit", 60);
+        return halve && limit_framerate && max_fps > 0 && frameGenActive();
+    }
+
     F32 takeGeneratedRate()
     {
 #if FS_HAVE_FSR3GL

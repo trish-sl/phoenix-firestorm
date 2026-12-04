@@ -28,6 +28,7 @@
 
 #include "llappviewer.h"
 #include "fsrender/core/fsrenderthread.h" // <FS:Trish/> FSRenderThread
+#include "fsrender/post/fsfsr.h" // <FS:Trish/> FSRenderFSRFrameGenHalveLimit
 #include "fsdiskthread.h" // <FS:Trish/> FSPerfDiskThread
 #include "llkeyframemotion.h" // <FS:Trish/> FSPerfDiskThread
 #include "llvolume.h" // <FS:Trish/> FSPerfBackgroundVolumeFree
@@ -2359,7 +2360,11 @@ bool LLAppViewer::doFrame()
             {
                 // Sleep a while to limit frame rate.
                 LLPerfStats::RecordSceneTime T ( LLPerfStats::StatType_t::RENDER_FPSLIMIT );
-                F32 min_frame_time = 1.f / (F32)max_fps;
+                // <FS:Trish> FSRenderFSRFrameGenHalveLimit: with frame generation showing frames, the limit counts shown
+                // frames, so rendered frames get half of it
+                //F32 min_frame_time = 1.f / (F32)max_fps;
+                F32 min_frame_time = 1.f / ((F32)max_fps * (FSFSR::frameGenHalvesLimit() ? 0.5f : 1.f));
+                // </FS:Trish>
                 S32 milliseconds_to_sleep = llclamp((S32)((min_frame_time - frameTimer.getElapsedTimeF64()) * 1000.f), 0, 1000);
                 FSMoving::noteLimiterSleep(milliseconds_to_sleep); // <FS:Trish/> FSRenderMovingRebuildBudget: the sleep is no work
                 if (milliseconds_to_sleep > 0)
