@@ -1221,6 +1221,10 @@
       <integer>2048</integer>
       <key>FSRenderTextureCompressNormals</key>
       <boolean>1</boolean>
+      <key>FSRenderFSRAccumulationPerFrame</key>
+      <real>0.15</real>
+      <key>FSRenderFSRShadingChangeScale</key>
+      <real>0.25</real>
     </map>
   </map>
 </llsd>

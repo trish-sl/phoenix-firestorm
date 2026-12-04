@@ -30296,24 +30296,24 @@ Change of this parameter will affect the layout of buttons in notification toast
     <key>FSRenderFSRAccumulationPerFrame</key>
     <map>
       <key>Comment</key>
-      <string>FSR 3.1: how much of each new frame goes into the history (its AccumulationAddedPerFrame, 0.01 to 1, FSR default 0.333). Lower averages more frames: steadier fine detail (thin bars, grilles whose moire changes with the jitter), slower to follow changes.</string>
+      <string>FSR 3.1: how much of each new frame goes into the history (its AccumulationAddedPerFrame, 0.01 to 1; FSR's own default is 0.333, 0.15 here). Lower averages more frames: steadier fine detail (thin bars, grilles whose moire changes with the jitter), slower to follow changes.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
       <string>F32</string>
       <key>Value</key>
-      <real>0.333</real>
+      <real>0.15</real>
     </map>
     <key>FSRenderFSRShadingChangeScale</key>
     <map>
       <key>Comment</key>
-      <string>FSR 3.1: how strongly a change in a pixel's shading between frames makes FSR drop its history there (its ShadingChangeScale, 0 and up, FSR default 1). Detail finer than a pixel looks different at every jitter position and reads as a shading change; lower keeps its history.</string>
+      <string>FSR 3.1: how strongly a change in a pixel's shading between frames makes FSR drop its history there (its ShadingChangeScale, 0 and up; FSR's own default is 1, 0.25 here). Detail finer than a pixel looks different at every jitter position and reads as a shading change; lower keeps its history.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
       <string>F32</string>
       <key>Value</key>
-      <real>1.0</real>
+      <real>0.25</real>
     </map>
     <key>FSRenderFSRVelocityFactor</key>
     <map>
@@ -30325,17 +30325,6 @@ Change of this parameter will affect the layout of buttons in notification toast
       <string>F32</string>
       <key>Value</key>
       <real>1.0</real>
-    </map>
-    <key>FSRenderFSRJitterFlip</key>
-    <map>
-      <key>Comment</key>
-      <string>Debug. Flips the sign of the camera jitter FSR 3.1 is told about: 0 as documented, 1 X, 2 Y, 3 both. With the wrong sign FSR places each frame's samples twice the jitter away from where they are, and thin detail shimmers in step with the jitter. Takes effect at once.</string>
-      <key>Persist</key>
-      <integer>1</integer>
-      <key>Type</key>
-      <string>S32</string>
-      <key>Value</key>
-      <integer>0</integer>
     </map>
     <key>FSRenderFSRSharpness</key>
     <map>

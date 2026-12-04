@@ -1225,6 +1225,10 @@
       <real>1.0</real>
       <key>RenderShadowResolutionScale</key>
       <real>1.5</real>
+      <key>FSRenderFSRAccumulationPerFrame</key>
+      <real>0.15</real>
+      <key>FSRenderFSRShadingChangeScale</key>
+      <real>0.25</real>
     </map>
   </map>
 </llsd>

@@ -4889,7 +4889,7 @@
                      bottom="-1">
                         <panel
                          follows="left|top"
-                         height="1292"
+                         height="1376"
                          layout="topleft"
                          left="0"
                          name="experimental_rendering_aa_settings"
@@ -5674,7 +5674,7 @@
                              width="120">
                                 <button.commit_callback
                                  function="FSExperimental.ResetSection"
-                                 parameter="FSRenderFSR,FSRenderFSRRatio,FSRenderFSRSharpness,FSRenderFSRReactive,FSRenderFSRReactiveScale,FSRenderFSRFrameGen,FSRenderFSRFrameGenAdaptive,FSRenderFSRDebug" />
+                                 parameter="FSRenderFSR,FSRenderFSRRatio,FSRenderFSRSharpness,FSRenderFSRReactive,FSRenderFSRReactiveScale,FSRenderFSRFrameGen,FSRenderFSRFrameGenAdaptive,FSRenderFSRDebug,FSRenderFSRShadingChangeScale,FSRenderFSRAccumulationPerFrame,FSRenderFSRVelocityFactor" />
                             </button>
                             <check_box
                              control_name="FSRenderFSR"
@@ -5812,6 +5812,84 @@
                              tool_tip="EXPERIMENTAL. Tells FSR where blended surfaces (particles, water, glass, blended hair) changed the image this frame, so it relies on the current frame there instead of blending in older frames. Costs a copy of the scene and a small pass."
                              top="1246"
                              width="455" />
+                            <text
+                             follows="left|top"
+                             height="18"
+                             layout="topleft"
+                             left="35"
+                             name="fs_fsrenderfsrshadingchangescale_label"
+                             tool_tip="EXPERIMENTAL. How strongly a pixel looking different from last frame makes FSR drop its history there (FSR's own default is 1). Detail finer than a pixel, like thin bars or grilles, looks different at every jitter position and reads as a change, so it danced; lower keeps it steady. 0.25 by default."
+                             top="1274"
+                             width="285">
+                                Keep history through shading changes
+                            </text>
+                            <spinner
+                             control_name="FSRenderFSRShadingChangeScale"
+                             decimal_digits="2"
+                             enabled_control="FSRenderFSR"
+                             follows="left|top"
+                             height="20"
+                             increment="0.05"
+                             layout="topleft"
+                             left="330"
+                             max_val="2.0"
+                             min_val="0.0"
+                             name="fs_fsrenderfsrshadingchangescale"
+                             tool_tip="EXPERIMENTAL. How strongly a pixel looking different from last frame makes FSR drop its history there (FSR's own default is 1). Detail finer than a pixel, like thin bars or grilles, looks different at every jitter position and reads as a change, so it danced; lower keeps it steady. 0.25 by default."
+                             top="1272"
+                             width="100" />
+                            <text
+                             follows="left|top"
+                             height="18"
+                             layout="topleft"
+                             left="35"
+                             name="fs_fsrenderfsraccumulationperframe_label"
+                             tool_tip="EXPERIMENTAL. How much of each new frame goes into FSR's result (FSR's own default is 0.333). Lower averages more frames: steadier fine detail, a little slower to follow lighting changes and moving things. 0.15 by default."
+                             top="1302"
+                             width="285">
+                                New frame weight
+                            </text>
+                            <spinner
+                             control_name="FSRenderFSRAccumulationPerFrame"
+                             decimal_digits="2"
+                             enabled_control="FSRenderFSR"
+                             follows="left|top"
+                             height="20"
+                             increment="0.01"
+                             layout="topleft"
+                             left="330"
+                             max_val="1.0"
+                             min_val="0.01"
+                             name="fs_fsrenderfsraccumulationperframe"
+                             tool_tip="EXPERIMENTAL. How much of each new frame goes into FSR's result (FSR's own default is 0.333). Lower averages more frames: steadier fine detail, a little slower to follow lighting changes and moving things. 0.15 by default."
+                             top="1300"
+                             width="100" />
+                            <text
+                             follows="left|top"
+                             height="18"
+                             layout="topleft"
+                             left="35"
+                             name="fs_fsrenderfsrvelocityfactor_label"
+                             tool_tip="EXPERIMENTAL. How much motion lowers the weight of FSR's history (FSR's own default is 1). Lower is steadier while moving but trails more."
+                             top="1330"
+                             width="285">
+                                Motion lowers history
+                            </text>
+                            <spinner
+                             control_name="FSRenderFSRVelocityFactor"
+                             decimal_digits="2"
+                             enabled_control="FSRenderFSR"
+                             follows="left|top"
+                             height="20"
+                             increment="0.05"
+                             layout="topleft"
+                             left="330"
+                             max_val="1.0"
+                             min_val="0.0"
+                             name="fs_fsrenderfsrvelocityfactor"
+                             tool_tip="EXPERIMENTAL. How much motion lowers the weight of FSR's history (FSR's own default is 1). Lower is steadier while moving but trails more."
+                             top="1328"
+                             width="100" />
                         </panel>
                     </scroll_container>
                 </panel>
