@@ -579,6 +579,19 @@ namespace FSTAA
                 shader.uniform1i(s_cycle, cycle_unit);
             }
             shader.uniform1f(s_cycle_valid, cycle_ok && !reset ? 1.f : 0.f);
+            // rigged alpha that wrote its own motion (FSMotionVectors::riggedAlphaMask), on the unit after the cycle box
+            static LLStaticHashedString s_hair("fs_taa_hair");
+            static LLStaticHashedString s_use_hair("fs_taa_use_hair");
+            LLRenderTarget* hair = FSMotionVectors::riggedAlphaMask();
+            const S32 hair_unit = unit + 3;
+            const bool hair_ok = unit_ok && use_motion && hair && hair->getWidth() == width && hair->getHeight() == height &&
+                                 hair_unit < llmin(gGLManager.mNumTextureImageUnits, (S32)LL_NUM_TEXTURE_LAYERS);
+            if (hair_ok)
+            {
+                gGL.getTexUnit(hair_unit)->bindManual(LLTexUnit::TT_TEXTURE, hair->getTexture());
+                shader.uniform1i(s_hair, hair_unit);
+            }
+            shader.uniform1f(s_use_hair, hair_ok ? 1.f : 0.f);
             // </FS:Trish>
 
             shader.uniform2f(LLShaderMgr::DEFERRED_SCREEN_RES, (F32)width, (F32)height);
@@ -616,6 +629,10 @@ namespace FSTAA
             if (cycle_ok)
             {
                 gGL.getTexUnit(cycle_unit)->unbind(LLTexUnit::TT_TEXTURE); // <FS:Trish/>
+            }
+            if (hair_ok)
+            {
+                gGL.getTexUnit(hair_unit)->unbind(LLTexUnit::TT_TEXTURE); // <FS:Trish/>
             }
             if (unit_ok)
             {

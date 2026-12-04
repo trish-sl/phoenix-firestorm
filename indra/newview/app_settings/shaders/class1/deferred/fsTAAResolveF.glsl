@@ -55,6 +55,8 @@ uniform sampler2D fs_taa_motion;    // FSRenderMotionVectors (fsmotionvectors.h)
 uniform float fs_taa_use_motion;    // 1: fs_taa_motion is this frame's, at this resolution
 // <FS:Trish> The cycle box: each pixel's luma range over the jitter's whole cycle while still (rg: min, max), last frame's
 uniform sampler2D fs_taa_cycle;
+uniform sampler2D fs_taa_hair;      // FSMotionVectors::riggedAlphaMask, when fs_taa_use_hair
+uniform float fs_taa_use_hair;
 uniform float fs_taa_cycle_valid;   // 1: fs_taa_cycle is last frame's, at this resolution
 // </FS:Trish>
 
@@ -442,6 +444,12 @@ void main()
         // all the time, let the raw frame through behind every pane and water surface
         //reactive *= mix(1.0, depth_reactive ? changed_var : changed, still);
         reactive *= mix(1.0, changed, still);
+        // Rigged alpha (hair) that wrote its own motion, matching its depth: the history is described, not reactive
+        // (fully reactive, it showed the raw jittered frame and shook as the avatar turned)
+        if (fs_taa_use_hair > 0.5 && texelFetch(fs_taa_hair, pix, 0).r > 0.5)
+        {
+            reactive = min(reactive, 0.15);
+        }
         // </FS:Trish>
 
         // Where still, a quarter of this frame's weight: an exponential average of the jitter's 8

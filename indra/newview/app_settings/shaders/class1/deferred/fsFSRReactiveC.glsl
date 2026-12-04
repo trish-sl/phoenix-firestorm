@@ -42,6 +42,8 @@ uniform float fs_rx_scale;
 uniform float fs_rx_still;      // 1: the camera didn't move since last frame and fs_rx_prev is valid
 uniform sampler2D fs_rx_motion; // the motion vectors (RG16F, UV), when fs_rx_use_motion
 uniform float fs_rx_use_motion;
+uniform sampler2D fs_rx_hair;   // FSMotionVectors::riggedAlphaMask, when fs_rx_use_hair
+uniform float fs_rx_use_hair;
 
 vec3 tonemap(vec3 c)
 {
@@ -112,5 +114,11 @@ void main()
         }
     }
     r *= fs_rx_scale;
+    // Rigged alpha (hair) that wrote its own motion, matching its depth: its history is described, so FSR keeps it
+    // instead of showing the raw jittered frame (the hair shook as the avatar turned and the camera swung with it)
+    if (fs_rx_use_hair > 0.5 && texelFetch(fs_rx_hair, p, 0).r > 0.5)
+    {
+        r = min(r, 0.15);
+    }
     imageStore(fs_rx_out, p, vec4(clamp(r, 0.0, 0.9)));
 }

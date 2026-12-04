@@ -92,5 +92,9 @@ void main()
     {
         motion = (v_prev.xy / v_prev.w - v_cur.xy / v_cur.w) * 0.5;
     }
+#ifdef FS_MVO_MASK
+    frag_color = vec4(1.0);    // FSMotionVectors::riggedAlphaMask: this pixel's motion is the rigged alpha's
+#else
     frag_color = vec4(motion, 0.0, 0.0);
+#endif
 }

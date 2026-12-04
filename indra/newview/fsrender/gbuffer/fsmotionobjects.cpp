@@ -56,6 +56,7 @@
 #include "fsrender/core/fsframedata.h"
 #include "fsrender/core/fsframehooks.h"
 #include "fsrender/core/fsrenderlifecycle.h"
+#include "fsrender/core/fstargetutil.h"
 
 #include "lldrawpool.h"
 #include "llglslshader.h"
@@ -117,7 +118,8 @@ namespace
         GLint mLocAvatarPrev = -1;
         GLint mLocPrevProj = -1;
     };
-    enum Kind { KIND_STATIC, KIND_RIGGED, KIND_AVATAR, KIND_ALPHA_STATIC, KIND_ALPHA_RIGGED, KIND_FLEXI, KIND_ALPHA_FLEXI };
+    enum Kind { KIND_STATIC, KIND_RIGGED, KIND_AVATAR, KIND_ALPHA_STATIC, KIND_ALPHA_RIGGED, KIND_FLEXI, KIND_ALPHA_FLEXI,
+                KIND_ALPHA_RIGGED_MASK };
     Program sStatic;
     Program sRigged;
     Program sAvatar;
@@ -125,6 +127,11 @@ namespace
     Program sAlphaRigged;
     Program sFlexi;         // flexible prims: last frame's positions from their history buffer (FS_MVO_FLEXI)
     Program sAlphaFlexi;
+    // The pixels rigged alpha wrote its own motion to (FSMotionVectors::riggedAlphaMask, R8): its draws again with
+    // FS_MVO_MASK. FSR's reactive mask and TAA leave them to the history their motion vectors describe.
+    Program sAlphaRiggedMask;
+    LLRenderTarget* sAlphaMask = nullptr;
+    U32 sAlphaMaskFrame = 0;
 
     // ---- flexible prims: last frame's positions ----
     constexpr GLuint FLEXI_BINDING = 7;     // storage buffer binding, bound for the flexi draws only
@@ -344,6 +351,7 @@ namespace
         reset_program(sAlphaRigged);
         reset_program(sFlexi);
         reset_program(sAlphaFlexi);
+        reset_program(sAlphaRiggedMask);
     }
 
     void release_gl()
@@ -356,6 +364,8 @@ namespace
         sAvPalettes.clear();
         sAvCurrent = -1;
         release_flexis();
+        fsDeleteTarget(sAlphaMask);
+        sAlphaMaskFrame = 0;
         if (sPaletteBuffer)
         {
             glDeleteBuffers(1, &sPaletteBuffer);
@@ -366,8 +376,8 @@ namespace
     // Built on first use, after each shader load: the global defines (REVERSE_Z) are those of the G-buffer
     bool ensure(Program& prog, Kind kind)
     {
-        const bool rigged = kind == KIND_RIGGED || kind == KIND_ALPHA_RIGGED;
-        const bool alpha = kind == KIND_ALPHA_STATIC || kind == KIND_ALPHA_RIGGED || kind == KIND_ALPHA_FLEXI;
+        const bool rigged = kind == KIND_RIGGED || kind == KIND_ALPHA_RIGGED || kind == KIND_ALPHA_RIGGED_MASK;
+        const bool alpha = kind == KIND_ALPHA_STATIC || kind == KIND_ALPHA_RIGGED || kind == KIND_ALPHA_FLEXI || kind == KIND_ALPHA_RIGGED_MASK;
         const bool flexi = kind == KIND_FLEXI || kind == KIND_ALPHA_FLEXI;
         if (prog.mTried)
         {
@@ -375,7 +385,7 @@ namespace
         }
         prog.mTried = true;
         LLGLSLShader& shader = prog.mShader;
-        shader.mName = kind == KIND_ALPHA_RIGGED ? "FS Motion Vectors Rigged Alpha" : kind == KIND_ALPHA_STATIC ? "FS Motion Vectors Objects Alpha"
+        shader.mName = kind == KIND_ALPHA_RIGGED_MASK ? "FS Motion Vectors Rigged Alpha Mask" : kind == KIND_ALPHA_RIGGED ? "FS Motion Vectors Rigged Alpha" : kind == KIND_ALPHA_STATIC ? "FS Motion Vectors Objects Alpha"
                      : kind == KIND_ALPHA_FLEXI ? "FS Motion Vectors Flexi Alpha" : kind == KIND_FLEXI ? "FS Motion Vectors Flexi"
                      : rigged ? "FS Motion Vectors Rigged" : kind == KIND_AVATAR ? "FS Motion Vectors Avatars" : "FS Motion Vectors Objects";
         shader.mShaderFiles.clear();
@@ -403,7 +413,11 @@ namespace
             // OIT depth pass), and FSR takes each pixel's motion from the nearest depth around it: its motion must cover
             // the same pixels, or a soft hair edge (depth: the hair, motion: the background swinging past as the avatar
             // turns) jumped and shook. Other blended draws write no depth: where mostly opaque, as before.
-            shader.addPermutation("FS_MVO_ALPHA_CUT", kind == KIND_ALPHA_RIGGED ? "0.05" : "0.5");
+            shader.addPermutation("FS_MVO_ALPHA_CUT", (kind == KIND_ALPHA_RIGGED || kind == KIND_ALPHA_RIGGED_MASK) ? "0.05" : "0.5");
+        }
+        if (kind == KIND_ALPHA_RIGGED_MASK)
+        {
+            shader.addPermutation("FS_MVO_MASK", "1");
         }
         shader.mShaderLevel = LLViewerShaderMgr::instance()->getShaderLevel(LLViewerShaderMgr::SHADER_DEFERRED);
         if (!shader.createShader())
@@ -769,9 +783,13 @@ namespace
                 return;
             }
             const ModelState* model = params.mModelMatrix ? &visit_model(params.mModelMatrix, params.mFSOwner, frame) : nullptr;
-            if (skin->mCurSerial == skin->mPrevSerial && (!model || !model_moved(*model)))
+            // nothing moved: the camera motion is right. Not for blended draws: they aren't in the G-buffer's depth, so
+            // the camera motion under them is that of the surface behind (the background swinging past as the avatar
+            // turns), while the depth FSR and TAA read after the alpha pools has the hair. A frame whose skin didn't
+            // change paired the two, and the hair jumped.
+            if (!alpha && skin->mCurSerial == skin->mPrevSerial && (!model || !model_moved(*model)))
             {
-                return;     // nothing moved: the camera motion is right
+                return;
             }
             LLViewerTexture* tex = alpha ? alpha_texture(params) : nullptr;
             if (alpha && !tex)
@@ -942,6 +960,23 @@ namespace
             LLGLSLShader::unbind();
         }
         motion->flush();
+        // the rigged alpha mask: the same draws, writing 1 where they wrote motion
+        if (have_alpha_rigged && ensure(sAlphaRiggedMask, KIND_ALPHA_RIGGED_MASK) &&
+            fsEnsureTarget(sAlphaMask, motion->getWidth(), motion->getHeight(), GL_R8) != FSTargetResult::Failed)
+        {
+            sAlphaMask->bindTarget();
+            glClearColor(0.f, 0.f, 0.f, 0.f);
+            glClear(GL_COLOR_BUFFER_BIT);
+            {
+                LLGLDepthTest depth(GL_FALSE, GL_FALSE);
+                LLGLDisable cull(GL_CULL_FACE);
+                LLGLDisable blend(GL_BLEND);
+                draw_rigged(pipe, sAlphaRiggedMask, true, mx, gbuffer, frame);
+                LLGLSLShader::unbind();
+            }
+            sAlphaMask->flush();
+            sAlphaMaskFrame = frame;
+        }
         copy_flexis(flexi_copies, frame);
         prune(frame);
     }
@@ -958,6 +993,11 @@ namespace
 
 namespace FSMotionVectors
 {
+    LLRenderTarget* riggedAlphaMask()
+    {
+        return sAlphaMask && sAlphaMaskFrame != 0 && sAlphaMaskFrame == FSFrameData::get().mFrame ? sAlphaMask : nullptr;
+    }
+
     F32 minPixelArea()
     {
         static LLCachedControl<U32> min_pixels(gSavedSettings, "FSRenderMotionVectorsMinPixels", 24);

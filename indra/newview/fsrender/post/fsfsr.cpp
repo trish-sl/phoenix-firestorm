@@ -99,6 +99,8 @@ namespace
     GLint sRxLocStill = -1;
     GLint sRxLocMotion = -1;
     GLint sRxLocUseMotion = -1;
+    GLint sRxLocHair = -1;          // FSMotionVectors::riggedAlphaMask
+    GLint sRxLocUseHair = -1;
     U32 sReactiveFrame = 0;                 // LLFrameTimer frame it was built in
     GLuint sReactiveProgram = 0;
     bool sReactiveTried = false;
@@ -579,6 +581,8 @@ namespace
             sRxLocStill = glGetUniformLocation(sReactiveProgram, "fs_rx_still");
             sRxLocMotion = glGetUniformLocation(sReactiveProgram, "fs_rx_motion");
             sRxLocUseMotion = glGetUniformLocation(sReactiveProgram, "fs_rx_use_motion");
+            sRxLocHair = glGetUniformLocation(sReactiveProgram, "fs_rx_hair");
+            sRxLocUseHair = glGetUniformLocation(sReactiveProgram, "fs_rx_use_hair");
         }
         glUseProgram(LLGLSLShader::sCurBoundShader);
         return sReactiveProgram != 0;
@@ -622,8 +626,12 @@ namespace
         const S32 unit_post = unit_pre + 1;
         const S32 unit_prev = unit_pre + 2;
         const S32 unit_motion = unit_pre + 3;
+        const S32 unit_hair = unit_pre + 4;
         LLRenderTarget* motion = FSMotionVectors::current();
         const bool use_motion = motion && motion->getWidth() == w && motion->getHeight() == h;
+        LLRenderTarget* hair = FSMotionVectors::riggedAlphaMask();
+        const bool use_hair = hair && hair->getWidth() == w && hair->getHeight() == h;
+        gGL.getTexUnit(unit_hair)->bindManual(LLTexUnit::TT_TEXTURE, use_hair ? hair->getTexture() : prev->getTexture());
         gGL.getTexUnit(unit_pre)->bindManual(LLTexUnit::TT_TEXTURE, pre->getTexture());
         gGL.getTexUnit(unit_post)->bindManual(LLTexUnit::TT_TEXTURE, post->getTexture());
         gGL.getTexUnit(unit_prev)->bindManual(LLTexUnit::TT_TEXTURE, prev->getTexture());
@@ -638,6 +646,8 @@ namespace
         glUniform1f(sRxLocStill, still ? 1.f : 0.f);
         glUniform1i(sRxLocMotion, unit_motion);
         glUniform1f(sRxLocUseMotion, use_motion ? 1.f : 0.f);
+        glUniform1i(sRxLocHair, unit_hair);
+        glUniform1f(sRxLocUseHair, use_hair ? 1.f : 0.f);
         glBindImageTexture(0, sReactive->getTexture(), 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R8);
         glBindImageTexture(1, next->getTexture(), 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R16F);
         glDispatchCompute((w + 7) / 8, (h + 7) / 8, 1);
@@ -648,6 +658,7 @@ namespace
         gGL.getTexUnit(unit_post)->unbind(LLTexUnit::TT_TEXTURE);
         gGL.getTexUnit(unit_prev)->unbind(LLTexUnit::TT_TEXTURE);
         gGL.getTexUnit(unit_motion)->unbind(LLTexUnit::TT_TEXTURE);
+        gGL.getTexUnit(unit_hair)->unbind(LLTexUnit::TT_TEXTURE);
         gGL.getTexUnit(0)->activate();
         glUseProgram(LLGLSLShader::sCurBoundShader);
         sContribIndex = 1 - sContribIndex;
