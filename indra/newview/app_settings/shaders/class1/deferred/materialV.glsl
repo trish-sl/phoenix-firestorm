@@ -100,6 +100,7 @@ out vec3 vary_position;
 uniform mat4 texture_matrix0;
 #endif
 
+vec3 fsSafeTangent(vec3 t, vec3 n); // <FS:Trish/> textureUtilV.glsl
 
 in vec3 position;
 in vec4 diffuse_color;
@@ -170,9 +171,13 @@ void main()
 #endif
 
 #ifdef HAS_SKIN
-    vec3 n = normalize((mat*vec4(normal.xyz+position.xyz,1.0)).xyz-pos.xyz);
+    vec3 n = normalize(skinNormal(skin, position.xyz, normal.xyz, modelview_matrix));
 #ifdef HAS_NORMAL_MAP
-    vec3 t = normalize((mat*vec4(tangent.xyz+position.xyz,1.0)).xyz-pos.xyz);
+    // <FS:Trish> never NaN for a zero tangent (a mesh without UVs, or with collapsed ones): a NaN here made every
+    // fragment of the triangles round the vertex NaN, stored as a wrong normal (textureUtilV.glsl)
+    //vec3 t = normalize(skinNormal(skin, position.xyz, tangent.xyz, modelview_matrix));
+    vec3 t = fsSafeTangent(skinNormal(skin, position.xyz, tangent.xyz, modelview_matrix), n);
+    // </FS:Trish>
 
     vary_tangent = t;
     vary_sign = tangent.w;
@@ -183,7 +188,10 @@ void main()
 #else //HAS_SKIN
     vec3 n = normalize(normal_matrix * normal);
 #ifdef HAS_NORMAL_MAP
-    vec3 t = normalize(normal_matrix * tangent.xyz);
+    // <FS:Trish> never NaN for a zero tangent, as above
+    //vec3 t = normalize(normal_matrix * tangent.xyz);
+    vec3 t = fsSafeTangent(normal_matrix * tangent.xyz, n);
+    // </FS:Trish>
 
     vary_tangent = t;
     vary_sign = tangent.w;
@@ -199,4 +207,3 @@ void main()
     vary_position = (modelview_matrix*vec4(position.xyz, 1.0)).xyz;
 #endif
 }
-

@@ -65,7 +65,14 @@ void fsVBOITSplat(float alpha);     // fsVBOITF.glsl
 // with, zero where not glass-like (only class3 materialF and class2 pbralphaF have glass-like materials).
 layout(location = 2) out vec4 fs_glass_out;
 // </FS:Trish>
+// <FS:Trish> An avatar's impostor: the card reads its colour as linear and its specular texel as occlusion, roughness and
+// metal where the material flag says PBR. A blended layer that covers a PBR surface clears both (alpha 1 below), as its
+// own colour is sRGB; the normal is masked off (LLDrawPoolAlpha::forwardRender) and stays what it was.
+#elif defined(FOR_IMPOSTOR)
 layout(location = 0) out vec4 frag_color;
+layout(location = 1) out vec4 fs_impostor_spec;
+layout(location = 2) out vec4 fs_impostor_normal;
+// </FS:Trish>
 #else
 out vec4 frag_color;
 #endif
@@ -552,6 +559,13 @@ void main()
     float fs_soft_fade = fsSoftParticleFade(vary_position); // no impostor program is built with it, kept whole
 #endif
     frag_color = fsSoftParticleApply(frag_color, fs_soft_fade); // taken after the alpha tests
+#endif
+    // </FS:Trish>
+    // <FS:Trish> An avatar's impostor: see the outputs above
+#if defined(FOR_IMPOSTOR) && !defined(FS_WBOIT)
+    float fs_covers = frag_color.a >= 0.5 ? 1.0 : 0.0;
+    fs_impostor_spec = vec4(0.0, 0.0, 0.0, fs_covers);
+    fs_impostor_normal = vec4(0.5, 0.5, 0.0, fs_covers);
 #endif
     // </FS:Trish>
 #ifdef FS_WBOIT

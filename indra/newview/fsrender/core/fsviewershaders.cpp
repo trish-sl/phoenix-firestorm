@@ -78,6 +78,8 @@ bool LLViewerShaderMgr::sRiggedLocalOrigin = false;
 // The fork's programs and flags from loadShadersDeferred (extern in fsshaderprograms.h)
 LLGLSLShader            gFSBatchedPointLightProgram; // instanced point lights
 LLGLSLShader            gFSBatchedSpotLightProgram; // instanced unshadowed spotlights
+LLGLSLShader            gFSPBRAlphaImpostorProgram; // blended PBR surfaces in an avatar impostor's bake
+static LLGLSLShader     sFSSkinnedPBRAlphaImpostorProgram;
 LLGLSLShader            gFSDeferredSkinnedAlphaNoDiscardProgram; // FSRenderAlphaRiggedNoDiscard
 
 // Sun rays, bloom and lens effects
@@ -812,6 +814,8 @@ void fsUnloadDeferredPrograms()
     gFSVolumetricFogInjectProgram.unload(); // FSRenderVolumetricFog
     gFSAerialPerspectiveBakeProgram.unload(); // FSRenderAerialPerspectiveLUT
     gFSBatchedSpotLightProgram.unload();
+    gFSPBRAlphaImpostorProgram.unload();
+    sFSSkinnedPBRAlphaImpostorProgram.unload();
     gFSGTAOHalfProgram.unload(); // Half-resolution GTAO
     // GCP: screen-space reflections
     gScreenSpaceReflTraceProgram.unload();
@@ -975,6 +979,55 @@ void fsLoadClusteredLights(LLViewerShaderMgr& mgr, bool success)
             return true;
         });
     }
+}
+
+// The PBR alpha program as the legacy one has it for avatar impostors (gDeferredAlphaImpostorProgram): the unlit colour,
+// which the card's light pass lights. With the lit program the bake was lit twice, and every texel of a blended face,
+// clear ones too, went into the card's mask. A failed build keeps the lit program.
+void fsLoadPBRAlphaImpostor(LLViewerShaderMgr& mgr, bool success)
+{
+    if (!success)
+    {
+        return;
+    }
+    for (LLGLSLShader* shader : { &gFSPBRAlphaImpostorProgram, &sFSSkinnedPBRAlphaImpostorProgram })
+    {
+        const bool rigged = shader == &sFSSkinnedPBRAlphaImpostorProgram;
+        shader->mName = rigged ? "Skinned FS PBR Alpha Impostor Shader" : "FS PBR Alpha Impostor Shader";
+        // the files the lit program links with, which hold what this one's file declares
+        shader->mFeatures = gDeferredPBRAlphaProgram.mFeatures;
+        shader->mFeatures.calculatesLighting = false;
+        shader->mFeatures.hasLighting = false;
+        shader->mFeatures.hasObjectSkinning = rigged;
+        shader->mShaderFiles.clear();
+        shader->mShaderFiles.push_back(make_pair("deferred/pbralphaV.glsl", GL_VERTEX_SHADER));
+        shader->mShaderFiles.push_back(make_pair("deferred/pbralphaF.glsl", GL_FRAGMENT_SHADER));
+        shader->clearPermutations();
+        shader->addPermutation("DIFFUSE_ALPHA_MODE", llformat("%d", (S32)LLMaterial::DIFFUSE_ALPHA_MODE_BLEND));
+        shader->addPermutation("USE_VERTEX_COLOR", "1");
+        shader->addPermutation("FOR_IMPOSTOR", "1");
+        if (rigged)
+        {
+            shader->addPermutation("HAS_SKIN", "1");
+        }
+        add_common_permutations(shader);
+        shader->mShaderLevel = mgr.mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED];
+        shader->mRiggedVariant = &sFSSkinnedPBRAlphaImpostorProgram;
+        fs_create_optional(mgr, *shader, [shader](bool built)
+        {
+            if (!built)
+            {
+                LL_WARNS("Shader") << shader->mName << " failed, blended PBR in avatar impostors stays lit" << LL_ENDL;
+                shader->unload();
+            }
+            return true;
+        });
+    }
+}
+
+bool fsPBRAlphaImpostorReady()
+{
+    return gFSPBRAlphaImpostorProgram.isComplete() && sFSSkinnedPBRAlphaImpostorProgram.isComplete();
 }
 
 void fsLoadBatchedSpotLights(LLViewerShaderMgr& mgr, bool success)

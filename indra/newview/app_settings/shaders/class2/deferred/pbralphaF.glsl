@@ -75,7 +75,14 @@ void fsVBOITSplat(float alpha);     // fsVBOITF.glsl
 // with, zero where not glass-like (only class3 materialF and class2 pbralphaF have glass-like materials).
 layout(location = 2) out vec4 fs_glass_out;
 // </FS:Trish>
+// <FS:Trish> An avatar's impostor: the card reads its colour as linear and its specular texel as occlusion, roughness and
+// metal where the material flag says PBR. A blended layer that covers a PBR surface clears both (alpha 1 below), as its
+// own colour is sRGB; the normal is masked off (LLDrawPoolAlpha::forwardRender) and stays what it was.
+#elif defined(FOR_IMPOSTOR)
 layout(location = 0) out vec4 frag_color;
+layout(location = 1) out vec4 fs_impostor_spec;
+layout(location = 2) out vec4 fs_impostor_normal;
+// </FS:Trish>
 #else
 out vec4 frag_color;
 #endif
@@ -342,6 +349,21 @@ void main()
         discard;
     }
 #endif
+    // <FS:Trish> Clear texels cut here: the bake's depth pass makes the card's mask from what writes depth, and a blended
+    // material's own cutoff is off. The card takes its colour as sRGB, as alphaF writes it.
+    //frag_color = max(vec4(col, basecolor.a * vertex_color.a), vec4(0));
+    float fs_a = basecolor.a * vertex_color.a;
+    if (fs_a < 0.1) // MINIMUM_IMPOSTOR_ALPHA, lldrawpoolalpha.cpp
+    {
+        discard;
+    }
+    frag_color = max(vec4(linear_to_srgb(max(col, vec3(0.0))), fs_a), vec4(0));
+#ifndef FS_WBOIT
+    float fs_covers = fs_a >= 0.5 ? 1.0 : 0.0;
+    fs_impostor_spec = vec4(0.0, 0.0, 0.0, fs_covers);
+    fs_impostor_normal = vec4(0.5, 0.5, 0.0, fs_covers);
+#endif
+    // </FS:Trish>
 #else
 
 #ifdef FS_HAIR

@@ -1735,6 +1735,8 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         shader->mRiggedVariant->mFeatures.hasLighting = true;
     }
 
+    fsLoadPBRAlphaImpostor(*this, success); // <FS:Trish/>
+
     if (success)
     {
         LLGLSLShader* shader = &gHUDPBRAlphaProgram;

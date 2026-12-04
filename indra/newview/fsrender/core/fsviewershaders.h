@@ -90,6 +90,8 @@ bool fs_create_light_program(LLShaderMgr& mgr, LLGLSLShader& shader);
 void fsLoadBatchedPointLights(LLViewerShaderMgr& mgr, bool success);
 void fsLoadClusteredLights(LLViewerShaderMgr& mgr, bool success);
 void fsLoadBatchedSpotLights(LLViewerShaderMgr& mgr, bool success);
+void fsLoadPBRAlphaImpostor(LLViewerShaderMgr& mgr, bool success);
+void fs_add_rigged_material_permutations(LLGLSLShader& shader, U32 alpha_mode); // the hair split, hybrid OIT
 void fs_add_material_permutations(LLGLSLShader& shader, U32 alpha_mode, bool use_wboit); // WBOIT, hybrid OIT
 void fs_add_alpha_split_permutations(LLGLSLShader* shader, bool rigged, bool hud, bool no_discard); // the alpha programs
 void fs_add_alpha_pass_permutations(LLGLSLShader* shader, bool rigged, bool hud, bool no_discard, bool use_wboit);

@@ -33,6 +33,8 @@
 
 extern LLGLSLShader         gFSBatchedPointLightProgram; // instanced point lights
 extern LLGLSLShader         gFSBatchedSpotLightProgram; // instanced unshadowed spotlights
+extern LLGLSLShader         gFSPBRAlphaImpostorProgram; // blended PBR surfaces in an avatar impostor's bake
+bool fsPBRAlphaImpostorReady();                         // it and its rigged variant are built
 // Sun rays, bloom and lens effects
 extern LLGLSLShader         gFSSunRaysProgram;
 extern LLGLSLShader         gFSSunRaysCompositeProgram;

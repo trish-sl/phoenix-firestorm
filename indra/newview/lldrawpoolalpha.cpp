@@ -227,6 +227,7 @@ void LLDrawPoolAlpha::renderPostDeferred(S32 pass)
     }
 
     pbr_shader =
+        (LLPipeline::sImpostorRender && fsPBRAlphaImpostorReady()) ? &gFSPBRAlphaImpostorProgram : // <FS:Trish/> an avatar's card takes unlit colour
         (LLPipeline::sRenderingHUDs) ? &gHUDPBRAlphaProgram :
         &gDeferredPBRAlphaProgram;
 
@@ -392,6 +393,14 @@ void LLDrawPoolAlpha::forwardRender(bool rigged, EWBOITPhase wboit_phase)
         LL::GLTFSceneManager::instance().render(false, false, true);
         LL::GLTFSceneManager::instance().render(false, true, true);
     }
+
+    // <FS:Trish> An avatar's impostor: blended layers clear the material flag of what they cover (alphaF, pbralphaF),
+    // never its normal. The setColorMask after the draws turns every channel back on.
+    if (LLPipeline::sImpostorRender)
+    {
+        glColorMaski(2, GL_FALSE, GL_FALSE, GL_TRUE, GL_TRUE);
+    }
+    // </FS:Trish>
 
     // If the face is more than 90% transparent, then don't update the Depth buffer for Dof
     // We don't want the nearly invisible objects to cause of DoF effects
@@ -1093,7 +1102,11 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                 }
                 else
                 {
-                    mat = LLPipeline::sRenderingHUDs ? nullptr : params.mMaterial;
+                    // <FS:Trish> Second Life viewer PR #6868 (secondlife/viewer#5237, legacy hair black on impostors): impostors need unlit colour (they're lit later), so they skip
+                    // the lit material shaders
+                    //mat = LLPipeline::sRenderingHUDs ? nullptr : params.mMaterial;
+                    mat = (LLPipeline::sRenderingHUDs || LLPipeline::sImpostorRender) ? nullptr : params.mMaterial;
+                    // </FS:Trish>
 
                     if (params.mFullbright)
                     {
