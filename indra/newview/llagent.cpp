@@ -3318,6 +3318,7 @@ void LLAgent::fsUnstickTransitions()
     static const Watch WATCHES[] = { { &ANIM_AGENT_PRE_JUMP, 3.0 }, { &ANIM_AGENT_LAND, 3.0 },
                                      { &ANIM_AGENT_MEDIUM_LAND, 3.0 }, { &ANIM_AGENT_STANDUP, 6.0 } };
     static F64 s_since[LL_ARRAY_SIZE(WATCHES)] = {};
+    static F64 s_inactive_since[LL_ARRAY_SIZE(WATCHES)] = {};
     const F64 now = LLTimer::getTotalSeconds();
     for (size_t i = 0; i < LL_ARRAY_SIZE(WATCHES); ++i)
     {
@@ -3325,6 +3326,7 @@ void LLAgent::fsUnstickTransitions()
         if (gAgentAvatarp->mSignaledAnimations.find(id) == gAgentAvatarp->mSignaledAnimations.end())
         {
             s_since[i] = 0.0;
+            s_inactive_since[i] = 0.0;
             continue;
         }
         if (s_since[i] == 0.0)
@@ -3332,9 +3334,32 @@ void LLAgent::fsUnstickTransitions()
             s_since[i] = now;
             continue;
         }
-        if (now - s_since[i] < WATCHES[i].mLimit || (mControlFlags & AGENT_CONTROL_UP_POS))
+        // The viewer's own copy of the motion not playing (it ended without its stop crossing being seen, or never
+        // started: still loading at login) while the region holds it: nothing will send the finish. Every logged stuck
+        // jump or landing said so. Half a second of that, jump not held, is enough to finish it; the full limit stays
+        // for a motion still playing.
+        const bool local_active = gAgentAvatarp->isMotionActive(id);
+        if (local_active)
+        {
+            s_inactive_since[i] = 0.0;
+        }
+        else if (s_inactive_since[i] == 0.0)
+        {
+            s_inactive_since[i] = now;
+        }
+        const bool orphaned = !local_active && now - s_inactive_since[i] >= 0.5;
+        if ((now - s_since[i] < WATCHES[i].mLimit && !orphaned) || (mControlFlags & AGENT_CONTROL_UP_POS))
         {
             continue; // still within its time, or jump is held, which the region waits for on purpose
+        }
+        if (orphaned && now - s_since[i] < WATCHES[i].mLimit)
+        {
+            LL_INFOS("Agent") << "Finishing " << gAnimLibrary.animationName(id) << ": the region still held it "
+                              << llformat("%.1f", now - s_since[i]) << " s and its motion here had stopped" << LL_ENDL;
+            setControlFlags(AGENT_CONTROL_FINISH_ANIM);
+            s_since[i] = now;
+            s_inactive_since[i] = now;
+            continue;
         }
         LL_WARNS("Agent") << "The region kept " << gAnimLibrary.animationName(id) << " for "
                           << llformat("%.1f", now - s_since[i])
