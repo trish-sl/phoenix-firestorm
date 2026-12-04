@@ -30293,6 +30293,39 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>150</integer>
     </map>
+    <key>FSRenderFSRAccumulationPerFrame</key>
+    <map>
+      <key>Comment</key>
+      <string>FSR 3.1: how much of each new frame goes into the history (its AccumulationAddedPerFrame, 0.01 to 1, FSR default 0.333). Lower averages more frames: steadier fine detail (thin bars, grilles whose moire changes with the jitter), slower to follow changes.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>0.333</real>
+    </map>
+    <key>FSRenderFSRShadingChangeScale</key>
+    <map>
+      <key>Comment</key>
+      <string>FSR 3.1: how strongly a change in a pixel's shading between frames makes FSR drop its history there (its ShadingChangeScale, 0 and up, FSR default 1). Detail finer than a pixel looks different at every jitter position and reads as a shading change; lower keeps its history.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>1.0</real>
+    </map>
+    <key>FSRenderFSRVelocityFactor</key>
+    <map>
+      <key>Comment</key>
+      <string>FSR 3.1: how much motion lowers the history's weight (its VelocityFactor, 0 to 1, FSR default 1). Lower is steadier in motion and trails more.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>1.0</real>
+    </map>
     <key>FSRenderFSRJitterFlip</key>
     <map>
       <key>Comment</key>

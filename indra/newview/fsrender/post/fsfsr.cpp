@@ -460,6 +460,27 @@ namespace
         d.reset = sReset || !FSMotionVectors::matrices().mValid;
         d.debugView = debug;
 
+        // FSR 3.1's tunables (its "configure" keys), from the settings; sent when one changes or the context is new
+        {
+            static LLCachedControl<F32> shading_change(gSavedSettings, "FSRenderFSRShadingChangeScale", 1.f);
+            static LLCachedControl<F32> accumulation(gSavedSettings, "FSRenderFSRAccumulationPerFrame", 0.333f);
+            static LLCachedControl<F32> velocity_factor(gSavedSettings, "FSRenderFSRVelocityFactor", 1.f);
+            static fsr3gl::Context* s_tuned = nullptr;
+            static F32 s_values[3] = { -1.f, -1.f, -1.f };
+            const F32 values[3] = { llmax((F32)shading_change, 0.f), llclamp((F32)accumulation, 0.01f, 1.f),
+                                    llclamp((F32)velocity_factor, 0.f, 1.f) };
+            const fsr3gl::Tunable keys[3] = { fsr3gl::Tunable::ShadingChangeScale, fsr3gl::Tunable::AccumulationAddedPerFrame,
+                                              fsr3gl::Tunable::VelocityFactor };
+            for (int i = 0; i < 3; ++i)
+            {
+                if (s_tuned != sContext || s_values[i] != values[i])
+                {
+                    fsr3gl::setTunable(sContext, keys[i], values[i]);
+                    s_values[i] = values[i];
+                }
+            }
+            s_tuned = sContext;
+        }
         const fsr3gl::Result r = fsr3gl::dispatchUpscale(sContext, d);
         restore_viewer_state();
         if (r != fsr3gl::Result::Ok)
