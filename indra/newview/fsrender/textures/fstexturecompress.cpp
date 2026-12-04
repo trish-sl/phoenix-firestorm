@@ -413,28 +413,13 @@ namespace
         if (sDone && now - sLastLog > 30.0)
         {
             sLastLog = now;
-            // What is held compressed now, against what the same levels take uncompressed (RGB counted as the RGBA8
-            // the driver keeps), and all texture memory. sDone counts every encode since login, the same texture
-            // again after each reload or rescale.
-            U32 held = 0;
-            U64 held_bytes = 0;
-            U64 uncompressed_bytes = 0;
-            for (LLImageGL* img : LLImageGL::sImageList)
-            {
-                if (!img || !img->mFSCompressedFormat || img->getDiscardLevel() < 0)
-                {
-                    continue;
-                }
-                const S32 w = img->getWidth(img->getDiscardLevel());
-                const S32 h = img->getHeight(img->getDiscardLevel());
-                ++held;
-                held_bytes += (U64)LLImageGL::dataFormatBytes(img->mFSCompressedFormat, w, h) * 4 / 3;
-                uncompressed_bytes += (U64)w * h * 4 * 4 / 3;
-            }
-            LL_INFOS("FSTextureCompress") << "FSRenderTextureCompress: " << held << " textures held compressed in "
-                                          << (held_bytes >> 20) << " MB, " << ((uncompressed_bytes - held_bytes) >> 20)
-                                          << " MB less than uncompressed; all textures " << (LLImageGL::getTextureBytesAllocated() >> 20)
-                                          << " MB; " << sDone << " encodes since login, " << sPending.size() << " queued" << LL_ENDL;
+            const FSTextureCompress::Stats st = FSTextureCompress::stats();
+            LL_INFOS("FSTextureCompress") << "FSRenderTextureCompress: " << st.mHeld << " textures held compressed in "
+                                          << (st.mHeldBytes >> 20) << " MB, " << (st.mSavedBytes >> 20)
+                                          << " MB less than uncompressed (colour " << st.mColor << ", normal " << st.mNormal
+                                          << ", metallic-roughness " << st.mOrm << "); all textures "
+                                          << (LLImageGL::getTextureBytesAllocated() >> 20) << " MB; " << sDone
+                                          << " encodes since login, " << sPending.size() << " queued" << LL_ENDL;
         }
     }
 
@@ -471,5 +456,52 @@ namespace FSTextureCompress
     bool enabled()
     {
         return setting();
+    }
+
+    // What is held compressed now, against what the same levels take uncompressed (RGB counted as the RGBA8 the
+    // driver keeps). A walk of every image: worked out at most once a second.
+    Stats stats()
+    {
+        static Stats cached;
+        static F64 last = -1.0;
+        const F64 now = LLTimer::getTotalSeconds();
+        if (last >= 0.0 && now - last < 1.0)
+        {
+            cached.mQueued = (U32)sPending.size();
+            cached.mEncodes = sDone;
+            return cached;
+        }
+        last = now;
+        Stats st;
+        for (LLImageGL* img : LLImageGL::sImageList)
+        {
+            if (!img || !img->mFSCompressedFormat || img->getDiscardLevel() < 0)
+            {
+                continue;
+            }
+            const S32 w = img->getWidth(img->getDiscardLevel());
+            const S32 h = img->getHeight(img->getDiscardLevel());
+            const U64 held = (U64)LLImageGL::dataFormatBytes(img->mFSCompressedFormat, w, h) * 4 / 3;
+            const U64 full = (U64)w * h * 4 * 4 / 3;
+            ++st.mHeld;
+            st.mHeldBytes += held;
+            st.mSavedBytes += full > held ? full - held : 0;
+            if (img->mFSCompressedRole == LLImageGL::FS_ROLE_NORMAL)
+            {
+                ++st.mNormal;
+            }
+            else if (img->mFSCompressedRole == LLImageGL::FS_ROLE_ORM)
+            {
+                ++st.mOrm;
+            }
+            else
+            {
+                ++st.mColor;
+            }
+        }
+        st.mQueued = (U32)sPending.size();
+        st.mEncodes = sDone;
+        cached = st;
+        return st;
     }
 }

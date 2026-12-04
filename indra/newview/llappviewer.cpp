@@ -2496,6 +2496,9 @@ static LL::ThreadPool* sFSMeshLODPool = nullptr;
 
 bool LLAppViewer::cleanup()
 {
+    // <FS:Trish> Where shutdown spends its time, also after the log closes: logs/Firestorm_exit.log
+    FSStallWatch::watchExit(gDirUtilp->getExpandedFilename(LL_PATH_LOGS, "Firestorm_exit.log"));
+    // </FS:Trish>
     FSRenderThread::shutdown(); // <FS:Trish/> FSRenderThread: GL back to the main thread before any teardown
     // <FS> Return experimental pop-outs before saving floater/tab settings.
     FSNativePopout::shutdown();

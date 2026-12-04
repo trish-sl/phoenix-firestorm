@@ -1208,12 +1208,19 @@ LLRenderTarget* fs_render_indirect(LLRenderTarget* screen)
         shader.bind();
         shader.bindTexture(LLShaderMgr::FS_INDIRECT_GI_MAP, &raw, false, LLTexUnit::TFO_POINT, 0);
         shader.bindTexture(LLShaderMgr::FS_INDIRECT_BENT_MAP, &raw, false, LLTexUnit::TFO_POINT, 1);
-        shader.bindTexture(LLShaderMgr::FS_INDIRECT_GI_HISTORY, &prev, false, LLTexUnit::TFO_BILINEAR, 0);
-        shader.bindTexture(LLShaderMgr::FS_INDIRECT_BENT_HISTORY, &prev, false, LLTexUnit::TFO_BILINEAR, 1);
+        // <FS:Trish> read texel by texel (the shader's own depth-aware 2x2)
+        //shader.bindTexture(LLShaderMgr::FS_INDIRECT_GI_HISTORY, &prev, false, LLTexUnit::TFO_BILINEAR, 0);
+        //shader.bindTexture(LLShaderMgr::FS_INDIRECT_BENT_HISTORY, &prev, false, LLTexUnit::TFO_BILINEAR, 1);
+        shader.bindTexture(LLShaderMgr::FS_INDIRECT_GI_HISTORY, &prev, false, LLTexUnit::TFO_POINT, 0);
+        shader.bindTexture(LLShaderMgr::FS_INDIRECT_BENT_HISTORY, &prev, false, LLTexUnit::TFO_POINT, 1);
+        // </FS:Trish>
         shader.uniformMatrix4fv(s_inv_proj, 1, GL_FALSE, glm::value_ptr(glm::inverse(proj)));
         shader.uniformMatrix4fv(s_to_prev, 1, GL_FALSE, glm::value_ptr(gGLInverseDeltaModelView));
         shader.uniformMatrix4fv(s_proj, 1, GL_FALSE, glm::value_ptr(proj));
-        shader.uniform1f(s_history, history ? 0.9f : 0.f);
+        // <FS:Trish> the cap of the history's weight; each texel's own comes from how long it held still (up to 16 frames)
+        //shader.uniform1f(s_history, history ? 0.9f : 0.f);
+        shader.uniform1f(s_history, history ? 0.94f : 0.f);
+        // </FS:Trish>
         // <FS:Trish> FSRenderTemporalFilter: the motion vectors, on the unit past the program's own
         static LLStaticHashedString s_motion("fs_ind_motion");
         static LLStaticHashedString s_use_motion("fs_ind_use_motion");

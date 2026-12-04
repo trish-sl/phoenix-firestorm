@@ -28,6 +28,8 @@
 #ifndef FS_TEXTURECOMPRESS_H
 #define FS_TEXTURECOMPRESS_H
 
+#include "stdtypes.h"
+
 // Every texture that gets new pixels (LLImageGL::sFSNewTexture) is queued; a few a frame (at AfterPresent) are
 // encoded by fsBCEncodeC.glsl into a fresh BC texture, level by level, which then replaces the image's GL texture
 // (LLImageGL::fsAdoptCompressed). Only textures of one role (LLImageGL::mFSRoles): colour (diffuse, base colour,
@@ -39,6 +41,20 @@
 namespace FSTextureCompress
 {
     bool enabled();
+
+    struct Stats
+    {
+        U32 mHeld = 0;          // textures held compressed now
+        U32 mColor = 0;         // of them colour (BC1, BC3)
+        U32 mNormal = 0;        // PBR normal maps (BC5)
+        U32 mOrm = 0;           // PBR metallic-roughness maps (BC1)
+        U64 mHeldBytes = 0;     // what they take, all levels
+        U64 mSavedBytes = 0;    // less than the same levels uncompressed
+        U32 mQueued = 0;        // waiting to be encoded
+        U32 mEncodes = 0;       // since login
+    };
+    // Main thread; walks every image at most once a second
+    Stats stats();
 }
 
 #endif // FS_TEXTURECOMPRESS_H

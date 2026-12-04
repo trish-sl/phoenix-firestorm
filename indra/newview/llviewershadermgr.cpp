@@ -526,8 +526,8 @@ static void add_terrain_anti_tiling(LLGLSLShader* shader)
 
 // <FS:Trish> Bicubic upsampling (FSRenderBicubicUpsample): the cubic filters of fsBicubicF.glsl for
 // the programs that filter a reduced resolution buffer up (sun ray and projector light composites,
-// the bloom fetch of the tone mapper) or fetch a history between texels (the projector light,
-// indirect light and sun shadow temporal passes)
+// the bloom fetch of the tone mapper) or fetch a history between texels (the projector light and sun shadow
+// temporal passes; the indirect light's reads its history texel by texel now, depth-aware)
 static void add_bicubic(LLGLSLShader* shader)
 {
     static LLCachedControl<bool> enabled(gSavedSettings, "FSRenderBicubicUpsample", false);

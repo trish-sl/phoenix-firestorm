@@ -30,6 +30,8 @@
 
 #include "lltextureview.h"
 
+#include "fsrender/textures/fstexturecompress.h" // <FS:Trish/>
+
 #include "llrect.h"
 #include "llerror.h"
 #include "lllfsthread.h"
@@ -730,6 +732,15 @@ void LLGLTexMemBar::draw()
                     vertex_bytes_alloc,
                     render_bytes_alloc,
         texture_bytes_alloc+vertex_bytes_alloc);
+    // <FS:Trish> FSRenderTextureCompress: how much of the texture memory is held compressed, and what that saves
+    if (FSTextureCompress::enabled())
+    {
+        const FSTextureCompress::Stats st = FSTextureCompress::stats();
+        text += llformat("  Compressed: %u tex (%u colour, %u normal, %u met-rough) in %.0f MB, saves %.0f MB, %u queued",
+                         st.mHeld, st.mColor, st.mNormal, st.mOrm, (F64)st.mHeldBytes / 1048576.0,
+                         (F64)st.mSavedBytes / 1048576.0, st.mQueued);
+    }
+    // </FS:Trish>
     LLFontGL::getFontMonospace()->renderUTF8(text, 0, 0, v_offset + line_height * 6,
         text_color, LLFontGL::LEFT, LLFontGL::TOP);
 

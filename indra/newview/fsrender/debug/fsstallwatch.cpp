@@ -29,7 +29,10 @@
 
 #include "fsrender/debug/fsstallwatch.h"
 
+#include "llfile.h"
+
 #include <atomic>
+#include <exception>
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
@@ -226,15 +229,25 @@ class Watcher
 public:
     void start()
     {
-        if (mThread.joinable())
+        if (mThread.joinable() || !attach())
         {
             return;
+        }
+        mThread = std::thread([this]() { run(); });
+    }
+
+    // The calling thread becomes the one watched (its handle and stack range)
+    bool attach()
+    {
+        if (mMain)
+        {
+            return true;
         }
         if (!DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &mMain,
                              THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, 0))
         {
             mMain = NULL;
-            return;
+            return false;
         }
         // This thread's stack: everything from its reservation up to the end of the committed
         // range holding a local (the stack's top; below it, uncommitted pages and the guard page).
@@ -244,11 +257,36 @@ public:
         {
             CloseHandle(mMain);
             mMain = NULL;
-            return;
+            return false;
         }
         mStackLow = (ULONG_PTR)mbi.AllocationBase;
         mStackHigh = (ULONG_PTR)mbi.BaseAddress + mbi.RegionSize;
-        mThread = std::thread([this]() { run(); });
+        return true;
+    }
+
+    // The exit handlers' stacks: symbolize, under the caller's lock (dbghelp is single threaded)
+    std::string names(const DWORD64* pcs, int n)
+    {
+        return symbolize(pcs, n);
+    }
+
+    // FSStallWatch::watchExit: the watched thread's stack, the render thread's and the busy others', as text
+    std::string exitSample()
+    {
+        std::string out;
+        bool same_frame = true;
+        out += "  main: " + threadStack(mMain, mStackLow, mStackHigh, 0, same_frame, 40, true);
+        void* render_handle = NULL;
+        uintptr_t render_low = 0, render_high = 0;
+        if (fs_render_thread_info(render_handle, render_low, render_high))
+        {
+            out += "\n  render: " + threadStack((HANDLE)render_handle, render_low, render_high, 0, same_frame, 40, true);
+        }
+        int listed = 0;
+        int idle = 0;
+        out += "\n  other threads not idle:" + otherThreads(0, render_handle, listed, idle) +
+               llformat("\n  (%d not idle, %d idle)", listed, idle);
+        return out;
     }
 
     void stop()
@@ -343,6 +381,16 @@ private:
     // Waits on a lock or a condition variable are listed: one of those may be what holds things up.
     void logOtherThreads(U64 id, void* render_handle)
     {
+        int listed = 0;
+        int idle = 0;
+        const std::string out = otherThreads(id, render_handle, listed, idle);
+        LL_WARNS("FSHitch") << "While the main thread waited, " << listed << " other threads were not idle (" << idle
+                            << " idle)" << (sFrameId.load() != id ? ", the main thread moved on while they were listed" : "")
+                            << (listed > 16 ? ", the first 16:" : ":") << out << LL_ENDL;
+    }
+
+    std::string otherThreads(U64 id, void* render_handle, int& listed, int& idle)
+    {
         const DWORD pid = GetCurrentProcessId();
         const DWORD self = GetCurrentThreadId();
         const DWORD main_id = GetThreadId(mMain);
@@ -351,7 +399,7 @@ private:
         HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
         if (snap == INVALID_HANDLE_VALUE)
         {
-            return;
+            return std::string();
         }
         THREADENTRY32 te{};
         te.dwSize = sizeof(te);
@@ -373,8 +421,6 @@ private:
         // ...unless it is waiting on a lock, which may be the one the main thread needs
         static const char* LOCKS[] = { "EnterCriticalSection", "AcquireSRWLock", "_Mtx_lock", "mutex::lock" };
         std::string out;
-        int listed = 0;
-        int idle = 0;
         for (DWORD tid : ids)
         {
             HANDLE thread = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, tid);
@@ -429,9 +475,7 @@ private:
             }
             ++listed;
         }
-        LL_WARNS("FSHitch") << "While the main thread waited, " << listed << " other threads were not idle (" << idle
-                            << " idle)" << (sFrameId.load() != id ? ", the main thread moved on while they were listed" : "")
-                            << (listed > 16 ? ", the first 16:" : ":") << out << LL_ENDL;
+        return out;
     }
 
     // The call stack of a thread whose stack spans [stack_low, stack_high), copied while it is
@@ -642,6 +686,175 @@ bool FSStallWatch::liveCPUFrameMs(F64& ms)
     if (!sLiveCpuValid) return false;
     ms = sLiveCpuMs;
     return true;
+}
+
+#if LL_WINDOWS
+namespace
+{
+    // FSStallWatch::watchExit: every viewer that closed crashed in its shutdown with std::terminate (an exception
+    // leaving a function that may not throw), and Windows held the process for minutes over its report. From the
+    // start of shutdown, each C++ exception thrown on any thread is written to the exit file when it is thrown:
+    // its type, what() for a std::exception, the thread and the stack. The last one before the abort is the one.
+    Watcher* sExitWatcher = nullptr;
+    FILE* sExitFile = nullptr;
+    std::mutex sExitMutex;
+    int sExitThrows = 0;
+
+    // MSVC's throw information (ehdata.h), image relative on x64
+    struct FSCatchableType { U32 mProperties; S32 mType; S32 mMdisp; S32 mPdisp; S32 mVdisp; S32 mSize; S32 mCopy; };
+    struct FSCatchableTypeArray { S32 mCount; S32 mTypes[1]; };
+    struct FSThrowInfo { U32 mAttributes; S32 mUnwind; S32 mForward; S32 mCatchableTypes; };
+    struct FSTypeDescriptor { const void* mVftable; void* mSpare; char mName[1]; };
+
+    std::string exception_text(const EXCEPTION_RECORD* rec)
+    {
+        if (rec->NumberParameters < 4)
+        {
+            return "a C++ exception";
+        }
+        const U8* image = (const U8*)rec->ExceptionInformation[3];
+        const FSThrowInfo* info = (const FSThrowInfo*)rec->ExceptionInformation[2];
+        void* object = (void*)rec->ExceptionInformation[1];
+        if (!image || !info || !info->mCatchableTypes)
+        {
+            return "a C++ exception (rethrown)";
+        }
+        const FSCatchableTypeArray* types = (const FSCatchableTypeArray*)(image + info->mCatchableTypes);
+        std::string out;
+        std::string what;
+        for (S32 i = 0; i < types->mCount && i < 16; ++i)
+        {
+            const FSCatchableType* ct = (const FSCatchableType*)(image + types->mTypes[i]);
+            const FSTypeDescriptor* td = ct->mType ? (const FSTypeDescriptor*)(image + ct->mType) : nullptr;
+            const char* name = td ? td->mName : "?";
+            if (i == 0)
+            {
+                out = name;
+            }
+            if (object && td && !strcmp(name, ".?AVexception@std@@") && ct->mPdisp < 0)
+            {
+                const std::exception* e = (const std::exception*)((U8*)object + ct->mMdisp);
+                what = e->what() ? e->what() : "";
+            }
+        }
+        return out + (what.empty() ? std::string() : ": " + what);
+    }
+
+    LONG CALLBACK exit_exception_handler(EXCEPTION_POINTERS* info)
+    {
+        if (!info || !info->ExceptionRecord || info->ExceptionRecord->ExceptionCode != 0xE06D7363 || !sExitFile)
+        {
+            return EXCEPTION_CONTINUE_SEARCH;   // only C++ throws
+        }
+        std::lock_guard<std::mutex> lock(sExitMutex);
+        if (++sExitThrows > 40)
+        {
+            return EXCEPTION_CONTINUE_SEARCH;
+        }
+        void* frames[48];
+        const USHORT n = CaptureStackBackTrace(0, 48, frames, NULL);
+        DWORD64 pcs[48];
+        for (USHORT i = 0; i < n; ++i)
+        {
+            pcs[i] = (DWORD64)frames[i];
+        }
+        PWSTR desc = nullptr;
+        std::string thread_name;
+        if (SUCCEEDED(GetThreadDescription(GetCurrentThread(), &desc)) && desc)
+        {
+            thread_name = ll_convert_wide_to_string(desc);
+            LocalFree(desc);
+        }
+        SYSTEMTIME st;
+        GetSystemTime(&st);
+        fprintf(sExitFile, "\n%02u:%02u:%02u UTC, thrown on thread %u%s: %s\n  %s\n", st.wHour, st.wMinute, st.wSecond,
+                (U32)GetCurrentThreadId(), thread_name.empty() ? "" : (" (" + thread_name + ")").c_str(),
+                exception_text(info->ExceptionRecord).c_str(), sExitWatcher ? sExitWatcher->names(pcs, n).c_str() : "");
+        fflush(sExitFile);
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+
+    void exit_terminate()
+    {
+        if (sExitFile)
+        {
+            std::lock_guard<std::mutex> lock(sExitMutex);
+            void* frames[48];
+            const USHORT n = CaptureStackBackTrace(0, 48, frames, NULL);
+            DWORD64 pcs[48];
+            for (USHORT i = 0; i < n; ++i)
+            {
+                pcs[i] = (DWORD64)frames[i];
+            }
+            fprintf(sExitFile, "\nstd::terminate on thread %u:\n  %s\n", (U32)GetCurrentThreadId(),
+                    sExitWatcher ? sExitWatcher->names(pcs, n).c_str() : "");
+            fflush(sExitFile);
+        }
+        abort();
+    }
+}
+#endif
+
+// Shutdown can take minutes, much of it after the log is closed. From here to the process's end, a thread of its own
+// (never joined: the process's exit ends it) writes the main thread's stack every 2 s to a file of its own, with plain
+// C file calls, so it keeps working once logging and the viewer's singletons are gone.
+void FSStallWatch::watchExit(const std::string& path)
+{
+#if LL_WINDOWS
+    static bool started = false;
+    if (started)
+    {
+        return;
+    }
+    started = true;
+    Watcher* watcher = new Watcher();   // leaked on purpose: it outlives every static destructor
+    if (!watcher->attach())
+    {
+        return;
+    }
+    FILE* file = LLFile::fopen(path, L"w"); // Windows only here: the mode is wide
+    if (!file)
+    {
+        return;
+    }
+    fprintf(file, "Shutdown watch: the main thread's stack every 2 s from the start of cleanup to the process's end, and every "
+                  "C++ exception thrown meanwhile (with its stack)\n");
+    fflush(file);
+    sExitWatcher = watcher;
+    sExitFile = file;
+    AddVectoredExceptionHandler(1, &exit_exception_handler);
+    std::set_terminate(&exit_terminate);   // this thread's (MSVC keeps one a thread)
+    struct Args
+    {
+        Watcher* mWatcher;
+        FILE* mFile;
+    };
+    Args* args = new Args{ watcher, file };
+    HANDLE thread = CreateThread(NULL, 0, [](LPVOID p) -> DWORD
+    {
+        Args* a = (Args*)p;
+        const S64 start = now_us();
+        for (;;)
+        {
+            Sleep(2000);
+            std::string sample;
+            {
+                std::lock_guard<std::mutex> lock(sExitMutex);
+                sample = a->mWatcher->exitSample();
+            }
+            SYSTEMTIME st;
+            GetSystemTime(&st);
+            fprintf(a->mFile, "\n%02u:%02u:%02u UTC, %.0f s into shutdown:\n%s\n", st.wHour, st.wMinute, st.wSecond,
+                    (now_us() - start) / 1e6, sample.c_str());
+            fflush(a->mFile);
+        }
+    }, args, 0, NULL);
+    if (thread)
+    {
+        SetThreadDescription(thread, L"FS Shutdown Watch");
+        CloseHandle(thread);
+    }
+#endif
 }
 
 void FSStallWatch::shutdown()
