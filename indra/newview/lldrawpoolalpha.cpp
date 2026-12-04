@@ -2106,7 +2106,11 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                 }
                 else
                 {
-                    mat = LLPipeline::sRenderingHUDs ? nullptr : params.mMaterial;
+                    // <FS:Trish> Second Life viewer PR #6868 (secondlife/viewer#5237, legacy hair black on impostors): impostors need unlit colour (they're lit later), so they skip
+                    // the lit material shaders
+                    //mat = LLPipeline::sRenderingHUDs ? nullptr : params.mMaterial;
+                    mat = (LLPipeline::sRenderingHUDs || LLPipeline::sImpostorRender) ? nullptr : params.mMaterial;
+                    // </FS:Trish>
 
                     if (params.mFullbright)
                     {

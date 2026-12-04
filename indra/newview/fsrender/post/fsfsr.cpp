@@ -438,6 +438,18 @@ namespace
         // FSFrameData's jitter is in NDC (2 / width a pixel)
         d.jitterX = frame.mJitterX * 0.5f * (F32)rw;
         d.jitterY = frame.mJitterY * 0.5f * (F32)rh;
+        // FSRenderFSRJitterFlip (debug): the sign of the jitter FSR is told, per axis (1 X, 2 Y, 3 both). The library
+        // documents +x right, +y up in GL; a wrong sign puts every frame's samples twice the jitter from where they
+        // are, and thin detail shimmers in step with the jitter while the rest only looks a little soft.
+        static LLCachedControl<S32> jitter_flip(gSavedSettings, "FSRenderFSRJitterFlip", 0);
+        if (jitter_flip & 1)
+        {
+            d.jitterX = -d.jitterX;
+        }
+        if (jitter_flip & 2)
+        {
+            d.jitterY = -d.jitterY;
+        }
         d.frameTimeDeltaMs = llclamp(gFrameIntervalSeconds.value() * 1000.f, 1.f, 200.f);
         d.cameraNear = llmax(camera->getNear(), 0.01f);
         d.cameraFar = llmax(camera->getFar(), d.cameraNear + 1.f);

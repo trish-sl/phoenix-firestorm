@@ -30293,6 +30293,17 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>150</integer>
     </map>
+    <key>FSRenderFSRJitterFlip</key>
+    <map>
+      <key>Comment</key>
+      <string>Debug. Flips the sign of the camera jitter FSR 3.1 is told about: 0 as documented, 1 X, 2 Y, 3 both. With the wrong sign FSR places each frame's samples twice the jitter away from where they are, and thin detail shimmers in step with the jitter. Takes effect at once.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>S32</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
     <key>FSRenderFSRSharpness</key>
     <map>
       <key>Comment</key>

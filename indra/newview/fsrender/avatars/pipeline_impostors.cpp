@@ -421,6 +421,14 @@ void LLPipeline::generateImpostor(LLVOAvatar* avatar, bool preview_avatar, bool 
     else
     {
         avatar->mImpostor.clear();
+        // <FS:Trish> Second Life viewer PR #6868 (secondlife/viewer#5237, legacy hair black on impostors): alpha objects write no normals, and a zero normal lights as
+        // black, so the normal buffer starts out facing the camera
+        if (LLPipeline::sRenderDeferred && avatar->mImpostor.getNumTextures() > 2)
+        {
+            static const GLfloat default_normal[] = { 0.5f, 0.5f, 0.f, 0.f };
+            glClearBufferfv(GL_COLOR, 2, default_normal);
+        }
+        // </FS:Trish>
         renderGeomDeferred(camera);
 
         renderGeomPostDeferred(camera);

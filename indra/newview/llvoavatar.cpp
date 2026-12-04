@@ -6805,7 +6805,12 @@ U32 LLVOAvatar::renderSkinned()
 
         if (!LLDrawPoolAvatar::sSkipTransparent || LLPipeline::sImpostorRender)
         {
-            LLGLState blend(GL_BLEND, !mIsDummy);
+            // <FS:Trish> Second Life viewer PR #6868 (secondlife/viewer#5237, legacy hair black on impostors): the impostor's G-buffer pass writes alpha 0, so blending
+            // made legacy hair black; alpha masking only there
+            //LLGLState blend(GL_BLEND, !mIsDummy);
+            const bool gbuffer_pass = LLPipeline::sImpostorRender && LLDrawPoolAvatar::sSkipTransparent;
+            LLGLState blend(GL_BLEND, !mIsDummy && !gbuffer_pass);
+            // </FS:Trish>
             num_indices += renderTransparent(first_pass);
         }
 

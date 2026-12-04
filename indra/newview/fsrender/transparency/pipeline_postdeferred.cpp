@@ -230,6 +230,19 @@ void LLPipeline::renderGeomPostDeferred(LLCamera& camera)
             for( S32 i = 0; i < poolp->getNumPostDeferredPasses(); i++ )
             {
                 LLVertexBuffer::unbind();
+                // <FS:Trish> Second Life viewer PR #6868 (secondlife/viewer#5237, legacy hair black on impostors): the forward shaders write colour only, so an impostor's
+                // passes draw to its colour buffer only; otherwise its normal and specular buffers got garbage. Set
+                // per pass, since binding other targets resets it.
+                if (sImpostorRender)
+                {
+                    LLRenderTarget* target = LLRenderTarget::getCurrentBoundTarget();
+                    if (target && target->getNumTextures() > 1)
+                    {
+                        GLenum buff = GL_COLOR_ATTACHMENT0;
+                        glDrawBuffers(1, &buff);
+                    }
+                }
+                // </FS:Trish>
                 poolp->beginPostDeferredPass(i);
                 for (iter2 = iter1; iter2 != mPools.end(); iter2++)
                 {
