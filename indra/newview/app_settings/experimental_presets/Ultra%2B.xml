@@ -1,5 +1,5 @@
 <?xml version="1.0" ?>
-<!-- Built-in Experimental preset. Ultra+: as Ultra+ FSR without FSR, frame generation, TAA, motion vectors or GPU texture compression: every effect (transparency by voxel OIT on its own), native resolution, uncompressed textures. Settings not listed here are set to their defaults when it is loaded. -->
+<!-- Built-in Experimental preset. Ultra+: as Ultra+ FSR without FSR, frame generation, TAA, motion vectors or GPU texture compression: every effect (transparency by hybrid OIT with voxel OIT weighting), native resolution, uncompressed textures. Settings not listed here are set to their defaults when it is loaded. -->
 <llsd>
   <map>
     <key>Version</key>
@@ -329,7 +329,7 @@
       <key>FSRenderAlphaGlassScattering</key>
       <boolean>1</boolean>
       <key>FSRenderAlphaHybridOIT</key>
-      <boolean>0</boolean>
+      <boolean>1</boolean>
       <key>FSRenderAlphaRiggedNoDiscard</key>
       <boolean>1</boolean>
       <key>FSRenderAlphaVBOIT</key>
