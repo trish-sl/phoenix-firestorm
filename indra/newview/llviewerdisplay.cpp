@@ -1786,7 +1786,9 @@ void render_ui(F32 zoom_factor, int subfield)
 {
     LLPerfStats::RecordSceneTime T ( LLPerfStats::StatType_t::RENDER_UI ); // render time capture - Primary UI stat can have HUD time overlap (TODO)
     LL_PROFILE_ZONE_SCOPED_CATEGORY_UI; //LL_RECORD_BLOCK_TIME(FTM_RENDER_UI);
-    LL_PROFILE_GPU_ZONE("ui");
+    // <FS:Trish> FSRenderGPUTimings: "ui" from after renderFinalize (its own zone), so the post chain isn't counted as UI
+    //LL_PROFILE_GPU_ZONE("ui");
+    // </FS:Trish>
     LLGLState::checkStates();
 
     glm::mat4 saved_view = get_current_modelview();
@@ -1818,6 +1820,7 @@ void render_ui(F32 zoom_factor, int subfield)
     FSDynamicResolution::endScene(); // <FS:Trish/> Dynamic resolution: ends the GPU timing
 
     {
+        LL_PROFILE_GPU_ZONE("ui"); // <FS:Trish/> FSRenderGPUTimings: the HUD and UI only (see above)
         LLGLState::checkStates();
 
 

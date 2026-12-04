@@ -2356,14 +2356,19 @@ bool LLAppViewer::doFrame()
             // <FS:Ansariel> FIRE-22297: FPS limiter not working properly on Mac/Linux
             static LLCachedControl<U32> max_fps(gSavedSettings, "FramePerSecondLimit");
             static LLCachedControl<bool> fsLimitFramerate(gSavedSettings, "FSLimitFramerate");
-            if (fsLimitFramerate && LLStartUp::getStartupState() == STATE_STARTED && !gTeleportDisplay && !logoutRequestSent() && max_fps > F_APPROXIMATELY_ZERO)
+            // <FS:Trish> FSRenderFSRFrameGenHalveLimit: with frame generation showing frames, rendered frames are held to
+            // half the cap (FSFSR::frameGenRenderedCap), with or without the frame rate limit
+            //if (fsLimitFramerate && LLStartUp::getStartupState() == STATE_STARTED && !gTeleportDisplay && !logoutRequestSent() && max_fps > F_APPROXIMATELY_ZERO)
+            const F32 fs_fg_cap = FSFSR::frameGenRenderedCap();
+            if ((fs_fg_cap > 0.f || (fsLimitFramerate && max_fps > F_APPROXIMATELY_ZERO)) && LLStartUp::getStartupState() == STATE_STARTED &&
+                !gTeleportDisplay && !logoutRequestSent())
+            // </FS:Trish>
             {
                 // Sleep a while to limit frame rate.
                 LLPerfStats::RecordSceneTime T ( LLPerfStats::StatType_t::RENDER_FPSLIMIT );
-                // <FS:Trish> FSRenderFSRFrameGenHalveLimit: with frame generation showing frames, the limit counts shown
-                // frames, so rendered frames get half of it
+                // <FS:Trish> FSRenderFSRFrameGenHalveLimit
                 //F32 min_frame_time = 1.f / (F32)max_fps;
-                F32 min_frame_time = 1.f / ((F32)max_fps * (FSFSR::frameGenHalvesLimit() ? 0.5f : 1.f));
+                F32 min_frame_time = fs_fg_cap > 0.f ? 1.f / fs_fg_cap : 1.f / (F32)max_fps;
                 // </FS:Trish>
                 S32 milliseconds_to_sleep = llclamp((S32)((min_frame_time - frameTimer.getElapsedTimeF64()) * 1000.f), 0, 1000);
                 FSMoving::noteLimiterSleep(milliseconds_to_sleep); // <FS:Trish/> FSRenderMovingRebuildBudget: the sleep is no work

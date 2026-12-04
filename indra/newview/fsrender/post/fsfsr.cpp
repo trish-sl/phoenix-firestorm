@@ -849,12 +849,31 @@ namespace FSFSR
 #endif
     }
 
-    bool frameGenHalvesLimit()
+    F32 frameGenRenderedCap()
     {
         static LLCachedControl<bool> halve(gSavedSettings, "FSRenderFSRFrameGenHalveLimit", true);
+        if (!halve || !frameGenActive())
+        {
+            return 0.f;
+        }
+        F32 cap = FSDynamicResolution::targetFPS();
         static LLCachedControl<bool> limit_framerate(gSavedSettings, "FSLimitFramerate", true);
         static LLCachedControl<U32> max_fps(gSavedSettings, "FramePerSecondLimit", 60);
-        return halve && limit_framerate && max_fps > 0 && frameGenActive();
+        if (limit_framerate && max_fps > 0)
+        {
+            cap = llmin(cap, (F32)max_fps);
+        }
+        const S32 refresh = gViewerWindow && gViewerWindow->getWindow() ? gViewerWindow->getWindow()->getRefreshRate() : 0;
+        if (refresh > 0)
+        {
+            cap = llmin(cap, (F32)refresh);
+        }
+        return llmax(cap * 0.5f, 10.f);
+    }
+
+    bool frameGenHalvesLimit()
+    {
+        return frameGenRenderedCap() > 0.f;
     }
 
     F32 takeGeneratedRate()

@@ -217,7 +217,7 @@ namespace
         // (aiming higher would lower quality for frames the limiter doesn't render)
         else if (FSFSR::frameGenHalvesLimit())
         {
-            fps *= 0.5f;
+            fps = FSFSR::frameGenRenderedCap();
         }
         else if (FSFSR::frameGenActive())
         {

@@ -399,6 +399,11 @@ namespace
         if (alpha)
         {
             shader.addPermutation("FS_MVO_ALPHA", "1");
+            // Rigged alpha (hair, clothing layers) writes its depth down to almost no alpha (the stock rigged pass, the
+            // OIT depth pass), and FSR takes each pixel's motion from the nearest depth around it: its motion must cover
+            // the same pixels, or a soft hair edge (depth: the hair, motion: the background swinging past as the avatar
+            // turns) jumped and shook. Other blended draws write no depth: where mostly opaque, as before.
+            shader.addPermutation("FS_MVO_ALPHA_CUT", kind == KIND_ALPHA_RIGGED ? "0.05" : "0.5");
         }
         shader.mShaderLevel = LLViewerShaderMgr::instance()->getShaderLevel(LLViewerShaderMgr::SHADER_DEFERRED);
         if (!shader.createShader())

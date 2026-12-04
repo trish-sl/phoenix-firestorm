@@ -30208,7 +30208,7 @@ Change of this parameter will affect the layout of buttons in notification toast
     <key>FSRenderFSRFrameGenHalveLimit</key>
     <map>
       <key>Comment</key>
-      <string>EXPERIMENTAL. With FSR frame generation showing frames and the frame rate limit on (FSLimitFramerate): the limit counts the frames shown, so rendered frames are held to half of it and every one gets a generated frame in between (45 rendered frames no longer show as 90 under a 60 limit, but as 60, evenly spaced). The frame budget then aims at half the limit too. Off: the limit counts rendered frames only, and frame generation doubles them.</string>
+      <string>EXPERIMENTAL. While FSR frame generation shows frames, the cap counts the frames shown: rendered frames are held to half of it and every one gets a generated frame in between (45 rendered frames no longer show as 90 under a 60 cap, but as 60, evenly spaced). The cap is the lowest of the frame budget's target (FSRenderDynamicResolutionTargetFPS, else the frame rate limit), the frame rate limit when on (FSLimitFramerate), and the display's refresh. The frame budget then aims at half the cap too. Off: frame generation doubles the rendered frames.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>

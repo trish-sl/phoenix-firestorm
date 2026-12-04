@@ -49,8 +49,12 @@ in float vary_alpha;
 void main()
 {
 #ifdef FS_MVO_ALPHA
-    // blended: where the texture is mostly opaque, the surface the eye sees moves with it
-    if (texture(diffuseMap, vary_texcoord0).a * vary_alpha * fs_mvo_alpha_factor < 0.5)
+    // blended: where the texture is mostly opaque, the surface the eye sees moves with it. Rigged alpha down to almost
+    // no alpha (FS_MVO_ALPHA_CUT, fsmotionobjects.cpp): the pixels it writes depth to
+#ifndef FS_MVO_ALPHA_CUT
+#define FS_MVO_ALPHA_CUT 0.5
+#endif
+    if (texture(diffuseMap, vary_texcoord0).a * vary_alpha * fs_mvo_alpha_factor < FS_MVO_ALPHA_CUT)
     {
         discard;
     }
