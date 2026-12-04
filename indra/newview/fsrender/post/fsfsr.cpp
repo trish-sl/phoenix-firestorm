@@ -188,7 +188,7 @@ namespace
         static LLCachedControl<F32> target(gSavedSettings, "FSRenderDynamicResolutionTargetFPS", 0.f);
         if (halve && target > 0.f)
         {
-            const F32 t = llclamp((F32)target, 15.f, 240.f);
+            const F32 t = llclamp((F32)target, 15.f, 2000.f);
             fps = fps > 0.f ? llmin(fps, t) : t;
         }
         return fps;

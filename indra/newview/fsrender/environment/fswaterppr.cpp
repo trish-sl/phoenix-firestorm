@@ -223,6 +223,13 @@ namespace FSWaterPPR
         {
             return false;
         }
+        // The camera within 25 cm of the water's plane (plane[3]: its distance, the camera at the origin): the
+        // mirrored scene lands on a line, which reflects nothing useful and piles every pixel's writes onto it. The
+        // water marches its reflections then.
+        if (std::fabs(plane[3]) < 0.25f)
+        {
+            return false;
+        }
         if (!ensure_images(width, height))
         {
             LL_WARNS_ONCE("Rendering") << "FSRenderWaterPPR: could not allocate its images; the water marches its reflections"

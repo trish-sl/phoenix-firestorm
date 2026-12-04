@@ -224,7 +224,7 @@ namespace
             static LLCachedControl<F32> native_fraction(gSavedSettings, "FSRenderFSRFrameGenNativeFraction", 0.75f);
             fps *= llclamp((F32)native_fraction, 0.5f, 1.f);
         }
-        return llclamp(fps, 15.f, 240.f);
+        return llclamp(fps, 15.f, 2000.f);
     }
 
     F32 min_scale()
@@ -789,7 +789,7 @@ F32 FSDynamicResolution::targetFPS()
         static LLCachedControl<U32> max_fps(gSavedSettings, "FramePerSecondLimit", 60);
         fps = (limit_framerate && max_fps > 0) ? (F32)max_fps : 60.f;
     }
-    return llclamp(fps, 15.f, 240.f);
+    return llclamp(fps, 15.f, 2000.f);
 }
 
 // static

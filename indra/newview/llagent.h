@@ -624,6 +624,7 @@ private:
     // the consequences of it, which will sometimes depend on "state".
     U32             mControlFlags;
     F64             mLastJumpInputTime;             // Time of last jump input (key-down) in seconds from LLTimer::getTotalSeconds()
+    bool            mFSPrejumpFinishPending = false; // <FS:Trish/> the pre-jump ended with jump held: finish it on release
 
     // <FS> Ignore prejump and always fly
     bool            mIgnorePrejump;

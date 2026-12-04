@@ -5165,7 +5165,7 @@
                              layout="topleft"
                              left="35"
                              name="fs_fsrenderdynamicresolutiontargetfps_label"
-                             tool_tip="EXPERIMENTAL. Frame rate to keep. 0 uses your frame rate limit if one is set, else 60."
+                             tool_tip="EXPERIMENTAL. Frame rate to keep: dynamic resolution and the frame budget aim at it, and with FSR frame generation it caps the frames shown (rendered frames held to half). 0 uses your frame rate limit if one is set, else 60 (frame generation then uses the limit or the refresh rate)."
                              top="364"
                              width="285">
                                 Target frame rate
@@ -5173,16 +5173,15 @@
                             <spinner
                              control_name="FSRenderDynamicResolutionTargetFPS"
                              decimal_digits="0"
-                             enabled_control="FSRenderDynamicResolution"
                              follows="left|top"
                              height="20"
                              increment="5"
                              layout="topleft"
                              left="330"
-                             max_val="240"
+                             max_val="2000"
                              min_val="0"
                              name="fs_fsrenderdynamicresolutiontargetfps"
-                             tool_tip="EXPERIMENTAL. Frame rate to keep. 0 uses your frame rate limit if one is set, else 60."
+                             tool_tip="EXPERIMENTAL. Frame rate to keep: dynamic resolution and the frame budget aim at it, and with FSR frame generation it caps the frames shown (rendered frames held to half). 0 uses your frame rate limit if one is set, else 60 (frame generation then uses the limit or the refresh rate)."
                              top="362"
                              width="100" />
                             <text

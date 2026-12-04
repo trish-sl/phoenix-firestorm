@@ -30450,7 +30450,7 @@ Change of this parameter will affect the layout of buttons in notification toast
     <key>FSRenderDynamicResolutionTargetFPS</key>
     <map>
       <key>Comment</key>
-      <string>Frame rate dynamic resolution aims for. 0 = the frame rate limit when FSLimitFramerate is on, else 60. Clamped to 15-240.</string>
+      <string>Frame rate to keep: dynamic resolution and the frame budget aim for it, and with FSR frame generation and FSRenderFSRFrameGenHalveLimit it caps the shown frame rate (rendered frames held to half). 0 = the frame rate limit when FSLimitFramerate is on, else 60 (frame generation then uses the limit or the refresh rate). Clamped to 15-2000.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>

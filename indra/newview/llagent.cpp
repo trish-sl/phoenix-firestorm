@@ -3298,7 +3298,17 @@ void LLAgent::fsUnstickTransitions()
 {
     if (!isAgentAvatarValid() || gAgentAvatarp->isSitting())
     {
+        mFSPrejumpFinishPending = false;
         return;
+    }
+    // the pre-jump that ended with jump held: finished as soon as jump is let go, if the region still holds it
+    if (mFSPrejumpFinishPending && !(mControlFlags & AGENT_CONTROL_UP_POS))
+    {
+        mFSPrejumpFinishPending = false;
+        if (gAgentAvatarp->mSignaledAnimations.find(ANIM_AGENT_PRE_JUMP) != gAgentAvatarp->mSignaledAnimations.end())
+        {
+            setControlFlags(AGENT_CONTROL_FINISH_ANIM);
+        }
     }
     struct Watch
     {
@@ -3383,6 +3393,15 @@ void LLAgent::onAnimStop(const LLUUID& id)
         {
             setControlFlags(AGENT_CONTROL_FINISH_ANIM);
         }
+        // <FS:Trish> A pre-jump that ended with jump still held was never finished: the region waits for the finish,
+        // and nothing sent it once jump was let go, so the avatar stood stuck until fsUnstickTransitions stepped in
+        // 3 s later (most often just after login, while the animation was still loading and so ended late). It is
+        // sent on release instead (fsUnstickTransitions, every frame).
+        else if (up_pos && id == ANIM_AGENT_PRE_JUMP)
+        {
+            mFSPrejumpFinishPending = true;
+        }
+        // </FS:Trish>
     }
 }
 

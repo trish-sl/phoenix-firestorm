@@ -285,7 +285,13 @@ namespace FSLightCaustics
         static LLCachedControl<F32> weight(gSavedSettings, "FSRenderTemporalFilterCaustics", 0.9f);
         if (sRendered && weight > 0.f)
         {
-            sFiltered = sTemporal.apply(pipe, sTarget.getTexture(), width, height, GL_RGBA16F, weight, 0.5f);
+            // <FS:Trish> a loose clamp: a focused streak lands a few texels from last frame's (each frame's G-buffer is
+            // jittered, and a long reflected ray turns that sub-pixel into texels), so this frame's 3x3 range often
+            // doesn't hold it and a tight clamp threw its history away: the streaks jumped. With room to keep it, the
+            // landing spots average into a steady streak.
+            //sFiltered = sTemporal.apply(pipe, sTarget.getTexture(), width, height, GL_RGBA16F, weight, 0.5f);
+            sFiltered = sTemporal.apply(pipe, sTarget.getTexture(), width, height, GL_RGBA16F, weight, 3.f);
+            // </FS:Trish>
         }
     }
 

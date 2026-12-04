@@ -127,7 +127,13 @@ void main()
     uint key = floatBitsToUint(mirrored_depth);
     if (fs_ppr_phase == 1)
     {
-        imageAtomicMin(fs_ppr_key, target, key);
+        // a plain read first: only a pixel nearer than what is there takes the atomic. With the camera close to the
+        // water's height the mirrored scene squeezes toward the horizon and most of the screen lands on a few rows;
+        // atomics on the same few addresses run one at a time, and one frame took seconds of GPU time.
+        if (imageLoad(fs_ppr_key, target).r > key)
+        {
+            imageAtomicMin(fs_ppr_key, target, key);
+        }
     }
     else if (imageLoad(fs_ppr_key, target).r == key)
     {   // ties (two pixels at the same depth) leave either: they are neighbours

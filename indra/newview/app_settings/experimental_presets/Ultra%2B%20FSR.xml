@@ -1221,6 +1221,10 @@
       <integer>2048</integer>
       <key>FSRenderTextureCompressNormals</key>
       <boolean>1</boolean>
+      <key>RenderShadowBlurSize</key>
+      <real>1.0</real>
+      <key>RenderShadowResolutionScale</key>
+      <real>1.5</real>
     </map>
   </map>
 </llsd>
