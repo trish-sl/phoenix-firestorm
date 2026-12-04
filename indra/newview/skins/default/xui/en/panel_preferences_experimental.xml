@@ -4437,11 +4437,11 @@
                              control_name="FSRenderAlphaVBOIT"
                              follows="left|top"
                              height="20"
-                             label="Voxel transparency weights (needs WBOIT or hybrid OIT)"
+                             label="Voxel order-independent transparency (on its own, or with hybrid OIT)"
                              layout="topleft"
                              left="15"
                              name="fs_fsrenderalphavboit"
-                             tool_tip="EXPERIMENTAL. With order-independent transparency on (WBOIT or hybrid OIT, at the top of this tab), weigh each transparent layer by how much light really reaches it through the layers in front, measured in a low resolution grid of depth slices, instead of guessing from its distance. Glass, particles and alpha planes then cover what is behind them as sorted blending would, in any order; layers closer together than a slice still blend evenly. An extra pass over the transparent objects at low resolution. Needs OpenGL 4.3. Rebuilds shaders when changed."
+                             tool_tip="EXPERIMENTAL. On its own: all transparency, hair and clothing layers included, blends order independently in two passes (a low resolution measuring pass and the blend), with no WBOIT or hybrid needed (WBOIT then doesn't matter). With hybrid OIT on (top of this tab), it weighs the hybrid's soft part instead. Either way it weighs each transparent layer by how much light really reaches it through the layers in front, measured in a low resolution grid of depth slices, instead of guessing from its distance. Glass, particles and alpha planes then cover what is behind them as sorted blending would, in any order; layers closer together than a slice still blend evenly. An extra pass over the transparent objects at low resolution. Needs OpenGL 4.3. Rebuilds shaders when changed."
                              top="130"
                              width="475" />
                             <check_box

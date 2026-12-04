@@ -64,6 +64,10 @@ namespace FSVBOIT
     // For the shader loader: the setting is on and the driver can run it, so the WBOIT programs get FS_VBOIT and
     // fsVBOITF.glsl (LLViewerShaderMgr::loadShadersDeferred)
     bool wanted();
+    // FSRenderAlphaVBOIT on its own (without FSRenderAlphaHybridOIT; FSRenderAlphaWBOIT doesn't matter): all blended
+    // alpha, rigged too, is splatted and accumulated weighed by the transmittance, the hybrid OIT's passes without its
+    // solid cores (renderHybridOIT). wanted() too.
+    bool standalone();
 
     // Before a pool's accumulation, with the screen bound: builds this frame's depth warp, binds the low
     // resolution splat target and the images. False when this pass stays plain WBOIT (the target is then left

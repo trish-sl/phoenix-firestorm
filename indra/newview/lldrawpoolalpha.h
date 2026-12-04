@@ -138,6 +138,7 @@ private:
     // FSRenderAlphaCorePrepass: the core's fully opaque fragments as depth first, so the layers they hide are
     // rejected before the core pass lights them
     void renderCorePrepass();
+    void renderGLTFAlpha();             // <FS:Trish/> FSRenderAlphaVBOIT on its own: the GLTF alpha the core pass drew
     bool renderRiggedAlphaTwoPass();
     void setHairUniforms(F32 threshold, bool reset);
     EHairPass mHairPass = HAIR_OFF;

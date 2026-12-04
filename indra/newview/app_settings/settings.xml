@@ -27953,7 +27953,7 @@ Change of this parameter will affect the layout of buttons in notification toast
     <key>FSRenderAlphaVBOIT</key>
     <map>
       <key>Comment</key>
-      <string>EXPERIMENTAL. With FSRenderAlphaWBOIT (or FSRenderAlphaHybridOIT): weigh each transparent layer by how much light really reaches it through the layers in front, measured in a low resolution grid of depth slices (adaptive voxel-based order-independent transparency, Drobot 2025), instead of guessing from its distance. Layers more than a slice apart then hide each other as sorted blending would, in any order. Needs OpenGL 4.3. Changing it rebuilds the shaders.</string>
+      <string>EXPERIMENTAL. Order-independent transparency of its own, or weights for FSRenderAlphaHybridOIT. On its own (FSRenderAlphaHybridOIT off; FSRenderAlphaWBOIT then doesn't matter), all blended alpha, rigged alpha (hair, clothing layers) too, takes two passes: a low resolution splat and the accumulation. With FSRenderAlphaHybridOIT, its order-independent part. Either way it weighs each transparent layer by how much light really reaches it through the layers in front, measured in a low resolution grid of depth slices (adaptive voxel-based order-independent transparency, Drobot 2025), instead of guessing from its distance. Layers more than a slice apart then hide each other as sorted blending would, in any order. Needs OpenGL 4.3. Changing it rebuilds the shaders.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -29691,7 +29691,7 @@ Change of this parameter will affect the layout of buttons in notification toast
     <key>FSRenderAlphaHybridOITDistance</key>
     <map>
       <key>Comment</key>
-      <string>With FSRenderAlphaHybridOIT: alpha-blended objects and avatars farther than this many metres from the camera are drawn once, sorted, as without it, before the nearer ones take the hybrid passes (a solid core, an order independent fringe, the voxel splat and a depth pass: about five draws of every surface). Far away the layering those passes fix is a few pixels; in a crowd or a busy sim most of the alpha is far. 0 keeps every alpha object in the hybrid passes.</string>
+      <string>With FSRenderAlphaHybridOIT, or FSRenderAlphaVBOIT on its own: alpha-blended objects and avatars farther than this many metres from the camera are drawn once, sorted, as without it, before the nearer ones take the order-independent passes (the hybrid's solid core, order independent fringe, voxel splat and depth pass: about five draws of every surface; the voxel transparency's splat, accumulation and depth pass on its own). Far away the layering those passes fix is a few pixels; in a crowd or a busy sim most of the alpha is far. 0 keeps every alpha object in the hybrid passes.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>

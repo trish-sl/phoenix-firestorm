@@ -429,7 +429,7 @@ bool LLPipeline::canUseWBOIT()
 {
     static LLCachedControl<bool> wboit(gSavedSettings, "FSRenderAlphaWBOIT", false);
     static LLCachedControl<bool> hybrid(gSavedSettings, "FSRenderAlphaHybridOIT", false); // its fringes accumulate here
-    if (!(wboit || hybrid) || !gFSAlphaWBOITShaders || !gFSWBOITCompositeProgram.isComplete())
+    if (!(wboit || hybrid || FSVBOIT::standalone()) || !gFSAlphaWBOITShaders || !gFSWBOITCompositeProgram.isComplete())
     {
         if (mWBOITTarget.isComplete() && !mWBOITTarget.isBoundInStack())
         {

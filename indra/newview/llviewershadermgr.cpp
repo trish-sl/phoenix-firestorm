@@ -587,7 +587,7 @@ static bool fs_use_hair_two_pass()
 {
     static LLCachedControl<bool> two_pass(gSavedSettings, "FSRenderHairTwoPass", false);
     static LLCachedControl<bool> hybrid(gSavedSettings, "FSRenderAlphaHybridOIT", false);
-    return two_pass || hybrid;
+    return two_pass || hybrid || FSVBOIT::standalone(); // FSRenderAlphaVBOIT on its own: the hybrid's shaders
 }
 
 static bool make_rigged_variant_fs_hair(LLGLSLShader& shader, LLGLSLShader& riggedShader)
@@ -2084,10 +2084,12 @@ bool LLViewerShaderMgr::loadShadersDeferred()
     // <FS:Trish> WBOIT: the non-rigged world alpha shaders get a second, explicitly located
     // output. Explicit fragment output locations need GLSL 3.30.
     // The hybrid OIT needs the same shaders and targets.
-    const bool use_wboit = (gSavedSettings.getBOOL("FSRenderAlphaWBOIT") || gSavedSettings.getBOOL("FSRenderAlphaHybridOIT")) &&
+    // FSRenderAlphaVBOIT on its own (FSVBOIT::standalone) takes the hybrid's shaders too: its passes without the cores
+    const bool fs_vboit_standalone = FSVBOIT::standalone();
+    const bool use_wboit = (gSavedSettings.getBOOL("FSRenderAlphaWBOIT") || gSavedSettings.getBOOL("FSRenderAlphaHybridOIT") || fs_vboit_standalone) &&
         (gGLManager.mGLSLVersionMajor > 3 || (gGLManager.mGLSLVersionMajor == 3 && gGLManager.mGLSLVersionMinor >= 30));
     gFSAlphaWBOITShaders = false;
-    gFSAlphaHybridOITShaders = use_wboit && gSavedSettings.getBOOL("FSRenderAlphaHybridOIT");
+    gFSAlphaHybridOITShaders = use_wboit && (gSavedSettings.getBOOL("FSRenderAlphaHybridOIT") || fs_vboit_standalone);
     // FSRenderAlphaVBOIT on top: the setting, OpenGL 4.3 (the image atomics need GLSL 4.20, which the loader asks
     // for from OpenGL 4.2)
     sFSUseVBOIT = use_wboit && FSVBOIT::wanted();

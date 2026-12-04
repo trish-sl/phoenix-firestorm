@@ -407,6 +407,12 @@ namespace FSVBOIT
             glTexStorage3D && glTexStorage1D;
     }
 
+    bool standalone()
+    {
+        static LLCachedControl<bool> hybrid(gSavedSettings, "FSRenderAlphaHybridOIT", false);
+        return !hybrid && wanted();
+    }
+
     bool beginSplat(bool with_rigged)
     {
         sActive = false;

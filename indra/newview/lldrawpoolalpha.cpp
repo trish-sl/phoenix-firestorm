@@ -889,6 +889,21 @@ bool LLDrawPoolAlpha::fsPoolHasGlass()
 // The depth goes down a little behind the surface (a polygon offset away from the camera): should a draw's vertices
 // come out a rounding step apart between the two passes (skin-once serving one and not the other), the core still
 // passes over its own prepass depth; it then writes its exact depth.
+// FSRenderAlphaVBOIT on its own: the GLTF scene's alpha, as forwardRender draws it before the first rigged pass
+void LLDrawPoolAlpha::renderGLTFAlpha()
+{
+    gPipeline.enableLightsDynamic();
+    LLGLSPipelineAlpha gls_pipeline_alpha;
+    gGL.setColorMask(true, true);
+    LLGLDepthTest depth(GL_TRUE, GL_TRUE);
+    gGL.blendFunc(LLRender::BF_SOURCE_ALPHA, LLRender::BF_ONE_MINUS_SOURCE_ALPHA, LLRender::BF_ZERO, LLRender::BF_ONE_MINUS_SOURCE_ALPHA);
+    LL::GLTFSceneManager::instance().render(false, false);
+    LL::GLTFSceneManager::instance().render(false, true);
+    LL::GLTFSceneManager::instance().render(false, false, true);
+    LL::GLTFSceneManager::instance().render(false, true, true);
+    gGL.setColorMask(true, false);
+}
+
 void LLDrawPoolAlpha::renderCorePrepass()
 {
     static LLCachedControl<bool> prepass(gSavedSettings, "FSRenderAlphaCorePrepass", true);
@@ -1014,14 +1029,18 @@ bool LLDrawPoolAlpha::renderHybridOIT()
     static LLCachedControl<bool> hybrid(gSavedSettings, "FSRenderAlphaHybridOIT", false);
     static LLCachedControl<F32> threshold_setting(gSavedSettings, "FSRenderHairAlphaThreshold", 0.9f);
 
-    if (!hybrid || !gFSAlphaHybridOITShaders || LLPipeline::sRenderingHUDs || !gPipeline.canUseWBOIT())
+    // FSRenderAlphaVBOIT on its own: these passes without the solid cores. The transmittance orders the layers, so the
+    // fringe takes every fragment (a cut no alpha reaches): a splat and an accumulation of all alpha, rigged too,
+    // instead of about five draws of it. Without the voxel shaders (OpenGL under 4.3) the plain paths below.
+    const bool vboit_only = !hybrid && FSVBOIT::standalone() && gFSAlphaVBOITShaders;
+    if (!(hybrid || vboit_only) || !gFSAlphaHybridOITShaders || LLPipeline::sRenderingHUDs || !gPipeline.canUseWBOIT())
     {
         return false;
     }
 
     LL_PROFILE_ZONE_SCOPED_CATEGORY_DRAWPOOL;
 
-    const F32 threshold = llclamp((F32)threshold_setting, 0.05f, 1.f);
+    const F32 threshold = vboit_only ? 2.f : llclamp((F32)threshold_setting, 0.05f, 1.f);
 
     // FSRenderAlphaHybridOITDistance: alpha groups farther than this are drawn first, once, as sorted alpha (the stock
     // path), and only the nearer ones take the passes below (about five draws of every surface). They lie behind the
@@ -1054,6 +1073,16 @@ bool LLDrawPoolAlpha::renderHybridOIT()
     // FSRenderGPUTimings: the two pools apart, the passes below are inside
     LL_PROFILE_GPU_ZONE(getType() == LLDrawPool::POOL_ALPHA_PRE_WATER ? "alpha oit pre water" : "alpha oit post water");
 
+    if (vboit_only)
+    {
+        // the core pass drew the GLTF scene's alpha before rigged alpha (forwardRender); without it, here
+        if (getType() == LLDrawPool::POOL_ALPHA_POST_WATER)
+        {
+            renderGLTFAlpha();
+        }
+    }
+    else
+    {
     // FSRenderAlphaCorePrepass
     renderCorePrepass();
 
@@ -1063,6 +1092,7 @@ bool LLDrawPoolAlpha::renderHybridOIT()
         mHairPass = HAIR_CORE;
         forwardRender(true);
         forwardRender(false);
+    }
     }
 
     // 2. the soft rest, order independent. Without the targets it is blended in sorted order
