@@ -35,6 +35,8 @@
 #include "llmath.h"
 #include "llstl.h"
 
+#include <algorithm> // <FS:Trish/>
+
 //-----------------------------------------------------------------------------
 // Static
 //-----------------------------------------------------------------------------
@@ -86,6 +88,7 @@ bool LLPose::addJointState(const LLPointer<LLJointState>& jointState)
     if (mJointMap.find(jointState->getJoint()->getName()) == mJointMap.end())
     {
         mJointMap[jointState->getJoint()->getName()] = jointState;
+        mFSJointStates.push_back(jointState.get()); // <FS:Trish/>
     }
     return true;
 }
@@ -95,7 +98,20 @@ bool LLPose::addJointState(const LLPointer<LLJointState>& jointState)
 //-----------------------------------------------------------------------------
 bool LLPose::removeJointState(const LLPointer<LLJointState>& jointState)
 {
-    mJointMap.erase(jointState->getJoint()->getName());
+    // <FS:Trish> the vector too (the map's entry may hold another state of the same joint name)
+    //mJointMap.erase(jointState->getJoint()->getName());
+    joint_map_iterator iter = mJointMap.find(jointState->getJoint()->getName());
+    if (iter != mJointMap.end())
+    {
+        LLJointState* removed = iter->second.get();
+        mJointMap.erase(iter);
+        std::vector<LLJointState*>::iterator flat = std::find(mFSJointStates.begin(), mFSJointStates.end(), removed);
+        if (flat != mFSJointStates.end())
+        {
+            mFSJointStates.erase(flat);
+        }
+    }
+    // </FS:Trish>
     return true;
 }
 
@@ -105,6 +121,7 @@ bool LLPose::removeJointState(const LLPointer<LLJointState>& jointState)
 bool LLPose::removeAllJointStates()
 {
     mJointMap.clear();
+    mFSJointStates.clear(); // <FS:Trish/>
     return true;
 }
 
@@ -147,11 +164,17 @@ LLJointState* LLPose::findJointState(const std::string &name)
 //-----------------------------------------------------------------------------
 void LLPose::setWeight(F32 weight)
 {
-    joint_map_iterator iter;
-    for (joint_map_value_type& joint_pair : mJointMap)
+    // <FS:Trish> the flat list
+    //joint_map_iterator iter;
+    //for (joint_map_value_type& joint_pair : mJointMap)
+    //{
+    //    joint_pair.second->setWeight(weight);
+    //}
+    for (LLJointState* joint_state : mFSJointStates)
     {
-        joint_pair.second->setWeight(weight);
+        joint_state->setWeight(weight);
     }
+    // </FS:Trish>
     mWeight = weight;
 }
 
@@ -472,21 +495,39 @@ bool LLPoseBlender::addMotion(LLMotion* motion)
 {
     LLPose* pose = motion->getPose();
 
-    for(LLJointState* jsp = pose->getFirstJointState(); jsp; jsp = pose->getNextJointState())
+    // <FS:Trish> the pose's flat list, the joint's numbered slot before the map (see FSJointSlot)
+    //for(LLJointState* jsp = pose->getFirstJointState(); jsp; jsp = pose->getNextJointState())
+    for (LLJointState* jsp : pose->mFSJointStates)
     {
         LLJoint *jointp = jsp->getJoint();
-        LLJointStateBlender* joint_blender;
-        if (mJointStateBlenderPool.find(jointp) == mJointStateBlenderPool.end())
+        LLJointStateBlender* joint_blender = nullptr;
+        const S32 joint_num = jointp ? jointp->getJointNum() : -1;
+        FSJointSlot* slot = (joint_num >= 0 && joint_num < FS_FAST_JOINTS) ? &mFSJointSlots[joint_num] : nullptr;
+        if (slot && slot->mJoint == jointp)
         {
-            // this is the first time we are animating this joint
-            // so create new jointblender and add it to our pool
-            joint_blender = new LLJointStateBlender();
-            mJointStateBlenderPool[jointp] = joint_blender;
+            joint_blender = slot->mBlender;
         }
         else
         {
-            joint_blender = mJointStateBlenderPool[jointp];
+            blender_map_t::iterator found = mJointStateBlenderPool.find(jointp);
+            if (found == mJointStateBlenderPool.end())
+            {
+                // this is the first time we are animating this joint
+                // so create new jointblender and add it to our pool
+                joint_blender = new LLJointStateBlender();
+                mJointStateBlenderPool[jointp] = joint_blender;
+            }
+            else
+            {
+                joint_blender = found->second;
+            }
+            if (slot)
+            {
+                slot->mJoint = jointp;
+                slot->mBlender = joint_blender;
+            }
         }
+    // </FS:Trish>
 
         if (jsp->getPriority() == LLJoint::USE_MOTION_PRIORITY)
         {
@@ -498,8 +539,12 @@ bool LLPoseBlender::addMotion(LLMotion* motion)
         }
 
         // add it to our list of active blenders
-        if (std::find(mActiveBlenders.begin(), mActiveBlenders.end(), joint_blender) == mActiveBlenders.end())
+        // <FS:Trish> by its generation, not a search of the list
+        //if (std::find(mActiveBlenders.begin(), mActiveBlenders.end(), joint_blender) == mActiveBlenders.end())
+        if (joint_blender->mFSActiveGen != mFSActiveGen)
+        // </FS:Trish>
         {
+            joint_blender->mFSActiveGen = mFSActiveGen; // <FS:Trish/>
             mActiveBlenders.push_front(joint_blender);
         }
     }
@@ -520,6 +565,7 @@ void LLPoseBlender::blendAndApply()
 
     // we're done now so there are no more active blenders for this frame
     mActiveBlenders.clear();
+    fsNextActiveGen(); // <FS:Trish/>
 }
 
 //-----------------------------------------------------------------------------
@@ -565,5 +611,6 @@ void LLPoseBlender::clearBlenders()
     }
 
     mActiveBlenders.clear();
+    fsNextActiveGen(); // <FS:Trish/>
 }
 

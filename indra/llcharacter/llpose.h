@@ -37,6 +37,7 @@
 
 #include <map>
 #include <string>
+#include <vector> // <FS:Trish/>
 
 
 //-----------------------------------------------------------------------------
@@ -51,6 +52,11 @@ protected:
     typedef joint_map::value_type joint_map_value_type;
 
     joint_map                   mJointMap;
+    // <FS:Trish> The same joint states in a vector (owned by mJointMap): the pose blender and setWeight walk every
+    // pose's joints every frame for every animated avatar, and a map of strings is slow to walk.
+    // Idea from the Prism viewer (https://github.com/bella-by-design/Prism, a Firestorm fork).
+    std::vector<LLJointState*>  mFSJointStates;
+    // </FS:Trish>
     F32                         mWeight;
     joint_map_iterator          mListIter;
 public:
@@ -98,6 +104,7 @@ public:
 
 public:
     LLJoint mJointCache;
+    U32     mFSActiveGen = 0;   // <FS:Trish/> LLPoseBlender::mFSActiveGen when it is in that blender's active list
 };
 
 class LLMotion;
@@ -109,6 +116,21 @@ protected:
     typedef std::map<LLJoint*,LLJointStateBlender*> blender_map_t;
     blender_map_t mJointStateBlenderPool;
     blender_list_t mActiveBlenders;
+    // <FS:Trish> Every joint of every playing motion, every frame, looked its blender up in a map and then searched the
+    // active list for it (std::find over a list: quadratic in the joints animated). The character's joints are
+    // numbered: a slot per number holds the joint and its blender (the joint checked, a rebuilt skeleton's new joint
+    // goes through the map), and a blender knows it is active when its mFSActiveGen is this one's, which every clear
+    // of the active list moves on. Idea from the Prism viewer (https://github.com/bella-by-design/Prism).
+    static constexpr S32 FS_FAST_JOINTS = 256;
+    struct FSJointSlot
+    {
+        LLJoint* mJoint = nullptr;
+        LLJointStateBlender* mBlender = nullptr;
+    };
+    FSJointSlot mFSJointSlots[FS_FAST_JOINTS];
+    U32 mFSActiveGen = 1;
+    void fsNextActiveGen() { if (++mFSActiveGen == 0) mFSActiveGen = 1; }
+    // </FS:Trish>
 
     S32         mNextPoseSlot;
     LLPose      mBlendedPose;
