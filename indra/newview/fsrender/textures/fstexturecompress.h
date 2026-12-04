@@ -30,8 +30,9 @@
 
 // Every texture that gets new pixels (LLImageGL::sFSNewTexture) is queued; a few a frame (at AfterPresent) are
 // encoded by fsBCEncodeC.glsl into a fresh BC texture, level by level, which then replaces the image's GL texture
-// (LLImageGL::fsAdoptCompressed). Only textures used as colour and never as data (LLImageGL::mFSRoles: diffuse,
-// base colour, emissive; not normal, specular or metallic-roughness maps, whose channels BC1 would mix), with
+// (LLImageGL::fsAdoptCompressed). Only textures of one role (LLImageGL::mFSRoles): colour (diffuse, base colour,
+// emissive), PBR normal maps (BC5, FSRenderTextureCompressNormals) or PBR metallic-roughness maps (BC1, linear,
+// FSRenderTextureCompressMetallicRoughness); not legacy normal or specular maps, which keep a value in alpha. With
 // mips, 8 bits a channel, at least FSRenderTextureCompressMinSize on each side. RGB: BC1 (an eighth of the memory
 // the driver gives it as RGBA8); RGBA: BC3 (a quarter). Any later upload makes the texture uncompressed again,
 // and it is queued again.

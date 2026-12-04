@@ -169,6 +169,31 @@ namespace
         sFGStatsTimer.reset();
     }
 
+    // The rate frame generation shows at most: the refresh, the frame rate limit when on, and with
+    // FSRenderFSRFrameGenHalveLimit the budget's target when one is set (FSRenderDynamicResolutionTargetFPS; not
+    // FSDynamicResolution::targetFPS's 60 fallback, which would cap a fast monitor at 60). 0 when nothing is known.
+    // Turning it on (fg_needed) and capping the rendered rate (frameGenRenderedCap) use the same rate, so it doesn't
+    // turn on for a frame that already fits and then hold the shown rate below what the scene reached.
+    F32 fg_shown_fps()
+    {
+        const S32 refresh = gViewerWindow && gViewerWindow->getWindow() ? gViewerWindow->getWindow()->getRefreshRate() : 0;
+        F32 fps = refresh > 0 ? (F32)refresh : 0.f;
+        static LLCachedControl<bool> limit_framerate(gSavedSettings, "FSLimitFramerate", true);
+        static LLCachedControl<U32> max_fps(gSavedSettings, "FramePerSecondLimit", 60);
+        if (limit_framerate && max_fps > 0)
+        {
+            fps = fps > 0.f ? llmin(fps, (F32)max_fps) : (F32)max_fps;
+        }
+        static LLCachedControl<bool> halve(gSavedSettings, "FSRenderFSRFrameGenHalveLimit", true);
+        static LLCachedControl<F32> target(gSavedSettings, "FSRenderDynamicResolutionTargetFPS", 0.f);
+        if (halve && target > 0.f)
+        {
+            const F32 t = llclamp((F32)target, 15.f, 240.f);
+            fps = fps > 0.f ? llmin(fps, t) : t;
+        }
+        return fps;
+    }
+
     // FSRenderFSRFrameGenAdaptive: with a fixed refresh, a generated frame only helps when a rendered frame doesn't fit
     // one refresh (otherwise it halves the rendered rate for nothing). The scene's smoothed GPU and CPU time (dynamic
     // resolution's timer, running with it or the frame budget) against the refresh interval, with some hysteresis.
@@ -183,11 +208,8 @@ namespace
             sFGNeeded = true;
             return true;
         }
-        // what can be shown: the refresh, or the frame rate limit when that is lower
-        static LLCachedControl<bool> limit_framerate(gSavedSettings, "FSLimitFramerate", true);
-        static LLCachedControl<U32> max_fps(gSavedSettings, "FramePerSecondLimit", 60);
-        const F32 shown_fps = (limit_framerate && max_fps > 0) ? llmin((F32)refresh, (F32)max_fps) : (F32)refresh;
-        const F32 period = 1000.f / shown_fps;
+        // what can be shown: the same rate the rendered frames are capped to
+        const F32 period = 1000.f / llmax(fg_shown_fps(), 1.f);
         const F32 cost = llmax(gpu_ms, cpu_ms);
         sFGLastCost = cost;
         sFGLastPeriod = period;
@@ -887,19 +909,12 @@ namespace FSFSR
         {
             return 0.f;
         }
-        F32 cap = FSDynamicResolution::targetFPS();
-        static LLCachedControl<bool> limit_framerate(gSavedSettings, "FSLimitFramerate", true);
-        static LLCachedControl<U32> max_fps(gSavedSettings, "FramePerSecondLimit", 60);
-        if (limit_framerate && max_fps > 0)
+        const F32 shown = fg_shown_fps();
+        if (shown <= 0.f)
         {
-            cap = llmin(cap, (F32)max_fps);
+            return 0.f; // no refresh, limit or target known: nothing to cap to
         }
-        const S32 refresh = gViewerWindow && gViewerWindow->getWindow() ? gViewerWindow->getWindow()->getRefreshRate() : 0;
-        if (refresh > 0)
-        {
-            cap = llmin(cap, (F32)refresh);
-        }
-        return llmax(cap * 0.5f, 10.f);
+        return llmax(shown * 0.5f, 10.f);
     }
 
     bool frameGenHalvesLimit()

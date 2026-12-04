@@ -182,9 +182,10 @@ public:
     // uncompressed again); only the GL texture differs. Roles: what the viewer uses the texture as (colour: diffuse,
     // base colour, emissive; data: normal, specular, metallic-roughness), set where materials and faces take it.
     // NORMAL: a PBR (GLTF) tangent space normal map, BC5 can hold (legacy normal maps keep a value in their alpha:
-    // DATA, like specular and metallic-roughness maps)
-    enum : U8 { FS_ROLE_COLOR = 1, FS_ROLE_DATA = 2, FS_ROLE_NORMAL = 4 };
+    // DATA, like specular maps). ORM: a PBR occlusion-roughness-metallic map, linear data BC1 can hold (no alpha).
+    enum : U8 { FS_ROLE_COLOR = 1, FS_ROLE_DATA = 2, FS_ROLE_NORMAL = 4, FS_ROLE_ORM = 8 };
     U8 mFSRoles = 0;
+    U8 mFSCompressedRole = 0;                   // the role its BC texture was encoded for (with mFSCompressedFormat)
     U32 mFSCompressedFormat = 0;                // the BC format of its GL texture now; 0: mFormatInternal
     S32 mFSCompressedLevels = 0;                // and its level count (levels below 4x4 left out)
     typedef void (*fs_new_texture_t)(LLImageGL* image);
@@ -195,14 +196,10 @@ public:
     {
         mFSRoles |= role;
         // compressed for one use and now taken for another too (a BC5 normal map also as colour, a BC1 colour
-        // texture also as a normal map): back to the uncompressed texture
-        if (mFSCompressedFormat)
+        // texture also as a normal map or a metallic-roughness map): back to the uncompressed texture
+        if (mFSCompressedFormat && mFSRoles != mFSCompressedRole)
         {
-            const bool as_normal = mFSCompressedFormat == GL_COMPRESSED_RG_RGTC2;
-            if (mFSRoles != (as_normal ? FS_ROLE_NORMAL : FS_ROLE_COLOR))
-            {
-                fsDecompress();
-            }
+            fsDecompress();
         }
     }
     // Main thread: fresh holds this image's current levels encoded in bc_format (levels of them, bound nowhere);

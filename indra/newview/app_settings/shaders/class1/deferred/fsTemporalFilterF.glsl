@@ -97,7 +97,7 @@ void main()
             vec2 mv = texture(fs_tf_motion, tc).rg;
             vec2 by_motion = tc - fs_tf_cur_jitter + mv;   // motion vectors are between unjittered positions
             // where the object moved on its own, its depth then isn't known: this frame's stands in
-            if (distance(by_motion, prev_tc) * float(size.x) > 0.25)
+            if (length((by_motion - prev_tc) * vec2(size)) > 0.25) // in pixels on both axes
             {
                 prev_z = z;
             }

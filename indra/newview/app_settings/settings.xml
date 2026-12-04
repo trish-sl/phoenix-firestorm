@@ -11563,7 +11563,7 @@ Change of this parameter will affect the layout of buttons in notification toast
   <key>RenderCompressTextures</key>
   <map>
     <key>Comment</key>
-    <string>Enable texture compression on OpenGL 3.0 and later implementations (EXPERIMENTAL, requires restart)</string>
+    <string>Ignored in this viewer (always off, its checkboxes hidden): the driver compressed textures at upload, on the CPU, data maps too. FSRenderTextureCompress compresses on the GPU after upload, by what each texture is used as.</string>
     <key>Persist</key>
     <integer>1</integer>
     <key>Type</key>
@@ -30109,7 +30109,18 @@ Change of this parameter will affect the layout of buttons in notification toast
     <key>FSRenderTextureCompressNormals</key>
     <map>
       <key>Comment</key>
-      <string>With FSRenderTextureCompress: PBR (GLTF) normal maps are compressed too, as BC5 (x and y at full quality, a quarter of the memory; the shaders rebuild z). Legacy normal maps, which keep a value in their alpha, specular and metallic-roughness maps stay as they are.</string>
+      <string>With FSRenderTextureCompress: PBR (GLTF) normal maps are compressed too, as BC5 (x and y at full quality, a quarter of the memory; the shaders rebuild z). Legacy normal maps, which keep a value in their alpha, and specular maps stay as they are.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSRenderTextureCompressMetallicRoughness</key>
+    <map>
+      <key>Comment</key>
+      <string>With FSRenderTextureCompress: PBR (GLTF) metallic-roughness maps (occlusion, roughness, metallic) are compressed too, as BC1 without colour handling (half the memory of RGB8, an eighth of what the driver keeps; roughness gets 6 bits at the block's ends, occlusion and metallic 5). Textures also used for anything else stay as they are.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>

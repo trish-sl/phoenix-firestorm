@@ -1,5 +1,5 @@
 <?xml version="1.0" ?>
-<!-- Built-in Experimental preset. Ultra+ FSR: Trish's own settings (TRISH ULTRA+), every effect (transparency by hybrid OIT with voxel OIT weighting), FSR 3.1 at native scale with adaptive frame generation, GPU texture compression (colour and PBR normal maps). For fast NVIDIA cards. Settings not listed here are set to their defaults when it is loaded. -->
+<!-- Built-in Experimental preset. Ultra+ FSR: Trish's own settings (TRISH ULTRA+), every effect (transparency by hybrid OIT with voxel OIT weighting), FSR 3.1 at native scale with adaptive frame generation, GPU texture compression (colour, PBR normal and metallic-roughness maps). For fast NVIDIA cards. Settings not listed here are set to their defaults when it is loaded. -->
 <llsd>
   <map>
     <key>Version</key>

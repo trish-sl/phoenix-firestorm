@@ -912,8 +912,10 @@ void LLDrawPoolAlpha::renderCorePrepass(bool vboit_only)
     static LLCachedControl<bool> prepass(gSavedSettings, "FSRenderAlphaCorePrepass", true);
     static LLCachedControl<bool> vrs_rigged(gSavedSettings, "FSRenderVRSRiggedAlpha", false);
     const bool no_rigged = gPipeline.beginRiggedAlphaGroups() == gPipeline.endRiggedAlphaGroups();
-    if ((!prepass && !vboit_only) || vrs_rigged || LLPipeline::sImpostorRender || gCubeSnapshot || LLPipeline::sRenderingHUDs ||
-        (no_rigged && !vboit_only))
+    // FSRenderVRSRiggedAlpha only drops the rigged half: voxel OIT on its own still needs the non-rigged prepass
+    const bool rigged = !no_rigged && !vrs_rigged;
+    if ((!prepass && !vboit_only) || LLPipeline::sImpostorRender || gCubeSnapshot || LLPipeline::sRenderingHUDs ||
+        (!rigged && !vboit_only))
     {
         return;
     }
@@ -923,7 +925,7 @@ void LLDrawPoolAlpha::renderCorePrepass(bool vboit_only)
     FSReverseZ::polygonOffset(1.f, 2.f); // away from the camera under either depth convention
     const EHairPass pass = mHairPass;
     mHairPass = HAIR_OPAQUE;
-    if (!no_rigged)
+    if (rigged)
     {
         forwardRender(true);
     }

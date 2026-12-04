@@ -3711,6 +3711,7 @@ void LLImageGL::fsAdoptCompressed(U32 fresh, U32 bc_format, S32 levels)
     mTexOptionsDirty = true;    // filtering and wrapping go onto it at its next bind
     mFSCompressedFormat = bc_format;
     mFSCompressedLevels = levels;
+    mFSCompressedRole = mFSRoles;   // FSTextureCompress encodes only a texture of one role
     mFSNoBindlessUntil = 0.f;   // complete and respecified whole: it may have a handle
     if (old_name)
     {

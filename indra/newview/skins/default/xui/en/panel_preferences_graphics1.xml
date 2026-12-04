@@ -968,7 +968,8 @@
      name="Hardware Settings" >
         <check_box
          control_name="RenderCompressTextures"
-         height="16"
+         visible="false"
+         height="0"
          initial_value="false"
          label="Enable Lossy Texture Compression (requires restart)"
          layout="topleft"

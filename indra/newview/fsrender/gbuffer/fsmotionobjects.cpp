@@ -57,6 +57,8 @@
 #include "fsrender/core/fsframehooks.h"
 #include "fsrender/core/fsrenderlifecycle.h"
 #include "fsrender/core/fstargetutil.h"
+#include "fsrender/post/fsfsr.h"
+#include "fsrender/post/fstaa.h"
 
 #include "lldrawpool.h"
 #include "llglslshader.h"
@@ -354,8 +356,11 @@ namespace
         reset_program(sAlphaRiggedMask);
     }
 
+    bool sHeld = false;     // the pass ran with motion vectors on: its targets, buffers and caches may hold memory
+
     void release_gl()
     {
+        sHeld = false;
         unload_programs();
         sModels.clear();
         sSkins.clear();
@@ -891,12 +896,18 @@ namespace
         LLRenderTarget* motion = FSMotionVectors::current();
         if (!enabled())
         {
-            // nothing recorded for a pass that won't run: let its vertex buffers go (make_active then turns off)
+            // nothing recorded for a pass that won't run: let its vertex buffers go (make_active then turns off).
+            // Once after it was on: the mask, palette and flexi buffers and the per-skin caches go too.
             sAvDraws.clear();
             sAvPalettes.clear();
             sAvCurrent = -1;
+            if (sHeld)
+            {
+                release_gl();
+            }
             return;
         }
+        sHeld = true;
         if (!motion)
         {
             return;
@@ -960,8 +971,15 @@ namespace
             LLGLSLShader::unbind();
         }
         motion->flush();
-        // the rigged alpha mask: the same draws, writing 1 where they wrote motion
-        if (have_alpha_rigged && ensure(sAlphaRiggedMask, KIND_ALPHA_RIGGED_MASK) &&
+        // the rigged alpha mask: the same draws, writing 1 where they wrote motion. Read only by FSR's reactive mask
+        // and TAA's resolve (TAA's jitter runs for FSR too): drawn only for them, and let go when neither runs.
+        const bool mask_wanted = FSFSR::reactiveWanted() || FSTAA::frameActive();
+        if (!mask_wanted && sAlphaMask)
+        {
+            fsDeleteTarget(sAlphaMask);
+            sAlphaMaskFrame = 0;
+        }
+        if (mask_wanted && have_alpha_rigged && ensure(sAlphaRiggedMask, KIND_ALPHA_RIGGED_MASK) &&
             fsEnsureTarget(sAlphaMask, motion->getWidth(), motion->getHeight(), GL_R8) != FSTargetResult::Failed)
         {
             sAlphaMask->bindTarget();
@@ -985,7 +1003,7 @@ namespace
     bool make_active()
     {
         // also while motion vectors are off: the classic body records until the pass closes the frame
-        return enabled() || !sAvDraws.empty();
+        return enabled() || !sAvDraws.empty() || sHeld;
     }
     FSFrameHooks::Registration sMake(FSFramePoint::AfterGBuffer, 10, "FS Motion Vectors Objects", FTM_FS_MOTION_OBJECTS, &make, &make_active);
     FSRenderLifecycle::Registration sLifecycle("FSMotionObjects", &unload_programs, &release_gl);

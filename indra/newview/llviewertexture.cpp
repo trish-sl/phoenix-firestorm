@@ -1934,7 +1934,8 @@ void LLViewerTexture::addFace(U32 ch, LLFace* facep)
     // <FS:Trish> FSRenderTextureCompress: what it is used as
     if (mGLTexturep.notNull())
     {
-        // PBR faces bind their material's maps here too: base colour and emissive are colour, the GLTF normal a normal map.
+        // PBR faces bind their material's maps here too: base colour and emissive are colour, the GLTF normal a normal map,
+        // the metallic-roughness map an ORM map.
         // Channel 1 is the legacy normal map on faces (ALTERNATE_DIFFUSE_MAP shares it, only for the sky's sun and moon):
         // data, as its alpha holds the environment intensity
         U8 role = LLImageGL::FS_ROLE_DATA;
@@ -1945,6 +1946,10 @@ void LLViewerTexture::addFace(U32 ch, LLFace* facep)
         else if (ch == LLRender::GLTF_NORMAL_MAP)
         {
             role = LLImageGL::FS_ROLE_NORMAL;
+        }
+        else if (ch == LLRender::METALLIC_ROUGHNESS_MAP)
+        {
+            role = LLImageGL::FS_ROLE_ORM;
         }
         mGLTexturep->fsAddRole(role);
     }

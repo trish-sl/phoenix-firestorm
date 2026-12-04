@@ -207,15 +207,21 @@ namespace
         {
             return false;
         }
-        // only colour (BC1, BC3), or only a PBR normal map (BC5): anything taken for more than one use, or as data
-        // (legacy normal, specular, metallic-roughness), stays as it is
+        // only colour (BC1, BC3), only a PBR normal map (BC5) or only a PBR metallic-roughness map (BC1, linear, no
+        // alpha): anything taken for more than one use, or as other data (legacy normal, specular), stays as it is
         const bool as_normal = img->mFSRoles == LLImageGL::FS_ROLE_NORMAL;
-        if (img->mFSRoles != LLImageGL::FS_ROLE_COLOR && !as_normal)
+        const bool as_orm = img->mFSRoles == LLImageGL::FS_ROLE_ORM;
+        if (img->mFSRoles != LLImageGL::FS_ROLE_COLOR && !as_normal && !as_orm)
         {
             return false;
         }
         static LLCachedControl<bool> normals(gSavedSettings, "FSRenderTextureCompressNormals", true);
         if (as_normal && !normals)
+        {
+            return false;
+        }
+        static LLCachedControl<bool> orm_maps(gSavedSettings, "FSRenderTextureCompressMetallicRoughness", true);
+        if (as_orm && !orm_maps)
         {
             return false;
         }
@@ -262,6 +268,13 @@ namespace
             }
             alpha = false;
             format = GL_COMPRESSED_RG_RGTC2;
+        }
+        else if (as_orm)
+        {
+            // occlusion, roughness and metallic in r, g and b; glTF gives its alpha no use. BC1 keeps the texture's
+            // own sRGB-ness so the shaders read the same values (it is linear data, normally RGB8).
+            alpha = false;
+            format = srgb ? GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT : GL_COMPRESSED_RGBA_S3TC_DXT1_EXT;
         }
         else
         {

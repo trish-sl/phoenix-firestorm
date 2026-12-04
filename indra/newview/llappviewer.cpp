@@ -655,7 +655,12 @@ static void settings_to_globals()
 #endif
     LLRender::sNsightDebugSupport = gSavedSettings.getBOOL("RenderNsightDebugSupport");
     LLRender::sAnisotropicFilteringLevel = static_cast<F32>(gSavedSettings.getU32("RenderAnisotropicLevel"));
-    LLImageGL::sCompressTextures        = gSavedSettings.getBOOL("RenderCompressTextures");
+    // <FS:Trish> RenderCompressTextures off for good: the driver's compression at upload (CPU, inside the upload call,
+    // format and quality up to the driver, data maps and normal-map alpha too) is replaced by FSRenderTextureCompress,
+    // which encodes on the GPU after upload, by role; with both, ours found nothing left to encode
+    //LLImageGL::sCompressTextures        = gSavedSettings.getBOOL("RenderCompressTextures");
+    LLImageGL::sCompressTextures        = false;
+    // </FS:Trish>
     LLVOVolume::sLODFactor              = llclamp(gSavedSettings.getF32("RenderVolumeLODFactor"), 0.01f, MAX_LOD_FACTOR);
     LLVOVolume::sDistanceFactor         = 1.f-LLVOVolume::sLODFactor * 0.1f;
     LLVolumeImplFlexible::sUpdateFactor = gSavedSettings.getF32("RenderFlexTimeFactor");

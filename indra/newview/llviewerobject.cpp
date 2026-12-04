@@ -5906,7 +5906,9 @@ bool LLViewerObject::updateTEMaterialTextures(U8 te)
         {
             const bool color = index == LLGLTFMaterial::GLTF_TEXTURE_INFO_BASE_COLOR || index == LLGLTFMaterial::GLTF_TEXTURE_INFO_EMISSIVE;
             const bool normal = index == LLGLTFMaterial::GLTF_TEXTURE_INFO_NORMAL;
-            fetched->getGLTexture()->fsAddRole(color ? LLImageGL::FS_ROLE_COLOR : normal ? LLImageGL::FS_ROLE_NORMAL : LLImageGL::FS_ROLE_DATA);
+            const bool orm = index == LLGLTFMaterial::GLTF_TEXTURE_INFO_METALLIC_ROUGHNESS;
+            fetched->getGLTexture()->fsAddRole(color ? LLImageGL::FS_ROLE_COLOR : normal ? LLImageGL::FS_ROLE_NORMAL :
+                                               orm ? LLImageGL::FS_ROLE_ORM : LLImageGL::FS_ROLE_DATA);
         }
         // </FS:Trish>
     };
