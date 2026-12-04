@@ -81,6 +81,9 @@ void main()
     vec4 gi_c = texelFetch(fs_indirect_gi, texel, 0);
     vec4 bend_c = texelFetch(fs_indirect_bent, texel, 0);
     float z = gi_c.a;
+    // <FS:Trish> the view depth's change across a texel, before any pixel of the quad returns (derivatives)
+    float fs_dz = max(abs(dFdx(z)), abs(dFdy(z)));
+    // </FS:Trish>
 
     if (z <= 0.0 || !fsFinite4(gi_c))
     {
@@ -158,6 +161,8 @@ void main()
                 // <FS:Trish> the four texels around it, each by its bilinear share and by whether it saw this surface
                 // (a texel of another surface, a disocclusion, adds nothing; with none left the history starts over)
                 float prev_z = fs_prev_z; // FSRenderTemporalFilter
+                // the tolerance grows with the surface's slope across a texel (grazing and far surfaces)
+                float tol = 0.03 + 2.0 * fs_dz / max(prev_z, 0.1);
                 vec2 p = prev_tc * vec2(size) - 0.5;
                 vec2 p0 = floor(p);
                 vec2 f = p - p0;
@@ -177,7 +182,7 @@ void main()
                     }
                     vec2 tent = mix(vec2(1.0) - f, f, vec2(o));
                     float rel = abs(g.a - prev_z) / max(prev_z, 0.1);
-                    float w = tent.x * tent.y * (1.0 - smoothstep(0.03, 0.12, rel));
+                    float w = tent.x * tent.y * (1.0 - smoothstep(tol, tol * 4.0, rel));
                     gi_sum += w * g;
                     bend_sum += w * b;
                     sum_w += w;

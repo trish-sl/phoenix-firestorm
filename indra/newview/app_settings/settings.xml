@@ -30285,13 +30285,13 @@ Change of this parameter will affect the layout of buttons in notification toast
     <key>FSRenderFSRSharpness</key>
     <map>
       <key>Comment</key>
-      <string>FSR 3.1 RCAS sharpening after the upscale, 0 (off) to 1.</string>
+      <string>FSR 3.1 RCAS sharpening after the upscale, 0 (off) to 1 (strongest). Strong sharpening also sharpens what the upscaler leaves changing from frame to frame: fine detail at grazing angles then shimmers.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
       <string>F32</string>
       <key>Value</key>
-      <real>1.0</real>
+      <real>0.5</real>
     </map>
     <key>FSRenderFSRDebug</key>
     <map>

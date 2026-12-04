@@ -33,6 +33,10 @@
 // little, so noise doesn't throw it away), and dropped where it saw another surface (its stored view depth against
 // the depth this point had last frame) or lies off screen. Writes the result and this pixel's view depth: the next
 // frame's history.
+// <FS:Trish> The history is read as the 2x2 texels around that point, each kept only where it saw the same surface,
+// with a depth tolerance that grows with the surface's slope across a texel: a single blended texel at a grazing
+// angle or far away came back with a depth a few percent off and the whole history was dropped, so the effect's
+// frame-to-frame changes (caustics' landing spots, reflections' rays) showed as jitter there. </FS:Trish>
 
 out vec4 frag_data[2];
 
@@ -87,6 +91,9 @@ void main()
     }
 
     vec4 result = cur;
+    // <FS:Trish> how much the view depth changes across one of this target's texels here (the surface's slope)
+    float fs_dz = max(abs(dFdx(z)), abs(dFdy(z)));
+    // </FS:Trish>
     if (fs_tf_weight > 0.0 && z > 0.0)
     {
         vec4 prev_clip = fs_tf_eye_to_prev_clip * vec4(pos, 1.0);
@@ -106,10 +113,37 @@ void main()
         prev_tc += fs_tf_prev_jitter;
         if (all(greaterThanEqual(prev_tc, vec2(0.0))) && all(lessThanEqual(prev_tc, vec2(1.0))))
         {
-            vec4 hist = texture(fs_tf_history, prev_tc);
-            float hist_z = texture(fs_tf_history_z, prev_tc).r;
-            float rel = abs(hist_z - prev_z) / max(prev_z, 0.1);
-            float w = fs_tf_weight * (1.0 - smoothstep(0.03, 0.12, rel));
+            // <FS:Trish> the four texels around it, by their bilinear share and whether they saw this surface
+            //vec4 hist = texture(fs_tf_history, prev_tc);
+            //float hist_z = texture(fs_tf_history_z, prev_tc).r;
+            //float rel = abs(hist_z - prev_z) / max(prev_z, 0.1);
+            //float w = fs_tf_weight * (1.0 - smoothstep(0.03, 0.12, rel));
+            float tol = 0.03 + 2.0 * fs_dz / max(prev_z, 0.1);
+            vec2 hp = prev_tc * vec2(size) - 0.5;
+            vec2 hp0 = floor(hp);
+            vec2 hf = hp - hp0;
+            vec4 hsum = vec4(0.0);
+            float hw = 0.0;
+            for (int k = 0; k < 4; ++k)
+            {
+                ivec2 o = ivec2(k & 1, k >> 1);
+                ivec2 ht = clamp(ivec2(hp0) + o, ivec2(0), size - 1);
+                float tz = texelFetch(fs_tf_history_z, ht, 0).r;
+                vec4 th = texelFetch(fs_tf_history, ht, 0);
+                if (tz <= 0.0 || !fs_finite(th))
+                {
+                    continue;
+                }
+                vec2 tent = mix(vec2(1.0) - hf, hf, vec2(o));
+                float trel = abs(tz - prev_z) / max(prev_z, 0.1);
+                float tw = tent.x * tent.y * (1.0 - smoothstep(tol, tol * 4.0, trel));
+                hsum += tw * th;
+                hw += tw;
+            }
+            vec4 hist = hw > 1e-4 ? hsum / hw : vec4(0.0);
+            float hist_z = hw > 0.05 ? 1.0 : 0.0;
+            float w = fs_tf_weight * smoothstep(0.05, 0.5, hw);
+            // </FS:Trish>
             if (hist_z > 0.0 && w > 0.0 && fs_finite(hist))
             {
                 vec4 margin = (hi - lo) * fs_tf_clamp + vec4(0.002);
