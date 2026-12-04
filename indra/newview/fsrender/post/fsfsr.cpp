@@ -730,6 +730,26 @@ namespace FSFSR
         return setting_on() && supported() && LLPipeline::sRenderDeferred && has_hdr;
     }
 
+    void prewarm()
+    {
+#if FS_HAVE_FSR3GL
+        if (sContext || sCtxFailed || !wanted() || !gViewerWindow)
+        {
+            return;
+        }
+        const LLRect rect = gViewerWindow->getWorldViewRectRaw();
+        if (rect.getWidth() <= 0 || rect.getHeight() <= 0)
+        {
+            return;
+        }
+        const U32 dw = (U32)rect.getWidth();
+        const U32 dh = (U32)rect.getHeight();
+        const U32 rw = llmax((U32)std::ceil((F32)dw / ratio()), 1u);
+        const U32 rh = llmax((U32)std::ceil((F32)dh / ratio()), 1u);
+        ensure_context(rw, rh, dw, dh);
+#endif
+    }
+
     void beginFrame(bool for_snapshot)
     {
         // Snapshots (a SnapshotGuard lives: scaleMainTarget renders them at full size) and reflection probes leave the

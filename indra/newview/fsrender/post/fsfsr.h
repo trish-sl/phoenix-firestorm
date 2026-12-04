@@ -79,6 +79,9 @@ namespace FSFSR
     // and W back into the back buffer. The caller's own present then shows the real frame. Returns false when
     // nothing was recorded (no interpolation this frame: off, reset, first frame, sizes changed): present as usual.
     bool frameGenWanted();
+    // Behind the loading screen (display(), before STATE_STARTED): makes the context for the window's world view now,
+    // so its shader builds don't land in the first frames in world. Once; a later size change only resizes it.
+    void prewarm();
     // FSRenderFSRFrameGenAdaptive is on with it: dynamic resolution's timer must run for the decision
     bool frameGenNeedsTiming();
     // Frame generation on for every frame (not adaptive) and showing frames: the controllers aim at half the target

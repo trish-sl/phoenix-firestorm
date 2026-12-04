@@ -546,6 +546,12 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
     {
         FSGLStream::flushScheduledOnRender();
     }
+    // FSRenderFSR: its context (every FSR program, the frame generation ones too: about a second of shader builds)
+    // made behind the loading screen, not in the first frames in world
+    if (LLStartUp::getStartupState() >= STATE_WORLD_INIT && LLStartUp::getStartupState() < STATE_STARTED)
+    {
+        FSFSR::prewarm();
+    }
     // </FS:Trish>
 
     if (gWindowResized)
