@@ -47,9 +47,6 @@ namespace FSStallWatch
     bool liveCPUFrameMs(F64& ms);
 
     void shutdown();
-
-    // Main thread, at the start of shutdown: from then until the process ends, its stack every 2 s to path
-    void watchExit(const std::string& path);
 }
 
 #endif // FS_STALLWATCH_H
