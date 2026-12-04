@@ -57,6 +57,12 @@ uniform mat4 inv_proj;
 uniform sampler2D sceneMap;     // the last frame, lit
 uniform mat4 fs_ind_prev_clip;  // projection * inv_modelview_delta: this frame's view space to the last frame's clip space, one product
 uniform vec4 fs_ind_params;     // x: radius (m), y: max radius in full-resolution pixels, z: frame offset 0-1, w: unused
+// FSRenderSSGIDisocclusionSlices: last frame's blended result (a: its view depth) and how many slices a pixel takes where
+// it has no history to blend with (newly uncovered, or brought in at the edge as the camera turns), so it settles in a
+// frame or two instead of showing the two-slice noise. 0 history: none this frame (every pixel takes the boost).
+uniform sampler2D fs_ind_hist;
+uniform int fs_ind_hist_valid;
+uniform int fs_ind_boost_slices;
 
 float getDepth(vec2 pos_screen);
 bool isFarDepth(float d);
@@ -185,9 +191,33 @@ void main()
     vec3 bend = vec3(0.0);
     vec3 gi = vec3(0.0);
 
-    for (int slice = 0; slice < FS_IND_SLICES; ++slice)
+    // FSRenderSSGIDisocclusionSlices: where this point was last frame, and whether the blended result there is of it
+    int slices = FS_IND_SLICES;
+    if (fs_ind_boost_slices > FS_IND_SLICES)
     {
-        float phi = (float(slice) + slice_noise) * (FS_IND_PI / float(FS_IND_SLICES));
+        bool have_history = false;
+        if (fs_ind_hist_valid != 0)
+        {
+            vec4 prev = fs_ind_prev_clip * vec4(pos, 1.0);
+            if (prev.w > 0.0)
+            {
+                vec2 prev_tc = prev.xy / prev.w * 0.5 + 0.5;
+                if (all(greaterThanEqual(prev_tc, vec2(0.0))) && all(lessThanEqual(prev_tc, vec2(1.0))))
+                {
+                    float hist_z = texture(fs_ind_hist, prev_tc).a;
+                    have_history = hist_z > 0.0 && abs(hist_z - prev.w) < 0.1 * prev.w;
+                }
+            }
+        }
+        if (!have_history)
+        {
+            slices = min(fs_ind_boost_slices, 8);
+        }
+    }
+
+    for (int slice = 0; slice < slices; ++slice)
+    {
+        float phi = (float(slice) + slice_noise) * (FS_IND_PI / float(slices));
         vec2 omega = vec2(cos(phi), sin(phi));
 
         vec3 dir = vec3(omega, 0.0);
@@ -304,8 +334,8 @@ void main()
 
     // Both sides of each slice already add up to the whole hemisphere's share, so the slices
     // average
-    gi /= float(FS_IND_SLICES);
-    bend /= float(FS_IND_SLICES);
+    gi /= float(slices);
+    bend /= float(slices);
 
     frag_data[0] = vec4(max(gi, vec3(0.0)), view_depth);
     frag_data[1] = vec4(bend, view_depth);

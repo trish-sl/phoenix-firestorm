@@ -352,6 +352,7 @@ namespace
         { "FSRenderSSGI", CH, VL },
         { "FSRenderSSGIStrength", CL, VM },
         { "FSRenderSSGIRadius", CM, VM },
+        { "FSRenderSSGIDisocclusionSlices", CL, VM },
         { "FSRenderDynamicResolution", CS, VN },
         { "FSRenderDynamicResolutionTargetFPS", CS, VN },
         { "FSRenderDynamicResolutionMinScale", CS, VN },

@@ -1165,8 +1165,29 @@ LLRenderTarget* fs_render_indirect(LLRenderTarget* screen)
         const glm::mat4 prev_clip = get_current_projection() * gGLInverseDeltaModelView;
         shader.uniformMatrix4fv(s_ind_prev_clip, 1, GL_FALSE, glm::value_ptr(prev_clip));
         // </FS:Trish>
+        // <FS:Trish> FSRenderSSGIDisocclusionSlices: last frame's blended result, on the unit past the program's own, so
+        // pixels without a history take more slices
+        static LLCachedControl<S32> boost_slices(gSavedSettings, "FSRenderSSGIDisocclusionSlices", 6);
+        static LLStaticHashedString s_hist("fs_ind_hist");
+        static LLStaticHashedString s_hist_valid("fs_ind_hist_valid");
+        static LLStaticHashedString s_boost("fs_ind_boost_slices");
+        const S32 fs_hist_unit = shader.mActiveTextureChannels;
+        const bool fs_hist_bound = history && fs_hist_unit < llmin(gGLManager.mNumTextureImageUnits, (S32)LL_NUM_TEXTURE_LAYERS);
+        if (fs_hist_bound)
+        {
+            gGL.getTexUnit(fs_hist_unit)->bindManual(LLTexUnit::TT_TEXTURE,
+                                                     gPipeline.mFSIndirectHistory[gPipeline.mFSIndirectHistoryIndex].getTexture(0));
+            shader.uniform1i(s_hist, fs_hist_unit);
+        }
+        shader.uniform1i(s_hist_valid, fs_hist_bound ? 1 : 0);
+        shader.uniform1i(s_boost, llclamp((S32)boost_slices, 2, 8));
+        // </FS:Trish>
         gPipeline.mScreenTriangleVB->setBuffer();
         gPipeline.mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
+        if (fs_hist_bound)
+        {
+            gGL.getTexUnit(fs_hist_unit)->unbind(LLTexUnit::TT_TEXTURE); // <FS:Trish/>
+        }
         gPipeline.unbindDeferredShader(shader);
         raw.flush();
     }
