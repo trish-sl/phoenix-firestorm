@@ -89,8 +89,15 @@ std::atomic<bool> FSDecodedTextureCache::sUncompressed{ false };
 // static
 FSDecodedTextureCache& FSDecodedTextureCache::instance()
 {
-    static FSDecodedTextureCache sInstance;
-    return sInstance;
+    // <FS:Trish> Never destroyed: as a static its writer pool was destroyed after main returned, when the fiber
+    // machinery its queue locks is gone; the lock threw (boost lock_error) out of a destructor and every exit
+    // ended in std::terminate, with Windows then holding the process for minutes over its crash report.
+    // shutdown() closes the pool in LLAppViewer::cleanup; the process's exit ends its thread.
+    //static FSDecodedTextureCache sInstance;
+    //return sInstance;
+    static FSDecodedTextureCache* sInstance = new FSDecodedTextureCache();
+    return *sInstance;
+    // </FS:Trish>
 }
 
 // static
