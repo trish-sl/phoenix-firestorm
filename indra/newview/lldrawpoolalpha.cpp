@@ -904,12 +904,16 @@ void LLDrawPoolAlpha::renderGLTFAlpha()
     gGL.setColorMask(true, false);
 }
 
-void LLDrawPoolAlpha::renderCorePrepass()
+// FSRenderAlphaVBOIT on its own (vboit_only): whatever the setting, and the non-rigged alpha too. Without the hybrid's
+// cores, a nearly opaque layer (animesh ears, a solid hair cap) and the layers just behind it in the same voxel slice
+// blended evenly, and it looked half see-through; its fully opaque fragments as depth first reject those behind them.
+void LLDrawPoolAlpha::renderCorePrepass(bool vboit_only)
 {
     static LLCachedControl<bool> prepass(gSavedSettings, "FSRenderAlphaCorePrepass", true);
     static LLCachedControl<bool> vrs_rigged(gSavedSettings, "FSRenderVRSRiggedAlpha", false);
-    if (!prepass || vrs_rigged || LLPipeline::sImpostorRender || gCubeSnapshot || LLPipeline::sRenderingHUDs ||
-        gPipeline.beginRiggedAlphaGroups() == gPipeline.endRiggedAlphaGroups())
+    const bool no_rigged = gPipeline.beginRiggedAlphaGroups() == gPipeline.endRiggedAlphaGroups();
+    if ((!prepass && !vboit_only) || vrs_rigged || LLPipeline::sImpostorRender || gCubeSnapshot || LLPipeline::sRenderingHUDs ||
+        (no_rigged && !vboit_only))
     {
         return;
     }
@@ -919,7 +923,14 @@ void LLDrawPoolAlpha::renderCorePrepass()
     FSReverseZ::polygonOffset(1.f, 2.f); // away from the camera under either depth convention
     const EHairPass pass = mHairPass;
     mHairPass = HAIR_OPAQUE;
-    forwardRender(true);
+    if (!no_rigged)
+    {
+        forwardRender(true);
+    }
+    if (vboit_only)
+    {
+        forwardRender(false);
+    }
     mHairPass = pass;
 }
 
@@ -1080,6 +1091,11 @@ bool LLDrawPoolAlpha::renderHybridOIT()
         {
             renderGLTFAlpha();
         }
+        // the fully opaque fragments as depth (the core prepass's own cut, 0.998: the shaders take the larger of it and
+        // fs_hair_cut, which goes back to the no-core cut after)
+        setHairUniforms(0.f, false);
+        renderCorePrepass(true);
+        setHairUniforms(threshold, false);
     }
     else
     {
