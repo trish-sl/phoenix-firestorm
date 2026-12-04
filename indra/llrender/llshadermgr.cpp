@@ -775,6 +775,15 @@ GLuint LLShaderMgr::loadShaderFile(const std::string& filename, S32 & shader_lev
                                                      "#define FS_ALPHA_LOD(tex, uv) FS_ALPHA_LOD_TEXELS((uv) * vec2(textureSize(tex, 0)))\n"
                                                      "#endif\n"
                                                      "#define FS_ALPHA_SCALE(lod) (1.0 + fs_alpha_coverage * max((lod), 0.0))\n");
+        // FSRenderAlphaHash: the G-buffer's alpha masked shaders (not the shadow ones, whose maps are cached) also
+        // multiply the alpha they test by FS_ALPHA_HASH, 1 +- fs_alpha_hash.x / 2 from interleaved gradient noise
+        // (Jimenez 2014) moved every frame by fs_alpha_hash.yz: hashed alpha testing (Wyman and McGuire 2017). Only
+        // the soft band at a mask's edge, whose alpha the mips and filtering left near the cutoff, is affected; with
+        // TAA or FSR the frames average it into a steady edge where a hard test flickered under the jitter (thin
+        // wires, fences, leaves). 0 (no TAA or FSR) is the hard test.
+        extra_code_text[extra_code_count++] = strdup("uniform vec3 fs_alpha_hash;\n"
+                                                     "#define FS_ALPHA_HASH (1.0 + fs_alpha_hash.x * (fract(52.9829189 * fract(dot(gl_FragCoord.xy + "
+                                                     "fs_alpha_hash.yz, vec2(0.06711056, 0.00583715)))) - 0.5))\n");
     }
     // </FS:Trish>
 

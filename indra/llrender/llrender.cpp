@@ -1244,6 +1244,18 @@ void LLRender::syncMatrices()
                 shader->uniform1f(s_taa_lod_bias, FSTAAJitter::lodBias());
             }
             // </FS:Trish>
+            // <FS:Trish> FSRenderAlphaHash: the same way (no-op for programs without it)
+            {
+                static LLStaticHashedString s_alpha_hash("fs_alpha_hash");
+                if (shader->getUniformLocation(s_alpha_hash) >= 0)
+                {
+                    F32 strength = 0.f;
+                    F32 offset = 0.f;
+                    FSTAAJitter::alphaHash(strength, offset);
+                    shader->uniform3f(s_alpha_hash, strength, offset, offset);
+                }
+            }
+            // </FS:Trish>
 
             if (!mvp_done)
             {

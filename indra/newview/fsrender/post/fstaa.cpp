@@ -62,6 +62,13 @@ extern bool gShiftFrame;
 
 namespace
 {
+    // FSRenderAlphaHash: the hashed alpha test's strength and a new noise offset each frame, carried by the jitter
+    // (FSTAAJitter::alphaHash), so only the jittered main view gets it
+    void fs_set_alpha_hash()
+    {
+        static LLCachedControl<F32> hash(gSavedSettings, "FSRenderAlphaHash", 0.5f);
+        FSTAAJitter::setAlphaHash(llclamp((F32)hash, 0.f, 1.f), (F32)(LLFrameTimer::getFrameCount() % 64) * 5.588238f);
+    }
     constexpr U32 JITTER_PHASES = 8;
 
     bool sFrameActive = false;      // TAA runs this frame (its jitter at least)
@@ -351,6 +358,7 @@ namespace FSTAA
             }
             FSFrameData::setJitter(sJitterX, sJitterY);
             FSTAAJitter::setLodBias(FSFSR::lodBias());
+            fs_set_alpha_hash();
             sHistoryValid = false;
             return;
         }
@@ -372,6 +380,7 @@ namespace FSTAA
         // the material shaders' texture LOD bias while the jitter is on
         static LLCachedControl<F32> lod_bias(gSavedSettings, "FSRenderTAATextureBias", -0.5f);
         FSTAAJitter::setLodBias(llclamp((F32)lod_bias, -1.5f, 0.f));
+        fs_set_alpha_hash();
     }
 
     bool frameActive()

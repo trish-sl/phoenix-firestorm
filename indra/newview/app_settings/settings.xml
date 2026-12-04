@@ -28951,6 +28951,17 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>0</integer>
     </map>
+    <key>FSRenderAlphaHash</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSRenderAlphaCoverage and TAA or FSR: alpha masked surfaces (wire, fences, leaves, grilles) test their alpha against a cutoff that varies a little per pixel and per frame, so the frames average their soft edges into a steady, anti-aliased edge instead of one that flickers under the jitter. 0 is the hard test, 0.5 varies it by a quarter either way, 1 by half. Shadows always use the hard test.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>0.5</real>
+    </map>
     <key>FSRenderAlphaCoverageStrength</key>
     <map>
       <key>Comment</key>
