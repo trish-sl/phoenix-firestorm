@@ -2227,8 +2227,8 @@ void FSPanelFace::updateUI(bool force_set_values /*false*/)
             mCtrlTexScaleV->setEnabled(editable && !has_pbr_material);
             mCtrlShinyScaleV->setEnabled(editable && !has_pbr_material && specmap_id.notNull() && enable_material_controls);
             mCtrlBumpyScaleV->setEnabled(editable && !has_pbr_material && normmap_id.notNull() && enable_material_controls);
-            childSetEnabled("flipTextureScaleSV", mCtrlShinyScaleU->getEnabled());
-            childSetEnabled("flipTextureScaleNV", mCtrlBumpyScaleU->getEnabled());
+            childSetEnabled("flipTextureScaleSV", mCtrlShinyScaleV->getEnabled()); // <FS:Trish/> the V control, was U
+            childSetEnabled("flipTextureScaleNV", mCtrlBumpyScaleV->getEnabled()); // <FS:Trish/> the V control, was U
 
             if (force_set_values)
             {
