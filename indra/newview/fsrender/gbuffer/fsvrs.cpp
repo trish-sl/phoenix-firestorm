@@ -631,6 +631,12 @@ void FSVRS::beginGBuffer(bool for_snapshot)
         {
             release_all();
         }
+        // ...but the G-buffer's own rate image and its levels need not: they stayed allocated as long as the rigged
+        // alpha option was on
+        else if (sRateTex)
+        {
+            release_image();
+        }
         return;
     }
     if (!main_view(for_snapshot) || !query_caps())
