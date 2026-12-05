@@ -33293,6 +33293,17 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>4.0</real>
     </map>
+    <key>FSRegionUpdateBudgetMs</key>
+    <map>
+      <key>Comment</key>
+      <string>Milliseconds of each frame the regions get to build terrain and create objects from the object cache (each region at most a quarter of it). Upstream gives 1 ms, which on mainland left objects and neighbouring ground appearing minutes after a crossing. Region teardown (FSPerfRegionTeardownBudgetMs) has its own budget.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>5.0</real>
+    </map>
     <key>FSPerfRegionTeardownBudgetMs</key>
     <map>
       <key>Comment</key>

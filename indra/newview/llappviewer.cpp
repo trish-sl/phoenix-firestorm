@@ -7248,7 +7248,11 @@ void LLAppViewer::idle()
             }
             {
                 LL_RECORD_BLOCK_TIME(FTM_REGION_UPDATE);
-                const F32 max_region_update_time = .001f; // 1ms
+                // <FS:Trish> FSRegionUpdateBudgetMs
+                //const F32 max_region_update_time = .001f; // 1ms
+                static LLCachedControl<F32> region_budget_ms(gSavedSettings, "FSRegionUpdateBudgetMs", 5.f);
+                const F32 max_region_update_time = llclamp((F32)region_budget_ms, 0.5f, 50.f) * 0.001f;
+                // </FS:Trish>
                 LLWorld::getInstance()->updateRegions(max_region_update_time);
             }
         }
@@ -7343,7 +7347,11 @@ void LLAppViewer::idle()
 
     LLWorld::getInstance()->updateVisibilities();
     {
-        const F32 max_region_update_time = .001f; // 1ms
+        // <FS:Trish> FSRegionUpdateBudgetMs: 1 ms left objects and neighbours' ground minutes behind on mainland
+        //const F32 max_region_update_time = .001f; // 1ms
+        static LLCachedControl<F32> region_budget_ms(gSavedSettings, "FSRegionUpdateBudgetMs", 5.f);
+        const F32 max_region_update_time = llclamp((F32)region_budget_ms, 0.5f, 50.f) * 0.001f;
+        // </FS:Trish>
         LL_RECORD_BLOCK_TIME(FTM_REGION_UPDATE);
         LLWorld::getInstance()->updateRegions(max_region_update_time);
     }
