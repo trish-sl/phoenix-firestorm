@@ -26,7 +26,8 @@ class LLMessageSystem;
 class FSRegionObjectScanner
 {
 public:
-    enum class PropertyRequestState { NEED, DEFERRED, SENT, RECEIVED };
+    // GONE: gone from the region before it was asked for; no longer pending (queued again if it comes back)
+    enum class PropertyRequestState { NEED, DEFERRED, SENT, RECEIVED, GONE };
 
     struct ObjectInfo
     {

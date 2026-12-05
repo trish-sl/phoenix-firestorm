@@ -104,11 +104,11 @@ namespace
     // main thread. Uses nothing but the bytes.
     bool decode_entry(FSObjectUpdateDecoder::Job& job)
     {
-        if (job.mBytes.empty())
+        if (job.mBytes.size() < 2) // the bytes and the NUL Batch::add appends
         {
             return false;
         }
-        LLDataPackerBinaryBuffer dp(job.mBytes.data(), (S32)job.mBytes.size());
+        LLDataPackerBinaryBuffer dp(job.mBytes.data(), (S32)job.mBytes.size() - 1);
 
         // processObjectUpdateFromCache
         LLUUID id;
@@ -339,6 +339,9 @@ void FSObjectUpdateDecoder::Batch::add(const LLVOCacheEntry* entry, S32 pos)
     auto job = std::make_unique<Job>();
     job->mEntry = entry;
     job->mBytes.assign(dp->getBuffer(), dp->getBuffer() + dp->getBufferSize());
+    // A NUL past the end, not counted in the size the packer is given (decode_entry): unpackString runs strlen
+    // before checking the length, and a malformed entry without one read past the copy
+    job->mBytes.push_back(0);
     mQueue.push_back({ mPending, job.get(), pos });
     mPending->mJobs.push_back(std::move(job));
     if (mPending->mJobs.size() >= CHUNK_SIZE)
@@ -402,8 +405,8 @@ FSObjectUpdateDecoder::Job* FSObjectUpdateDecoder::Batch::take(const LLVOCacheEn
             return nullptr; // still being decoded, or left to the main thread
         }
         // Only when the entry still holds exactly the bytes that were decoded
-        if (!dp || dp->getBufferSize() != (S32)job->mBytes.size()
-            || memcmp(dp->getBuffer(), job->mBytes.data(), job->mBytes.size()) != 0)
+        if (!dp || job->mBytes.empty() || dp->getBufferSize() != (S32)job->mBytes.size() - 1 // less the NUL add appends
+            || memcmp(dp->getBuffer(), job->mBytes.data(), job->mBytes.size() - 1) != 0)
         {
             return nullptr;
         }
