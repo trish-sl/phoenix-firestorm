@@ -1209,6 +1209,7 @@ set(viewer_HEADER_FILES
     fslslpreprocpath.h # <FS:Beq> Extended non-ASCII path test coverage. </FS:Beq>
     fslslpreprocviewer.h
     fsmassobjectedit.h
+    fsmeshretry.h
     fsmoneytracker.h
     fsmaniprotatejoint.h
     fsmaniptranslatejoint.h

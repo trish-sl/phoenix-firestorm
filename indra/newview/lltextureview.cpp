@@ -827,7 +827,11 @@ void LLGLTexMemBar::draw()
                     LLMeshRepository::sMeshRequestCount, LLMeshRepository::sHTTPRequestCount, LLMeshRepository::sHTTPLargeRequestCount,
                     LLMeshRepository::sHTTPRetryCount, LLMeshRepository::sHTTPErrorCount,
                     (U32)LLMeshRepository::sCacheReads, (U32)LLMeshRepository::sCacheWrites,
-                    LLMeshRepoThread::sRequestLowWater, LLMeshRepoThread::sRequestWaterLevel, LLMeshRepoThread::sRequestHighWater);
+                    // <FS:Trish> Vulkanstorm 98ca4fb558: atomics now
+                    //LLMeshRepoThread::sRequestLowWater, LLMeshRepoThread::sRequestWaterLevel, LLMeshRepoThread::sRequestHighWater);
+                    LLMeshRepoThread::sRequestLowWater.load(std::memory_order_relaxed), LLMeshRepoThread::sRequestWaterLevel.load(std::memory_order_relaxed),
+                    LLMeshRepoThread::sRequestHighWater.load(std::memory_order_relaxed));
+                    // </FS:Trish>
     LLFontGL::getFontMonospace()->renderUTF8(text, 0, 0, v_offset + line_height*2,
                                              text_color, LLFontGL::LEFT, LLFontGL::TOP);
 

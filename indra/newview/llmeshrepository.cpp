@@ -32,6 +32,7 @@
 #include "apr_dso.h"
 #include "llhttpconstants.h"
 #include "llmeshrepository.h"
+#include "fsmeshretry.h" // <FS:Trish/> Vulkanstorm 3406bf4329: which failed mesh requests are asked again
 
 #include "llagent.h"
 #include "llappviewer.h"
@@ -565,6 +566,14 @@ bool RequestStats::isDelayed() const
     return mTimer.getStarted() && !mTimer.hasExpired();
 }
 
+// <FS:Trish> Vulkanstorm 7aaa6d2e6f
+void RequestStats::fsDelayFor(F32 seconds)
+{
+    mTimer.reset();
+    mTimer.setTimerExpirySec(seconds);
+}
+// </FS:Trish>
+
 F32 calculate_score(LLVOVolume* object)
 {
     if (!object)
@@ -635,9 +644,14 @@ std::atomic<S32> LLMeshRepoThread::sActiveHeaderRequests = 0;
 std::atomic<S32> LLMeshRepoThread::sActiveLODRequests = 0;
 std::atomic<S32> LLMeshRepoThread::sActiveSkinRequests = 0;
 U32 LLMeshRepoThread::sMaxConcurrentRequests = 1;
-S32 LLMeshRepoThread::sRequestLowWater = REQUEST2_LOW_WATER_MIN;
-S32 LLMeshRepoThread::sRequestHighWater = REQUEST2_HIGH_WATER_MIN;
-S32 LLMeshRepoThread::sRequestWaterLevel = 0;
+// <FS:Trish> Vulkanstorm 98ca4fb558: shared between the main and repo threads
+//S32 LLMeshRepoThread::sRequestLowWater = REQUEST2_LOW_WATER_MIN;
+//S32 LLMeshRepoThread::sRequestHighWater = REQUEST2_HIGH_WATER_MIN;
+//S32 LLMeshRepoThread::sRequestWaterLevel = 0;
+std::atomic<S32> LLMeshRepoThread::sRequestLowWater{ REQUEST2_LOW_WATER_MIN };
+std::atomic<S32> LLMeshRepoThread::sRequestHighWater{ REQUEST2_HIGH_WATER_MIN };
+std::atomic<S32> LLMeshRepoThread::sRequestWaterLevel{ 0 };
+// </FS:Trish>
 
 // Base handler class for all mesh users of llcorehttp.
 // This is roughly equivalent to a Responder class in
@@ -690,6 +704,9 @@ public:
     LLCore::HttpHandle mHttpHandle;
     U32 mOffset;
     U32 mRequestedBytes;
+    // <FS:Trish> Vulkanstorm 7aaa6d2e6f: how many times in a row this request failed over HTTP before (FSMeshRetry)
+    U32 mFSHttpFailures = 0;
+    // </FS:Trish>
 
 protected:
     bool mHasDataOwnership = true;
@@ -1008,6 +1025,17 @@ LLMeshRepoThread::~LLMeshRepoThread()
     }
 
     // <FS:Trish> Replies still in flight would otherwise call wake() on a deleted thread
+    //while (!mDecompositionQ.empty())
+    //{
+        //delete mDecompositionQ.front();
+        //mDecompositionQ.pop_front();
+    //}
+//
+    //while (!mPhysicsQ.empty())
+    //{
+        //delete mPhysicsQ.front();
+        //mPhysicsQ.pop_front();
+    //}
     mHttpRequest->setReplyNotifier(nullptr);
     // </FS:Trish>
     delete mHttpRequest;
@@ -1075,20 +1103,33 @@ void LLMeshRepoThread::run()
             // Dispatch all HttpHandler notifications
             mHttpRequest->update(0L);
         }
-        sRequestWaterLevel = static_cast<S32>(mHttpRequestSet.size());            // Stats data update
+        // <FS:Trish> Vulkanstorm 98ca4fb558, 7aaa6d2e6f: the water marks are atomics, read once a pass. Until the
+        // main thread has stored a capability nothing can be asked of a simulator: header, LOD and skin requests
+        // then stay queued without using up their retries (they have not failed, the region isn't up yet).
+        //sRequestWaterLevel = static_cast<S32>(mHttpRequestSet.size());            // Stats data update
+        sRequestWaterLevel.store(static_cast<S32>(mHttpRequestSet.size()), std::memory_order_relaxed); // Stats data update
+        const size_t high_water = static_cast<size_t>(llmax(sRequestHighWater.load(std::memory_order_relaxed), 0));
+        const bool have_caps = fsHasCapabilities();
+        // </FS:Trish>
 
         // NOTE: order of queue processing intentionally favors LOD and Skin requests over header requests
         // Todo: we are processing mLODReqQ, mHeaderReqQ, mSkinRequests, mDecompositionRequests and mPhysicsShapeRequests
         // in relatively similar manners, remake code to simplify/unify the process,
         // like processRequests(&requestQ, fetchFunction); which does same thing for each element
 
-        if (mHttpRequestSet.size() < sRequestHighWater
+        // <FS:Trish> Vulkanstorm 7aaa6d2e6f
+        //if (mHttpRequestSet.size() < sRequestHighWater
+        if (have_caps && mHttpRequestSet.size() < high_water // <FS:Trish/> Vulkanstorm 7aaa6d2e6f
+        // </FS:Trish>
             && !mSkinRequests.empty())
         {
             if (!mSkinRequests.empty())
             {
                 std::list<UUIDBasedRequest> incomplete;
-                while (!mSkinRequests.empty() && mHttpRequestSet.size() < sRequestHighWater)
+                // <FS:Trish> Vulkanstorm 98ca4fb558
+                //while (!mSkinRequests.empty() && mHttpRequestSet.size() < sRequestHighWater)
+                while (!mSkinRequests.empty() && mHttpRequestSet.size() < high_water) // <FS:Trish/> Vulkanstorm 98ca4fb558
+                // </FS:Trish>
                 {
 
                     mMutex->lock();
@@ -1099,7 +1140,16 @@ void LLMeshRepoThread::run()
                     {
                         incomplete.emplace_back(req);
                     }
-                    else if (!fetchMeshSkinInfo(req.mId))
+                    // <FS:Trish> Vulkanstorm 7aaa6d2e6f: the skin is read through the header. While the header is
+                    // on its way (or waiting to be asked again) wait for it without using up the retries: a slow
+                    // header spent them all (127 s) and the mesh then drew unrigged for good.
+                    else if (!hasHeader(req.mId) && fsHeaderPending(req.mId))
+                    {
+                        incomplete.emplace_back(req);
+                    }
+                    //else if (!fetchMeshSkinInfo(req.mId))
+                    else if (!fetchMeshSkinInfo(req.mId, req.mFSHttpFailures))
+                    // </FS:Trish>
                     {
                         if (req.canRetry())
                         {
@@ -1110,7 +1160,10 @@ void LLMeshRepoThread::run()
                         {
                             LLMutexLock locker(mLoadedMutex);
                             mSkinUnavailableQ.push_back(req);
-                            LL_DEBUGS() << "mSkinReqQ failed: " << req.mId << LL_ENDL;
+                            // <FS:Trish> Vulkanstorm 7aaa6d2e6f
+                            //LL_DEBUGS() << "mSkinReqQ failed: " << req.mId << LL_ENDL;
+                            LL_WARNS(LOG_MESH) << "mSkinReqQ failed: " << req.mId << LL_ENDL; // <FS:Trish/> Vulkanstorm 7aaa6d2e6f
+                            // </FS:Trish>
                         }
                     }
                 }
@@ -1126,10 +1179,16 @@ void LLMeshRepoThread::run()
             }
         }
 
-        if (!mLODReqQ.empty() && mHttpRequestSet.size() < sRequestHighWater)
+        // <FS:Trish> Vulkanstorm 7aaa6d2e6f, 98ca4fb558
+        //if (!mLODReqQ.empty() && mHttpRequestSet.size() < sRequestHighWater)
+        if (have_caps && !mLODReqQ.empty() && mHttpRequestSet.size() < high_water)
+        // </FS:Trish>
         {
             std::list<LODRequest> incomplete;
-            while (!mLODReqQ.empty() && mHttpRequestSet.size() < sRequestHighWater)
+            // <FS:Trish> Vulkanstorm 98ca4fb558
+            //while (!mLODReqQ.empty() && mHttpRequestSet.size() < sRequestHighWater)
+            while (!mLODReqQ.empty() && mHttpRequestSet.size() < high_water) // <FS:Trish/> Vulkanstorm 98ca4fb558
+            // </FS:Trish>
             {
                 if (!mMutex)
                 {
@@ -1146,7 +1205,10 @@ void LLMeshRepoThread::run()
                     // failed to load before, wait a bit
                     incomplete.push_front(req);
                 }
-                else if (!fetchMeshLOD(req.mMeshParams, req.mLOD))
+                // <FS:Trish> Vulkanstorm 7aaa6d2e6f
+                //else if (!fetchMeshLOD(req.mMeshParams, req.mLOD))
+                else if (!fetchMeshLOD(req.mMeshParams, req.mLOD, req.mFSHttpFailures)) // <FS:Trish/> Vulkanstorm 7aaa6d2e6f
+                // </FS:Trish>
                 {
                     if (req.canRetry())
                     {
@@ -1175,10 +1237,16 @@ void LLMeshRepoThread::run()
             }
         }
 
-        if (!mHeaderReqQ.empty() && mHttpRequestSet.size() < sRequestHighWater)
+        // <FS:Trish> Vulkanstorm 7aaa6d2e6f, 98ca4fb558
+        //if (!mHeaderReqQ.empty() && mHttpRequestSet.size() < sRequestHighWater)
+        if (have_caps && !mHeaderReqQ.empty() && mHttpRequestSet.size() < high_water)
+        // </FS:Trish>
         {
             std::list<HeaderRequest> incomplete;
-            while (!mHeaderReqQ.empty() && mHttpRequestSet.size() < sRequestHighWater)
+            // <FS:Trish> Vulkanstorm 98ca4fb558
+            //while (!mHeaderReqQ.empty() && mHttpRequestSet.size() < sRequestHighWater)
+            while (!mHeaderReqQ.empty() && mHttpRequestSet.size() < high_water) // <FS:Trish/> Vulkanstorm 98ca4fb558
+            // </FS:Trish>
             {
                 if (!mMutex)
                 {
@@ -1205,10 +1273,24 @@ void LLMeshRepoThread::run()
                     else
                     {
                         // too many fails -- can't get the header so none of the LODs will
+                        // <FS:Trish> Mesh failure cleanup (i-doll fork, Amalthea Skydancer)
+                        //// be available either.  Without this, objects waiting on this
+                        //// header never learn it's gone and stay at their placeholder
+                        //// shape forever (mirrors LLMeshHeaderHandler::processFailure).
                         // be available either. headerUnavailable() tells every object
                         // waiting on it, so none keeps its placeholder shape forever.
+                        // </FS:Trish>
                         LL_WARNS() << "mHeaderReqQ failed too many times: " << req.mMeshParams << " , skip" << LL_ENDL;
-                        headerUnavailable(req.mMeshParams);
+                        // <FS:Trish> Vulkanstorm 7aaa6d2e6f: asked again a few times before it is given up
+//
+                        //LLMutexLock lock(mLoadedMutex);
+                        //for (int i = 0; i < LLVolumeLODGroup::NUM_LODS; ++i)
+                        //{
+                            //mUnavailableQ.push_back(LODRequest(req.mMeshParams, i));
+                        //}
+                        //headerUnavailable(req.mMeshParams);
+                        fsHeaderFailed(req.mMeshParams, false);
+                        // </FS:Trish>
                     }
                 }
             }
@@ -1227,7 +1309,10 @@ void LLMeshRepoThread::run()
         // slightly different queue structures.  Stay off the mutex when
         // performing long-duration actions.
 
-        if (mHttpRequestSet.size() < sRequestHighWater
+        // <FS:Trish> Vulkanstorm 98ca4fb558
+        //if (mHttpRequestSet.size() < sRequestHighWater
+        if (mHttpRequestSet.size() < high_water // <FS:Trish/> Vulkanstorm 98ca4fb558
+        // </FS:Trish>
             && (!mDecompositionRequests.empty()
             || !mPhysicsShapeRequests.empty()))
         {
@@ -1242,7 +1327,10 @@ void LLMeshRepoThread::run()
             if (!mDecompositionRequests.empty())
             {
                 std::set<UUIDBasedRequest> incomplete;
-                while (!mDecompositionRequests.empty() && mHttpRequestSet.size() < sRequestHighWater)
+                // <FS:Trish> Vulkanstorm 98ca4fb558
+                //while (!mDecompositionRequests.empty() && mHttpRequestSet.size() < sRequestHighWater)
+                while (!mDecompositionRequests.empty() && mHttpRequestSet.size() < high_water) // <FS:Trish/> Vulkanstorm 98ca4fb558
+                // </FS:Trish>
                 {
                     mMutex->lock();
                     std::set<UUIDBasedRequest>::iterator iter = mDecompositionRequests.begin();
@@ -1253,6 +1341,12 @@ void LLMeshRepoThread::run()
                     {
                         incomplete.insert(req);
                     }
+                    // <FS:Trish> Vulkanstorm d8e9037be0: wait for a header on its way without using up the retries
+                    else if (!hasHeader(req.mId) && fsHeaderPending(req.mId))
+                    {
+                        incomplete.insert(req);
+                    }
+                    // </FS:Trish>
                     else if (!fetchMeshDecomposition(req.mId))
                     {
                         if (req.canRetry())
@@ -1263,6 +1357,7 @@ void LLMeshRepoThread::run()
                         else
                         {
                             LL_DEBUGS(LOG_MESH) << "mDecompositionRequests failed: " << req.mId << LL_ENDL;
+                            fsAskFailed(req.mId, false, false); // <FS:Trish/> Vulkanstorm d8e9037be0: the loading mark stayed for the session
                         }
                     }
                 }
@@ -1278,7 +1373,10 @@ void LLMeshRepoThread::run()
             if (!mPhysicsShapeRequests.empty())
             {
                 std::set<UUIDBasedRequest> incomplete;
-                while (!mPhysicsShapeRequests.empty() && mHttpRequestSet.size() < sRequestHighWater)
+                // <FS:Trish> Vulkanstorm 98ca4fb558
+                //while (!mPhysicsShapeRequests.empty() && mHttpRequestSet.size() < sRequestHighWater)
+                while (!mPhysicsShapeRequests.empty() && mHttpRequestSet.size() < high_water) // <FS:Trish/> Vulkanstorm 98ca4fb558
+                // </FS:Trish>
                 {
                     mMutex->lock();
                     std::set<UUIDBasedRequest>::iterator iter = mPhysicsShapeRequests.begin();
@@ -1289,6 +1387,12 @@ void LLMeshRepoThread::run()
                     {
                         incomplete.insert(req);
                     }
+                    // <FS:Trish> Vulkanstorm d8e9037be0: wait for a header on its way without using up the retries
+                    else if (!hasHeader(req.mId) && fsHeaderPending(req.mId))
+                    {
+                        incomplete.insert(req);
+                    }
+                    // </FS:Trish>
                     else if (!fetchMeshPhysicsShape(req.mId))
                     {
                         if (req.canRetry())
@@ -1299,6 +1403,7 @@ void LLMeshRepoThread::run()
                         else
                         {
                             LL_DEBUGS(LOG_MESH) << "mPhysicsShapeRequests failed: " << req.mId << LL_ENDL;
+                            fsAskFailed(req.mId, true, false); // <FS:Trish/> Vulkanstorm d8e9037be0: the loading mark stayed for the session
                         }
                     }
                 }
@@ -1420,6 +1525,11 @@ void LLMeshRepoThread::loadMeshLOD(const LLUUID& mesh_id, const LLVolumeParams& 
         }
         else
         {
+            // <FS:Trish> Vulkanstorm ce9e8e3778: a new demand for the mesh may start a new chain of header
+            // requests after one was given up (polling doesn't get here, see LLVOVolume::getLODTriangleCount)
+            mFSHeaderFailures.erase(mesh_id);
+            // </FS:Trish>
+
             //if no header request is pending, fetch header
             auto& array = mPendingLOD[mesh_id];
             std::fill(array.begin(), array.end(), 0);
@@ -1495,7 +1605,9 @@ void LLMeshRepoThread::constructUrl(LLUUID mesh_id, std::string * url, int * leg
     std::string res_url;
     int res_version(0); // <FS:Ansariel> [UDP Assets]
 
-    if (gAgent.getRegion())
+    // <FS:Trish> Vulkanstorm 7aaa6d2e6f: this runs on the repo thread, which must not look at gAgent's region;
+    // the capabilities the main thread stored are enough (empty until it has stored them)
+    //if (gAgent.getRegion())
     {
         {
             LLMutexLock lock(mMutex);
@@ -1527,17 +1639,19 @@ void LLMeshRepoThread::constructUrl(LLUUID mesh_id, std::string * url, int * leg
         {
             // <FS:Ansariel> [UDP Assets]
             //LL_WARNS_ONCE(LOG_MESH) << "Current region does not have ViewerAsset capability!  Cannot load meshes. Region id: "
-            LL_WARNS_ONCE(LOG_MESH) << "Current region does not have ViewerAsset or GetMesh capability!  Cannot load "
+            //LL_WARNS_ONCE(LOG_MESH) << "Current region does not have ViewerAsset or GetMesh capability!  Cannot load "
             // </FS:Ansariel> [UDP Assets
-                                    << gAgent.getRegion()->getRegionID() << LL_ENDL;
+            //                        << gAgent.getRegion()->getRegionID() << LL_ENDL;
+            LL_WARNS_ONCE(LOG_MESH) << "No ViewerAsset or GetMesh capability known (the region isn't loaded yet or has none)!  Cannot load meshes yet." << LL_ENDL;
             LL_DEBUGS_ONCE(LOG_MESH) << "Cannot load mesh " << mesh_id << " due to missing capability." << LL_ENDL;
         }
     }
-    else
-    {
-        LL_WARNS_ONCE(LOG_MESH) << "Current region is not loaded so there is no capability to load from! Cannot load meshes." << LL_ENDL;
-        LL_DEBUGS_ONCE(LOG_MESH) << "Cannot load mesh " << mesh_id << " due to missing capability." << LL_ENDL;
-    }
+    //else
+    //{
+    //    LL_WARNS_ONCE(LOG_MESH) << "Current region is not loaded so there is no capability to load from! Cannot load meshes." << LL_ENDL;
+    //    LL_DEBUGS_ONCE(LOG_MESH) << "Cannot load mesh " << mesh_id << " due to missing capability." << LL_ENDL;
+    //}
+    // </FS:Trish>
 
     *url = res_url;
     *legacy_version = res_version; // <FS:Ansariel> [UDP Assets]
@@ -1604,7 +1718,10 @@ LLCore::HttpHandle LLMeshRepoThread::getByteRange(const std::string & url, int l
 }
 
 
-bool LLMeshRepoThread::fetchMeshSkinInfo(const LLUUID& mesh_id)
+// <FS:Trish> Vulkanstorm 7aaa6d2e6f
+//bool LLMeshRepoThread::fetchMeshSkinInfo(const LLUUID& mesh_id)
+bool LLMeshRepoThread::fetchMeshSkinInfo(const LLUUID& mesh_id, U32 http_failures)
+// </FS:Trish>
 {
     LL_PROFILE_ZONE_SCOPED;
     if (!mHeaderMutex)
@@ -1751,6 +1868,7 @@ bool LLMeshRepoThread::fetchMeshSkinInfo(const LLUUID& mesh_id)
             if (!http_url.empty())
             {
                 LLMeshHandlerBase::ptr_t handler = std::make_shared<LLMeshSkinInfoHandler>(mesh_id, offset, size);
+                handler->mFSHttpFailures = http_failures; // <FS:Trish/> Vulkanstorm 7aaa6d2e6f
                 // <FS:Ansariel> [UDP Assets]
                 //LLCore::HttpHandle handle = getByteRange(http_url, offset, size, handler);
                 LLCore::HttpHandle handle = getByteRange(http_url, legacy_cap_version, offset, size, handler);
@@ -1761,6 +1879,7 @@ bool LLMeshRepoThread::fetchMeshSkinInfo(const LLUUID& mesh_id)
                                        << ".  Reason:  " << mHttpStatus.toString()
                                        << " (" << mHttpStatus.toTerseString() << ")"
                                        << LL_ENDL;
+                    handler->mProcessed = true; // <FS:Trish/> Vulkanstorm 7aaa6d2e6f: not issued, the caller backs off
                     ret = false;
                 }
                 else
@@ -1771,8 +1890,12 @@ bool LLMeshRepoThread::fetchMeshSkinInfo(const LLUUID& mesh_id)
             }
             else
             {
-                LLMutexLock locker(mLoadedMutex);
-                mSkinUnavailableQ.emplace_back(mesh_id);
+                // <FS:Trish> Vulkanstorm 7aaa6d2e6f: no address to ask: not issued, the caller backs off and gives up
+                // in its retry limit
+                //LLMutexLock locker(mLoadedMutex);
+                //mSkinUnavailableQ.emplace_back(mesh_id);
+                ret = false;
+                // </FS:Trish>
             }
         }
         else
@@ -1784,6 +1907,10 @@ bool LLMeshRepoThread::fetchMeshSkinInfo(const LLUUID& mesh_id)
     else
     {
         mHeaderMutex->unlock();
+        // <FS:Trish> Vulkanstorm 7aaa6d2e6f: the header says the mesh has no data: release what waits for the skin
+        LLMutexLock locker(mLoadedMutex);
+        mSkinUnavailableQ.emplace_back(mesh_id);
+        // </FS:Trish>
     }
 
     //early out was not hit, effectively fetched
@@ -1831,6 +1958,7 @@ bool LLMeshRepoThread::fetchMeshDecomposition(const LLUUID& mesh_id)
                 U8* buffer = getDiskCacheBuffer(size);
                 if (!buffer)
                 {
+                    fsAskFailed(mesh_id, false, false); // <FS:Trish/> Vulkanstorm ce9e8e3778: the ask ends without its data
                     return true;
                 }
                 LLMeshRepository::sCacheBytesRead += size;
@@ -1876,6 +2004,7 @@ bool LLMeshRepoThread::fetchMeshDecomposition(const LLUUID& mesh_id)
                                        << ".  Reason:  " << mHttpStatus.toString()
                                        << " (" << mHttpStatus.toTerseString() << ")"
                                        << LL_ENDL;
+                    handler->mProcessed = true; // <FS:Trish/> Vulkanstorm 7aaa6d2e6f: not issued, the caller backs off
                     ret = false;
                 }
                 else
@@ -1884,6 +2013,12 @@ bool LLMeshRepoThread::fetchMeshDecomposition(const LLUUID& mesh_id)
                     mHttpRequestSet.insert(handler);
                 }
             }
+            // <FS:Trish> Vulkanstorm d8e9037be0: no address to ask: not issued, the caller backs off
+            else
+            {
+                ret = false;
+            }
+            // </FS:Trish>
         }
     }
     else
@@ -1940,6 +2075,7 @@ bool LLMeshRepoThread::fetchMeshPhysicsShape(const LLUUID& mesh_id)
                 U8* buffer = getDiskCacheBuffer(size);
                 if (!buffer)
                 {
+                    fsAskFailed(mesh_id, true, false); // <FS:Trish/> Vulkanstorm ce9e8e3778: the ask ends without its data
                     return true;
                 }
                 file.seek(disk_ofset);
@@ -1982,6 +2118,7 @@ bool LLMeshRepoThread::fetchMeshPhysicsShape(const LLUUID& mesh_id)
                                        << ".  Reason:  " << mHttpStatus.toString()
                                        << " (" << mHttpStatus.toTerseString() << ")"
                                        << LL_ENDL;
+                    handler->mProcessed = true; // <FS:Trish/> Vulkanstorm 7aaa6d2e6f: not issued, the caller backs off
                     ret = false;
                 }
                 else
@@ -1990,6 +2127,12 @@ bool LLMeshRepoThread::fetchMeshPhysicsShape(const LLUUID& mesh_id)
                     mHttpRequestSet.insert(handler);
                 }
             }
+            // <FS:Trish> Vulkanstorm d8e9037be0: no address to ask: not issued, the caller backs off
+            else
+            {
+                ret = false;
+            }
+            // </FS:Trish>
         }
         else
         { //no physics shape whatsoever, report back NULL
@@ -2089,7 +2232,10 @@ bool LLMeshRepoThread::fetchMeshHeader(const LLVolumeParams& mesh_params)
     }
 
     //either cache entry doesn't exist or is corrupt, request header from simulator
+    // <FS:Trish> Mesh failure cleanup (i-doll fork, Amalthea Skydancer)
+    //bool retval = true;
     bool retval = false;
+    // </FS:Trish>
     std::string http_url;
     // <FS:Ansariel> [UDP Assets]
     //constructUrl(mesh_params.getSculptID(), &http_url);
@@ -2138,32 +2284,45 @@ bool LLMeshRepoThread::fetchMeshHeader(const LLVolumeParams& mesh_params)
                                << ".  Reason:  " << mHttpStatus.toString()
                                << " (" << mHttpStatus.toTerseString() << ")"
                                << LL_ENDL;
+            // <FS:Trish> Mesh failure cleanup (i-doll fork, Amalthea Skydancer)
+            //retval = false;
             // The scheduler owns retries when HTTP submission fails.
             handler->mProcessed = true;
+            // </FS:Trish>
         }
         else
         {
             handler->mHttpHandle = handle;
             mHttpRequestSet.insert(handler);
+            // <FS:Trish> Mesh failure cleanup (i-doll fork, Amalthea Skydancer)
             retval = true;
+            // </FS:Trish>
         }
     }
 
     return retval;
 }
 
+// <FS:Trish> Mesh failure cleanup (i-doll fork, Amalthea Skydancer)
 void LLMeshRepoThread::headerUnavailable(const LLVolumeParams& mesh_params)
 {
-    std::array<S32, LLModel::NUM_LODS> pending_lods;
+    std::array<S32, LLModel::NUM_LODS> pending_lods{}; // <FS:Trish/> Vulkanstorm 7aaa6d2e6f
     {
         LLMutexLock lock(mPendingMutex);
         auto iter = mPendingLOD.find(mesh_params.getSculptID());
-        if (iter == mPendingLOD.end())
+        // <FS:Trish> Vulkanstorm 7aaa6d2e6f: the volumes waiting for the skin are released too, LODs pending or not
+        //if (iter == mPendingLOD.end())
+        //{
+        //    return;
+        //}
+        //pending_lods = iter->second;
+        //mPendingLOD.erase(iter);
+        if (iter != mPendingLOD.end())
         {
-            return;
+            pending_lods = iter->second;
+            mPendingLOD.erase(iter);
         }
-        pending_lods = iter->second;
-        mPendingLOD.erase(iter);
+        // </FS:Trish>
     }
 
     LLMutexLock lock(mLoadedMutex);
@@ -2174,10 +2333,111 @@ void LLMeshRepoThread::headerUnavailable(const LLVolumeParams& mesh_params)
             mUnavailableQ.emplace_back(mesh_params, lod);
         }
     }
+    mSkinUnavailableQ.emplace_back(mesh_params.getSculptID()); // <FS:Trish/> Vulkanstorm 7aaa6d2e6f
+}
+// </FS:Trish>
+
+// <FS:Trish> Vulkanstorm 7aaa6d2e6f, 8a13ed8eb0, ce9e8e3778: a failed header request no longer leaves the mesh
+// unloaded for good, and a transient failure no longer marks it as having no data.
+void LLMeshRepoThread::fsHeaderFailed(const LLVolumeParams& mesh_params, bool final)
+{
+    const LLUUID& mesh_id = mesh_params.getSculptID();
+    if (final)
+    {
+        // the same stub header an empty answer makes: hasHeader() is true, LODs and skin are reported
+        // unavailable without a request. A header that is already there is kept.
+        LLMeshHeader stub;
+        stub.m404 = true;
+        LLMutexLock lock(mHeaderMutex);
+        mMeshHeader.try_emplace(mesh_id, stub);
+    }
+    else if (hasHeader(mesh_id))
+    {
+        return; // another request for the mesh got the header meanwhile
+    }
+
+    bool ask_again = false;
+    U32 failures = 0;
+    {
+        LLMutexLock lock(mPendingMutex);
+        if (final)
+        {
+            mFSHeaderFailures.erase(mesh_id);
+        }
+        else
+        {
+            FSHeaderFailures& state = mFSHeaderFailures[mesh_id];
+            failures = ++state.mCount;
+            ask_again = FSMeshRetry::mayAskAgain(failures);
+            state.mGaveUp = !ask_again;
+        }
+    }
+
+    if (ask_again)
+    {
+        // the LOD wishes stay parked in mPendingLOD for the new request
+        const F64 delay = FSMeshRetry::askAgainDelay();
+        LL_INFOS(LOG_MESH) << "Asking again for the header of mesh " << mesh_id << " in " << delay << " s (try "
+                           << failures << " of " << FSMeshRetry::ASK_AGAIN_COUNT << ")" << LL_ENDL;
+        HeaderRequest req(mesh_params);
+        req.fsDelayFor((F32)delay);
+        LLMutexLock lock(mMutex);
+        mHeaderReqQ.push(req);
+        return;
+    }
+
+    if (!final)
+    {
+        LL_WARNS(LOG_MESH) << "Giving up on the header of mesh " << mesh_id << " after " << failures << " failed tries" << LL_ENDL;
+    }
+    headerUnavailable(mesh_params);
 }
 
+bool LLMeshRepoThread::fsHeaderPending(const LLUUID& mesh_id) const
+{
+    LLMutexLock lock(mPendingMutex);
+    return mPendingLOD.find(mesh_id) != mPendingLOD.end();
+}
+
+bool LLMeshRepoThread::fsHeaderGaveUp(const LLUUID& mesh_id) const
+{
+    LLMutexLock lock(mPendingMutex);
+    auto iter = mFSHeaderFailures.find(mesh_id);
+    return iter != mFSHeaderFailures.end() && iter->second.mGaveUp;
+}
+
+bool LLMeshRepoThread::fsHasCapabilities() const
+{
+    LLMutexLock lock(mMutex);
+    return !mGetMeshCapability.empty() || !mLegacyGetMesh2Capability.empty() || !mLegacyGetMeshCapability.empty();
+}
+
+void LLMeshRepoThread::fsAskFailed(const LLUUID& mesh_id, bool physics_shape, bool final)
+{
+    const char* what = physics_shape ? "physics shape" : "decomposition";
+    LLMutexLock lock(mLoadedMutex);
+    const U32 failures = ++mFSAskFailures[physics_shape ? 1 : 0][mesh_id];
+    if (!final && FSMeshRetry::mayAskAgain(failures))
+    {
+        const F64 delay = FSMeshRetry::askAgainDelay();
+        mFSFailedAsks.push_back({ mesh_id, physics_shape, LLTimer::getTotalSeconds() + delay });
+        LL_INFOS(LOG_MESH) << "Asking again for the " << what << " of mesh " << mesh_id << " in " << delay << " s (try "
+                           << failures << " of " << FSMeshRetry::ASK_AGAIN_COUNT << ")" << LL_ENDL;
+    }
+    else
+    {
+        // the loading mark stays: nothing asks again for it in this session
+        LL_WARNS(LOG_MESH) << "Giving up on the " << what << " of mesh " << mesh_id
+                           << (final ? " (the answer is final)" : " after the failed tries") << LL_ENDL;
+    }
+}
+// </FS:Trish>
+
 //return false if failed to get mesh lod.
-bool LLMeshRepoThread::fetchMeshLOD(const LLVolumeParams& mesh_params, S32 lod)
+// <FS:Trish> Vulkanstorm 7aaa6d2e6f
+//bool LLMeshRepoThread::fetchMeshLOD(const LLVolumeParams& mesh_params, S32 lod)
+bool LLMeshRepoThread::fetchMeshLOD(const LLVolumeParams& mesh_params, S32 lod, U32 http_failures)
+// </FS:Trish>
 {
     LL_PROFILE_ZONE_SCOPED;
     if (!mHeaderMutex)
@@ -2337,6 +2597,7 @@ bool LLMeshRepoThread::fetchMeshLOD(const LLVolumeParams& mesh_params, S32 lod)
                 LL_DEBUGS(LOG_MESH) << "Mesh/Cache: Mesh body for ID " << mesh_id << " - was retrieved from the simulator." << LL_ENDL;
 
                 LLMeshHandlerBase::ptr_t handler = std::make_shared<LLMeshLODHandler>(mesh_params, lod, offset, size);
+                handler->mFSHttpFailures = http_failures; // <FS:Trish/> Vulkanstorm 7aaa6d2e6f
                 // <FS:Ansariel> [UDP Assets]
                 //LLCore::HttpHandle handle = getByteRange(http_url, offset, size, handler);
                 LLCore::HttpHandle handle = getByteRange(http_url, legacy_cap_version, offset, size, handler);
@@ -2347,6 +2608,10 @@ bool LLMeshRepoThread::fetchMeshLOD(const LLVolumeParams& mesh_params, S32 lod)
                                        << ".  Reason:  " << mHttpStatus.toString()
                                        << " (" << mHttpStatus.toTerseString() << ")"
                                        << LL_ENDL;
+                    // <FS:Trish> Vulkanstorm 7aaa6d2e6f: not issued, the caller backs off. Without this the
+                    // handler's destructor queued a second, fresh request on top of the caller's retry.
+                    handler->mProcessed = true;
+                    // </FS:Trish>
                     retval = false;
                 }
                 else
@@ -2358,8 +2623,12 @@ bool LLMeshRepoThread::fetchMeshLOD(const LLVolumeParams& mesh_params, S32 lod)
             }
             else
             {
-                LLMutexLock lock(mLoadedMutex);
-                mUnavailableQ.push_back(LODRequest(mesh_params, lod));
+                // <FS:Trish> Vulkanstorm 7aaa6d2e6f: no address to ask: not issued, the caller backs off and gives up
+                // in its retry limit
+                //LLMutexLock lock(mLoadedMutex);
+                //mUnavailableQ.push_back(LODRequest(mesh_params, lod));
+                retval = false;
+                // </FS:Trish>
             }
         }
         else
@@ -2371,6 +2640,11 @@ bool LLMeshRepoThread::fetchMeshLOD(const LLVolumeParams& mesh_params, S32 lod)
     else
     {
         mHeaderMutex->unlock();
+        // <FS:Trish> Vulkanstorm 7aaa6d2e6f: the header says the mesh has no data (the no-data stub): nothing to
+        // fetch, release the volumes waiting for this LOD instead of leaving them waiting
+        LLMutexLock lock(mLoadedMutex);
+        mUnavailableQ.push_back(LODRequest(mesh_params, lod));
+        // </FS:Trish>
     }
 
     return retval;
@@ -2501,6 +2775,7 @@ EMeshProcessingResult LLMeshRepoThread::headerReceived(const LLVolumeParams& mes
         bool has_pending_lods = false;
         {
             LLMutexLock lock(mPendingMutex); // make sure only one thread access mPendingLOD at the same time.
+            mFSHeaderFailures.erase(mesh_id); // <FS:Trish/> Vulkanstorm 7aaa6d2e6f: the header is here, its failed requests are forgotten
             pending_lod_map::iterator iter = mPendingLOD.find(mesh_id);
             if (iter != mPendingLOD.end())
             {
@@ -2546,11 +2821,13 @@ EMeshProcessingResult LLMeshRepoThread::headerReceived(const LLVolumeParams& mes
                         LLMeshRepository::sLODProcessing++;
                     }
                 }
+                // <FS:Trish> Mesh failure cleanup (i-doll fork, Amalthea Skydancer)
                 else if (pending_lods[i] > 0)
                 {
                     LLMutexLock lock(mLoadedMutex);
                     mUnavailableQ.emplace_back(mesh_params, i);
                 }
+                // </FS:Trish>
             }
         }
     }
@@ -2698,11 +2975,18 @@ bool LLMeshRepoThread::decompositionReceived(const LLUUID& mesh_id, U8* data, S3
     }
 
     {
+        // <FS:Trish> Decompositions owned by unique_ptr
+        //LLModel::Decomposition* d = new LLModel::Decomposition(decomp);
         auto d = std::make_unique<LLModel::Decomposition>(decomp);
+        // </FS:Trish>
         d->mMeshID = mesh_id;
         {
             LLMutexLock lock(mLoadedMutex);
+            // <FS:Trish> Decompositions owned by unique_ptr
+            //mDecompositionQ.push_back(d);
             mDecompositionQ.push_back(std::move(d));
+            // </FS:Trish>
+            mFSAskFailures[0].erase(mesh_id); // <FS:Trish/> Vulkanstorm d8e9037be0
         }
     }
 
@@ -2714,7 +2998,10 @@ EMeshProcessingResult LLMeshRepoThread::physicsShapeReceived(const LLUUID& mesh_
     LL_PROFILE_ZONE_SCOPED;
     LLSD physics_shape;
 
+    // <FS:Trish> Decompositions owned by unique_ptr
+    //LLModel::Decomposition* d = new LLModel::Decomposition();
     auto d = std::make_unique<LLModel::Decomposition>();
+    // </FS:Trish>
     d->mMeshID = mesh_id;
 
     if (data == NULL)
@@ -2752,7 +3039,11 @@ EMeshProcessingResult LLMeshRepoThread::physicsShapeReceived(const LLUUID& mesh_
 
     {
         LLMutexLock lock(mLoadedMutex);
+        // <FS:Trish> Decompositions owned by unique_ptr
+        //mPhysicsQ.push_back(d);
         mPhysicsQ.push_back(std::move(d));
+        // </FS:Trish>
+        mFSAskFailures[1].erase(mesh_id); // <FS:Trish/> Vulkanstorm d8e9037be0
     }
     return MESH_OK;
 }
@@ -3616,8 +3907,8 @@ void LLMeshRepoThread::notifyLoadedMeshes()
     //        LL_PROFILE_ZONE_NAMED("notify misc meshes");
     //        std::deque<LLPointer<LLMeshSkinInfo>> skin_info_q;
     //        std::deque<UUIDBasedRequest> skin_info_unavail_q;
-    //        std::list<std::unique_ptr<LLModel::Decomposition>> decomp_q;
-    //        std::list<std::unique_ptr<LLModel::Decomposition>> physics_q;
+    //        std::list<LLModel::Decomposition*> decomp_q;
+    //        std::list<LLModel::Decomposition*> physics_q;
     //
     //        if (! mSkinInfoQ.empty())
     //        {
@@ -3655,13 +3946,13 @@ void LLMeshRepoThread::notifyLoadedMeshes()
     //
     //        while (! decomp_q.empty())
     //        {
-    //            gMeshRepo.notifyDecompositionReceived(std::move(decomp_q.front()), false);
+    //            gMeshRepo.notifyDecompositionReceived(decomp_q.front(), false);
     //            decomp_q.pop_front();
     //        }
     //
     //        while (!physics_q.empty())
     //        {
-    //            gMeshRepo.notifyDecompositionReceived(std::move(physics_q.front()), true);
+    //            gMeshRepo.notifyDecompositionReceived(physics_q.front(), true);
     //            physics_q.pop_front();
     //        }
     //    }
@@ -3688,6 +3979,7 @@ void LLMeshRepoThread::notifyLoadedMeshes()
     std::deque<UUIDBasedRequest> skin_info_unavail_q;
     std::list<std::unique_ptr<LLModel::Decomposition>> decomp_q;
     std::list<std::unique_ptr<LLModel::Decomposition>> physics_q;
+    std::vector<FSFailedAsk> asks_due; // Vulkanstorm d8e9037be0: failed physics shape and decomposition asks whose wait is over
 
     {
         LLMutexLock lock(mLoadedMutex);
@@ -3697,6 +3989,27 @@ void LLMeshRepoThread::notifyLoadedMeshes()
         skin_info_unavail_q.swap(mSkinUnavailableQ);
         decomp_q.swap(mDecompositionQ);
         physics_q.swap(mPhysicsQ);
+        if (!mFSFailedAsks.empty())
+        {
+            const F64 now = LLTimer::getTotalSeconds();
+            auto due_end = std::partition(mFSFailedAsks.begin(), mFSFailedAsks.end(),
+                                          [now](const FSFailedAsk& ask) { return ask.mWhen > now; });
+            asks_due.assign(due_end, mFSFailedAsks.end());
+            mFSFailedAsks.erase(due_end, mFSFailedAsks.end());
+        }
+    }
+
+    // Main thread only, like notifyDecompositionReceived: forget the loading mark, so the next ask makes a new request
+    for (const FSFailedAsk& ask : asks_due)
+    {
+        if (ask.mPhysicsShape)
+        {
+            gMeshRepo.mLoadingPhysicsShapes.erase(ask.mMeshID);
+        }
+        else
+        {
+            gMeshRepo.mLoadingDecompositions.erase(ask.mMeshID);
+        }
     }
 
     // Process the elements free of the lock
@@ -3940,6 +4253,10 @@ void LLMeshHandlerBase::onCompleted(LLCore::HttpHandle handle, LLCore::HttpRespo
             {
                 LL_WARNS(LOG_MESH) << "Failed to allocate " << data_size - body_offset << " memory for mesh response" << LL_ENDL;
                 processFailure(LLCore::HttpStatus(LLCore::HttpStatus::LLCORE, LLCore::HE_BAD_ALLOC));
+                // <FS:Trish> Vulkanstorm 7aaa6d2e6f: the failure is reported, processData() would report it again
+                ++LLMeshRepository::sHTTPErrorCount;
+                goto common_exit;
+                // </FS:Trish>
             }
         }
 
@@ -3975,12 +4292,37 @@ LLMeshHeaderHandler::~LLMeshHeaderHandler()
 
 void LLMeshHeaderHandler::processFailure(LLCore::HttpStatus status)
 {
-    LL_WARNS(LOG_MESH) << "Error during mesh header handling.  ID:  " << mMeshParams.getSculptID()
-                       << ", Reason:  " << status.toString()
-                       << " (" << status.toTerseString() << ").  Not retrying."
-                       << LL_ENDL;
-
-    gMeshRepo.mThread->headerUnavailable(mMeshParams);
+    // <FS:Trish> Vulkanstorm 7aaa6d2e6f, 8a13ed8eb0, 3406bf4329: only a final answer (404, 410, any other 4xx) means
+    // the mesh has no data; it is remembered as such. Anything else is asked again a few times (fsHeaderFailed).
+    //LL_WARNS(LOG_MESH) << "Error during mesh header handling.  ID:  " << mMeshParams.getSculptID()
+    //                   << ", Reason:  " << status.toString()
+    //                   << " (" << status.toTerseString() << ").  Not retrying."
+    //                   << LL_ENDL;
+    //
+    //// Can't get the header so none of the LODs will be available
+    //LLMutexLock lock(gMeshRepo.mThread->mLoadedMutex);
+    //for (int i(0); i < LLVolumeLODGroup::NUM_LODS; ++i)
+    //{
+        //gMeshRepo.mThread->mUnavailableQ.push_back(LLMeshRepoThread::LODRequest(mMeshParams, i));
+    //}
+    //gMeshRepo.mThread->headerUnavailable(mMeshParams);
+    const bool final = FSMeshRetry::isFinal(status);
+    if (final)
+    {
+        LL_WARNS(LOG_MESH) << "Error during mesh header handling.  ID:  " << mMeshParams.getSculptID()
+                           << ", Reason:  " << status.toString()
+                           << " (" << status.toTerseString() << ").  The mesh has no data."
+                           << LL_ENDL;
+    }
+    else
+    {
+        LL_INFOS(LOG_MESH) << "Error during mesh header handling.  ID:  " << mMeshParams.getSculptID()
+                           << ", Reason:  " << status.toString()
+                           << " (" << status.toTerseString() << ")."
+                           << LL_ENDL;
+    }
+    gMeshRepo.mThread->fsHeaderFailed(mMeshParams, final);
+    // </FS:Trish>
 }
 
 void LLMeshHeaderHandler::processData(LLCore::BufferArray * /* body */, S32 /* body_offset */,
@@ -4005,7 +4347,16 @@ void LLMeshHeaderHandler::processData(LLCore::BufferArray * /* body */, S32 /* b
                            << ", Reason: " << res << " Not retrying."
                            << LL_ENDL;
 
-        gMeshRepo.mThread->headerUnavailable(mMeshParams);
+        // <FS:Trish> Vulkanstorm 7aaa6d2e6f: what the simulator sent is not a header: remembered as no data
+        //// Can't get the header so none of the LODs will be available
+        //LLMutexLock lock(gMeshRepo.mThread->mLoadedMutex);
+        //for (int i(0); i < LLVolumeLODGroup::NUM_LODS; ++i)
+        //{
+            //gMeshRepo.mThread->mUnavailableQ.push_back(LLMeshRepoThread::LODRequest(mMeshParams, i));
+        //}
+        //gMeshRepo.mThread->headerUnavailable(mMeshParams);
+        gMeshRepo.mThread->fsHeaderFailed(mMeshParams, true);
+        // </FS:Trish>
     }
     else if (data && data_size > 0)
     {
@@ -4082,7 +4433,15 @@ void LLMeshHeaderHandler::processData(LLCore::BufferArray * /* body */, S32 /* b
 
             gMeshRepo.mThread->mHeaderMutex->unlock();
 
+            // <FS:Trish> Mesh failure cleanup (i-doll fork, Amalthea Skydancer)
+            //// headerReceived() parsed header, but header's data is invalid so none of the LODs will be available
+            //LLMutexLock lock(gMeshRepo.mThread->mLoadedMutex);
+            //for (int i(0); i < LLVolumeLODGroup::NUM_LODS; ++i)
+            //{
+                //gMeshRepo.mThread->mUnavailableQ.push_back(LLMeshRepoThread::LODRequest(mMeshParams, i));
+            //}
             // headerReceived() has already notified the pending LODs.
+            // </FS:Trish>
         }
     }
 }
@@ -4102,6 +4461,26 @@ LLMeshLODHandler::~LLMeshLODHandler()
 
 void LLMeshLODHandler::processFailure(LLCore::HttpStatus status)
 {
+    // <FS:Trish> Vulkanstorm 7aaa6d2e6f, 3406bf4329: a transient failure is asked again (FSMeshRetry); a failed LOD
+    // used to stay unloaded as long as the volume wanted the same LOD
+    const U32 failures = mFSHttpFailures + 1;
+    if (FSMeshRetry::isTransient(status) && FSMeshRetry::mayAskAgain(failures))
+    {
+        const F64 delay = FSMeshRetry::askAgainDelay();
+        LL_INFOS(LOG_MESH) << "Error during mesh LOD handling.  ID:  " << mMeshParams.getSculptID()
+                           << ", Reason:  " << status.toString()
+                           << " (" << status.toTerseString() << ").  Asking again in " << delay << " s."
+                           << LL_ENDL;
+        LLMeshRepoThread::LODRequest req(mMeshParams, mLOD);
+        req.mFSHttpFailures = failures;
+        req.fsDelayFor((F32)delay);
+        LLMutexLock lock(gMeshRepo.mThread->mMutex);
+        gMeshRepo.mThread->mLODReqQ.push(req);
+        LLMeshRepository::sLODProcessing++;
+        return;
+    }
+    // </FS:Trish>
+
     LL_WARNS(LOG_MESH) << "Error during mesh LOD handling.  ID:  " << mMeshParams.getSculptID()
                        << ", Reason:  " << status.toString()
                        << " (" << status.toTerseString() << ").  Not retrying."
@@ -4242,6 +4621,24 @@ LLMeshSkinInfoHandler::~LLMeshSkinInfoHandler()
 
 void LLMeshSkinInfoHandler::processFailure(LLCore::HttpStatus status)
 {
+    // <FS:Trish> Vulkanstorm 7aaa6d2e6f, 3406bf4329: a transient failure is asked again (FSMeshRetry)
+    const U32 failures = mFSHttpFailures + 1;
+    if (FSMeshRetry::isTransient(status) && FSMeshRetry::mayAskAgain(failures))
+    {
+        const F64 delay = FSMeshRetry::askAgainDelay();
+        LL_INFOS(LOG_MESH) << "Error during mesh skin info handling.  ID:  " << mMeshID
+                           << ", Reason:  " << status.toString()
+                           << " (" << status.toTerseString() << ").  Asking again in " << delay << " s."
+                           << LL_ENDL;
+        LLMeshRepoThread::UUIDBasedRequest req(mMeshID);
+        req.mFSHttpFailures = failures;
+        req.fsDelayFor((F32)delay);
+        LLMutexLock lock(gMeshRepo.mThread->mMutex);
+        gMeshRepo.mThread->mSkinRequests.push_back(req);
+        return;
+    }
+    // </FS:Trish>
+
     LL_WARNS(LOG_MESH) << "Error during mesh skin info handling.  ID:  " << mMeshID
                        << ", Reason:  " << status.toString()
                        << " (" << status.toTerseString() << ").  Not retrying."
@@ -4375,12 +4772,20 @@ LLMeshDecompositionHandler::~LLMeshDecompositionHandler()
 
 void LLMeshDecompositionHandler::processFailure(LLCore::HttpStatus status)
 {
-    LL_WARNS(LOG_MESH) << "Error during mesh decomposition handling.  ID:  " << mMeshID
+    // <FS:Trish> Vulkanstorm d8e9037be0, ce9e8e3778: the loading mark stayed and nothing asked again for the
+    // session; fsAskFailed asks again a few times (transient) or gives up with one warning
+    //LL_WARNS(LOG_MESH) << "Error during mesh decomposition handling.  ID:  " << mMeshID
+    //                   << ", Reason:  " << status.toString()
+    //                   << " (" << status.toTerseString() << ").  Not retrying."
+    //                   << LL_ENDL;
+    //// *TODO:  Mark mesh unavailable on error.  For now, simply leave
+    //// request unfulfilled rather than retry forever.
+    LL_INFOS(LOG_MESH) << "Error during mesh decomposition handling.  ID:  " << mMeshID
                        << ", Reason:  " << status.toString()
-                       << " (" << status.toTerseString() << ").  Not retrying."
+                       << " (" << status.toTerseString() << ")."
                        << LL_ENDL;
-    // *TODO:  Mark mesh unavailable on error.  For now, simply leave
-    // request unfulfilled rather than retry forever.
+    gMeshRepo.mThread->fsAskFailed(mMeshID, false, FSMeshRetry::isFinal(status));
+    // </FS:Trish>
 }
 
 void LLMeshDecompositionHandler::processData(LLCore::BufferArray * /* body */, S32 /* body_offset */,
@@ -4454,6 +4859,7 @@ void LLMeshDecompositionHandler::processData(LLCore::BufferArray * /* body */, S
                            << ", Unknown reason.  Not retrying."
                            << LL_ENDL;
         // *TODO:  Mark mesh unavailable on error
+        gMeshRepo.mThread->fsAskFailed(mMeshID, false, true); // <FS:Trish/> Vulkanstorm ce9e8e3778: unusable data is final
     }
 }
 
@@ -4467,11 +4873,19 @@ LLMeshPhysicsShapeHandler::~LLMeshPhysicsShapeHandler()
 
 void LLMeshPhysicsShapeHandler::processFailure(LLCore::HttpStatus status)
 {
-    LL_WARNS(LOG_MESH) << "Error during mesh physics shape handling.  ID:  " << mMeshID
+    // <FS:Trish> Vulkanstorm d8e9037be0, ce9e8e3778: the loading mark stayed and nothing asked again for the
+    // session; fsAskFailed asks again a few times (transient) or gives up with one warning
+    //LL_WARNS(LOG_MESH) << "Error during mesh physics shape handling.  ID:  " << mMeshID
+    //                   << ", Reason:  " << status.toString()
+    //                   << " (" << status.toTerseString() << ").  Not retrying."
+    //                   << LL_ENDL;
+    //// *TODO:  Mark mesh unavailable on error
+    LL_INFOS(LOG_MESH) << "Error during mesh physics shape handling.  ID:  " << mMeshID
                        << ", Reason:  " << status.toString()
-                       << " (" << status.toTerseString() << ").  Not retrying."
+                       << " (" << status.toTerseString() << ")."
                        << LL_ENDL;
-    // *TODO:  Mark mesh unavailable on error
+    gMeshRepo.mThread->fsAskFailed(mMeshID, true, FSMeshRetry::isFinal(status));
+    // </FS:Trish>
 }
 
 void LLMeshPhysicsShapeHandler::processData(LLCore::BufferArray * /* body */, S32 /* body_offset */,
@@ -4545,6 +4959,7 @@ void LLMeshPhysicsShapeHandler::processData(LLCore::BufferArray * /* body */, S3
                            << ", Unknown reason.  Not retrying."
                            << LL_ENDL;
         // *TODO:  Mark mesh unavailable on error
+        gMeshRepo.mThread->fsAskFailed(mMeshID, true, true); // <FS:Trish/> Vulkanstorm ce9e8e3778: unusable data is final
     }
 }
 
@@ -4722,9 +5137,11 @@ void LLMeshRepository::unregisterAllMeshes()
         mLoadingSkins.clear();
     }
     // </FS:Trish>
+    // <FS:Trish> Discard pending requests at shutdown
     // Requests in this queue only weakly track the entries cleared above.
     // Discard them now so shutdown cannot submit work with no live consumer.
     mPendingRequests.clear();
+    // </FS:Trish>
 }
 
 S32 LLMeshRepository::loadMesh(LLVOVolume* vobj, const LLVolumeParams& mesh_params, S32 new_lod, S32 last_lod)
@@ -5060,25 +5477,51 @@ void LLMeshRepository::notifyLoadedMeshes()
     {
     // </FS:Trish>
 
-        if (gAgent.getRegion())
+        // <FS:Trish> Vulkanstorm 7aaa6d2e6f: refresh the capabilities when they differ from the ones the repo thread
+        // holds, not when the region name differs: a region entered again, with new capabilities and the same
+        // name, left the thread on the old addresses
+        //if (gAgent.getRegion())
+        LLViewerRegion* caps_region = gAgent.getRegion();
+        if (caps_region && caps_region->capabilitiesReceived())
         {
             // Update capability urls
-            static std::string region_name("never name a region this");
-
-            if (gAgent.getRegion()->getName() != region_name && gAgent.getRegion()->capabilitiesReceived())
+            //static std::string region_name("never name a region this");
+            //
+            //if (gAgent.getRegion()->getName() != region_name && gAgent.getRegion()->capabilitiesReceived())
+            static LLCachedControl<bool> use_v1(gSavedSettings, "MeshUseGetMesh1");
+            const std::string mesh_cap(caps_region->getViewerAssetUrl());
+            const std::string legacy_mesh1_cap(caps_region->getCapability("GetMesh"));
+            const std::string legacy_mesh2_cap(caps_region->getCapability("GetMesh2"));
+            const int version = ((mesh_cap.empty() && legacy_mesh2_cap.empty()) || use_v1) ? 1 : (!mesh_cap.empty() ? 0 : 2);
+            bool caps_changed = false;
             {
-                region_name = gAgent.getRegion()->getName();
+                LLMutexLock caps_lock(mThread->mMutex);
+                caps_changed = version != mThread->mLegacyGetMeshVersion
+                               || mesh_cap != mThread->mGetMeshCapability
+                               || legacy_mesh1_cap != mThread->mLegacyGetMeshCapability
+                               || legacy_mesh2_cap != mThread->mLegacyGetMesh2Capability;
+            }
+            if (caps_changed)
+            // </FS:Trish>
+            {
+                // <FS:Trish> Vulkanstorm 7aaa6d2e6f
+                //region_name = gAgent.getRegion()->getName();
+                // </FS:Trish>
+                const std::string region_name = caps_region->getName(); // <FS:Trish/> Vulkanstorm 7aaa6d2e6f
                 // <FS:Ansariel> [UDP Assets]
                 //const std::string mesh_cap(gAgent.getRegion()->getViewerAssetUrl());
                 //mThread->setGetMeshCap(mesh_cap);
                 //LL_DEBUGS(LOG_MESH) << "Retrieving caps for region '" << region_name
                 //                  << "', ViewerAsset cap:  " << mesh_cap
                 //                  << LL_ENDL;
-                const bool use_v1(gSavedSettings.getBOOL("MeshUseGetMesh1"));
-                const std::string mesh_cap(gAgent.getRegion()->getViewerAssetUrl());
-                const std::string legacy_mesh1_cap(gAgent.getRegion()->getCapability("GetMesh"));
-                const std::string legacy_mesh2_cap(gAgent.getRegion()->getCapability("GetMesh2"));
-                mLegacyGetMeshVersion = ((mesh_cap.empty() && legacy_mesh2_cap.empty()) || use_v1) ? 1 : (!mesh_cap.empty() ? 0 : 2);
+                // <FS:Trish> Vulkanstorm 7aaa6d2e6f: read above
+                //const bool use_v1(gSavedSettings.getBOOL("MeshUseGetMesh1"));
+                //const std::string mesh_cap(gAgent.getRegion()->getViewerAssetUrl());
+                //const std::string legacy_mesh1_cap(gAgent.getRegion()->getCapability("GetMesh"));
+                //const std::string legacy_mesh2_cap(gAgent.getRegion()->getCapability("GetMesh2"));
+                //mLegacyGetMeshVersion = ((mesh_cap.empty() && legacy_mesh2_cap.empty()) || use_v1) ? 1 : (!mesh_cap.empty() ? 0 : 2);
+                mLegacyGetMeshVersion = version;
+                // </FS:Trish>
                 // <FS:Trish> setGetMeshCap needs mMutex held
                 //mThread->setGetMeshCap(mesh_cap, legacy_mesh1_cap, legacy_mesh2_cap, mLegacyGetMeshVersion);
                 {
@@ -5138,19 +5581,23 @@ void LLMeshRepository::notifyLoadedMeshes()
         S32 active_count = LLMeshRepoThread::sActiveHeaderRequests + LLMeshRepoThread::sActiveLODRequests + LLMeshRepoThread::sActiveSkinRequests;
         // <FS:Trish> Read each queue size under the lock that guards that queue
         //active_count += (S32)(mThread->mLODReqQ.size() + mThread->mHeaderReqQ.size() + mThread->mSkinInfoQ.size());
+        // Vulkanstorm 7aaa6d2e6f: the queued skin requests count, not the skins waiting for delivery (mSkinInfoQ)
         {
             LLMutexLock lock(mThread->mMutex);
-            active_count += (S32)(mThread->mLODReqQ.size() + mThread->mHeaderReqQ.size());
-        }
-        {
-            LLMutexLock lock(mThread->mLoadedMutex);
-            active_count += (S32)mThread->mSkinInfoQ.size();
+            active_count += (S32)(mThread->mLODReqQ.size() + mThread->mHeaderReqQ.size() + mThread->mSkinRequests.size());
         }
         std::vector<LLUUID> skin_requests;
+        const S32 request_high_water = LLMeshRepoThread::sRequestHighWater.load(std::memory_order_relaxed); // Vulkanstorm 98ca4fb558
         // </FS:Trish>
-        if (active_count < LLMeshRepoThread::sRequestHighWater)
+        // <FS:Trish> Vulkanstorm 98ca4fb558
+        //if (active_count < LLMeshRepoThread::sRequestHighWater)
+        if (active_count < request_high_water) // <FS:Trish/> Vulkanstorm 98ca4fb558
+        // </FS:Trish>
         {
-            S32 push_count = LLMeshRepoThread::sRequestHighWater - active_count;
+            // <FS:Trish> Vulkanstorm 98ca4fb558
+            //S32 push_count = LLMeshRepoThread::sRequestHighWater - active_count;
+            S32 push_count = request_high_water - active_count; // <FS:Trish/> Vulkanstorm 98ca4fb558
+            // </FS:Trish>
 
             // <FS:Trish> Drop requests whose last waiting volume unregistered before scoring, so the
             // partial sort covers everything that gets sent. Skipping them while consuming went past
@@ -5190,6 +5637,8 @@ void LLMeshRepository::notifyLoadedMeshes()
             //while (!mPendingRequests.empty() && push_count > 0)
             //{
             //    std::shared_ptr<PendingRequestBase>& req_p = mPendingRequests.front();
+                //// todo: check hasTrackedData here and erase request if none
+                //// since this is supposed to mean that request was removed
             //    // The last waiting volume may have unregistered while this
             //    // request was queued. Drop it here rather than scanning the
             //    // whole pending vector for every object that disappears.
@@ -5353,20 +5802,37 @@ void LLMeshRepository::notifySkinInfoUnavailable(const LLUUID& mesh_id)
     // </FS:Trish>
 }
 
+// <FS:Trish> Decompositions owned by unique_ptr
+//void LLMeshRepository::notifyDecompositionReceived(LLModel::Decomposition* decomp, bool physics_mesh)
 void LLMeshRepository::notifyDecompositionReceived(std::unique_ptr<LLModel::Decomposition> decomp, bool physics_mesh)
+// </FS:Trish>
 {
+    // <FS:Trish> Decompositions owned by unique_ptr
+    //LLUUID decomp_id = decomp->mMeshID; // Copy to avoid invalidation in below deletion
     LLUUID decomp_id = decomp->mMeshID;
+    // </FS:Trish>
     decomposition_map::iterator iter = mDecompositionMap.find(decomp_id);
     if (iter == mDecompositionMap.end())
     { //just insert decomp into map
+        // <FS:Trish> Decompositions owned by unique_ptr
+        //mDecompositionMap[decomp_id] = decomp;
+        // </FS:Trish>
         sCacheBytesDecomps += decomp->sizeBytes();
+        // <FS:Trish> Decompositions owned by unique_ptr
         mDecompositionMap[decomp_id] = decomp.release();
+        // </FS:Trish>
     }
     else
     { //merge decomp with existing entry
         sCacheBytesDecomps -= iter->second->sizeBytes();
+        // <FS:Trish> Decompositions owned by unique_ptr
+        //iter->second->merge(decomp);
         iter->second->merge(decomp.get());
+        // </FS:Trish>
         sCacheBytesDecomps += iter->second->sizeBytes();
+        // <FS:Trish> Decompositions owned by unique_ptr
+        //delete decomp;
+        // </FS:Trish>
     }
 
     if (physics_mesh)
@@ -5452,10 +5918,12 @@ void LLMeshRepository::notifyMeshUnavailable(const LLVolumeParams& mesh_params, 
     mesh_load_map::iterator obj_iter = mLoadingMeshes[request_lod].find(mesh_id);
     if (obj_iter != mLoadingMeshes[request_lod].end())
     {
+        // <FS:Trish> Mesh failure cleanup (i-doll fork, Amalthea Skydancer)
         // Detach these waiters before callbacks can register fallback requests.
         auto volumes = std::move(obj_iter->second.mVolumes);
         mLoadingMeshes[request_lod].erase(obj_iter);
 
+        // </FS:Trish>
         F32 detail = LLVolumeLODGroup::getVolumeScaleFromDetail(volume_lod);
 
         LLVolume* sys_volume = LLPrimitive::getVolumeManager()->refVolume(mesh_params, volume_lod);
@@ -5465,7 +5933,10 @@ void LLMeshRepository::notifyMeshUnavailable(const LLVolumeParams& mesh_params, 
             LLPrimitive::getVolumeManager()->unrefVolume(sys_volume);
         }
 
+        // <FS:Trish> Mesh failure cleanup (i-doll fork, Amalthea Skydancer)
+        //for (LLVOVolume* vobj : obj_iter->second.mVolumes)
         for (LLVOVolume* vobj : volumes)
+        // </FS:Trish>
         {
             if (vobj)
             {
@@ -5473,14 +5944,22 @@ void LLMeshRepository::notifyMeshUnavailable(const LLVolumeParams& mesh_params, 
 
                 if (obj_volume &&
                     obj_volume->getDetail() == detail &&
+                    // <FS:Trish> Mesh failure cleanup (i-doll fork, Amalthea Skydancer)
+                    //obj_volume->getParams() == mesh_params)
+                //{ //should force volume to find most appropriate LOD
                     obj_volume->getParams() == mesh_params &&
                     getActualMeshLOD(mesh_params, vobj->getLOD()) != volume_lod)
                 {
                     // Select a fallback without restarting the failed LOD request.
+                    // </FS:Trish>
                     vobj->setVolume(obj_volume->getParams(), volume_lod);
                 }
             }
         }
+        // <FS:Trish> Mesh failure cleanup (i-doll fork, Amalthea Skydancer)
+        //
+        //mLoadingMeshes[request_lod].erase(obj_iter);
+        // </FS:Trish>
     }
 }
 
@@ -5653,6 +6132,13 @@ bool LLMeshRepository::hasHeader(const LLUUID& mesh_id) const
 
     return mThread->hasHeader(mesh_id);
 }
+
+// <FS:Trish> Vulkanstorm ce9e8e3778
+bool LLMeshRepository::fsHeaderGaveUp(const LLUUID& mesh_id) const
+{
+    return mesh_id.notNull() && mThread->fsHeaderGaveUp(mesh_id);
+}
+// </FS:Trish>
 
 bool LLMeshRepoThread::hasPhysicsShapeInHeader(const LLUUID& mesh_id) const
 {
