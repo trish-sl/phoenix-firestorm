@@ -3902,8 +3902,20 @@ void process_teleport_finish(LLMessageSystem* msg, void**)
     // <FS:TJ> Fixes OpenSim race condition on grid change not having updated Grid Info yet
     if (!LLGridManager::getInstance()->isInSecondLife())
     {
-        regionp->setCapabilitiesReceivedCallback([](const LLUUID& region_id, LLViewerRegion* regionp)
-            { LLAppViewer::instance()->updateNameLookupUrl(regionp); });
+        // <FS:Trish> With the same seed and its capabilities already here, refreshSeedCapabilities requests nothing
+        // and the callback would wait for some later capabilities: update now instead
+        //regionp->setCapabilitiesReceivedCallback([](const LLUUID& region_id, LLViewerRegion* regionp)
+        //    { LLAppViewer::instance()->updateNameLookupUrl(regionp); });
+        if (regionp->getCapability("Seed") == seedCap && regionp->capabilitiesReceived())
+        {
+            LLAppViewer::instance()->updateNameLookupUrl(regionp);
+        }
+        else
+        {
+            regionp->setCapabilitiesReceivedCallback([](const LLUUID& region_id, LLViewerRegion* regionp)
+                { LLAppViewer::instance()->updateNameLookupUrl(regionp); });
+        }
+        // </FS:Trish>
     }
     // </FS:TJ>
     regionp->refreshSeedCapabilities(seedCap);

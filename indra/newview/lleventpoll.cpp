@@ -56,6 +56,7 @@ namespace Details
 
         void start(const std::string &url);
         void stop();
+        bool isRunning() const { return mRunning; } // <FS:Trish/>
 
     private:
         void                            eventPollCoro(std::string url);
@@ -64,6 +65,7 @@ namespace Details
         void                            handleMessage(const LLSD &content);
 
         bool                            mDone;
+        bool                            mRunning = true; // <FS:Trish/> until eventPollCoro returns (main thread)
         LLCore::HttpRequest::ptr_t      mHttpRequest;
         LLCore::HttpRequest::policy_t   mHttpPolicy;
         std::string                     mSenderIp;
@@ -454,6 +456,7 @@ namespace Details
             }
         }
         LL_DEBUGS("LLEventPollImpl") << " <" << counter << "> Leaving coroutine." << LL_ENDL;
+        mRunning = false; // <FS:Trish/>
     }
 
 }
@@ -471,3 +474,10 @@ LLEventPoll::~LLEventPoll()
     mImpl->stop();
 
 }
+
+// <FS:Trish>
+bool LLEventPoll::isRunning() const
+{
+    return mImpl && mImpl->isRunning();
+}
+// </FS:Trish>

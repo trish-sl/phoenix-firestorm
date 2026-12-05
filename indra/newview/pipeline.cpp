@@ -847,6 +847,11 @@ void LLPipeline::destroyGL()
     resetDrawOrders();
 
     releaseGLBuffers();
+    // <FS:Trish> Their queries, here rather than in releaseGLBuffers, which every shader rebuild runs (it reset dynamic
+    // resolution's averages each time)
+    FSDynamicResolution::releaseGL();
+    FSGPUWorkDiag::releaseGL();
+    // </FS:Trish>
 
     if (mMeshDirtyQueryObject)
     {
@@ -1616,8 +1621,6 @@ void LLPipeline::releaseGLBuffers()
 
     releaseLUTBuffers();
     FSVRS::releaseGL(); // <FS:Trish/> Variable rate shading
-    FSDynamicResolution::releaseGL(); // <FS:Trish/> its timer queries
-    FSGPUWorkDiag::releaseGL(); // <FS:Trish/> its occlusion queries
     FSVBOIT::releaseGL(); // <FS:Trish/> FSRenderAlphaVBOIT
     FSWaterPPR::releaseGL(); // <FS:Trish/> FSRenderWaterPPR
     FSVolumetricFog::releaseGL(); // <FS:Trish/> FSRenderVolumetricFog

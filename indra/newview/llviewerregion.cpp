@@ -3812,6 +3812,11 @@ void LLViewerRegion::refreshSeedCapabilities(const std::string& url, bool force)
     {
         return;
     }
+    // A forced refresh (recovery) starts a new event poll even on the same URL: the one there may be stalled
+    if (force)
+    {
+        mImpl->mFSEventPollURL.clear();
+    }
     // </FS:Trish>
 
     // Keep the currently usable capability map and event poll alive while
@@ -3849,7 +3854,9 @@ void LLViewerRegion::setCapability(const std::string& name, const std::string& u
     {
         // <FS:Trish> The poll already on this URL is kept: a capabilities refresh (refreshSeedCapabilities) set it again
         // and cut the running long poll, losing what it was about to deliver
-        if (mImpl->mEventPoll && mImpl->mFSEventPollURL == url)
+        // (only while it still runs: a poll cancelled by the server, or given up on as a child region, stays here
+        // stopped, and would leave the region without an event queue once the agent moves into it)
+        if (mImpl->mEventPoll && mImpl->mFSEventPollURL == url && mImpl->mEventPoll->isRunning())
         {
             return;
         }

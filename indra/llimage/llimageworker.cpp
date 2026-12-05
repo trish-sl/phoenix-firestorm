@@ -208,13 +208,13 @@ void LLImageDecodeThread::resumeParked()
 {
     while (true)
     {
-        U32 parked = mParked.load(std::memory_order_acquire);
+        U32 parked = mParked.load(std::memory_order_seq_cst);
         if (parked == 0)
         {
             return;
         }
         const U32 max_running = sMaxRunning.load(std::memory_order_relaxed);
-        if (max_running > 0 && mRunning.load(std::memory_order_acquire) >= max_running)
+        if (max_running > 0 && mRunning.load(std::memory_order_seq_cst) >= max_running)
         {
             return;
         }
@@ -239,7 +239,7 @@ void LLImageDecodeThread::runNext()
     if (max_running > 0 && mRunning.fetch_add(1, std::memory_order_acq_rel) >= max_running)
     {
         mRunning.fetch_sub(1, std::memory_order_acq_rel);
-        mParked.fetch_add(1, std::memory_order_acq_rel);
+        mParked.fetch_add(1, std::memory_order_seq_cst); // seq_cst: a store then a load on the other atomic, as the finisher does (see resumeParked)
         // A decode that finished between the check above and the park found nothing to resume
         resumeParked();
         return;
@@ -265,7 +265,7 @@ void LLImageDecodeThread::runNext()
     }
     if (max_running > 0)
     {
-        mRunning.fetch_sub(1, std::memory_order_acq_rel);
+        mRunning.fetch_sub(1, std::memory_order_seq_cst);
     }
     resumeParked();
 }

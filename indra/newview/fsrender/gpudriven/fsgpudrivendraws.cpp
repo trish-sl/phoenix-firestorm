@@ -837,6 +837,7 @@ U32 fsGDDDrawShadowOpaque(std::vector<LLDrawInfo*>& batches)
     sCurIndirect = &sIndirectBuffer;
     sCurDraws = &sDrawBuffer;
     sUploads = UPLOAD_ALL;
+    sCurKept = nullptr; // set again by use_kept or keep below; not left over from another pass
     const bool cache = !verify && FSGDDBuildCache::enabled();
     const uintptr_t* words = (const uintptr_t*)batches.data();
     U64 hash = 0;
@@ -940,6 +941,7 @@ U32 fsGDDDrawShadowSinglePass(std::vector<LLPipeline::FSShadowSPEntry>& list, co
     sCurIndirect = &sIndirectBuffer;
     sCurDraws = &sDrawBuffer;
     sUploads = UPLOAD_ALL;
+    sCurKept = nullptr; // set again by use_kept or keep below; not left over from another pass
     const bool cache = !verify && FSGDDBuildCache::enabled();
     U64 hash = 0;
     bool reused = false;
