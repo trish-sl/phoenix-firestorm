@@ -31,10 +31,10 @@
 #include "llglslshader.h"
 #include <functional> // <FS:Trish/>
 
-// <Vulkanstorm> key of the PCSS build of deferred/shadowUtil.glsl among the compiled fragment
+// <FS:Trish> Vulkanstorm aeb989bc58: key of the PCSS build of deferred/shadowUtil.glsl among the compiled fragment
 // objects (the same file with PCSS_SHADOW defined); see LLViewerShaderMgr::loadBasicShaders
 #define PCSS_SHADOW_UTIL_KEY "deferred/shadowUtil.glsl#PCSS_SHADOW"
-// </Vulkanstorm>
+// </FS:Trish>
 
 class LLShaderMgr
 {
@@ -119,7 +119,10 @@ public:
         SCENE_MAP,                          //  "sceneMap"
         SCENE_DEPTH,                        //  "sceneDepth"
         REFLECTION_PROBES,                  //  "reflectionProbes"
+        // <FS:Trish> Probe irradiance as SH coefficients (6b6821cb4c9)
+        //IRRADIANCE_PROBES,                  //  "irradianceProbes"
         SH_COEFFS,                          //  "shCoeffs"
+        // </FS:Trish>
         HERO_PROBE,                         //  "heroProbes"
         CLOUD_NOISE_MAP,                    //  "cloud_noise_texture"
         CLOUD_NOISE_MAP_NEXT,               //  "cloud_noise_texture_next"
@@ -187,7 +190,7 @@ public:
         DEFERRED_DEPTH_CUTOFF,              //  "depth_cutoff"
         DEFERRED_NORM_CUTOFF,               //  "norm_cutoff"
         DEFERRED_SHADOW_TARGET_WIDTH,       //  "shadow_target_width"
-        DEFERRED_SHADOW_LIGHT_SIZE,         //  "shadow_light_size" <Vulkanstorm/> PCSS
+        DEFERRED_SHADOW_LIGHT_SIZE,         //  "shadow_light_size" <FS:Trish/> Vulkanstorm aeb989bc58: PCSS
 
         DEFERRED_SSR_ITR_COUNT,             //  "iterationCount"
         // <FS:Trish> GCP: the care package's screen-space reflection uniforms
@@ -230,12 +233,12 @@ public:
         DEFERRED_SHADOW3,                   //  "shadowMap3"
         DEFERRED_SHADOW4,                   //  "shadowMap4"
         DEFERRED_SHADOW5,                   //  "shadowMap5"
-        // <Vulkanstorm> PCSS: plain depth reads (sampler object) of shadowMap0/1/4/5
+        // <FS:Trish> Vulkanstorm 0df59c8a39: PCSS: plain depth reads (sampler object) of shadowMap0/1/4/5
         DEFERRED_SHADOW_DEPTH0,             //  "shadowDepth0"
         DEFERRED_SHADOW_DEPTH1,             //  "shadowDepth1"
         DEFERRED_SHADOW_DEPTH4,             //  "shadowDepth4"
         DEFERRED_SHADOW_DEPTH5,             //  "shadowDepth5"
-        // </Vulkanstorm>
+        // </FS:Trish>
         DEFERRED_POSITION,                  //  "positionMap"
         DEFERRED_DIFFUSE,                   //  "diffuseRect"
         DEFERRED_SPECULAR,                  //  "specularRect"
@@ -243,6 +246,9 @@ public:
         EXPOSURE_MAP,                       //  "exposureMap"
         DEFERRED_BRDF_LUT,                  //  "brdfLut"
         DEFERRED_NOISE,                     //  "noiseMap"
+        // <FS:Trish> Legacy Blinn-Phong LUT replaced by an analytic lobe (293e46686bb)
+        //DEFERRED_LIGHTFUNC,                 //  "lightFunc"
+        // </FS:Trish>
         DEFERRED_LIGHT,                     //  "lightMap"
         DEFERRED_BLOOM,                     //  "bloomMap"
         DEFERRED_PROJECTION,                //  "projectionMap"
@@ -252,8 +258,10 @@ public:
 
         AVATAR_MATRIX,                      //  "matrixPalette"
         AVATAR_TRANSLATION,                 //  "translationPalette"
+        // <FS:Trish> Rigged mesh skinning rewrite (229da7eb377)
         AVATAR_MATRIX_SIZE,                 //  "matrixPaletteSize"
         SKIN_ORIGIN,                        //  "skin_origin"
+        // </FS:Trish>
 
         // <FS:CR> Import Vignette from Exodus
         RENDER_VIGNETTE,                    //  "vignette"

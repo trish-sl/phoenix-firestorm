@@ -3102,12 +3102,17 @@ LRESULT CALLBACK LLWindowWin32::mainWindowProc(HWND h_wnd, UINT u_msg, WPARAM w_
             LL_PROFILE_ZONE_NAMED_CATEGORY_WIN32("mwp - WM_IME_REQUEST");
             if (LLWinImm::isAvailable() && window_imp->mPreeditor)
             {
+                // <FS:Trish> IME requests answered from a main thread cache (NVIDIA driver crash, 0a60e89c347)
+                //LRESULT result;
+                //window_imp->handleImeRequests(w_param, l_param, &result);
+                //return result;
                 // Unhandled requests go to DefWindowProc, result is only set when handled
                 LRESULT result = 0;
                 if (window_imp->handleImeRequests(w_param, l_param, &result))
                 {
                     return result;
                 }
+                // </FS:Trish>
             }
             break;
         }
@@ -5025,6 +5030,7 @@ LLWindowCallbacks::DragNDropResult LLWindowWin32::completeDropFilesRequest( cons
 }
 // </FS:Trish>
 
+// <FS:Trish> IME requests answered from a main thread cache (NVIDIA driver crash, 0a60e89c347)
 // Gathers on the main thread what handleImeRequests() needs to answer from the window thread.
 // Only mImeCache's writer, the main thread, may read it without locking.
 void LLWindowWin32::updateImeCache()
@@ -5114,6 +5120,7 @@ void LLWindowWin32::updateImeCache()
     LLMutexLock lock(&mImeCacheMutex);
     mImeCache = std::move(cache);
 }
+// </FS:Trish>
 
 // Handle WM_IME_REQUEST message.
 // If it handled the message, returns true.  Otherwise, false.
@@ -5128,6 +5135,10 @@ bool LLWindowWin32::handleImeRequests(WPARAM request, LPARAM param, LRESULT *res
         {
             case IMR_CANDIDATEWINDOW:       // http://msdn2.microsoft.com/en-us/library/ms776080.aspx
             {
+                // <FS:Trish> IME requests answered from a main thread cache (NVIDIA driver crash, 0a60e89c347)
+                //LLCoordGL caret_coord;
+                //LLRect preedit_bounds;
+                //mPreeditor->getPreeditLocation(-1, &caret_coord, &preedit_bounds, NULL);
                 // Answered from the main thread's cache, see updateImeCache()
                 ImeLocation cursor;
                 {
@@ -5140,6 +5151,7 @@ bool LLWindowWin32::handleImeRequests(WPARAM request, LPARAM param, LRESULT *res
                 }
                 const LLCoordGL& caret_coord = cursor.mCaret;
                 const LLRect& preedit_bounds = cursor.mBounds;
+                // </FS:Trish>
 
                 CANDIDATEFORM *const form = (CANDIDATEFORM *)param;
                 DWORD const dwIndex = form->dwIndex;
@@ -5157,6 +5169,15 @@ bool LLWindowWin32::handleImeRequests(WPARAM request, LPARAM param, LRESULT *res
                 // WCHARs, i.e., UTF-16 encoding units, so we can't simply pass the
                 // number to getPreeditLocation.
 
+                // <FS:Trish> IME requests answered from a main thread cache (NVIDIA driver crash, 0a60e89c347)
+                //const LLWString & wtext = mPreeditor->getPreeditString();
+                //S32 preedit, preedit_length;
+                //mPreeditor->getPreeditRange(&preedit, &preedit_length);
+                //LLCoordGL caret_coord;
+                //LLRect preedit_bounds, text_control;
+                //const S32 position = wstring_wstring_length_from_utf16_length(wtext, preedit, char_position->dwCharPos);
+//
+                //if (!mPreeditor->getPreeditLocation(position, &caret_coord, &preedit_bounds, &text_control))
                 // Answered from the main thread's cache, see updateImeCache()
                 ImeLocation location;
                 {
@@ -5173,13 +5194,16 @@ bool LLWindowWin32::handleImeRequests(WPARAM request, LPARAM param, LRESULT *res
                     location = mImeCache.mPreeditLocations[position];
                 }
                 if (!location.mValid)
+                // </FS:Trish>
                 {
                     LL_WARNS("Window") << "*** IMR_QUERYCHARPOSITON called but getPreeditLocation failed." << LL_ENDL;
                     return false;
                 }
+                // <FS:Trish> IME requests answered from a main thread cache (NVIDIA driver crash, 0a60e89c347)
                 const LLCoordGL& caret_coord = location.mCaret;
                 const LLRect& preedit_bounds = location.mBounds;
                 const LLRect& text_control = location.mControl;
+                // </FS:Trish>
 
                 fillCharPosition(caret_coord, preedit_bounds, text_control, char_position);
 
@@ -5195,6 +5219,14 @@ bool LLWindowWin32::handleImeRequests(WPARAM request, LPARAM param, LRESULT *res
             }
             case IMR_RECONVERTSTRING:
             {
+                // <FS:Trish> IME requests answered from a main thread cache (NVIDIA driver crash, 0a60e89c347)
+                //mPreeditor->resetPreedit();
+                //const LLWString & wtext = mPreeditor->getPreeditString();
+                //S32 select, select_length;
+                //mPreeditor->getSelectionRange(&select, &select_length);
+//
+                //S32 context_offset;
+                //const LLWString context = find_context(wtext, select, select_length, &context_offset);
                 // Answered from the main thread's cache, see updateImeCache().
                 LLWString context;
                 S32 context_offset = 0;
@@ -5214,6 +5246,7 @@ bool LLWindowWin32::handleImeRequests(WPARAM request, LPARAM param, LRESULT *res
                     select_length = mImeCache.mSelectLength;
                     text_length = mImeCache.mTextLength;
                 }
+                // </FS:Trish>
 
                 RECONVERTSTRING * const reconvert_string = (RECONVERTSTRING *)param;
                 const U32 size = fillReconvertString(context, select - context_offset, select_length, reconvert_string);
@@ -5237,6 +5270,8 @@ bool LLWindowWin32::handleImeRequests(WPARAM request, LPARAM param, LRESULT *res
                             select += context_offset;
                         }
                     }
+                    // <FS:Trish> IME requests answered from a main thread cache (NVIDIA driver crash, 0a60e89c347)
+                    //mPreeditor->markAsPreedit(select, select_length);
 
                     // The editor belongs to the main thread
                     LLPreeditor* preeditor = mPreeditor;
@@ -5248,6 +5283,7 @@ bool LLWindowWin32::handleImeRequests(WPARAM request, LPARAM param, LRESULT *res
                             mPreeditor->markAsPreedit(select, select_length);
                         }
                     });
+                    // </FS:Trish>
                 }
 
                 *result = size;
@@ -5260,6 +5296,22 @@ bool LLWindowWin32::handleImeRequests(WPARAM request, LPARAM param, LRESULT *res
             }
             case IMR_DOCUMENTFEED:
             {
+                // <FS:Trish> IME requests answered from a main thread cache (NVIDIA driver crash, 0a60e89c347)
+                //const LLWString & wtext = mPreeditor->getPreeditString();
+                //S32 preedit, preedit_length;
+                //mPreeditor->getPreeditRange(&preedit, &preedit_length);
+//
+                //S32 context_offset;
+                //LLWString context = find_context(wtext, preedit, preedit_length, &context_offset);
+                //preedit -= context_offset;
+                //preedit_length = llmin(preedit_length, (S32)context.length() - preedit);
+                //if (preedit_length > 0 && preedit >= 0)
+                //{
+                    //// IMR_DOCUMENTFEED may be called when we have an active preedit.
+                    //// We should pass the context string *excluding* the preedit string.
+                    //// Otherwise, some IME are confused.
+                    //context.erase(preedit, preedit_length);
+                //}
                 // Answered from the main thread's cache, see updateImeCache()
                 LLWString context;
                 S32 preedit = 0;
@@ -5272,6 +5324,7 @@ bool LLWindowWin32::handleImeRequests(WPARAM request, LPARAM param, LRESULT *res
                     context = mImeCache.mFeedContext;
                     preedit = mImeCache.mFeedPreedit;
                 }
+                // </FS:Trish>
 
                 RECONVERTSTRING *reconvert_string = (RECONVERTSTRING *)param;
                 *result = fillReconvertString(context, preedit, 0, reconvert_string);

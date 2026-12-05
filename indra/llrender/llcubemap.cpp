@@ -74,7 +74,10 @@ void LLCubeMap::initGL()
         {
             U32 texname = 0;
 
+            // <FS:Trish> OpenGL DSA: glCreateTextures needs the target
+            //LLImageGL::generateTextures(1, &texname);
             LLImageGL::generateTextures(1, &texname, GL_TEXTURE_CUBE_MAP);
+            // </FS:Trish>
 
             for (int i = 0; i < 6; i++)
             {
@@ -177,7 +180,10 @@ void LLCubeMap::initReflectionMap(U32 resolution, U32 components)
 {
     U32 texname = 0;
 
+    // <FS:Trish> OpenGL DSA: glCreateTextures needs the target
+    //LLImageGL::generateTextures(1, &texname);
     LLImageGL::generateTextures(1, &texname, GL_TEXTURE_CUBE_MAP);
+    // </FS:Trish>
 
     mImages[0] = new LLImageGL(resolution, resolution, components, true);
     mImages[0]->setTexName(texname);
@@ -192,7 +198,10 @@ void LLCubeMap::initEnvironmentMap(const std::vector<LLPointer<LLImageRaw> >& ra
 
     U32 texname = 0;
 
+    // <FS:Trish> OpenGL DSA: glCreateTextures needs the target
+    //LLImageGL::generateTextures(1, &texname);
     LLImageGL::generateTextures(1, &texname, GL_TEXTURE_CUBE_MAP);
+    // </FS:Trish>
 
     U32 resolution = rawimages[0]->getWidth();
     U32 components = rawimages[0]->getComponents();

@@ -322,6 +322,9 @@ public:
     U32 mAttributeMask;  //mask of which reserved attributes are set (lines up with LLVertexBuffer::getTypeMask())
     std::vector<GLint> mUniform;   //lookup table of uniform enum to uniform location
     LLStaticStringTable<GLint> mUniformMap; //lookup map of uniform name to uniform location
+    // <FS:Trish> Flat array for the uniform value cache (thehorseofcourse45, 797b790c8fd)
+    //typedef std::unordered_map<GLint, LLVector4> uniform_value_map_t;
+    //uniform_value_map_t mValue; //lookup map of uniform location to last known value
     // Last known value per uniform location. Locations are small non-negative ints, so a flat array replaces the
     // hash map (about 4% of main thread time in the hash lookups); find/end/operator[]/clear keep the map interface.
     struct uniform_value_map_t
@@ -339,6 +342,7 @@ public:
         std::vector<Entry> mEntries;
     };
     uniform_value_map_t mValue; //last known value of each uniform location
+    // </FS:Trish>
     // <FS:Trish> Last value of each single 3x3 or 4x4 matrix uniform (uniformMatrix3fv/4fv): model and texture
     // matrices are set for every draw, mostly to what the program already holds
     struct FSMatrixValue

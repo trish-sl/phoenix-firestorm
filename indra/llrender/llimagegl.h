@@ -84,7 +84,10 @@ public:
     static U64 getTextureBytesAllocated();
 
     // These 2 functions replace glGenTextures() and glDeleteTextures()
+    // <FS:Trish> OpenGL DSA: glCreateTextures needs the target
+    //static void generateTextures(S32 numTextures, U32 *textures);
     static void generateTextures(S32 numTextures, U32 *textures, LLGLenum target = GL_TEXTURE_2D);
+    // </FS:Trish>
     static void deleteTextures(S32 numTextures, const U32 *textures);
 
     // Size calculation

@@ -1684,9 +1684,11 @@ void LLGLManager::initExtensions()
     {
         mHasAnisotropic = mGLExtensions.contains("GL_EXT_texture_filter_anisotropic");
     }
+    // <FS:Trish> OpenGL DSA (fe85b9f7a70)
     // The DSA call sites in this tree use the OpenGL 4.5 entry points loaded
     // below. Do not enable the path from the extension string alone.
     mHasDSA = mGLVersion >= 4.49f;
+    // </FS:Trish>
 
 
     mHasNVXGpuMemoryInfo = mGLExtensions.contains("GL_NVX_gpu_memory_info");
@@ -2496,6 +2498,7 @@ void LLGLManager::initExtensions()
     glTextureBarrier = (PFNGLTEXTUREBARRIERPROC)LL_GET_PROC_ADDRESS("glTextureBarrier");
 
 
+    // <FS:Trish> OpenGL DSA (fe85b9f7a70): needs every entry point it calls; off on AMD/Windows
     if (mHasDSA && (!glCreateBuffers || !glNamedBufferData || !glNamedBufferSubData ||
                     !glCreateTextures || !glTextureSubImage2D))
     {
@@ -2513,6 +2516,7 @@ void LLGLManager::initExtensions()
         mHasDSA = false;
     }
 #endif
+    // </FS:Trish>
 
     // GL_VERSION_4_6
     if (mGLVersion < 4.59f)
@@ -3234,4 +3238,5 @@ extern "C"
     __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 }
 #endif
+
 

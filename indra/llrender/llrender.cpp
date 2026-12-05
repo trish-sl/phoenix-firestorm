@@ -98,7 +98,7 @@ bool LLRender::sGLCoreProfile = false;
 bool LLRender::sNsightDebugSupport = false;
 LLVector2 LLRender::sUIGLScaleFactor = LLVector2(1.f, 1.f);
 bool LLRender::sClassicMode = false;
-bool LLRender::sGBufferNormHDR = true;
+bool LLRender::sGBufferNormHDR = true; // <FS:Trish/> Alchemy PBR port (af229ee18e3)
 
 static const GLenum sGLTextureType[] =
 {
@@ -170,12 +170,12 @@ void LLTexUnit::refreshState(void)
         glBindTexture(GL_TEXTURE_2D, 0);
     }
 
-    // <Vulkanstorm> sampler objects
+    // <FS:Trish> Vulkanstorm 0df59c8a39: sampler objects
     if (mCurrSampler)
     {
         glBindSampler(mIndex, mCurrSampler);
     }
-    // </Vulkanstorm>
+    // </FS:Trish>
 }
 
 void LLTexUnit::activate(void)
@@ -1010,16 +1010,16 @@ void LLRender::shutdown()
 {
     resetVertexBuffer();
 
-    // <Vulkanstorm> sampler objects
+    // <FS:Trish> Vulkanstorm 0df59c8a39: sampler objects
     if (mDepthFetchSampler)
     {
         glDeleteSamplers(1, &mDepthFetchSampler);
         mDepthFetchSampler = 0;
     }
-    // </Vulkanstorm>
+    // </FS:Trish>
 }
 
-// <Vulkanstorm> sampler objects
+// <FS:Trish> Vulkanstorm 0df59c8a39: sampler objects
 U32 LLRender::getDepthFetchSampler()
 {
     if (!mDepthFetchSampler && gGLManager.mGLVersion >= 3.29f)
@@ -1044,7 +1044,7 @@ void LLTexUnit::bindSampler(U32 sampler)
     glBindSampler(mIndex, sampler);
     mCurrSampler = sampler;
 }
-// </Vulkanstorm>
+// </FS:Trish>
 
 void LLRender::refreshState(void)
 {

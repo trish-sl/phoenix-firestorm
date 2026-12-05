@@ -348,7 +348,10 @@ bool LLRenderTarget::addColorAttachment(U32 color_fmt)
     }
 
     U32 tex;
+    // <FS:Trish> OpenGL DSA: glCreateTextures needs the target
+    //LLImageGL::generateTextures(1, &tex);
     LLImageGL::generateTextures(1, &tex, LLTexUnit::getInternalType(mUsage));
+    // </FS:Trish>
     LLTexUnit::registerFilterCacheTexture(tex); // <FS:Trish/> let bindTexture skip redundant filter changes
     gGL.getTexUnit(0)->bindManual(mUsage, tex);
 
@@ -423,7 +426,10 @@ bool LLRenderTarget::addColorAttachment(U32 color_fmt)
 bool LLRenderTarget::allocateDepth()
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_DISPLAY;
+    // <FS:Trish> OpenGL DSA: glCreateTextures needs the target
+    //LLImageGL::generateTextures(1, &mDepth);
     LLImageGL::generateTextures(1, &mDepth, LLTexUnit::getInternalType(mUsage));
+    // </FS:Trish>
     gGL.getTexUnit(0)->bindManual(mUsage, mDepth);
 
     U32 internal_type = LLTexUnit::getInternalType(mUsage);
@@ -790,6 +796,7 @@ void LLRenderTarget::flush()
     }
 }
 
+// <FS:Trish> copyContents and copyContentsToFramebuffer (fe85b9f7a70)
 void LLRenderTarget::copyContents(LLRenderTarget& source, S32 srcX0, S32 srcY0, S32 srcX1, S32 srcY1, S32 dstX0, S32 dstY0, S32 dstX1,
                                   S32 dstY1, U32 mask, U32 filter)
 {
@@ -863,6 +870,7 @@ void LLRenderTarget::copyContentsToFramebuffer(LLRenderTarget& source, S32 srcX0
         stop_glerror();
     }
 }
+// </FS:Trish>
 
 bool LLRenderTarget::isComplete() const
 {

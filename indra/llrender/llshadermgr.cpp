@@ -244,11 +244,12 @@ bool LLShaderMgr::attachShaderFeatures(LLGLSLShader * shader)
 
     if (features->hasShadows)
     {
-        // <Vulkanstorm> a program with the PCSS_SHADOW permutation takes the PCSS build of
+        // <FS:Trish> Vulkanstorm aeb989bc58: a program with the PCSS_SHADOW permutation takes the PCSS build of
         // shadowUtil.glsl (compiled by the viewer's basic shaders under its own key)
+        //if (!shader->attachFragmentObject("deferred/shadowUtil.glsl"))
         const char* shadow_util = shader->mDefines.count("PCSS_SHADOW") ? PCSS_SHADOW_UTIL_KEY : "deferred/shadowUtil.glsl";
         if (!shader->attachFragmentObject(shadow_util))
-        // </Vulkanstorm>
+        // </FS:Trish>
         {
             return false;
         }
@@ -675,6 +676,7 @@ GLuint LLShaderMgr::loadShaderFile(const std::string& filename, S32 & shader_lev
     extra_code_text[extra_code_count++] = strdup("#define GBUFFER_FLAG_HAS_HDRI      1.0\n");  // bit 2
     extra_code_text[extra_code_count++] = strdup("#define GET_GBUFFER_FLAG(data, flag)    (abs(data-flag)< 0.1)\n");
 
+    // <FS:Trish> Shader binary cache hardening and rigged mesh defines (ad57913d7d1)
     if (LLRender::sGBufferNormHDR)
     {
         extra_code_text[extra_code_count++] = strdup("#define GBUFFER_NORM_HDR 1\n");
@@ -699,6 +701,7 @@ GLuint LLShaderMgr::loadShaderFile(const std::string& filename, S32 & shader_lev
             extra_code_text[extra_code_count++] = (GLchar*)strdup(define.c_str());
         }
     }
+    // </FS:Trish>
 
     if (defines)
     {
@@ -941,7 +944,10 @@ GLuint LLShaderMgr::loadShaderFile(const std::string& filename, S32 & shader_lev
     // </FS:Trish>
 
     // Master definition can be found in deferredUtil.glsl
+    // <FS:Trish> Alchemy PBR port (af229ee18e3): geometric normal
+    //extra_code_text[extra_code_count++] = strdup("struct GBufferInfo { vec4 albedo; vec4 specular; vec3 normal; vec4 emissive; float gbufferFlag; float envIntensity; };\n");
     extra_code_text[extra_code_count++] = strdup("struct GBufferInfo { vec4 albedo; vec4 specular; vec3 normal; vec3 geoNormal; vec4 emissive; float gbufferFlag; float envIntensity; };\n");
+    // </FS:Trish>
 
     //copy file into memory
     enum {
@@ -1214,6 +1220,7 @@ void LLShaderMgr::initShaderCache(bool enabled, const LLUUID& old_cache_version,
     LL_INFOS("ShaderMgr") << "Initializing shader cache" << LL_ENDL;
 
     mShaderCacheEnabled = gGLManager.mGLVersion >= 4.09 && enabled;
+    // <FS:Trish> Shader binary cache hardening (ad57913d7d1)
     if (mShaderCacheEnabled)
     {
         GLint num_binary_formats = 0;
@@ -1227,12 +1234,18 @@ void LLShaderMgr::initShaderCache(bool enabled, const LLUUID& old_cache_version,
             mShaderCacheEnabled = false;
         }
     }
+    // </FS:Trish>
 
+    // <FS:Trish> Shader binary cache hardening (ad57913d7d1)
+    //if(!mShaderCacheEnabled || mShaderCacheVersion.notNull())
     if (!mShaderCacheEnabled || mShaderCacheVersion == current_cache_version)
+    // </FS:Trish>
         return;
 
+    // <FS:Trish> Shader binary cache hardening (ad57913d7d1)
     // Source edits can change the version during an in-process shader reload.
     mShaderBinaryCache.clear();
+    // </FS:Trish>
     mShaderCacheVersion = current_cache_version;
 
     mShaderCacheDir = gDirUtilp->getExpandedFilename(LL_PATH_CACHE, "shader_cache");
@@ -1384,10 +1397,12 @@ bool LLShaderMgr::loadCachedProgramBinary(LLGLSLShader* shader)
 {
     if (!mShaderCacheEnabled) return false;
 
+    // <FS:Trish> Shader binary cache hardening (ad57913d7d1)
     if (!shader || shader->mProgramObject == 0)
     {
         return false;
     }
+    // </FS:Trish>
 
     glProgramParameteri(shader->mProgramObject, GL_PROGRAM_BINARY_RETRIEVABLE_HINT, GL_TRUE);
 
@@ -1458,10 +1473,12 @@ bool LLShaderMgr::saveCachedProgramBinary(LLGLSLShader* shader)
 {
     if (!mShaderCacheEnabled) return true;
 
+    // <FS:Trish> Shader binary cache hardening (ad57913d7d1)
     if (!shader || shader->mProgramObject == 0)
     {
         return false;
     }
+    // </FS:Trish>
 
     ProgramBinaryData binary_info = ProgramBinaryData();
     glGetProgramiv(shader->mProgramObject, GL_PROGRAM_BINARY_LENGTH, &binary_info.mBinaryLength);
@@ -1852,7 +1869,10 @@ void LLShaderMgr::initAttribsAndUniforms()
     mReservedUniforms.push_back("sceneMap");
     mReservedUniforms.push_back("sceneDepth");
     mReservedUniforms.push_back("reflectionProbes");
+    // <FS:Trish> Probe irradiance as SH coefficients (6b6821cb4c9)
+    //mReservedUniforms.push_back("irradianceProbes");
     mReservedUniforms.push_back("shCoeffs");
+    // </FS:Trish>
     mReservedUniforms.push_back("heroProbes");
     mReservedUniforms.push_back("cloud_noise_texture");
     mReservedUniforms.push_back("cloud_noise_texture_next");
@@ -1929,9 +1949,12 @@ void LLShaderMgr::initAttribsAndUniforms()
     mReservedUniforms.push_back("depth_cutoff");
     mReservedUniforms.push_back("norm_cutoff");
     mReservedUniforms.push_back("shadow_target_width");
-    mReservedUniforms.push_back("shadow_light_size"); // <Vulkanstorm/> PCSS
+    mReservedUniforms.push_back("shadow_light_size"); // <FS:Trish/> Vulkanstorm aeb989bc58: PCSS
 
+    // <FS:Trish> Vulkanstorm aeb989bc58: PCSS
+    //llassert(mReservedUniforms.size() == LLShaderMgr::DEFERRED_SHADOW_TARGET_WIDTH + 1);
     llassert(mReservedUniforms.size() == LLShaderMgr::DEFERRED_SHADOW_LIGHT_SIZE + 1);
+    // </FS:Trish>
 
     mReservedUniforms.push_back("iterationCount");
     // <FS:Trish> GCP
@@ -1977,14 +2000,14 @@ void LLShaderMgr::initAttribsAndUniforms()
 
     llassert(mReservedUniforms.size() == LLShaderMgr::DEFERRED_SHADOW5+1);
 
-    // <Vulkanstorm> PCSS
+    // <FS:Trish> Vulkanstorm 0df59c8a39: PCSS
     mReservedUniforms.push_back("shadowDepth0");
     mReservedUniforms.push_back("shadowDepth1");
     mReservedUniforms.push_back("shadowDepth4");
     mReservedUniforms.push_back("shadowDepth5");
 
     llassert(mReservedUniforms.size() == LLShaderMgr::DEFERRED_SHADOW_DEPTH5+1);
-    // </Vulkanstorm>
+    // </FS:Trish>
 
     mReservedUniforms.push_back("positionMap");
     mReservedUniforms.push_back("diffuseRect");
@@ -1993,6 +2016,9 @@ void LLShaderMgr::initAttribsAndUniforms()
     mReservedUniforms.push_back("exposureMap");
     mReservedUniforms.push_back("brdfLut");
     mReservedUniforms.push_back("noiseMap");
+    // <FS:Trish> Legacy Blinn-Phong LUT replaced by an analytic lobe (293e46686bb)
+    //mReservedUniforms.push_back("lightFunc");
+    // </FS:Trish>
     mReservedUniforms.push_back("lightMap");
     mReservedUniforms.push_back("bloomMap");
     mReservedUniforms.push_back("projectionMap");
@@ -2003,8 +2029,10 @@ void LLShaderMgr::initAttribsAndUniforms()
 
     mReservedUniforms.push_back("matrixPalette");
     mReservedUniforms.push_back("translationPalette");
+    // <FS:Trish> Rigged mesh skinning rewrite (ad57913d7d1)
     mReservedUniforms.push_back("matrixPaletteSize");
     mReservedUniforms.push_back("skin_origin");
+    // </FS:Trish>
 
 // <FS:CR> Import Vignette from Exodus
     mReservedUniforms.push_back("vignette");

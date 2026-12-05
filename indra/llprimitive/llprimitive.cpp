@@ -1414,8 +1414,12 @@ S32 LLPrimitive::parseTEMessage(LLMessageSystem* mesgsys, char const* block_name
     }
     else if (tec.size >= LLTEContents::MAX_TE_BUFFER)
     {
+        // <FS:Trish> Reject oversized or malformed TextureEntry updates instead of truncating (db6ba5389db)
+        //LL_WARNS("TEXTUREENTRY") << "Excessive buffer size detected in Texture Entry! Truncating." << LL_ENDL;
+        //tec.size = LLTEContents::MAX_TE_BUFFER - 1;
         LL_WARNS("TEXTUREENTRY") << "Excessive Texture Entry size; rejecting update." << LL_ENDL;
         return 0;
+        // </FS:Trish>
     }
 
     // if block_num < 0 ask for block 0
@@ -1447,6 +1451,11 @@ S32 LLPrimitive::parseTEMessage(LLMessageSystem* mesgsys, char const* block_name
         return 0;
     }
 
+    // <FS:Trish> Reject oversized or malformed TextureEntry updates instead of truncating (db6ba5389db)
+    //if (cur_ptr >= buffer_end || !unpack_TEField<material_id_type>(material_data, tec.face_count, cur_ptr, buffer_end, MVT_LLUUID))
+    //{
+        //memset((void*)material_data, 0, sizeof(material_data));
+    //}
     if (cur_ptr >= buffer_end - 1)
     {
         memset((void*)material_data, 0, sizeof(material_data));
@@ -1455,6 +1464,7 @@ S32 LLPrimitive::parseTEMessage(LLMessageSystem* mesgsys, char const* block_name
     {
         return 0;
     }
+    // </FS:Trish>
 
     for (U32 i = 0; i < tec.face_count; i++)
     {
@@ -1555,8 +1565,12 @@ S32 LLPrimitive::unpackTEMessage(LLDataPacker &dp)
     }
     else if (size >= MAX_TE_BUFFER)
     {
+        // <FS:Trish> Reject oversized or malformed TextureEntry updates instead of truncating (db6ba5389db)
+        //LL_WARNS("TEXTUREENTRY") << "Excessive buffer size detected in Texture Entry! Truncating." << LL_ENDL;
+        //size = MAX_TE_BUFFER - 1;
         LL_WARNS("TEXTUREENTRY") << "Excessive Texture Entry size; rejecting update." << LL_ENDL;
         return TEM_INVALID;
+        // </FS:Trish>
     }
 
     // The last field is not zero terminated.
@@ -1582,9 +1596,17 @@ S32 LLPrimitive::unpackTEMessage(LLDataPacker &dp)
             unpack_TEField<U8>(glow, face_count, cur_ptr, buffer_end, MVT_U8)))
     {
         LL_WARNS("TEXTUREENTRY") << "Failure parsing Texture Entry Message due to malformed TE Field! Dropping changes on the floor. " << LL_ENDL;
+        // <FS:Trish> Reject oversized or malformed TextureEntry updates instead of truncating (db6ba5389db)
+        //return 0;
         return TEM_INVALID;
+        // </FS:Trish>
     }
 
+    // <FS:Trish> Reject oversized or malformed TextureEntry updates instead of truncating (db6ba5389db)
+    //if (cur_ptr >= buffer_end || !unpack_TEField<material_id_type>(material_data, face_count, cur_ptr, buffer_end, MVT_LLUUID))
+    //{
+        //memset((void*)material_data, 0, sizeof(material_data));
+    //}
     if (cur_ptr >= buffer_end - 1)
     {
         memset((void*)material_data, 0, sizeof(material_data));
@@ -1593,6 +1615,7 @@ S32 LLPrimitive::unpackTEMessage(LLDataPacker &dp)
     {
         return TEM_INVALID;
     }
+    // </FS:Trish>
 
     for (i = 0; i < face_count; i++)
     {

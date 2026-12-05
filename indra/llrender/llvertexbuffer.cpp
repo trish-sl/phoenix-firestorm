@@ -313,6 +313,8 @@ static GLuint gen_buffer()
 #if !LL_DARWIN
         if (!gGLManager.mIsAMD)
         {
+            // <FS:Trish> OpenGL DSA (fe85b9f7a70)
+            //glGenBuffers(pool_size, sNamePool);
             if (gGLManager.mHasDSA)
             {
                 glCreateBuffers(pool_size, sNamePool);
@@ -321,12 +323,15 @@ static GLuint gen_buffer()
             {
                 glGenBuffers(pool_size, sNamePool);
             }
+            // </FS:Trish>
         }
         else
 #endif
         { // work around for AMD driver bug
             for (U32 i = 0; i < pool_size; ++i)
             {
+                // <FS:Trish> OpenGL DSA (fe85b9f7a70)
+                //glGenBuffers(1, sNamePool + i);
                 if (gGLManager.mHasDSA)
                 {
                     glCreateBuffers(1, sNamePool + i);
@@ -335,6 +340,7 @@ static GLuint gen_buffer()
                 {
                     glGenBuffers(1, sNamePool + i);
                 }
+                // </FS:Trish>
             }
         }
     }
@@ -636,6 +642,17 @@ public:
 
             mMisses++;
             name = gen_buffer();
+            // <FS:Trish> OpenGL DSA (fe85b9f7a70)
+            //glBindBuffer(type, name);
+            //glBufferData(type, size, nullptr, GL_DYNAMIC_DRAW);
+            //if (type == GL_ELEMENT_ARRAY_BUFFER)
+            //{
+                //LLVertexBuffer::sGLRenderIndices = name;
+            //}
+            //else
+            //{
+                //LLVertexBuffer::sGLRenderBuffer = name;
+            //}
             if (gGLManager.mHasDSA)
             {
                 glNamedBufferData(name, size, nullptr, GL_DYNAMIC_DRAW);
@@ -654,6 +671,7 @@ public:
                     LLVertexBuffer::sGLRenderBuffer = name;
                 }
             }
+            // </FS:Trish>
 
             data = (U8*)ll_aligned_malloc_16(size);
         }
@@ -2496,6 +2514,8 @@ void LLVertexBuffer::flush_vbo(GLenum target, U32 start, U32 end, void* data, U8
                 //LL_PROFILE_GPU_ZONE("glBufferSubData");
                 U32 tend = llmin(i + block_size, end);
                 U32 size = tend - i + 1;
+                // <FS:Trish> OpenGL DSA (fe85b9f7a70)
+                //glBufferSubData(target, i, size, (U8*) data + (i-start));
                 if (gGLManager.mHasDSA)
                 {
                     GLuint buffer_name = (target == GL_ARRAY_BUFFER) ? mGLBuffer : mGLIndices;
@@ -2505,6 +2525,7 @@ void LLVertexBuffer::flush_vbo(GLenum target, U32 start, U32 end, void* data, U8
                 {
                     glBufferSubData(target, i, size, (U8*) data + (i-start));
                 }
+                // </FS:Trish>
             }
         }
     }
@@ -2554,6 +2575,11 @@ void LLVertexBuffer::_unmapBuffer()
                 delete_buffers(1, &mGLBuffer);
             }
             mGLBuffer = gen_buffer();
+            // <FS:Trish> OpenGL DSA (fe85b9f7a70)
+            //mAttributeLayoutID = nextAttributeLayoutID(); // </FS:Beq> Apple uploads replace the GL object.
+            //glBindBuffer(GL_ARRAY_BUFFER, mGLBuffer);
+            //sGLRenderBuffer = mGLBuffer;
+            //glBufferData(GL_ARRAY_BUFFER, mSize, mMappedData, GL_STATIC_DRAW);
             if (gGLManager.mHasDSA)
             {
                 glNamedBufferData(mGLBuffer, mSize, mMappedData, GL_STATIC_DRAW);
@@ -2565,6 +2591,7 @@ void LLVertexBuffer::_unmapBuffer()
                 sGLRenderBuffer = mGLBuffer;
                 glBufferData(GL_ARRAY_BUFFER, mSize, mMappedData, GL_STATIC_DRAW);
             }
+            // </FS:Trish>
         }
         else if (mGLBuffer != sGLRenderBuffer)
         {
@@ -2581,6 +2608,11 @@ void LLVertexBuffer::_unmapBuffer()
             }
 
             mGLIndices = gen_buffer();
+            // <FS:Trish> OpenGL DSA (fe85b9f7a70)
+            //glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mGLIndices);
+            //sGLRenderIndices = mGLIndices;
+//
+            //glBufferData(GL_ELEMENT_ARRAY_BUFFER, mIndicesSize, mMappedIndexData, GL_STATIC_DRAW);
             if (gGLManager.mHasDSA)
             {
                 glNamedBufferData(mGLIndices, mIndicesSize, mMappedIndexData, GL_STATIC_DRAW);
@@ -2592,6 +2624,7 @@ void LLVertexBuffer::_unmapBuffer()
 
                 glBufferData(GL_ELEMENT_ARRAY_BUFFER, mIndicesSize, mMappedIndexData, GL_STATIC_DRAW);
             }
+            // </FS:Trish>
         }
         else if (mGLIndices != sGLRenderIndices)
         {

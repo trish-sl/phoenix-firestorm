@@ -251,12 +251,12 @@ public:
 
     void setHasMipMaps(bool hasMips) { mHasMipMaps = hasMips; }
 
-    // <Vulkanstorm> GL 3.3 sampler objects: bind a sampler object to this unit, where it
+    // <FS:Trish> Vulkanstorm 0df59c8a39: GL 3.3 sampler objects: bind a sampler object to this unit, where it
     // overrides the bound texture's own filtering, wrap and compare state; 0 restores the
     // texture's state. Whoever binds a sampler must bind 0 again after its pass.
     void bindSampler(U32 sampler);
     U32 getCurrSampler() const { return mCurrSampler; }
-    // </Vulkanstorm>
+    // </FS:Trish>
 
 protected:
     friend class LLRender;
@@ -265,7 +265,7 @@ protected:
     U32                 mCurrTexture;
     eTextureType        mCurrTexType;
     bool                mHasMipMaps;
-    U32                 mCurrSampler = 0; // <Vulkanstorm/> sampler object bound to this unit
+    U32                 mCurrSampler = 0; // <FS:Trish/> Vulkanstorm 0df59c8a39: sampler object bound to this unit
     // <FS:Trish> texture name and target bindFast last bound on this unit (0 = unknown)
     U32                 mFastBoundTex = 0;
     eTextureType        mFastBoundType = TT_NONE;
@@ -419,11 +419,11 @@ public:
     void resetVertexBuffer();
     void shutdown();
 
-    // <Vulkanstorm> sampler object (GL 3.3) that reads a depth texture as plain depth: compare
+    // <FS:Trish> Vulkanstorm 0df59c8a39: sampler object (GL 3.3) that reads a depth texture as plain depth: compare
     // mode off, nearest filtering, clamp to edge, whatever the texture's own state. Created on
     // first use; 0 below GL 3.3.
     U32 getDepthFetchSampler();
-    // </Vulkanstorm>
+    // </FS:Trish>
 
     // Refreshes renderer state to the cached values
     // Needed when the render context has changed and invalidated the current state
@@ -544,12 +544,14 @@ public:
     static LLVector2 sUIGLScaleFactor;
     static bool sClassicMode; // classic sky mode active
 
+    // <FS:Trish> Alchemy PBR port (af229ee18e3)
     // The GBuffer normal attachment is GL_RGBA16 when the deferred targets are HDR and
     // GL_RGB10_A2 when they are not, which changes how many bits its blue channel has to spend
     // on the packed geometric normal -- 16 versus 10. Latched by addDeferredAttachments from the
     // same decision that picks the format, because llrender cannot read settings and a shader
     // compiled against the wrong assumption unpacks noise.
     static bool sGBufferNormHDR;
+    // </FS:Trish>
 
 private:
     friend class LLLightState;
@@ -573,7 +575,7 @@ private:
     U32             mCurrTextureUnitIndex;
     bool            mCurrColorMask[4];
     F32             mLineWidth = 1.f;
-    U32             mDepthFetchSampler = 0; // <Vulkanstorm/> see getDepthFetchSampler()
+    U32             mDepthFetchSampler = 0; // <FS:Trish/> Vulkanstorm 0df59c8a39: see getDepthFetchSampler()
 
     LLPointer<LLVertexBuffer>   mBuffer;
     LLStrider<LLVector4a>       mVerticesp;
