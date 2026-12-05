@@ -210,20 +210,44 @@ void LLViewerObjectList::cacheMotionState(LLViewerObject* objectp)
     const LLVector3& acceleration = objectp->getAcceleration();
     const LLVector3& angular_velocity = objectp->getAngularVelocity();
 
-    auto iter = mCachedMotionStates.find(objectp->getID());
-    if (iter == mCachedMotionStates.end() &&
-        velocity.isExactlyZero() &&
-        acceleration.isExactlyZero() &&
-        angular_velocity.isExactlyZero())
+    // <FS:Trish> An object at rest keeps no entry (it only grew: every object that ever moved stayed for the session),
+    // and entries left untouched for 30 minutes are pruned once a minute, except spins (a spinner may send nothing for hours)
+    const F64 now = LLFrameTimer::getTotalSeconds();
+    if (now - mFSMotionPruneTime > 60.0)
     {
-        // Avoid retaining an entry for every static object in the session.
+        mFSMotionPruneTime = now;
+        for (auto it = mCachedMotionStates.begin(); it != mCachedMotionStates.end(); )
+        {
+            it = (now - it->second.mTime > 1800.0 && it->second.mAngularVelocity.isExactlyZero()) ? mCachedMotionStates.erase(it) : std::next(it);
+        }
+    }
+    const bool at_rest = velocity.isExactlyZero() && acceleration.isExactlyZero() && angular_velocity.isExactlyZero();
+    // </FS:Trish>
+    auto iter = mCachedMotionStates.find(objectp->getID());
+    // <FS:Trish>
+    //if (iter == mCachedMotionStates.end() &&
+    //    velocity.isExactlyZero() &&
+    //    acceleration.isExactlyZero() &&
+    //    angular_velocity.isExactlyZero())
+    //{
+    //    // Avoid retaining an entry for every static object in the session.
+    //    return;
+    //}
+    if (at_rest)
+    {
+        if (iter != mCachedMotionStates.end())
+        {
+            mCachedMotionStates.erase(iter);
+        }
         return;
     }
+    // </FS:Trish>
 
     CachedMotionState& state = mCachedMotionStates[objectp->getID()];
     state.mVelocity = velocity;
     state.mAcceleration = acceleration;
     state.mAngularVelocity = angular_velocity;
+    state.mTime = now; // <FS:Trish/>
 }
 
 void LLViewerObjectList::restoreMotionState(LLViewerObject* objectp)
@@ -240,16 +264,25 @@ void LLViewerObjectList::restoreMotionState(LLViewerObject* objectp)
     }
 
     const CachedMotionState& state = iter->second;
-    objectp->setVelocity(state.mVelocity);
-    objectp->setAcceleration(state.mAcceleration);
+    // <FS:Trish> The spin is a standing state (llTargetOmega announces it once) and always comes back; a velocity is
+    // only trusted when it is recent, as the stop of a physical object out of range may have been missed and it would
+    // drift on until its next update
+    const bool recent = LLFrameTimer::getTotalSeconds() - state.mTime < 10.0;
+    const LLVector3 velocity = recent ? state.mVelocity : LLVector3::zero;
+    const LLVector3 acceleration = recent ? state.mAcceleration : LLVector3::zero;
+    //objectp->setVelocity(state.mVelocity);
+    //objectp->setAcceleration(state.mAcceleration);
+    objectp->setVelocity(velocity);
+    objectp->setAcceleration(acceleration);
+    // </FS:Trish>
     objectp->setAngularVelocity(state.mAngularVelocity);
 
     // processUpdateMessage() makes its static decision before cached motion
     // is restored. Recompute it here so a cached nonzero omega can put the
     // object back on the active list and resume interpolation.
     objectp->mStatic =
-        state.mVelocity.magVecSquared() <= F_APPROXIMATELY_ZERO &&
-        state.mAcceleration.magVecSquared() <= F_APPROXIMATELY_ZERO &&
+        velocity.magVecSquared() <= F_APPROXIMATELY_ZERO &&
+        acceleration.magVecSquared() <= F_APPROXIMATELY_ZERO &&
         state.mAngularVelocity.magVecSquared() <= F_APPROXIMATELY_ZERO;
 }
 
@@ -712,6 +745,7 @@ void LLViewerObjectList::processObjectUpdate(LLMessageSystem *mesgsys,
                         LLVector3 angular_velocity;
                         LLViewerObject::unpackVector3(&compressed_dp, angular_velocity, "Omega");
                         mCachedMotionStates[fullid].mAngularVelocity = angular_velocity;
+                        mCachedMotionStates[fullid].mTime = LLFrameTimer::getTotalSeconds(); // <FS:Trish/>
 
                         LLViewerObject* existing_objectp = findObject(fullid);
                         if (existing_objectp && !existing_objectp->isDead())

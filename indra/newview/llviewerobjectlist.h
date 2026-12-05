@@ -219,7 +219,9 @@ public:
         LLVector3 mVelocity = LLVector3::zero;
         LLVector3 mAcceleration = LLVector3::zero;
         LLVector3 mAngularVelocity = LLVector3::zero;
+        F64 mTime = 0.0;    // <FS:Trish/> when it was last written (LLFrameTimer::getTotalSeconds)
     };
+    F64 mFSMotionPruneTime = 0.0; // <FS:Trish/> last prune of mCachedMotionStates
 
     void cacheMotionState(LLViewerObject* objectp);
     void restoreMotionState(LLViewerObject* objectp);
