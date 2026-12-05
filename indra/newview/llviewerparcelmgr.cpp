@@ -2064,9 +2064,27 @@ void LLViewerParcelMgr::processParcelProperties(LLMessageSystem *msg, void **use
                         {
                             LLViewerRegion *region = LLWorld::getInstance()->getRegion(msg->getSender());
                             if (region)
+                            // <FS:Trish>
                             {
-                                optionallyStartMusic(music_url, parcel->mLocalID, region->getRegionID(), !agent_parcel_update);
+                            // </FS:Trish>
+                                // <FS:Trish> After TommyTheTerrible 1f3b1f0964: FIRE-8419 dropped the identical-URL early return
+                                // in startInternetStreamWithAutoFade, so every ParcelProperties for the agent's parcel, and every
+                                // crossing into a parcel with the same stream, faded the music out and started it again. Nothing
+                                // is restarted when this URL is already the stream playing and the one being faded to (a stream
+                                // stopped by hand, or a fade toward another URL, still goes through as before).
+                                //optionallyStartMusic(music_url, parcel->mLocalID, region->getRegionID(), !agent_parcel_update);
+                                const bool fs_already_playing = gAudiop
+                                    && gAudiop->isInternetStreamPlaying() == LLAudioEngine::AUDIO_PLAYING
+                                    && gAudiop->getInternetStreamURL() == music_url
+                                    && LLViewerAudio::getInstance()->getNextStreamURI() == music_url;
+                                if (!fs_already_playing)
+                                {
+                                    optionallyStartMusic(music_url, parcel->mLocalID, region->getRegionID(), !agent_parcel_update);
+                                }
+                                // </FS:Trish>
+                            // <FS:Trish>
                             }
+                            // </FS:Trish>
                         }
                         else
                         {
@@ -2163,6 +2181,15 @@ void LLViewerParcelMgr::optionallyStartMusic(const std::string &music_url, const
         // </FS>
                      && tentative_autoplay))
         {
+            // <FS:Trish> FIRE-9826, FIRE-9961: Parcel updates (crossing into a parcel with the same stream, or any
+            // property change on the agent's parcel) must not restart a stream that is already playing that URL.
+            // The user's own stream toggle does not come through here, so FIRE-8419 is unaffected.
+            if (gAudiop && music_url == viewer_audio->getNextStreamURI() && music_url == gAudiop->getInternetStreamURL())
+            {
+                LL_DEBUGS("ParcelMgr") << "Parcel music " << music_url << " is already playing" << LL_ENDL;
+            }
+            else
+            // </FS:Trish>
             if (gSavedSettings.getBOOL("MediaEnableFilter"))
             {
                 LLViewerParcelMedia::getInstance()->filterAudioUrl(music_url);

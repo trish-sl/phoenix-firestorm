@@ -191,12 +191,16 @@ LLVorbisDecodeState::LLVorbisDecodeState(const LLUUID &uuid, const std::string &
 LLVorbisDecodeState::~LLVorbisDecodeState()
 {
     if (!mDone)
+    //if (!mDone)
+    // </FS:Trish>
+}
+{
+    {
     {
         delete mInFilep;
-        mInFilep = NULL;
     }
 }
-
+// </FS:Trish>
 
 bool LLVorbisDecodeState::initDecode()
 {
@@ -268,8 +272,9 @@ bool LLVorbisDecodeState::initDecode()
         {
             LL_WARNS("AudioEngine") << "Bad asset encoded by: " << comment->vendor << LL_ENDL;
         }
-        delete mInFilep;
-        mInFilep = NULL;
+        //delete mInFilep;
+        //mInFilep = NULL;
+        // </FS:Trish>
         return false;
     }
 
@@ -281,8 +286,9 @@ bool LLVorbisDecodeState::initDecode()
     catch (std::bad_alloc&)
     {
         LL_WARNS("AudioEngine") << "Out of memory when trying to alloc buffer: " << size_guess << LL_ENDL;
-        delete mInFilep;
-        mInFilep = NULL;
+        //delete mInFilep;
+        //mInFilep = NULL;
+        // </FS:Trish>
         return false;
     }
 
@@ -430,6 +436,8 @@ bool LLVorbisDecodeState::finishDecode()
     if (mFileHandle == LLLFSThread::nullHandle())
     {
         ov_clear(&mVF);
+        //ov_clear(&mVF);
+        // </FS:Trish>
 
         // write "data" chunk length, in little-endian format
         S32 data_length = static_cast<S32>(mWAVBuffer.size()) - WAV_HEADER_SIZE;
@@ -545,8 +553,9 @@ void LLVorbisDecodeState::flushBadFile()
         mInFilep->remove();
 
         // <FS:ND> FIRE-15975; Delete the current file, or we might end with stale locks during the re-transfer
-        delete mInFilep;
-        mInFilep = NULL;
+        //delete mInFilep;
+        //mInFilep = NULL;
+        // </FS:Trish>
         // </FS:ND>
     }
 }
@@ -662,14 +671,15 @@ void LLAudioDecodeMgr::Impl::startMoreDecodes()
             {
                 LLPointer<LLVorbisDecodeState> decode_state = beginDecodingAndWritingAudio(decode_id);
 
-                if (!decode_state)
-                {
-                    if (gAudiop)
-                        gAudiop->markSoundCorrupt(decode_id);
+                //if (!decode_state)
+                //{
+                //    if (gAudiop)
+                //        gAudiop->markSoundCorrupt(decode_id);
 
-                    // Audio decode has errored
-                    return decode_state;
-                }
+                //    // Audio decode has errored
+                //    return decode_state;
+                //}
+                // </FS:Trish>
 
                 // Disk write of decoded audio is now in progress off-thread
                 return decode_state;

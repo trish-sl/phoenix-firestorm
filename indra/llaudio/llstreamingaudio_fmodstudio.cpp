@@ -270,18 +270,56 @@ void LLStreamingAudio_FMODSTUDIO::update()
 
                     switch (tag.datatype)
                     {
+                        // <FS:Trish> Numeric tags are 1, 2, 4 or 8 bytes (int) and 4 or 8 bytes (float); read them by datalen
+                        //case FMOD_TAGDATATYPE_INT:
+                        //{
+                        //    mMetadata[name] = *(LLSD::Integer*)(tag.data);
+                        //    LL_DEBUGS("StreamMetadata") << tag.name << ": " << *(int*)(tag.data) << LL_ENDL;
+                        //    break;
+                        //}
+                        //case FMOD_TAGDATATYPE_FLOAT:
+                        //{
+                        //    mMetadata[name] = *(LLSD::Real*)(tag.data);
+                        //    LL_DEBUGS("StreamMetadata") << tag.name << ": " << *(float*)(tag.data) << LL_ENDL;
+                        //    break;
+                        //}
                         case FMOD_TAGDATATYPE_INT:
                         {
-                            mMetadata[name] = *(LLSD::Integer*)(tag.data);
-                            LL_DEBUGS("StreamMetadata") << tag.name << ": " << *(int*)(tag.data) << LL_ENDL;
+                            S64 value = 0;
+                            switch (tag.datalen)
+                            {
+                                case 1: { S8 v; memcpy(&v, tag.data, sizeof(v)); value = v; break; }
+                                case 2: { S16 v; memcpy(&v, tag.data, sizeof(v)); value = v; break; }
+                                case 4: { S32 v; memcpy(&v, tag.data, sizeof(v)); value = v; break; }
+                                case 8: { S64 v; memcpy(&v, tag.data, sizeof(v)); value = v; break; }
+                                default: continue;
+                            }
+                            mMetadata[name] = (LLSD::Integer)value;
+                            LL_DEBUGS("StreamMetadata") << tag.name << ": " << value << LL_ENDL;
                             break;
                         }
                         case FMOD_TAGDATATYPE_FLOAT:
                         {
-                            mMetadata[name] = *(LLSD::Real*)(tag.data);
-                            LL_DEBUGS("StreamMetadata") << tag.name << ": " << *(float*)(tag.data) << LL_ENDL;
+                            F64 value = 0.0;
+                            if (tag.datalen == sizeof(F32))
+                            {
+                                F32 v;
+                                memcpy(&v, tag.data, sizeof(v));
+                                value = v;
+                            }
+                            else if (tag.datalen == sizeof(F64))
+                            {
+                                memcpy(&value, tag.data, sizeof(value));
+                            }
+                            else
+                            {
+                                continue;
+                            }
+                            mMetadata[name] = value;
+                            LL_DEBUGS("StreamMetadata") << tag.name << ": " << value << LL_ENDL;
                             break;
                         }
+                        // </FS:Trish>
                         case FMOD_TAGDATATYPE_STRING:
                         {
                             std::string out = rawstr_to_utf8(std::string((char*)tag.data, tag.datalen));

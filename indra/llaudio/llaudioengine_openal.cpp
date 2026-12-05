@@ -247,9 +247,14 @@ bool LLAudioEngine_OpenAL::init(void* userdata, const std::string &app_title)
     LL_INFOS() << "ALUT version: " << major << "." << minor << LL_ENDL;
 
     // <FS:Ansariel> Output device selection
-    mALDevice = alcOpenDevice(nullptr);
-    mALContext = alcCreateContext(mALDevice, nullptr);
-    alcMakeContextCurrent(mALContext);
+    // <FS:Trish> alutInit() already opened the default device and made its context current; use those instead of
+    // opening a second device that alutExit() never closes
+    //mALDevice = alcOpenDevice(nullptr);
+    //mALContext = alcCreateContext(mALDevice, nullptr);
+    //alcMakeContextCurrent(mALContext);
+    mALContext = alcGetCurrentContext();
+    mALDevice = alcGetContextsDevice(mALContext);
+    // </FS:Trish>
     // </FS:Ansariel>
 
     ALCdevice *device = alcGetContextsDevice(alcGetCurrentContext());
