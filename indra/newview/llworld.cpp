@@ -252,6 +252,7 @@ LLWorld::LLWorld() :
 
 void LLWorld::resetClass()
 {
+    mFSDeferredOffers.clear(); // <FS:Trish/> FSRenderNeighborAdjacentOnly: offers of this session's simulators only
     mHoleWaterObjects.clear();
     gObjectList.destroy();
     gSky.cleanup(); // references an object
@@ -2085,13 +2086,24 @@ void LLWorld::fsDeferOffer(U64 handle, const LLHost& host, U32 size_x, U32 size_
 // connected the moment it is adjacent. Offers older than the simulator's repeat (with room) are let go.
 void LLWorld::fsConnectDeferredNeighbours()
 {
-    static constexpr F64 OFFER_LIFETIME_SECONDS = 180.0;
+    // <FS:Trish> just past the simulator's repeat of about a minute: an older offer may stand for a child agent the
+    // neighbour already dropped
+    //static constexpr F64 OFFER_LIFETIME_SECONDS = 180.0;
+    static constexpr F64 OFFER_LIFETIME_SECONDS = 75.0;
+    // </FS:Trish>
     static LLCachedControl<bool> adjacent_only(gSavedSettings, "FSRenderNeighborAdjacentOnly", false);
     if (mFSDeferredOffers.empty())
     {
         return;
     }
     LLViewerRegion* current_region = gAgent.getRegion();
+    // <FS:Trish> a teleport sets up its own neighbours: the old area's offers are dropped
+    if (gAgent.getTeleportState() != LLAgent::TELEPORT_NONE)
+    {
+        mFSDeferredOffers.clear();
+        return;
+    }
+    // </FS:Trish>
     if (!adjacent_only || !current_region)
     {
         if (!adjacent_only)
