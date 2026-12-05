@@ -1656,7 +1656,10 @@ static void fs_log_hitch()
     static LLCachedControl<F32> stack_ms(gSavedSettings, "FSHitchStackMs", 1000.f);
     const bool in_world = LLStartUp::getStartupState() >= STATE_STARTED && !gTeleportDisplay &&
                           !LLAppViewer::instance()->logoutRequestSent() && !LLApp::isExiting();
-    FSStallWatch::frameMark(in_world, stack_ms);
+    // Logging out and quitting are watched too, at twice the threshold: a hang there (the final snapshot, the
+    // teardown) was never sampled, the watch being for in-world frames only
+    const bool shutting_down = LLAppViewer::instance()->logoutRequestSent() || LLApp::isExiting();
+    FSStallWatch::frameMark(in_world || shutting_down, shutting_down && !in_world ? stack_ms * 2.f : (F32)stack_ms);
     if (threshold <= 0.f || frame_ms < (F64)threshold || !in_world)
     {
         return;
