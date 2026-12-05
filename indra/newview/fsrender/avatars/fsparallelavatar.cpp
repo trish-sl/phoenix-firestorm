@@ -265,7 +265,10 @@ namespace
         bool mStarted = false;
     };
 
-    FSPosePool sPool;
+    // Deliberately leaked: joined from a static destructor, the workers could be woken after the process began
+    // tearing down (thread_locals and the profiler already gone) or be joined after the runtime ended them. Parked
+    // on their condition variable, they end with the process.
+    FSPosePool& sPool = *new FSPosePool;
 
     U32 sVerifyLogs = 0;
 
