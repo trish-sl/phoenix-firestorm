@@ -135,19 +135,35 @@ void FSMakeRoot::makeRoot()
     });
 }
 
+// A message holds at most 255 blocks of a kind (more is a fatal error in the message builder, and a full SL linkset is
+// 256 prims), so the list goes in packets of up to 254. For ObjectLink each packet starts with the first prim, the new
+// root: the first packet links it with the first prims, each later one links more into its linkset.
 static void fs_send_link_message(const char* message_name, const std::vector<U32>& local_ids, const LLHost& host)
 {
+    constexpr size_t MAX_PER_PACKET = 254;
+    const bool link = strcmp(message_name, "ObjectLink") == 0;
     LLMessageSystem* msg = gMessageSystem;
-    msg->newMessage(message_name);
-    msg->nextBlockFast(_PREHASH_AgentData);
-    msg->addUUIDFast(_PREHASH_AgentID, gAgent.getID());
-    msg->addUUIDFast(_PREHASH_SessionID, gAgent.getSessionID());
-    for (U32 local_id : local_ids)
+    size_t next = 0;
+    while (next < local_ids.size())
     {
-        msg->nextBlockFast(_PREHASH_ObjectData);
-        msg->addU32Fast(_PREHASH_ObjectLocalID, local_id);
+        msg->newMessage(message_name);
+        msg->nextBlockFast(_PREHASH_AgentData);
+        msg->addUUIDFast(_PREHASH_AgentID, gAgent.getID());
+        msg->addUUIDFast(_PREHASH_SessionID, gAgent.getSessionID());
+        size_t in_packet = 0;
+        if (link && next > 0)
+        {
+            msg->nextBlockFast(_PREHASH_ObjectData);
+            msg->addU32Fast(_PREHASH_ObjectLocalID, local_ids.front());
+            ++in_packet;
+        }
+        for (; next < local_ids.size() && in_packet < MAX_PER_PACKET; ++next, ++in_packet)
+        {
+            msg->nextBlockFast(_PREHASH_ObjectData);
+            msg->addU32Fast(_PREHASH_ObjectLocalID, local_ids[next]);
+        }
+        msg->sendReliable(host);
     }
-    msg->sendReliable(host);
 }
 
 void FSMakeRoot::start(const LLUUID& new_root_id)
