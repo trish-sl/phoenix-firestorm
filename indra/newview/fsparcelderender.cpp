@@ -115,6 +115,9 @@ FSParcelDerender::FSParcelDerender()
 FSParcelDerender::~FSParcelDerender()
 {
     gIdleCallbacks.deleteFunction(onIdle, this);
+    // The hooks test these before getting the instance: left set, a late object update at shutdown made the singleton again
+    sHasParcels = false;
+    sHasSuppressed = false;
 }
 
 void FSParcelDerender::init()
