@@ -728,7 +728,7 @@ void LLViewerTexture::updateClass()
     // (the stock estimate counted them twice)
     //F64 texture_bytes_alloc = LLImageGL::getTextureBytesAllocated() / 1024.0 / 512.0;
     //F64 vertex_bytes_alloc = LLVertexBuffer::getBytesAllocated() / 1024.0 / 512.0;
-    static LLCachedControl<F32> tex_mem_usage_bias(gSavedSettings, "RenderTextureMemoryUsageBias", 1.0f);
+    static LLCachedControl<F32> tex_mem_usage_bias(gSavedSettings, "RenderTextureMemoryUsageBias", 1.8f);
 
     // Scale the tracked MB estimate used for low-memory heuristics.
     // 1.0 = tracked MB as-is, values >1 are more conservative.
@@ -773,7 +773,7 @@ void LLViewerTexture::updateClass()
     // and under pressure take the last measurement as what is still taken. That part mostly
     // doesn't grow with our textures, so it is kept as an amount rather than a ratio, which
     // would shrink the target by the same factor and leave too little room after a teleport.
-    static LLCachedControl<bool> use_live_vram(gSavedSettings, "FSTextureUseLiveVRAM", false);
+    static LLCachedControl<bool> use_live_vram(gSavedSettings, "FSTextureUseLiveVRAM", true);
     // <FS:Trish> FSAutoSizeResources: 0 (the default) sizes the reserve from the card, see below
     static LLCachedControl<U32> live_vram_reserve(gSavedSettings, "FSTextureVRAMReserveMB", 0);
     static LLCachedControl<bool> fs_auto_size(gSavedSettings, "FSAutoSizeResources", true);

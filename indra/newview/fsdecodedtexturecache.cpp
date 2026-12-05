@@ -1192,10 +1192,13 @@ private:
         {
             return "Not available on this graphics card or driver: needs GL_KHR_parallel_shader_compile.";
         }
+        // DXGI reads it on any Windows card (FSTextureUseDXGIVRAM); elsewhere only the NVIDIA and AMD extensions do
+#if !LL_WINDOWS
         if (setting == "FSTextureUseLiveVRAM" && !gGLManager.mHasNVXGpuMemoryInfo && !gGLManager.mHasATIMemInfo)
         {
             return "Not available on this graphics card or driver: it doesn't report its free video memory.";
         }
+#endif
 #if !LL_WINDOWS
         if (setting == "FSRenderThread" || setting == "FSRenderThreadCheck" || setting == "FSRenderThreadFilter" ||
             setting == "FSRenderThreadTextureThread")

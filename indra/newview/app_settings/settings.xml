@@ -12169,13 +12169,13 @@ Change of this parameter will affect the layout of buttons in notification toast
   <key>RenderTextureMemoryUsageBias</key>
   <map>
     <key>Comment</key>
-    <string>Multiplier applied to tracked texture+vertex MB when deciding low-memory discard behavior (0.25-4.0). Texture memory is tracked at what the driver allocates, mipmaps included, so 1.0 is the real figure.</string>
+    <string>Multiplier applied to tracked texture+vertex MB when deciding low-memory discard behavior (0.25-4.0), where the video memory can't be read live (FSTextureUseLiveVRAM off or unavailable). Texture memory is tracked at what the driver allocates, mipmaps included, so 1.0 is the real figure; the default 1.8 leaves room for the render targets, shadow and reflection maps and other GPU memory that isn't tracked.</string>
     <key>Persist</key>
     <integer>1</integer>
     <key>Type</key>
     <string>F32</string>
     <key>Value</key>
-    <real>1.0</real>
+    <real>1.8</real>
   </map>
   <key>RenderMinFreeMainMemoryThreshold</key>
   <map>
@@ -34033,13 +34033,13 @@ Change of this parameter will affect the layout of buttons in notification toast
     <key>FSTextureUseLiveVRAM</key>
     <map>
       <key>Comment</key>
-      <string>Decide when texture memory is low from the free video memory the driver reports (NVIDIA and AMD), counting everything on the GPU. RenderTextureVRAMDivisor and RenderTextureMemoryUsageBias then only apply where the driver can't report it. Ignored while FSLimitTextureVRAMUsage is on.</string>
+      <string>Decide when texture memory is low from the video memory read live (on Windows this process's use against its budget through DXGI, otherwise the free memory the NVIDIA or AMD driver reports), counting everything on the GPU. RenderTextureVRAMDivisor and RenderTextureMemoryUsageBias then only apply where it can't be read. Ignored while FSLimitTextureVRAMUsage is on.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
       <string>Boolean</string>
       <key>Value</key>
-      <integer>0</integer>
+      <integer>1</integer>
     </map>
     <key>FSTextureVRAMReserveMB</key>
     <map>
