@@ -2360,10 +2360,20 @@ LLPointer<LLImageRaw> LLTextureCache::readFromFastCache(const LLUUID& id, S32& d
             return NULL;
         }
 
-        S32 image_size = head[0] * head[1] * head[2];
-        if(image_size <= 0
-           || image_size > TEXTURE_FAST_CACHE_DATA_SIZE
-           || head[3] < 0) //invalid
+        // <FS:Trish> The header is file data: every field is checked before the product is formed (a signed 32-bit
+        // product overflowed, or went positive from two negatives, and a corrupt cache built a huge image over a 1 KB
+        // buffer), and the discard level is bounded for the left shift below (12 covers sources up to 16384 pixels).
+        // After Vulkanstorm e5a60bf27e by Anne Skydancer (its helper is GPL-3.0 only, so the check is written here).
+        //S32 image_size = head[0] * head[1] * head[2];
+        //if(image_size <= 0
+        //   || image_size > TEXTURE_FAST_CACHE_DATA_SIZE
+        //   || head[3] < 0) //invalid
+        const bool fs_head_valid = head[0] > 0 && head[0] <= MAX_IMAGE_SIZE && head[1] > 0 && head[1] <= MAX_IMAGE_SIZE
+                                   && head[2] >= 1 && head[2] <= 4 && head[3] >= 0 && head[3] <= 12;
+        const S64 fs_size = fs_head_valid ? (S64)head[0] * head[1] * head[2] : 0;
+        S32 image_size = (fs_size > 0 && fs_size <= TEXTURE_FAST_CACHE_DATA_SIZE) ? (S32)fs_size : 0;
+        if(image_size <= 0) //invalid
+        // </FS:Trish>
         {
             closeFastCache();
             return NULL;
