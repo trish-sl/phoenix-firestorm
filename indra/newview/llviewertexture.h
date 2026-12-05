@@ -490,6 +490,7 @@ public:
     bool        readbackRawImage();
     // idle callback: takes the readbacks that landed
     static void fsPollReadbacks(void*);
+    static void fsClearReadbacks(); // shutdown: the textures still waiting are let go while GL and the texture list exist
     // </FS:Trish>
 
     void        destroySavedRawImage() ;

@@ -3796,6 +3796,17 @@ void LLViewerRegion::setSeedCapability(const std::string& url)
     requestSeedCapabilities();
 }
 
+// <FS:Trish> The region is torn down over several frames (LLWorld::fsUpdateDyingRegions); its event poll kept
+// long-polling the disabled simulator until the destructor
+void LLViewerRegion::fsBeginTeardown()
+{
+    mDead = true;
+    delete mImpl->mEventPoll;
+    mImpl->mEventPoll = NULL;
+    mImpl->mFSEventPollURL.clear();
+}
+// </FS:Trish>
+
 void LLViewerRegion::refreshSeedCapabilities(const std::string& url, bool force)
 {
     if (getCapability("Seed") != url)

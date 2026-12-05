@@ -375,6 +375,7 @@ void LLViewerTextureList::shutdown()
     LL_PROFILE_ZONE_SCOPED_CATEGORY_TEXTURE;
     LL_WARNS() << "Shutdown called" << LL_ENDL;
     LLViewerFetchedTexture::fsRunDeferredCommits(true); // <FS:Trish/> Nothing left waiting with a reference held
+    LLViewerFetchedTexture::fsClearReadbacks(); // <FS:Trish/> likewise
     // <FS:Trish> Textures can outlive the list from here on
     sTrackFetching = false;
     mFetchingTextures.clear();

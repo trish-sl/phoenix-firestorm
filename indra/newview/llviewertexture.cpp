@@ -4593,6 +4593,17 @@ namespace
 }
 
 //static
+void LLViewerFetchedTexture::fsClearReadbacks()
+{
+    if (sFSReadbackPollAdded)
+    {
+        gIdleCallbacks.deleteFunction(&LLViewerFetchedTexture::fsPollReadbacks, nullptr);
+        sFSReadbackPollAdded = false;
+    }
+    sFSPendingReadbacks.clear(); // left for static destruction, they were released after GL and the fetcher were gone
+}
+
+//static
 void LLViewerFetchedTexture::fsPollReadbacks(void*)
 {
     if (sFSPendingReadbacks.empty())

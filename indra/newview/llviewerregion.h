@@ -502,7 +502,7 @@ public:
     void reInitPartitions();    // <FS:CR> FIRE-11593: Opensim "4096 Bug" Fix by Latif Khalifa
     // <FS:Trish> FSPerfRegionTeardownBudgetMs: LLWorld kills a removed region's objects over several frames
     // before deleting it. They die as they did in the destructor, with the region marked dead.
-    void fsBeginTeardown() { mDead = true; }
+    void fsBeginTeardown(); // marks it dead and stops its event poll (the rest goes over the next frames)
     bool fsIsDead() const { return mDead; }
     // </FS:Trish>
 
