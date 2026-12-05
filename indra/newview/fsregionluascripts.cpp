@@ -499,6 +499,17 @@ void FSRegionLuaScripts::requestObjectProperties(bool select)
     S32 block_count = 0;
     for (const auto& entry : mObjects)
     {
+        // <FS:Trish> An object the user has selected (being edited) stays selected on the simulator: the select above
+        // brought its properties, and a deselect would leave the simulator and the viewer disagreeing about it
+        if (!select)
+        {
+            LLViewerObject* object = gObjectList.findObject(entry.first);
+            if (object && object->isSelected())
+            {
+                continue;
+            }
+        }
+        // </FS:Trish>
         if (start_message)
         {
             msg->newMessageFast(select ? _PREHASH_ObjectSelect : _PREHASH_ObjectDeselect);
@@ -1155,6 +1166,24 @@ bool FSRegionLuaScripts::substituteScript(LLViewerObject* object, const ScannedP
     object->saveScript(replacement, false, true, LLUUID::null);
     LLInventoryObject::object_list_t staged_inventory;
     LLPointer<LLViewerInventoryItem> staged_item;
+    // <FS:Trish> Stopping once the staged copy is in the prim left it there (a script not running, under its staging
+    // name): while the prim is still known it is removed, else the error names it
+    auto abandon_staged = [&]()
+    {
+        if (!staged_item)
+        {
+            return;
+        }
+        if (!keep->isDead() && keep->getRegion())
+        {
+            keep->removeInventory(staged_item->getUUID());
+        }
+        else
+        {
+            error += " A copy named \"" + staged_item->getName() + "\" may be left in the object.";
+        }
+    };
+    // </FS:Trish>
     for (S32 attempt = 0; attempt < 10 && !staged_item; ++attempt)
     {
         // saveScript() adds an optimistic local item using the agent
@@ -1172,6 +1201,7 @@ bool FSRegionLuaScripts::substituteScript(LLViewerObject* object, const ScannedP
         }
         if (gone())
         {
+            abandon_staged(); // <FS:Trish/>
             return false;
         }
     }
@@ -1193,6 +1223,7 @@ bool FSRegionLuaScripts::substituteScript(LLViewerObject* object, const ScannedP
     }
     if (gone())
     {
+        abandon_staged(); // <FS:Trish/>
         return false;
     }
 
