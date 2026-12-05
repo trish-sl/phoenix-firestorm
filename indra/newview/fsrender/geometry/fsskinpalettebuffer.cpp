@@ -61,6 +61,8 @@ namespace
     U32 sGeneration = 0;                    // storages so far (FSSkinPaletteBuffer::generation)
     std::unordered_map<U32, U32> sOffsets;  // build serial -> offset, this frame
     std::vector<F32> sScratch;
+    U32 sWindowPeak = 0;                    // most bytes any frame used in the current window
+    U32 sWindowFrames = 0;
 
     // Gives the buffer new storage of sCapacity bytes; ranges already drawn with keep the old one
     void orphan()
@@ -129,6 +131,18 @@ U32 FSSkinPaletteBuffer::offsetOf(U32 serial, const F32* matrices, U32 count, co
     if (frame != sFrame)
     {
         sFrame = frame;
+        // The storage only grew: one crowded moment kept it at its largest for the session. When no frame of the
+        // last ~600 used a quarter of it, it halves (the busiest of them still fits in half its new size).
+        sWindowPeak = llmax(sWindowPeak, sUsed);
+        if (++sWindowFrames >= 600)
+        {
+            if (sCapacity > INITIAL_BYTES && sWindowPeak < sCapacity / 4)
+            {
+                sCapacity = llmax(INITIAL_BYTES, sCapacity / 2);
+            }
+            sWindowPeak = 0;
+            sWindowFrames = 0;
+        }
         orphan();
     }
 
