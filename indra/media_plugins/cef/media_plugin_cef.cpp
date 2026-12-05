@@ -984,9 +984,16 @@ void MediaPluginCEF::receiveMessage(const char* message_string)
                 message.setValueS32("default_width", 1024);
                 message.setValueS32("default_height", 1024);
                 message.setValueS32("depth", mDepth);
-                message.setValueU32("internalformat", GL_RGB);
+                // <FS:Trish> AyaneStorm 5bac78e4f7 (chanayane): RGBA8 storage with BGRA and 8_8_8_8_REV is the drivers'
+                // fast upload path; GL_RGB storage can make the driver convert every frame on the CPU. The same bytes on
+                // little-endian, and CEF paints over an opaque background. Only the format half: its flip-while-copying
+                // half doesn't fit our dirty-rect copies, which take Dullahan's flipped rows.
+                //message.setValueU32("internalformat", GL_RGB);
+                message.setValueU32("internalformat", GL_RGBA8);
                 message.setValueU32("format", GL_BGRA);
-                message.setValueU32("type", GL_UNSIGNED_BYTE);
+                //message.setValueU32("type", GL_UNSIGNED_BYTE);
+                message.setValueU32("type", GL_UNSIGNED_INT_8_8_8_8_REV);
+                // </FS:Trish>
                 message.setValueBoolean("coords_opengl", true);
                 // <FS:Trish> The viewer may render this page at half size, it keeps its layout (see mPageScale)
                 message.setValueBoolean("fs_half_size", true);
