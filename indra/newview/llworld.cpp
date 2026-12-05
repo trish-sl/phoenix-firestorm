@@ -1381,6 +1381,7 @@ void LLWorld::updateRegions(F32 max_update_time)
     mNumOfActiveCachedObjects = 0;
 
     releaseNonAdjacentRegionExperimental(); // <FS:Trish/> FSExperimentalReleaseNonAdjacentRegions
+    fsConnectDeferredNeighbours(); // <FS:Trish/> FSRenderNeighborAdjacentOnly
     fsUpdateDyingRegions(); // <FS:Trish/> FSPerfRegionTeardownBudgetMs
 
     static LLFrameTimer sAvatarPositionRefreshTimer;
@@ -2034,6 +2035,94 @@ void LLWorld::releaseNonAdjacentRegionExperimental()
     LL_INFOS("FSRegionRelease") << "Released " << name << "; " << mRegionList.size() << " regions remain connected" << LL_ENDL;
 }
 
+// <FS:Trish> Connects to a simulator as an EnableSimulator offer asks: process_enable_simulator, and a deferred
+// offer of FSRenderNeighborAdjacentOnly once its region is adjacent
+static void fs_enable_simulator(U64 handle, const LLHost& sim, U32 region_size_x, U32 region_size_y)
+{
+    LLMessageSystem* msg = gMessageSystem;
+    // Viewer trusts the simulator.
+    msg->enableCircuit(sim, true);
+    LLWorld::getInstance()->addRegion(handle, sim, region_size_x, region_size_y);
+
+    // give the simulator a message it can use to get ip and port
+    LL_INFOS() << "simulator_enable() Enabling " << sim << " with code " << msg->getOurCircuitCode() << LL_ENDL;
+    msg->newMessageFast(_PREHASH_UseCircuitCode);
+    msg->nextBlockFast(_PREHASH_CircuitCode);
+    msg->addU32Fast(_PREHASH_Code, msg->getOurCircuitCode());
+    msg->addUUIDFast(_PREHASH_SessionID, gAgent.getSessionID());
+    msg->addUUIDFast(_PREHASH_ID, gAgent.getID());
+    // A new circuit starts with a 1 s ping estimate, so the default ping-based retry waited about 4-5 s after a
+    // lost packet. Use the login retry strategy instead.
+    msg->sendReliable(
+        sim,
+        gSavedSettings.getS32("UseCircuitCodeMaxRetries"),
+        false,
+        (F32Seconds)gSavedSettings.getF32("UseCircuitCodeTimeout"),
+        NULL,
+        NULL);
+}
+
+void LLWorld::fsDeferOffer(U64 handle, const LLHost& host, U32 size_x, U32 size_y)
+{
+    FSDeferredOffer& offer = mFSDeferredOffers[handle];
+    offer.mHost = host;
+    offer.mSizeX = size_x;
+    offer.mSizeY = size_y;
+    offer.mTime = LLFrameTimer::getTotalSeconds();
+}
+
+// FSRenderNeighborAdjacentOnly turned down the offers of regions that weren't adjacent, and the simulator offers a
+// region again only about once a minute: a region that became adjacent as the agent moved stayed unconnected, its
+// whole sim invisible, until that next offer or until the agent walked into it. Its last offer is kept instead, and
+// connected the moment it is adjacent. Offers older than the simulator's repeat (with room) are let go.
+void LLWorld::fsConnectDeferredNeighbours()
+{
+    static constexpr F64 OFFER_LIFETIME_SECONDS = 180.0;
+    static LLCachedControl<bool> adjacent_only(gSavedSettings, "FSRenderNeighborAdjacentOnly", false);
+    if (mFSDeferredOffers.empty())
+    {
+        return;
+    }
+    LLViewerRegion* current_region = gAgent.getRegion();
+    if (!adjacent_only || !current_region)
+    {
+        if (!adjacent_only)
+        {
+            mFSDeferredOffers.clear();
+        }
+        return;
+    }
+    const F64 now = LLFrameTimer::getTotalSeconds();
+    F32 cur_x = 0.f;
+    F32 cur_y = 0.f;
+    from_region_handle(current_region->getHandle(), &cur_x, &cur_y);
+    const F32 width = current_region->getWidth();
+    for (auto it = mFSDeferredOffers.begin(); it != mFSDeferredOffers.end(); )
+    {
+        const U64 handle = it->first;
+        const FSDeferredOffer offer = it->second;
+        if (now - offer.mTime > OFFER_LIFETIME_SECONDS || getRegionFromHandle(handle))
+        {
+            it = mFSDeferredOffers.erase(it);
+            continue;
+        }
+        F32 tgt_x = 0.f;
+        F32 tgt_y = 0.f;
+        from_region_handle(handle, &tgt_x, &tgt_y);
+        if (llabs(tgt_x - cur_x) <= width && llabs(tgt_y - cur_y) <= width)
+        {
+            it = mFSDeferredOffers.erase(it);
+            LL_INFOS("FSRegionRelease") << "Region " << handle << " is adjacent now: connecting from its offer of "
+                                        << llformat("%.0f", now - offer.mTime) << " s ago" << LL_ENDL;
+            mReleasedRegions.erase(handle);
+            fs_enable_simulator(handle, offer.mHost, offer.mSizeX, offer.mSizeY);
+            continue;
+        }
+        ++it;
+    }
+}
+// </FS:Trish>
+
 void LLWorld::noteRegionOffered(U64 handle, bool accepted)
 {
     auto found = mReleasedRegions.find(handle);
@@ -2133,6 +2222,23 @@ void process_enable_simulator(LLMessageSystem *msg, void **user_data)
             {
                 if (gAgent.getTeleportState() == LLAgent::TELEPORT_NONE)
                 {
+                    // <FS:Trish> kept, to connect at once when it becomes adjacent (fsConnectDeferredNeighbours)
+                    U32 deferred_size_x = 256;
+                    U32 deferred_size_y = 256;
+#ifdef OPENSIM
+                    if (LLGridManager::getInstance()->isInOpenSim())
+                    {
+                        msg->getU32Fast(_PREHASH_SimulatorInfo, _PREHASH_RegionSizeX, deferred_size_x);
+                        msg->getU32Fast(_PREHASH_SimulatorInfo, _PREHASH_RegionSizeY, deferred_size_y);
+                        if (deferred_size_x == 0 || deferred_size_y == 0)
+                        {
+                            deferred_size_x = 256;
+                            deferred_size_y = 256;
+                        }
+                    }
+#endif
+                    LLWorld::getInstance()->fsDeferOffer(handle, LLHost(ip_u32, port), deferred_size_x, deferred_size_y);
+                    // </FS:Trish>
                     return;
                 }
                 LL_DEBUGS("Teleport") << "Allowing non-adjacent region during teleport: "
@@ -2163,31 +2269,18 @@ void process_enable_simulator(LLMessageSystem *msg, void **user_data)
     }
 #endif
 // </FS:CR> Aurora Sim
-    // Viewer trusts the simulator.
-    msg->enableCircuit(sim, true);
-// <FS:CR> Aurora Sim
+    // <FS:Trish> The connect step is shared with FSRenderNeighborAdjacentOnly's deferred offers (fs_enable_simulator):
+    // enableCircuit, addRegion, then UseCircuitCode with the login retry strategy (a new circuit starts with a 1 s
+    // ping estimate, so the default ping-based retry waited about 4-5 s after a lost packet)
+    //// Viewer trusts the simulator.
+    //msg->enableCircuit(sim, true);
     //LLWorld::getInstance()->addRegion(handle, sim);
-    LLWorld::getInstance()->addRegion(handle, sim, region_size_x, region_size_y);
-// </FS:CR> Aurora Sim
-
-    // give the simulator a message it can use to get ip and port
-    LL_INFOS() << "simulator_enable() Enabling " << sim << " with code " << msg->getOurCircuitCode() << LL_ENDL;
-    msg->newMessageFast(_PREHASH_UseCircuitCode);
-    msg->nextBlockFast(_PREHASH_CircuitCode);
-    msg->addU32Fast(_PREHASH_Code, msg->getOurCircuitCode());
-    msg->addUUIDFast(_PREHASH_SessionID, gAgent.getSessionID());
-    msg->addUUIDFast(_PREHASH_ID, gAgent.getID());
-    // <FS:Trish> A new circuit starts with a 1 s ping estimate, so the
-    // default ping-based retry waited about 4-5 s after a lost packet.
-    // Use the login retry strategy instead.
+    //// give the simulator a message it can use to get ip and port
+    //msg->newMessageFast(_PREHASH_UseCircuitCode);
+    //...
     //msg->sendReliable(sim);
-    msg->sendReliable(
-        sim,
-        gSavedSettings.getS32("UseCircuitCodeMaxRetries"),
-        false,
-        (F32Seconds)gSavedSettings.getF32("UseCircuitCodeTimeout"),
-        NULL,
-        NULL);
+    LLWorld::getInstance()->fsDeferOfferClear(handle);
+    fs_enable_simulator(handle, sim, region_size_x, region_size_y);
     // </FS:Trish>
 }
 
