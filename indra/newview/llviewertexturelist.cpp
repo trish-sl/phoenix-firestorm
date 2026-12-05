@@ -1024,6 +1024,7 @@ void LLViewerTextureList::updateImages(F32 max_time)
 
     updateImagesUpdateStats();
 
+    // <FS:Trish> TextureFetchPipelineDiagnostics: the texture list's queues and budget, logged every 5 s
     static LLCachedControl<bool> diagnostics_enabled(gSavedSettings, "TextureFetchPipelineDiagnostics", false);
     static LLFrameTimer diagnostics_timer;
     if (diagnostics_enabled && diagnostics_timer.getElapsedTimeF32() >= 5.f)
@@ -1043,6 +1044,7 @@ void LLViewerTextureList::updateImages(F32 max_time)
                             // </FS:Trish>
                             << LL_ENDL;
     }
+    // </FS:Trish>
 }
 
 void LLViewerTextureList::clearFetchingRequests()
@@ -1295,11 +1297,16 @@ void LLViewerTextureList::updateImageDecodePriority(LLViewerFetchedTexture* imag
             // </FS:Trish>
             {
                 imagep->mMaxVirtualSize = 0.f;
+                // <FS:Trish> Scene demand is held separately (updateSceneTextureStats)
                 imagep->mSceneVirtualSize = 0.f;
+                // </FS:Trish>
             }
         }
 
+        // <FS:Trish> Scene demand with a 2 s peak hold, kept apart from explicit demand
+        //imagep->addTextureStats(max_vsize);
         imagep->updateSceneTextureStats(max_vsize);
+        // </FS:Trish>
     }
 
 #if 0
@@ -1603,6 +1610,7 @@ F32 LLViewerTextureList::updateImagesCreateTextures(F32 max_time)
         // should
         bool redundant_load = imagep->hasGLTexture() && imagep->getDiscardLevel() <= imagep->getDesiredDiscardLevel();
 
+        // <FS:Trish> Skip uploading a texture nothing wants any more
         // Nothing can see or use this texture any more (typically the departed region's, after a
         // teleport): its desired level is "not wanted", and it has no faces, volumes, boost,
         // callbacks or raw-image consumers. Uploading it would spend this frame's creation budget
@@ -1620,7 +1628,9 @@ F32 LLViewerTextureList::updateImagesCreateTextures(F32 max_time)
             !imagep->needsToSaveRawImage() &&
             !imagep->forSculpt();
 
+        //if (!redundant_load)
         if (!redundant_load && !unwanted_load)
+        // </FS:Trish>
         {
            // <FS:Trish> FSPerfTextureUploadBudgetMB
            if (fs_track_uploads)
@@ -1725,8 +1735,10 @@ F32 LLViewerTextureList::updateImagesCreateTextures(F32 max_time)
         // </FS:Trish>
 
         create_timer.reset();
+        // <FS:Trish> FSTextureDownscalesPerFrame
         //while (!mDownScaleQueue.empty())
         while (!mDownScaleQueue.empty() && fs_left-- > 0) // <FS:Trish/> FSTextureDownscalesPerFrame
+        // </FS:Trish>
         {
             LLViewerFetchedTexture* image = mDownScaleQueue.front();
             llassert(image->mDownScalePending);
@@ -1839,6 +1851,7 @@ F32 LLViewerTextureList::updateImagesFetchTextures(F32 max_time)
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_TEXTURE;
 
+    // <FS:Trish> Ready-request lane: the timer starts here, as the lanes ahead of the sweep share its budget
     LLTimer timer;
 
     // Collect results the fetcher has finished, every frame, instead of when the sweep below
@@ -1892,6 +1905,7 @@ F32 LLViewerTextureList::updateImagesFetchTextures(F32 max_time)
             service(ready[j], true);
         }
     }
+    // </FS:Trish>
 
     // <FS:Trish> Both extra lanes below only matter while something can change: the camera moved
     // recently or textures are being fetched. Idle, they walked up to 4096 map entries every frame
@@ -1916,9 +1930,11 @@ F32 LLViewerTextureList::updateImagesFetchTextures(F32 max_time)
     const bool run_urgent_lane = fetching || gFrameTimeSeconds - last_cam_move_time < 2.f || gFrameTimeSeconds < last_cam_move_time;
     // </FS:Trish>
 
+    // <FS:Trish> Urgent lane for visible textures
     // Give visible textures a small extra pass while reserving most of the
     // budget for the complete sweep (including offscreen cleanup). This scan
     // is cheap and bounded; it does not recalculate pixel areas for candidates.
+    // </FS:Trish>
     // <FS:Trish> Reuse the set instead of allocating it every frame
     std::unordered_set<LLViewerFetchedTexture*>& urgent_updates = mUrgentUpdates;
     urgent_updates.clear();
@@ -2006,6 +2022,7 @@ F32 LLViewerTextureList::updateImagesFetchTextures(F32 max_time)
         }
     }
     // </FS:Trish>
+    // <FS:Trish> Urgent lane: scan a bounded slice of the map for visible textures that can still improve
    const U32 scan_count = llmin((U32)mUUIDMap.size(), 2048U);
     auto urgent_iter = mUUIDMap.upper_bound(mLastUrgentUpdateKey);
     { FS_RECORD_BLOCK_TIME(FTM_FS_TEX_FETCH_LANES); // <FS:Trish/> FSPerfProfileLogInterval
@@ -2056,6 +2073,7 @@ F32 LLViewerTextureList::updateImagesFetchTextures(F32 max_time)
         urgent_iter = mUUIDMap.upper_bound(mLastUrgentUpdateKey);
     }
     } // <FS:Trish/> FSPerfProfileLogInterval
+    // </FS:Trish>
 
     // <FS:Trish> Fetch priority refresh lane
     // Keep the fetcher's priorities current for the textures it is actually working on. A
@@ -2210,6 +2228,9 @@ F32 LLViewerTextureList::updateImagesFetchTextures(F32 max_time)
         }
     }
 
+    // <FS:Trish> The timer starts at the top of the function, ahead of the extra lanes
+    //LLTimer timer;
+    // </FS:Trish>
     // <FS:Trish> FSPerfParallelTexturePriority: face pass of the whole sweep on workers
     LL_PROFILE_ZONE_NAMED_CATEGORY_TEXTURE("vtluift - sweep");
     FS_RECORD_BLOCK_TIME(FTM_FS_TEX_SWEEP); // FSPerfProfileLogInterval
@@ -2240,7 +2261,10 @@ F32 LLViewerTextureList::updateImagesFetchTextures(F32 max_time)
         const FSTexturePriorityFaces* fs_pre = fs_parallel ? FSParallelTexture::result(fs_index, imagep.get()) : nullptr;
         ++fs_index;
         // </FS:Trish>
+        // <FS:Trish> Textures the lanes above updated this frame are skipped
+        //if (imagep->getNumRefs() > 1) // make sure this image hasn't been deleted before attempting to update (may happen as a side effect of some other image updating)
         if (imagep->getNumRefs() > 1 && !urgent_updates.count(imagep.get()))
+        // </FS:Trish>
         {
             // <FS:Trish> FSPerfParallelTexturePriority
             //updateImageDecodePriority(imagep);
@@ -2256,11 +2280,14 @@ F32 LLViewerTextureList::updateImagesFetchTextures(F32 max_time)
                 updateImageDecodePriority(imagep, true, fs_pre);
             }
             // </FS:Trish>
+            // <FS:Trish> Pruning can remove the image
+            //imagep->updateFetch();
             // Pruning can remove the image during the priority update.
             if (imagep->isInImageList())
             {
                 imagep->updateFetch();
             }
+            // </FS:Trish>
         }
 
         if (timer.getElapsedTimeF32() > max_time)
@@ -2550,8 +2577,12 @@ LLPointer<LLImageJ2C> LLViewerTextureList::convertToUploadFile(LLPointer<LLImage
     }
     LLPointer<LLImageJ2C> compressedImage = new LLImageJ2C();
 
+    // <FS:Trish> The setting's copy (fsInitUploadEncodeSettings): gSavedSettings is not for worker threads
+    //if (force_lossless ||
+    //    (gSavedSettings.getBOOL("LosslessJ2CUpload") &&
     if (force_lossless ||
         (sFSUploadLossless.load() && // <FS:Trish/> was gSavedSettings, not on worker threads
+    // </FS:Trish>
             (raw_image->getWidth() * raw_image->getHeight() <= LL_IMAGE_REZ_LOSSLESS_CUTOFF * LL_IMAGE_REZ_LOSSLESS_CUTOFF)))
     {
         compressedImage->setReversible(true);
