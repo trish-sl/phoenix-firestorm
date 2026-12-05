@@ -1298,6 +1298,12 @@ void FSGPUOcclusion::refreshGroupBounds(LLSpatialGroup* group)
 
 void FSGPUOcclusion::onSettingChanged(bool on)
 {
+    // Off: its buffers (the visibility buffer up to 8 MB), depth pyramid and compute programs stayed allocated until
+    // the next shader reload; releaseGL frees them, and they are made again when next wanted
+    if (!on && gPipeline.isInit())
+    {
+        releaseGL();
+    }
     if (!on || !gPipeline.isInit())
     {
         return;

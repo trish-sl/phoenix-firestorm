@@ -1616,6 +1616,8 @@ void LLPipeline::releaseGLBuffers()
 
     releaseLUTBuffers();
     FSVRS::releaseGL(); // <FS:Trish/> Variable rate shading
+    FSDynamicResolution::releaseGL(); // <FS:Trish/> its timer queries
+    FSGPUWorkDiag::releaseGL(); // <FS:Trish/> its occlusion queries
     FSVBOIT::releaseGL(); // <FS:Trish/> FSRenderAlphaVBOIT
     FSWaterPPR::releaseGL(); // <FS:Trish/> FSRenderWaterPPR
     FSVolumetricFog::releaseGL(); // <FS:Trish/> FSRenderVolumetricFog

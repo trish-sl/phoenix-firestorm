@@ -634,6 +634,23 @@ namespace
 
 namespace FSGPUWorkDiag
 {
+    void releaseGL()
+    {
+        std::vector<GLuint> ids;
+        ids.reserve(sPending.size());
+        for (const PendingQuery& q : sPending)
+        {
+            ids.push_back(q.mId);
+        }
+        if (!ids.empty())
+        {
+            glDeleteQueries((GLsizei)ids.size(), ids.data());
+        }
+        sPending.clear();
+        sPendingFrames = 0;
+        sPendingSample = OcclusionSample();
+    }
+
     void frame()
     {
         static LLFrameTimer timer;

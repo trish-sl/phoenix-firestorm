@@ -47,6 +47,9 @@ namespace FSGPUWorkDiag
     // Once per frame, main thread, outside rendering: every 10 s walks the objects and textures, logs, and
     // asks for the next sample frame.
     void frame();
+    // GL teardown (LLPipeline::destroyGL): the sample's queries go while the context is alive (after a new one, their
+    // names could be the stock occlusion code's)
+    void releaseGL();
     // From LLPipeline::renderGeomDeferred after the G-buffer pools, while the G-buffer depth is bound: reads
     // the box queries that are in, without waiting, and issues the next sample when asked for.
     void afterGBuffer(LLCamera& camera, LLCullResult* cull);

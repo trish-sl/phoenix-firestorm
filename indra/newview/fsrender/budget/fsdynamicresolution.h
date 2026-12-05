@@ -52,6 +52,8 @@ public:
     static void beginScene(bool for_snapshot);
     // render_ui(), right after renderFinalize(): closes the GPU timing of the scene.
     static void endScene();
+    // GL teardown (LLPipeline::destroyGL): the timer queries go while the context is alive; a new one makes its own
+    static void releaseGL();
 
     // allocateScreenBufferInternal(), main view only: scales the internal size (and by FSFSR::appliedScale()
     // while FSRenderFSR is on).

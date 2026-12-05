@@ -649,6 +649,11 @@ void FSDynamicResolution::beginScene(bool for_snapshot)
 }
 
 // static
+void FSDynamicResolution::releaseGL()
+{
+    release_queries();
+}
+
 void FSDynamicResolution::endScene()
 {
     if (sOpenSlot < 0)
