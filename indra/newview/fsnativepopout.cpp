@@ -117,6 +117,8 @@ struct PopoutReadback
     GLuint mPBO = 0;            // main thread
     size_t mPBOBytes = 0;       // main thread
     S32 mWidth = 0;             // set before the read is queued, read by the render thread after
+    GLuint mQueuedPBO = 0;      // likewise: the buffer the queued read copies from (mPBO is zeroed by the main thread
+                                // when the pop-out closes, possibly before the render thread reaches the read)
     S32 mHeight = 0;
     std::vector<U8> mPixels;    // render thread fills it before READY, the main thread takes it after
 };
@@ -131,7 +133,7 @@ void gl_read_popout(U64 ptr)
     readback->mPixels.resize(static_cast<size_t>(readback->mWidth) * readback->mHeight * 4);
     GLint prev = 0;
     glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &prev);
-    glBindBuffer(GL_PIXEL_PACK_BUFFER, readback->mPBO);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, readback->mQueuedPBO);
     glGetBufferSubData(GL_PIXEL_PACK_BUFFER, 0, static_cast<GLsizeiptr>(readback->mPixels.size()), readback->mPixels.data());
     glBindBuffer(GL_PIXEL_PACK_BUFFER, static_cast<GLuint>(prev));
     readback->mState.store(PopoutReadback::READY, std::memory_order_release);
@@ -1157,6 +1159,7 @@ void NativePopout::draw()
                 glReadPixels(0, 0, width, height, GL_BGRA, GL_UNSIGNED_BYTE, nullptr);
                 mReadback->mWidth = width;
                 mReadback->mHeight = height;
+                mReadback->mQueuedPBO = mReadback->mPBO;
                 mReadback->mState.store(PopoutReadback::PENDING, std::memory_order_release);
                 FSGLStream::recordCall(&gl_read_popout, static_cast<U64>(reinterpret_cast<uintptr_t>(mReadback.get())));
                 sReadbacksInFlight.push_back(mReadback);
