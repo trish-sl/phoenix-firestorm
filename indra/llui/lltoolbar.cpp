@@ -409,6 +409,7 @@ bool LLToolBar::enableCommand(const LLCommandId& commandId, bool enabled)
     return (command_button != NULL);
 }
 
+// <FS:Trish> RLVa @showsearch hides the search button
 bool LLToolBar::setCommandVisible(const LLCommandId& commandId, bool visible)
 {
     if (commandId != LLCommandId::null)
@@ -424,6 +425,7 @@ bool LLToolBar::setCommandVisible(const LLCommandId& commandId, bool visible)
 
     return false;
 }
+// </FS:Trish>
 
 bool LLToolBar::stopCommandInProgress(const LLCommandId& commandId)
 {

@@ -272,7 +272,7 @@ public:
     // called when a motion is deactivated
     /*virtual*/ void onDeactivate() {}
 
-public:
+public: // <FS:Trish/> FSPerfParallelAvatarUpdate
     bool canUpdateOffMainThread() const override { return true; } // <FS:Trish/> FSPerfParallelAvatarUpdate
 };
 #endif // LL_LLMOTION_H

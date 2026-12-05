@@ -104,9 +104,11 @@ public:
         }
 
         virtual bool processRequest() = 0; // Return true when request has completed
+        // <FS:Trish> Schedule queued-thread retries by due time
         // How long to wait before running an incomplete request again. Read right after
         // processRequest() returns false, on the same thread.
         virtual U32 getRetryDelayMs() const { return 16; }
+        // </FS:Trish>
         virtual void finishRequest(bool completed); // Always called from thread after request has completed or aborted
         virtual void deleteRequest(); // Only method to delete a request
 
@@ -181,7 +183,10 @@ protected:
 
     //typedef std::set<QueuedRequest*, queued_request_less> request_queue_t;
     //request_queue_t mRequestQueue;
+    // <FS:Trish> Schedule queued-thread retries by due time
+    //LL::WorkQueue mRequestQueue;
     LL::WorkSchedule mRequestQueue;
+    // </FS:Trish>
     LL::WorkQueue::weak_t mMainQueue;
 
     // <FS:Trish> Priority asked for by setBackgroundPriority(), -1 when there is nothing to apply.

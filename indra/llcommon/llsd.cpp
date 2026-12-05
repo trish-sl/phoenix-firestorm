@@ -36,7 +36,7 @@
 #include "llsdserialize.h"
 #include "stringize.h"
 
-#include <atomic>
+#include <atomic> // <FS:Trish/> Leviathan port: atomic LLSD refcount
 #include <limits>
 
 #include <boost/iostreams/device/array.hpp>
@@ -101,6 +101,10 @@ protected:
 
     virtual ~Impl();
 
+    // <FS:Trish> Leviathan port: atomic LLSD refcount
+    //bool shared() const                         { return (mUseCount > 1) && (mUseCount != STATIC_USAGE_COUNT); }
+    //
+    //U32 mUseCount;
     bool shared() const
     {
         U32 count = mUseCount.load(std::memory_order_acquire);
@@ -111,10 +115,13 @@ protected:
     // (e.g. closures posted through LL::WorkQueue), so the count must be
     // atomic: a lost update frees an Impl while it is still referenced.
     std::atomic<U32> mUseCount;
+    // </FS:Trish>
 
 public:
+    // <FS:Trish> Leviathan port: atomic LLSD refcount
     static bool release(Impl* var);
         ///< drop one use of var; true when that was the last use
+    // </FS:Trish>
 
     static void destruct(Impl*& var);
         ///< safely decrement or destroy var
@@ -200,8 +207,12 @@ public:
 
     static const LLSD& undef();
 
+    // <FS:Trish> Leviathan port: atomic LLSD refcount
+    //static U32 sAllocationCount;
+    //static U32 sOutstandingCount;
     static std::atomic<U32> sAllocationCount;
     static std::atomic<U32> sOutstandingCount;
+    // </FS:Trish>
 };
 
 #ifdef NAME_UNNAMED_NAMESPACE
@@ -616,8 +627,12 @@ namespace
         std::cout << "LLSD Net Objects: " << llsd::sLLSDNetObjects << std::endl;
         std::cout << "LLSD allocations: " << llsd::sLLSDAllocationCount << std::endl;
 
+        // <FS:Trish> Leviathan port: atomic LLSD refcount
+        //std::cout << "LLSD::Impl Net Objects: " << sOutstandingCount << std::endl;
+        //std::cout << "LLSD::Impl allocations: " << sAllocationCount << std::endl;
         std::cout << "LLSD::Impl Net Objects: " << sOutstandingCount.load() << std::endl;
         std::cout << "LLSD::Impl allocations: " << sAllocationCount.load() << std::endl;
+        // </FS:Trish>
 
         Impl::dumpStats();
     }
@@ -821,8 +836,12 @@ namespace
 LLSD::Impl::Impl()
     : mUseCount(0)
 {
+    // <FS:Trish> Leviathan port: atomic LLSD refcount
+    //++sAllocationCount;
+    //++sOutstandingCount;
     sAllocationCount.fetch_add(1, std::memory_order_relaxed);
     sOutstandingCount.fetch_add(1, std::memory_order_relaxed);
+    // </FS:Trish>
 }
 
 LLSD::Impl::Impl(StaticAllocationMarker)
@@ -832,19 +851,27 @@ LLSD::Impl::Impl(StaticAllocationMarker)
 
 LLSD::Impl::~Impl()
 {
+    // <FS:Trish> Leviathan port: atomic LLSD refcount
+    //--sOutstandingCount;
     sOutstandingCount.fetch_sub(1, std::memory_order_relaxed);
+    // </FS:Trish>
 }
 
+// <FS:Trish> Leviathan port: atomic LLSD refcount
 bool LLSD::Impl::release(Impl* var)
 {
     // The last release must observe every other holder's use before deleting.
     return var && var->mUseCount.load(std::memory_order_relaxed) != STATIC_USAGE_COUNT
         && var->mUseCount.fetch_sub(1, std::memory_order_acq_rel) == 1;
 }
+// </FS:Trish>
 
 void LLSD::Impl::destruct(Impl*& var)
 {
+    // <FS:Trish> Leviathan port: atomic LLSD refcount
+    //if (var && var->mUseCount != STATIC_USAGE_COUNT && --var->mUseCount == 0)
     if (release(var))
+    // </FS:Trish>
     {
         delete var;
     }
@@ -852,11 +879,18 @@ void LLSD::Impl::destruct(Impl*& var)
 
 void LLSD::Impl::reset(Impl*& var, Impl* impl)
 {
+    // <FS:Trish> Leviathan port: atomic LLSD refcount
+    //if (impl && impl->mUseCount != STATIC_USAGE_COUNT)
+    //{
+    //    ++impl->mUseCount;
+    //}
+    //if (var  &&  var->mUseCount != STATIC_USAGE_COUNT && --var->mUseCount == 0)
     if (impl && impl->mUseCount.load(std::memory_order_relaxed) != STATIC_USAGE_COUNT)
     {
         impl->mUseCount.fetch_add(1, std::memory_order_relaxed);
     }
     if (release(var))
+    // </FS:Trish>
     {
         delete var;
     }
@@ -865,7 +899,10 @@ void LLSD::Impl::reset(Impl*& var, Impl* impl)
 
 void LLSD::Impl::move(Impl*& var, Impl*& impl)
 {
+    // <FS:Trish> Leviathan port: atomic LLSD refcount
+    //if (var && var->mUseCount != STATIC_USAGE_COUNT && --var->mUseCount == 0)
     if (release(var))
+    // </FS:Trish>
     {
         delete var; // destroy var if usage falls to 0 and not static
     }
@@ -1025,8 +1062,12 @@ void LLSD::Impl::calcStats(S32 type_counts[], S32 share_counts[]) const
 }
 
 
+// <FS:Trish> Leviathan port: atomic LLSD refcount
+//U32 LLSD::Impl::sAllocationCount = 0;
+//U32 LLSD::Impl::sOutstandingCount = 0;
 std::atomic<U32> LLSD::Impl::sAllocationCount(0);
 std::atomic<U32> LLSD::Impl::sOutstandingCount(0);
+// </FS:Trish>
 
 
 
@@ -1324,8 +1365,12 @@ LLSD::Real string_to_real_classic(std::string_view in_string)
     return ((EOF == c) ? v : 0.0);
 }
 
+// <FS:Trish> Leviathan port: atomic LLSD refcount
+//U32 allocationCount()                               { return LLSD::Impl::sAllocationCount; }
+//U32 outstandingCount()                              { return LLSD::Impl::sOutstandingCount; }
 U32 allocationCount()                               { return LLSD::Impl::sAllocationCount.load(); }
 U32 outstandingCount()                              { return LLSD::Impl::sOutstandingCount.load(); }
+// </FS:Trish>
 
 // Diagnostic dump of contents in an LLSD object
 void dumpStats(const LLSD& llsd)                    { LLSD::Impl::getImpl(llsd).dumpStats(); }

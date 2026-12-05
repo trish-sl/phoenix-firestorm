@@ -31,12 +31,14 @@
 #include "llsd.h"
 
 #include "llsdtraits.h"
-#include "llsdutil.h"
+#include "llsdutil.h" // <FS:Trish/>
 #include "llstring.h"
 
+// <FS:Trish> Leviathan port: atomic LLSD refcount tests
 #include <atomic>
 #include <thread>
 #include <vector>
+// </FS:Trish>
 
 using std::fpclassify;
 
@@ -816,6 +818,7 @@ namespace tut
         ensure("type is a string", v.isString());
     }
 
+    // <FS:Trish> Leviathan port: atomic LLSD refcount tests
     template<> template<>
     void SDTestObject::test<15>()
         // move construction and assignment
@@ -1065,6 +1068,7 @@ namespace tut
         value["string"] = "changed in place";
         ensureTypeAndValue("int changed", cvalue["int"], 10);
     }
+    // </FS:Trish>
 
     /* TO DO:
         conversion of undefined to UUID, Date, URI and Binary

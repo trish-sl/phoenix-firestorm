@@ -183,11 +183,13 @@ bool LLWorkerThread::WorkRequest::processRequest()
     LLWorkerClass* workerclass = getWorkerClass();
     workerclass->setWorking(true);
     bool complete = workerclass->doWork(getParam());
+    // <FS:Trish> Schedule queued-thread retries by due time
     if (!complete)
     {
         // Ask before clearing the working flag: once it is clear the worker may be deleted.
         mRetryDelayMs = workerclass->getRetryDelayMs();
     }
+    // </FS:Trish>
     workerclass->setWorking(false);
     return complete;
 }

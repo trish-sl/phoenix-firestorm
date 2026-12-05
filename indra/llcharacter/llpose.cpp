@@ -500,6 +500,18 @@ bool LLPoseBlender::addMotion(LLMotion* motion)
     for (LLJointState* jsp : pose->mFSJointStates)
     {
         LLJoint *jointp = jsp->getJoint();
+        //LLJointStateBlender* joint_blender;
+        //if (mJointStateBlenderPool.find(jointp) == mJointStateBlenderPool.end())
+        //{
+        //    // this is the first time we are animating this joint
+        //    // so create new jointblender and add it to our pool
+        //    joint_blender = new LLJointStateBlender();
+        //    mJointStateBlenderPool[jointp] = joint_blender;
+        //}
+        //else
+        //{
+        //    joint_blender = mJointStateBlenderPool[jointp];
+        //}
         LLJointStateBlender* joint_blender = nullptr;
         const S32 joint_num = jointp ? jointp->getJointNum() : -1;
         FSJointSlot* slot = (joint_num >= 0 && joint_num < FS_FAST_JOINTS) ? &mFSJointSlots[joint_num] : nullptr;

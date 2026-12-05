@@ -35,7 +35,7 @@
 
 #include "lltimer.h"
 #include "httpstats.h"
-#include "llhttpconstants.h"
+#include "llhttpconstants.h" // <FS:Trish/> HTTP_NOT_MODIFIED
 
 namespace
 {
@@ -402,6 +402,12 @@ bool HttpPolicy::stageAfterCompletion(const HttpOpRequest::ptr_t &op)
     // This op is done, finalize it delivering it to the reply queue...
     if (! op->mStatus)
     {
+        // <FS:Trish> HTTP 304 Not Modified is logged as debug, not as a failure
+        //LL_WARNS(LOG_CORE) << "HTTP request " << op->getHandle()
+        //                   << " failed after " << op->mPolicyRetries
+        //                   << " retries.  Reason:  " << op->mStatus.toString()
+        //                   << " (" << op->mStatus.toTerseString() << ")"
+        //                   << LL_ENDL;
         if (op->mStatus.getType() == HTTP_NOT_MODIFIED)
         {
             LL_DEBUGS(LOG_CORE) << "HTTP request " << op->getHandle()
@@ -409,7 +415,7 @@ bool HttpPolicy::stageAfterCompletion(const HttpOpRequest::ptr_t &op)
                                 << " retries."
                                 << LL_ENDL;
         }
-        // <FS:Trish> A timeout the request expects (the event queue long poll) is not a failure
+        // A timeout the request expects (the event queue long poll) is not a failure
         else if (op->mStatus == HttpStatus(HttpStatus::EXT_CURL_EASY, CURLE_OPERATION_TIMEDOUT) &&
                  op->mReqOptions && op->mReqOptions->getExpectedTimeout())
         {
@@ -418,7 +424,6 @@ bool HttpPolicy::stageAfterCompletion(const HttpOpRequest::ptr_t &op)
                                 << " retries."
                                 << LL_ENDL;
         }
-        // </FS:Trish>
         else
         {
             LL_WARNS(LOG_CORE) << "HTTP request " << op->getHandle()
@@ -427,6 +432,7 @@ bool HttpPolicy::stageAfterCompletion(const HttpOpRequest::ptr_t &op)
                                << " (" << op->mStatus.toTerseString() << ")"
                                << LL_ENDL;
         }
+        // </FS:Trish>
     }
     else if (op->mPolicyRetries)
     {

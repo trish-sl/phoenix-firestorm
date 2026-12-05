@@ -236,6 +236,7 @@ namespace tut
         ensure_equals("didn't run coroutine", stored, "ran");
         ensure("void waitForResult() didn't return", done);
     }
+    // <FS:Trish> Schedule queued-thread retries by due time
     template<> template<>
     void object::test<7>()
     {
@@ -253,4 +254,5 @@ namespace tut
         ensure("deferred work ran before its deadline", !deferred_ran);
         ensure_equals("deferred work was lost", queue.size(), size_t(512));
     }
+    // </FS:Trish>
 } // namespace tut

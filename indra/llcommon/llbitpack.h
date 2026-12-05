@@ -187,8 +187,8 @@ public:
                     else
                     {
                         mLoad = *(mBuffer + mBufferSize++);
-                        // </FS:Trish>
                     }
+                    // </FS:Trish>
 // <FS:Trish> Vulkanstorm fd9aafe4f1
 //#endif
 //                    mLoad = *(mBuffer + mBufferSize++);

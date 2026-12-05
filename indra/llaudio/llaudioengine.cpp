@@ -472,7 +472,10 @@ void LLAudioEngine::idle()
     {
         if (mBuffers[i])
         {
+            // <FS:Trish> Pinned buffers are never flushed (from Roger Luedecke)
+            //if (!mBuffers[i]->mInUse && mBuffers[i]->mLastUseTimer.getElapsedTimeF32() > 30.f)
             if (!mBuffers[i]->mInUse && !mBuffers[i]->isPinned() && mBuffers[i]->mLastUseTimer.getElapsedTimeF32() > 30.f)
+            // </FS:Trish>
             {
                 //LL_INFOS() << "Flushing unused buffer!" << LL_ENDL;
                 mBuffers[i]->mAudioDatap->mBufferp = NULL;
@@ -583,7 +586,10 @@ LLAudioBuffer * LLAudioEngine::getFreeBuffer()
     {
         if (mBuffers[i])
         {
+            // <FS:Trish> Pinned buffers are never reused (from Roger Luedecke)
+            //if (!mBuffers[i]->mInUse)
             if (!mBuffers[i]->mInUse && !mBuffers[i]->isPinned())
+            // </FS:Trish>
             {
                 if (mBuffers[i]->mLastUseTimer.getElapsedTimeF32() > max_age)
                 {
@@ -676,7 +682,10 @@ void LLAudioEngine::cleanupBuffer(LLAudioBuffer *bufferp)
 }
 
 
+// <FS:Trish> Pin preloaded UI sounds in memory (from Roger Luedecke)
+//bool LLAudioEngine::preloadSound(const LLUUID &uuid)
 bool LLAudioEngine::preloadSound(const LLUUID &uuid, bool pin_buffer)
+// </FS:Trish>
 {
     LL_DEBUGS("AudioEngine")<<"( "<<uuid<<" )"<<LL_ENDL;
 
@@ -685,6 +694,9 @@ bool LLAudioEngine::preloadSound(const LLUUID &uuid, bool pin_buffer)
         return false;
     // </FS:ND>
 
+    // <FS:Trish> Pin preloaded UI sounds in memory (from Roger Luedecke)
+    //getAudioData(uuid); // We don't care about the return value, this is just to make sure
+    //                                // that we have an entry, which will mean that the audio engine knows about this
     LLAudioData *adp = getAudioData(uuid);
     if (!adp)
         return false;
@@ -703,6 +715,7 @@ bool LLAudioEngine::preloadSound(const LLUUID &uuid, bool pin_buffer)
         }
         return true;
     }
+    // </FS:Trish>
 
     if (LLAudioDecodeMgr::getInstance()->addDecodeRequest(uuid))
     {
@@ -2315,15 +2328,34 @@ bool LLAudioData::load()
     //    // Hrm.  Right now, let's unset the buffer, since it's empty.
     //    gAudiop->cleanupBuffer(mBufferp);
     //    mBufferp = nullptr;
-    //    ... (moved to onWAVLoadFailed)
+    //
+    //    if (!gDirUtilp->fileExists(wav_path))
+    //    {
+    //        mHasLocalData = false;
+    //        mHasDecodedData = false;
+    //        mHasCompletedDecode = false;
+    //        mHasDecodeFailed = false;
+    //        mHasWAVLoadFailed = false;
+    //        gAudiop->preloadSound(mID);
+    //    }
+    //
+    //    // <FS:Ansariel> FIRE-480: Opening multiple instances causes sound failures
+    //    if (!gDirUtilp->fileExists(wav_path))
+    //    {
+    //        mHasLocalData = false;
+    //        mHasDecodedData = false;
+    //        mHasCompletedDecode = false;
+    //        mHasDecodeFailed = false;
+    //        mHasWAVLoadFailed = false;
+    //        gAudiop->preloadSound(mID);
+    //    }
+    //    // </FS:Ansariel>
+    //
     //    return false;
     //}
     //mBufferp->mAudioDatap = this;
-    //if (mPinned)
-    //{
-    //    mBufferp->setPinned(true);
-    //}
     //return true;
+    // (the failure handling above now runs in onWAVLoadFailed())
     mHasWAVLoadFailed = !bufferp->loadWAV(wav_path);
     if (mHasWAVLoadFailed)
     {

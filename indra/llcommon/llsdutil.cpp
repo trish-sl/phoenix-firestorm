@@ -987,7 +987,10 @@ LLSD drill(const LLSD& blob, const LLSD& path)
 // Construct a deep partial clone of of an LLSD object. primitive types share
 // references, however maps, arrays and binary objects are duplicated. An optional
 // filter may be include to exclude/include keys in a map.
+// <FS:Trish> Leviathan port: take const references
+//LLSD llsd_clone(LLSD value, LLSD filter)
 LLSD llsd_clone(const LLSD& value, const LLSD& filter)
+// </FS:Trish>
 {
     LL_PROFILE_ZONE_SCOPED;
 
@@ -1040,7 +1043,10 @@ LLSD llsd_clone(const LLSD& value, const LLSD& filter)
     return clone;
 }
 
+// <FS:Trish> Leviathan port: take const references
+//LLSD llsd_shallow(LLSD value, LLSD filter)
 LLSD llsd_shallow(const LLSD& value, const LLSD& filter)
+// </FS:Trish>
 {
     LLSD shallow;
     bool has_filter(filter.isMap());

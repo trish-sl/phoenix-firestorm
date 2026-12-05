@@ -493,15 +493,31 @@ void LLQueuedThread::processRequest(LLQueuedThread::QueuedRequest* req)
         // safe to access req.
         if (req)
         {
+            // <FS:Beq> Deferred retry requests
+            // <FS:Trish> Schedule queued-thread retries by due time instead of sleep-and-requeue
+            //// Avoid loop when idle by restoring a sleep
+            //// note that when there is nothing to do the thread still sleeps normally.
+            //using namespace std::chrono_literals;
+            //
+            //const auto throttle_time = 2ms;
+            //if (req->mDeferUntil > LL::WorkQueue::TimePoint::clock::now())
+            //{
+            //    ms_sleep((U32)throttle_time.count());
+            //}
+            //// if we're still not ready to retry then requeue
             // Keep deferred work in the timed queue. Sleeping here would also
             // delay ready requests and HTTP completion servicing.
+            // </FS:Trish>
             if (req->mDeferUntil > LL::WorkQueue::TimePoint::clock::now())
             {
                 LL_PROFILE_ZONE_NAMED("qtpr - defer requeue");
 
                 lockData();
                 req->setStatus(STATUS_QUEUED);
+                // <FS:Trish> Schedule queued-thread retries by due time
+                //mRequestQueue.post([this, req]() { processRequest(req); });
                 mRequestQueue.post([this, req]() { processRequest(req); }, req->mDeferUntil);
+                // </FS:Trish>
                 unlockData();
                 mIdleThread = true;
                 return;
@@ -527,7 +543,10 @@ void LLQueuedThread::processRequest(LLQueuedThread::QueuedRequest* req)
             else
             {
                 LL_PROFILE_ZONE_NAMED_CATEGORY_THREAD("qtpr - retry");
+                // <FS:Trish> Schedule queued-thread retries by due time
+                ////put back on queue and try again in 0.1ms
                 // Retry later without occupying the worker while we wait.
+                // </FS:Trish>
                 lockData();
                 req->setStatus(STATUS_QUEUED);
 
@@ -535,6 +554,48 @@ void LLQueuedThread::processRequest(LLQueuedThread::QueuedRequest* req)
 
                 llassert(!mDataLock->isSelfLocked());
 
+                // <FS:Trish> Schedule queued-thread retries by due time instead of sleep-and-requeue
+//#if 0
+                //// try again on next frame
+                //// NOTE: tried using "post" with a time in the future, but this
+                //// would invariably cause this thread to wait for a long time (10+ ms)
+                //// while work is pending
+                //bool ret = LL::WorkQueue::postMaybe(
+                //    mMainQueue,
+                //    [=]()
+                //    {
+                //        LL_PROFILE_ZONE_NAMED("processRequest - retry");
+                //        mRequestQueue.post([=]()
+                //            {
+                //                LL_PROFILE_ZONE_NAMED("processRequest - retry"); // <-- not redundant, track retry on both queues
+                //                processRequest(req);
+                //            });
+                //    });
+                //llassert(ret);
+//#else
+                //using namespace std::chrono_literals;
+                //// <FS:Beq> improve retry behaviour
+                //// mRequestQueue.post([=, this]
+                ////     {
+                ////         LL_PROFILE_ZONE_NAMED("processRequest - retry");
+                ////         if (LL::WorkQueue::TimePoint::clock::now() < retry_time)
+                ////         {
+                ////             auto sleep_time = std::chrono::duration_cast<std::chrono::milliseconds>(retry_time - LL::WorkQueue::TimePoint::clock::now());
+                //
+                ////             if (sleep_time.count() > 0)
+                ////             {
+                ////                 ms_sleep((U32)sleep_time.count());
+                ////             }
+                ////         }
+                ////         processRequest(req);
+                ////     });
+                //const auto retry_backoff = 16ms;
+                //auto retry_time = LL::WorkQueue::TimePoint::clock::now() + retry_backoff; 
+                //req->defer_until(retry_time);
+                //LL_PROFILE_ZONE_NAMED("processRequest - post deferred");
+                //mRequestQueue.post([this, req]() { processRequest(req); });
+                //// </FS:Beq>
+//#endif
                 // Per request: a worker that is only waiting (for a slot, a capability, a retry
                 // timer) can ask to be polled less often than one that is mid-pipeline.
                 const auto retry_backoff = std::chrono::milliseconds(req->getRetryDelayMs());
@@ -542,6 +603,7 @@ void LLQueuedThread::processRequest(LLQueuedThread::QueuedRequest* req)
                 req->defer_until(retry_time);
                 LL_PROFILE_ZONE_NAMED("processRequest - post deferred");
                 mRequestQueue.post([this, req]() { processRequest(req); }, retry_time);
+                // </FS:Trish>
 
             }
         }

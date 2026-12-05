@@ -224,6 +224,7 @@ void LLScrollColumnHeader::handleReshape(const LLRect& new_rect, bool by_user)
         // propagate constrained delta_width to new width for this column
         new_width = getRect().getWidth() + delta_width - mColumn->mParentCtrl->getColumnPadding();
 
+        // <FS:Trish> A user resize of a dynamic-width column sticks
         // If the user resizes a dynamic-width column, keep the default dynamic
         // behavior *until* they drag a resize handle, then convert that column
         // to a fixed column so the resize "sticks".
@@ -244,6 +245,7 @@ void LLScrollColumnHeader::handleReshape(const LLRect& new_rect, bool by_user)
             }
             mColumn->mParentCtrl->setNumDynamicColumns(dynamic_cols);
         }
+        // </FS:Trish>
 
         // use requested width
         mColumn->setWidth(new_width);
