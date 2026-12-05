@@ -3853,14 +3853,15 @@ void LLViewerRegion::refreshSeedCapabilities(const std::string& url, bool force)
     }
 // </FS:Trish>
 
-    // <FS:Trish> The same seed with its capabilities already here: nothing to refresh, as upstream's setSeedCapability
-    // returned. Re-requesting on every crossing into a connected neighbour and every teleport into a known region POSTed
-    // the seed again and restarted the event queue in the middle of the crossing (events of the cut long poll lost).
-    // Only inventory recovery asks again on purpose.
-    if (!force && capabilitiesReceived())
-    {
-        return;
-    }
+    // <FS:Trish> The seed is POSTed again even when it is unchanged and its capabilities are here: upstream's
+    // setSeedCapability does too (its duplicate-seed branch), and the simulator waits for that request from the agent's
+    // new root region. Skipping it on crossings into connected neighbours left objects unsent there until something
+    // (an area search's select) made the simulator send them. The event poll on an unchanged URL is kept running
+    // (setCapability), so the crossing no longer cuts its long poll.
+    //if (!force && capabilitiesReceived())
+    //{
+    //    return;
+    //}
     // A forced refresh (recovery) starts a new event poll even on the same URL: the one there may be stalled
     if (force)
     {

@@ -289,7 +289,7 @@ public:
     // Get/set named capability URLs for this region.
     void setSeedCapability(const std::string& url);
     // <FS:Trish>
-    // force: re-request even when the seed is unchanged and the capabilities already arrived (inventory recovery)
+    // force: also start a new event poll on an unchanged EventQueueGet URL (inventory recovery: the old one may be stalled)
     void refreshSeedCapabilities(const std::string& url, bool force = false);
     // </FS:Trish>
     S32 getNumSeedCapRetries();
