@@ -255,6 +255,7 @@ public:
     CapabilityMap mSecondCapabilitiesTracker;
 
     LLEventPoll* mEventPoll;
+    std::string mFSEventPollURL; // <FS:Trish/> the URL mEventPoll polls
 
     S32 mSeedCapMaxAttempts;
     S32 mSeedCapAttempts;
@@ -3790,13 +3791,23 @@ void LLViewerRegion::setSeedCapability(const std::string& url)
     requestSeedCapabilities();
 }
 
-void LLViewerRegion::refreshSeedCapabilities(const std::string& url)
+void LLViewerRegion::refreshSeedCapabilities(const std::string& url, bool force)
 {
     if (getCapability("Seed") != url)
     {
         setSeedCapability(url);
         return;
     }
+
+    // <FS:Trish> The same seed with its capabilities already here: nothing to refresh, as upstream's setSeedCapability
+    // returned. Re-requesting on every crossing into a connected neighbour and every teleport into a known region POSTed
+    // the seed again and restarted the event queue in the middle of the crossing (events of the cut long poll lost).
+    // Only inventory recovery asks again on purpose.
+    if (!force && capabilitiesReceived())
+    {
+        return;
+    }
+    // </FS:Trish>
 
     // Keep the currently usable capability map and event poll alive while
     // the replacement request is in flight. This avoids making inventory
@@ -3831,6 +3842,14 @@ void LLViewerRegion::setCapability(const std::string& name, const std::string& u
 {
     if(name == "EventQueueGet")
     {
+        // <FS:Trish> The poll already on this URL is kept: a capabilities refresh (refreshSeedCapabilities) set it again
+        // and cut the running long poll, losing what it was about to deliver
+        if (mImpl->mEventPoll && mImpl->mFSEventPollURL == url)
+        {
+            return;
+        }
+        mImpl->mFSEventPollURL = url;
+        // </FS:Trish>
         delete mImpl->mEventPoll;
         mImpl->mEventPoll = NULL;
         mImpl->mEventPoll = new LLEventPoll(url, getHost());

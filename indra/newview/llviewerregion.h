@@ -288,7 +288,8 @@ public:
 
     // Get/set named capability URLs for this region.
     void setSeedCapability(const std::string& url);
-    void refreshSeedCapabilities(const std::string& url);
+    // force: re-request even when the seed is unchanged and the capabilities already arrived (inventory recovery)
+    void refreshSeedCapabilities(const std::string& url, bool force = false);
     S32 getNumSeedCapRetries();
     void setCapability(const std::string& name, const std::string& url);
     void setCapabilityDebug(const std::string& name, const std::string& url);

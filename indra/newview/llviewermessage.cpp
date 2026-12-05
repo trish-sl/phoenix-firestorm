@@ -6631,7 +6631,7 @@ static void try_recover_inventory_connection(const std::string& notification_id)
         if (!seed_url.empty())
         {
             LL_WARNS("Inventory") << "Refreshing region seed capabilities for recovery." << LL_ENDL;
-            region->refreshSeedCapabilities(seed_url);
+            region->refreshSeedCapabilities(seed_url, true); // <FS:Trish/> recovery re-requests on purpose
         }
         else
         {
