@@ -2065,7 +2065,21 @@ void LLViewerParcelMgr::processParcelProperties(LLMessageSystem *msg, void **use
                             LLViewerRegion *region = LLWorld::getInstance()->getRegion(msg->getSender());
                             if (region)
                             {
-                                optionallyStartMusic(music_url, parcel->mLocalID, region->getRegionID(), !agent_parcel_update);
+                                // <FS:Trish> After TommyTheTerrible 1f3b1f0964: FIRE-8419 dropped the identical-URL early return
+                                // in startInternetStreamWithAutoFade, so every ParcelProperties for the agent's parcel, and every
+                                // crossing into a parcel with the same stream, faded the music out and started it again. Nothing
+                                // is restarted when this URL is already the stream playing and the one being faded to (a stream
+                                // stopped by hand, or a fade toward another URL, still goes through as before).
+                                //optionallyStartMusic(music_url, parcel->mLocalID, region->getRegionID(), !agent_parcel_update);
+                                const bool fs_already_playing = gAudiop
+                                    && gAudiop->isInternetStreamPlaying() == LLAudioEngine::AUDIO_PLAYING
+                                    && gAudiop->getInternetStreamURL() == music_url
+                                    && LLViewerAudio::getInstance()->getNextStreamURI() == music_url;
+                                if (!fs_already_playing)
+                                {
+                                    optionallyStartMusic(music_url, parcel->mLocalID, region->getRegionID(), !agent_parcel_update);
+                                }
+                                // </FS:Trish>
                             }
                         }
                         else
