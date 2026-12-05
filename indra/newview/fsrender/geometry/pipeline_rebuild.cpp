@@ -420,13 +420,21 @@ void LLPipeline::updateGeom(F32 max_dtime)
         // <FS:Trish> Always update at least one drawable, then stop once the time budget is used up
         if (fs_budget_active && drawablep && !drawablep->isDead() && num_updated > 0 && !over_budget)
         {
-            over_budget = update_timer.getElapsedTimeF32() > max_dtime ||
+            // <FS:Trish> 2026-12-05: queue preparation must not consume the drawable-update budget.
+            //over_budget = update_timer.getElapsedTimeF32() > max_dtime ||
+            over_budget = fs_loop_timer.getElapsedTimeF32() > max_dtime ||
                           (fs_loop_cap_s > 0.f && fs_loop_timer.getElapsedTimeF32() > fs_loop_cap_s);
+            // </FS:Trish>
         }
         // What only moves (child prims moving against their root, scale changes, snaps) never waits: it is
         // cheap, and a group rebuilt before it would take the object's old transform. Animated children
         // don't wait for the FSRenderMovingRebuildBudget cap: they would lag or jump until the camera stops
-        if (over_budget && drawablep && !drawablep->isDead() && !fs_is_priority_drawable_rebuild(drawablep) &&
+        // Only a drawable built before waits (a detail change of something already drawn): one never built yet, new
+        // from the object cache or a region just entered, has nothing to draw until it is. With thousands queued after
+        // a few mainland crossings and the cut at 5 % of a frame (a tenth of it while moving), new objects and
+        // neighbours' ground appeared minutes late; a right click (priority) or turning the budget off showed them.
+        if (over_budget && drawablep && !drawablep->isDead() && drawablep->isState(LLDrawable::BUILT) &&
+            !fs_is_priority_drawable_rebuild(drawablep) &&
             !(drawablep->isState(LLDrawable::REBUILD_POSITION) && !drawablep->isState(LLDrawable::REBUILD_VOLUME)) &&
             !(fs_loop_cap_s > 0.f && drawablep->isState(LLDrawable::ANIMATED_CHILD)))
         {
