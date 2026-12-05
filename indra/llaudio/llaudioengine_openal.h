@@ -78,6 +78,7 @@ class LLAudioEngine_OpenAL : public LLAudioEngine
         void changeDeviceAL(std::optional<std::string> device_name);
         bool mFSWindReady{ false };                     // main thread
         std::atomic<bool> mFSResumeChannels{ false };   // a reopen on the audio thread finished
+        std::atomic<bool> mFSFollowsDefault{ true };    // mSelectedDeviceUUID is null, for the audio thread's device poll
         // </FS:Trish>
     public:
 
