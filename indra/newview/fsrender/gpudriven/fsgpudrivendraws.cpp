@@ -354,6 +354,7 @@ namespace
     std::vector<U32> sRemap;
     std::vector<uintptr_t> sWords;          // the single pass list as the kept passes compare it
     bool sKeepable = false;                 // the pass just built may be kept
+    FSGDDKeptPass* sCurKept = nullptr;      // the kept pass this pass reuses or was just kept as, until it draws
 
     // FSPerfGPUDrivenBuildCache: the kept pass for this input, if the arena copies it reads are still where they
     // were; then its commands, records and segments are the pass's, its buffers the ones drawn from, and the
@@ -367,6 +368,7 @@ namespace
         sCurDraws = &sDrawBuffer;
         sUploads = UPLOAD_ALL;
         hash = FSGDDBuildCache::hash(words, count);
+        sCurKept = nullptr;
         FSGDDKeptPass* kept = sCache.find(key, words, count, hash);
         if (!kept)
         {
@@ -418,6 +420,7 @@ namespace
         sCurDraws = &kept->mRecordBuffer;
         scope.addBatches(kept->mBatches);
         scope.setReused();
+        sCurKept = kept;
         sCache.countHit();
         fsGDDLap(FS_GDD_STAGE_CACHE);
         return true;
@@ -425,6 +428,7 @@ namespace
 
     void release_kept()
     {
+        sCurKept = nullptr;
         sCache.release();
         for (Kept& kept : sKept)
         {
@@ -454,7 +458,19 @@ namespace
         k.mSegments = sSegments;
         sCurIndirect = &kept->mCommandBuffer;
         sCurDraws = &kept->mRecordBuffer;
+        sCurKept = kept;
         sCache.countKept();
+    }
+
+    // The program didn't bind, so this pass uploads nothing: the kept pass it was just kept as (its buffers never
+    // filled) or reuses (its records possibly changed and not uploaded) must not be taken next time as ready
+    void drop_cur_kept()
+    {
+        if (sCurKept)
+        {
+            sCurKept->mValid = false;
+            sCurKept = nullptr;
+        }
     }
 
     // Turns the items (sorted by mask, model matrix, buffer, index offset, longer range first) into commands
@@ -884,6 +900,7 @@ U32 fsGDDDrawShadowOpaque(std::vector<LLDrawInfo*>& batches)
     U32 calls = 0;
     if (!sCommands.empty() && !bind_program(0))
     {   // the arena copies stay for the next try; this pass goes the stock way
+        drop_cur_kept();
         stock->bind();
         return 0;
     }
@@ -975,6 +992,7 @@ U32 fsGDDDrawShadowSinglePass(std::vector<LLPipeline::FSShadowSPEntry>& list, co
     U32 calls = 0;
     if (!sCommands.empty() && !bind_program(1))
     {   // the list is untouched, the caller draws it
+        drop_cur_kept();
         return 0;
     }
     if (!sCommands.empty())
