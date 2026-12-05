@@ -273,6 +273,22 @@ private:
     F64 mLastTeleportTime = 0.0;            // last time a teleport was seen in progress
     LLFrameTimer mNonAdjacentCheckTimer;
     // </FS:Trish>
+    // <FS:Trish> FSRenderNeighborAdjacentOnly: offers of non-adjacent regions the filter turned down, kept so a region
+    // that becomes adjacent is connected at once instead of at the simulator's next offer (about a minute later)
+    struct FSDeferredOffer
+    {
+        LLHost mHost;
+        U32 mSizeX = 256;
+        U32 mSizeY = 256;
+        F64 mTime = 0.0;
+    };
+    std::map<U64, FSDeferredOffer> mFSDeferredOffers;
+public:
+    void fsDeferOffer(U64 handle, const LLHost& host, U32 size_x, U32 size_y);
+    void fsDeferOfferClear(U64 handle) { mFSDeferredOffers.erase(handle); }
+private:
+    void fsConnectDeferredNeighbours();
+    // </FS:Trish>
 
     // Number of points on edge
 // <FS:CR> Aurora Sim
