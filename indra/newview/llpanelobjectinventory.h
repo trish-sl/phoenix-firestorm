@@ -153,7 +153,7 @@ protected:
     void refreshLinkset(LLViewerObject* root);
     void syncLinks(const std::vector<LLViewerObject*>& links);
     void updateLinkset();
-    void buildLinkFolder(const LLUUID& link_id);
+    void buildLinkFolder(const LLUUID& link_id, bool keep_empty = false); // keep_empty: the root link of a linkset with no contents
     void removeLinkFolder(const LLUUID& link_id);
     void leaveLinkset();
     std::string getLinkLabel(const LLUUID& link_id) const;

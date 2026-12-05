@@ -3314,7 +3314,7 @@ void LLPanelObjectInventory::removeLinkFolder(const LLUUID& link_id)
     mLinksetSummaryDirty = true;
 }
 
-void LLPanelObjectInventory::buildLinkFolder(const LLUUID& link_id)
+void LLPanelObjectInventory::buildLinkFolder(const LLUUID& link_id, bool keep_empty)
 {
     auto it = mLinkFolders.find(link_id);
     if (it == mLinkFolders.end() || !mFolders)
@@ -3349,9 +3349,10 @@ void LLPanelObjectInventory::buildLinkFolder(const LLUUID& link_id)
     LLInventoryObject::object_list_t contents;
     object->getInventoryContents(contents);
     link.mCount = (S32)contents.size();
-    if (!inventory_root || contents.empty())
+    if (!inventory_root || (contents.empty() && !keep_empty))
     {
-        // Links without contents are left out
+        // Links without contents are left out (but the root link, empty, when the whole linkset has none: see
+        // updateLinkset)
         return;
     }
 
@@ -3450,6 +3451,37 @@ void LLPanelObjectInventory::updateLinkset()
         mIsInventoryEmpty = empty;
         mFolders->setEnabled(true);
         mFolders->requestArrange();
+    }
+
+    // A linkset with no contents in any link showed only "no items match", with nowhere to drop an item or make a
+    // script: once every link has loaded, its root link is shown as an empty folder, as the single object view shows
+    // the object's. It goes again as soon as any link has contents.
+    if (mFolders)
+    {
+        auto root_it = mLinkFolders.find(mLinksetRootID);
+        if (root_it != mLinkFolders.end())
+        {
+            bool any_contents = false;
+            for (const auto& folder : mLinkFolders)
+            {
+                if (folder.second.mCount > 0)
+                {
+                    any_contents = true;
+                    break;
+                }
+            }
+            const bool want_empty_root = mLinksetLoader->getPendingCount() == 0 && !any_contents;
+            const bool empty_root_shown = root_it->second.mFolder && root_it->second.mCount == 0;
+            LLViewerObject* root_object = gObjectList.findObject(mLinksetRootID);
+            const bool can_show = !want_empty_root || (root_object && !root_object->isDead() && root_object->getInventoryRoot());
+            if (want_empty_root != empty_root_shown && can_show)
+            {
+                buildLinkFolder(mLinksetRootID, want_empty_root);
+                mIsInventoryEmpty = !mLinkFolders[mLinksetRootID].mFolder && !any_contents;
+                mFolders->setEnabled(true);
+                mFolders->requestArrange();
+            }
+        }
     }
 
     mHaveInventory = mLinksetLoader->getPendingCount() == 0;
