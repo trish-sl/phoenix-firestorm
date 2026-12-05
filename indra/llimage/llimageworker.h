@@ -97,10 +97,12 @@ private:
     };
     bool enqueue(std::function<void()> task, F32 priority);
     void runNext();
+    void resumeParked();
     std::mutex mPendingMutex;
     std::vector<PendingTask> mPending; // heap, highest priority then oldest on top
     U64 mPendingSeq = 0;
     std::atomic<U32> mRunning{ 0 };     // decodes running now (setMaxRunning)
+    std::atomic<U32> mParked{ 0 };      // runNext() posts held back by setMaxRunning, resumed as decodes finish
     static std::atomic<U32> sMaxRunning;
     // </FS:Trish>
 
