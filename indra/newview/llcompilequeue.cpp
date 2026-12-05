@@ -67,6 +67,10 @@
 #include "fslslpreproc.h"
 #include "llfilesystem.h"
 #include "llsdutil.h"
+
+#include <algorithm> // <FS:Trish/> sPendingRetrievals
+#include <memory>
+#include <vector>
 // </FS:KC>
 
 namespace
@@ -135,6 +139,28 @@ namespace
         LLScriptQueueData* mData;
     };
 
+    // <FS:Trish> Vulkanstorm 3570c14f3b/3c3c5a878b: owner of the user data handed to the asset request. The asset callback can
+    // fire after the coroutine's timeout returned (a local there dangled), so it lives here until the callback
+    // releases it, or until static destruction if shutdown drops the request without a callback. Main thread only,
+    // like the coroutine that adds to it and the callback that releases from it.
+    std::vector<std::unique_ptr<HandleScriptUserData>> sPendingRetrievals;
+
+    HandleScriptUserData* addPendingRetrieval(HandleScriptUserData* data)
+    {
+        sPendingRetrievals.emplace_back(data);
+        return data;
+    }
+
+    void releasePendingRetrieval(HandleScriptUserData* data)
+    {
+        auto it = std::find_if(sPendingRetrievals.begin(), sPendingRetrievals.end(),
+            [data](const std::unique_ptr<HandleScriptUserData>& p) { return p.get() == data; });
+        if (it != sPendingRetrievals.end())
+        {
+            sPendingRetrievals.erase(it);
+        }
+    }
+    // </FS:Trish>
 
 }
 
@@ -474,6 +500,7 @@ void LLFloaterCompileQueue::handleScriptRetrieval(const LLUUID& assetId,
 
     LLEventPumps::instance().post(((HandleScriptUserData *)userData)->getPumpName(), result);
 
+    releasePendingRetrieval((HandleScriptUserData *)userData); // <FS:Trish/> Vulkanstorm 3570c14f3b/3c3c5a878b: the requesting coroutine may be gone (timeout)
 }
 
 /*static*/
@@ -639,7 +666,10 @@ bool LLFloaterCompileQueue::processScript(LLHandle<LLFloaterCompileQueue> hfloat
     {
         // <FS:Ansariel> [LSL PreProc]
         //HandleScriptUserData    userData(pump.getName());
-        HandleScriptUserData userData;
+        // <FS:Trish> Vulkanstorm 3570c14f3b/3c3c5a878b: not a local, the asset callback can fire after the timeout below returned
+        //HandleScriptUserData userData;
+        HandleScriptUserData* userData = nullptr;
+        // </FS:Trish>
         // <FS:Trish> The LSL preprocessor is for LSL only 
         //if (gSavedSettings.getBOOL("_NACL_LSLPreprocessor"))
         if (!script_is_lua && !floater->mLuaFallback && floater->mLSLProc && gSavedSettings.getBOOL("_NACL_LSLPreprocessor"))
@@ -648,11 +678,13 @@ bool LLFloaterCompileQueue::processScript(LLHandle<LLFloaterCompileQueue> hfloat
             // Need to dump some stuff into an LLScriptQueueData struct for the LSL PreProc.
             LLScriptQueueData* datap = new LLScriptQueueData(hfloater.get()->getKey().asUUID(), object->getID(), experienceId, item);
             datap->mCompileTarget = compile_target; // <FS:Trish/>
-            userData = HandleScriptUserData(pump.getName(), datap);
+            //userData = HandleScriptUserData(pump.getName(), datap);
+            userData = addPendingRetrieval(new HandleScriptUserData(pump.getName(), datap)); // <FS:Trish/> Vulkanstorm 3570c14f3b/3c3c5a878b
         }
         else
         {
-            userData = HandleScriptUserData(pump.getName(), NULL);
+            //userData = HandleScriptUserData(pump.getName(), NULL);
+            userData = addPendingRetrieval(new HandleScriptUserData(pump.getName(), NULL)); // <FS:Trish/> Vulkanstorm 3570c14f3b/3c3c5a878b
         }
         // </FS:Ansariel>
 
@@ -666,7 +698,10 @@ bool LLFloaterCompileQueue::processScript(LLHandle<LLFloaterCompileQueue> hfloat
             item->getAssetUUID(),
             item->getType(),
             &LLFloaterCompileQueue::handleScriptRetrieval,
-            &userData);
+            // <FS:Trish> Vulkanstorm 3570c14f3b/3c3c5a878b
+            //&userData);
+            userData);
+            // </FS:Trish>
 
         result = llcoro::suspendUntilEventOnWithTimeout(pump, QUEUE_INVENTORY_FETCH_TIMEOUT,
             LLSDMap("timeout", LLSD::Boolean(true)));

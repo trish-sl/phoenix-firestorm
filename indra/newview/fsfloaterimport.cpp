@@ -71,7 +71,11 @@ struct FSResourceData
     LLWearableType::EType wearable_type;
     bool post_asset_upload;
     LLUUID post_asset_upload_id;
-    FSFloaterImport *mFloater;
+    // A handle, not a pointer: the floater can be closed (and destroyed) before the inventory, asset-storage or upload
+    // callbacks that carry this struct run (from Vulkanstorm 3c3c5a878b by Anne Skydancer)
+    LLHandle<LLFloater> mFloater;
+
+    FSFloaterImport* getFloater() const { return static_cast<FSFloaterImport*>(mFloater.get()); }
 };
 
 static void resourceDeleter(LLResourceData* resourcedata)
@@ -1290,7 +1294,7 @@ void FSFloaterImport::uploadAsset(LLUUID asset_id, LLUUID inventory_item)
             // create inventory item first
             FSResourceData* ci_data = new FSResourceData;
             ci_data->uuid = asset_id;
-            ci_data->mFloater = this;
+            ci_data->mFloater = getHandle();
             ci_data->asset_type = asset_type;
             ci_data->post_asset_upload = false;
             LLPointer<LLInventoryCallback> cb = new FSCreateItemCallback(ci_data);
@@ -1314,7 +1318,7 @@ void FSFloaterImport::uploadAsset(LLUUID asset_id, LLUUID inventory_item)
             // create inventory item first
             FSResourceData* ci_data = new FSResourceData;
             ci_data->uuid = asset_id;
-            ci_data->mFloater = this;
+            ci_data->mFloater = getHandle();
             ci_data->asset_type = asset_type;
             ci_data->post_asset_upload = false;
             LLPointer<LLInventoryCallback> cb = new FSCreateItemCallback(ci_data);
@@ -1364,7 +1368,7 @@ void FSFloaterImport::uploadAsset(LLUUID asset_id, LLUUID inventory_item)
             // create inventory item first
             FSResourceData* ci_data = new FSResourceData;
             ci_data->uuid = asset_id;
-            ci_data->mFloater = this;
+            ci_data->mFloater = getHandle();
             ci_data->asset_type = asset_type;
             ci_data->post_asset_upload = false;
             LLPointer<LLInventoryCallback> cb = new FSCreateItemCallback(ci_data);
@@ -1480,7 +1484,7 @@ void FSFloaterImport::uploadAsset(LLUUID asset_id, LLUUID inventory_item)
     }
     FSResourceData* fs_data = new FSResourceData;
     fs_data->uuid = asset_id;
-    fs_data->mFloater = this;
+    fs_data->mFloater = getHandle();
     fs_data->temporary = temporary;
     fs_data->inventory_item = inventory_item;
     fs_data->wearable_type = wearable_type;
@@ -1532,7 +1536,7 @@ void FSFloaterImport::onAssetUploadComplete(const LLUUID& uuid, void* userdata, 
         LL_WARNS("import")  << "Missing FSResourceData, can not continue." << LL_ENDL;
         return;
     }
-    FSFloaterImport* self = fs_data->mFloater;
+    FSFloaterImport* self = fs_data->getFloater();
     LLUUID asset_id = uuid;
 
     if (result >= 0)
@@ -1635,7 +1639,10 @@ void FSFloaterImport::onAssetUploadComplete(const LLUUID& uuid, void* userdata, 
                 gInventory.updateItem(new_item);
                 gInventory.notifyObservers();
                 LL_DEBUGS("import") << "Asset " << asset_id << " saved into "  << "inventory item " << item->getName() << LL_ENDL;
-                self->mAssetItemMap[asset_id] = fs_data->inventory_item;
+                if (self)
+                {
+                    self->mAssetItemMap[asset_id] = fs_data->inventory_item;
+                }
             }
             else
             {
@@ -1820,7 +1827,7 @@ FSCreateItemCallback::FSCreateItemCallback(FSResourceData* data) :
 
 void FSCreateItemCallback::fire(const LLUUID& inv_item)
 {
-    FSFloaterImport* self = mData->mFloater;
+    FSFloaterImport* self = mData->getFloater();
 
     if (inv_item.isNull())
     {
@@ -1836,6 +1843,12 @@ void FSCreateItemCallback::fire(const LLUUID& inv_item)
         return;
     }
 
+    if (!self)
+    {
+        LL_WARNS("import") << "Unable to continue the import, the floater is gone: " << mData->uuid.asString() << LL_ENDL;
+        return;
+    }
+
     if( mData->post_asset_upload )
     {
         self->mAssetItemMap[ mData->post_asset_upload_id ] = inv_item;
@@ -1847,21 +1860,25 @@ void FSCreateItemCallback::fire(const LLUUID& inv_item)
     }
 }
 
+// The floater can be closed (and destroyed) while an upload coroutine is suspended,
+// so the coroutine holds a handle and re-resolves it after every suspend.
 class UploadFlag
 {
-    FSFloaterImport *mFloater;
+    LLHandle<LLFloater> mFloater;
 public:
     UploadFlag( FSFloaterImport *aFloater )
-        : mFloater( aFloater )
     {
-        if( mFloater )
-            mFloater->startUpload();
+        if( aFloater )
+        {
+            mFloater = aFloater->getHandle();
+            aFloater->startUpload();
+        }
     }
 
     ~UploadFlag()
     {
-        if( mFloater )
-            mFloater->uploadDone();
+        if( FSFloaterImport* floater = static_cast<FSFloaterImport*>( mFloater.get() ) )
+            floater->uploadDone();
     }
 };
 
@@ -1869,11 +1886,13 @@ void uploadCoroutine(LLCoreHttpUtil::HttpCoroutineAdapter::ptr_t& a_httpAdapter,
                      LLAssetType::EType aAssetType, std::shared_ptr<LLResourceData> aResourceData)
 {
     FSResourceData* fs_data = (FSResourceData*)aResourceData->mUserData;
-    FSFloaterImport* self = fs_data->mFloater;
+    FSFloaterImport* self = fs_data->getFloater();
+    LLHandle<LLFloater> hfloater = fs_data->mFloater;
     UploadFlag uploadDone( self );
 
     LLCore::HttpRequest::ptr_t pRequest( new LLCore::HttpRequest() );
     LLSD postResult = a_httpAdapter->postAndSuspend( pRequest, aURL, aBody );
+    self = static_cast<FSFloaterImport*>( hfloater.get() );
 
     LLSD httpResults = postResult[ LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS ];
     LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(httpResults);
@@ -1897,14 +1916,16 @@ void uploadCoroutine(LLCoreHttpUtil::HttpCoroutineAdapter::ptr_t& a_httpAdapter,
     if( uploader.empty() )
     {
         LL_WARNS( "import" ) << "No upload url provided. Nothing uploaded." << LL_ENDL;
-        self->pushNextAsset( LLUUID::null, fs_data->uuid, aResourceData->mAssetInfo.mType );
+        if( self )
+            self->pushNextAsset( LLUUID::null, fs_data->uuid, aResourceData->mAssetInfo.mType );
         return;
     }
 
     if (!LLFileSystem::getExists(aAssetId, aAssetType))
     {
         LL_WARNS() << "Asset doesn't exist in VFS anymore. Nothing uploaded." << LL_ENDL;
-        self->pushNextAsset( LLUUID::null, fs_data->uuid, aResourceData->mAssetInfo.mType );
+        if( self )
+            self->pushNextAsset( LLUUID::null, fs_data->uuid, aResourceData->mAssetInfo.mType );
         return;
     }
 
@@ -1913,6 +1934,7 @@ void uploadCoroutine(LLCoreHttpUtil::HttpCoroutineAdapter::ptr_t& a_httpAdapter,
         pRequest.reset( new LLCore::HttpRequest() );
 
         postContentResult = a_httpAdapter->postFileAndSuspend( pRequest, uploader, aAssetId, aAssetType );
+        self = static_cast<FSFloaterImport*>( hfloater.get() );
         LLSD httpResults = postContentResult[ LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS ];
         LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD( httpResults );
 
@@ -1921,7 +1943,8 @@ void uploadCoroutine(LLCoreHttpUtil::HttpCoroutineAdapter::ptr_t& a_httpAdapter,
 
         if( (!status) || (ulstate != "complete") )
         {
-            self->pushNextAsset( LLUUID::null, fs_data->uuid, aResourceData->mAssetInfo.mType );
+            if( self )
+                self->pushNextAsset( LLUUID::null, fs_data->uuid, aResourceData->mAssetInfo.mType );
             LL_WARNS( "import" ) << "Asset upload failed." << ll_pretty_print_sd( postContentResult) << LL_ENDL;
             return;
         }
@@ -2076,7 +2099,8 @@ void uploadCoroutine(LLCoreHttpUtil::HttpCoroutineAdapter::ptr_t& a_httpAdapter,
             gInventory.notifyObservers();
 
             LL_DEBUGS( "import" ) << "Asset " << postContentResult[ "new_asset" ].asString() << " saved into " << "inventory item " << item->getName() << LL_ENDL;
-            self->mAssetItemMap[ postContentResult[ "new_asset" ].asUUID() ] = item_id;
+            if( self )
+                self->mAssetItemMap[ postContentResult[ "new_asset" ].asUUID() ] = item_id;
         }
     }
 
