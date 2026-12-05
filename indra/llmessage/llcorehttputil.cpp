@@ -1242,9 +1242,15 @@ void HttpCoroutineAdapter::cancelSuspendedOperation()
     HttpCoroHandler::ptr_t handler = mWeakHandler.lock();
     if ((request) && (handler) && (mYieldingHandle != LLCORE_HTTP_HANDLE_INVALID))
     {
+        // <FS:Trish> SoapStorm 82e9ce085c
+        LLCore::HttpHandle yieldingHandle = mYieldingHandle;
+        // </FS:Trish>
         cleanState();
         LL_INFOS() << "Canceling yielding request!" << LL_ENDL;
-        request->requestCancel(mYieldingHandle, handler);
+        // <FS:Trish> SoapStorm 82e9ce085c
+        //request->requestCancel(mYieldingHandle, handler);
+        request->requestCancel(yieldingHandle, handler);
+        // </FS:Trish>
     }
 }
 
