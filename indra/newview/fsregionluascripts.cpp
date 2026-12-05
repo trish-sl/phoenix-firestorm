@@ -194,11 +194,18 @@ namespace
         return nullptr;
     }
 
-    bool fetchInventoryAfterRemoval(LLViewerObject* object, const LLUUID& removed_item_id,
+    bool fetchInventoryAfterRemoval(LLViewerObject* object_in, const LLUUID& removed_item_id,
         LLEventPump& pump, LLInventoryObject::object_list_t& inventory)
     {
+        LLPointer<LLViewerObject> object(object_in); // <FS:Trish/> held across the waits below
         for (S32 attempt = 0; attempt < 10; ++attempt)
         {
+            // <FS:Trish> The object may have been removed during the last wait
+            if (!object || object->isDead())
+            {
+                return false;
+            }
+            // </FS:Trish>
             object->dirtyInventory();
             inventory.clear();
             if (fetchInventory(object, pump, inventory) &&
@@ -674,7 +681,10 @@ void FSRegionLuaScripts::substitutionCoro()
     pump_id.generate();
     LLEventMailDrop pump(std::string("RegionLuaSubstitution-") + pump_id.asString(), true);
 
-    LLViewerObject* source_object = nullptr;
+    // <FS:Trish> Held across every wait below: a raw pointer was used after the source prim could have been removed
+    //LLViewerObject* source_object = nullptr;
+    LLPointer<LLViewerObject> source_object;
+    // </FS:Trish>
     ObjectInfo* source_info = nullptr;
     F64 closest_distance = std::numeric_limits<F64>::max();
     S32 source_count = 0;
@@ -714,8 +724,28 @@ void FSRegionLuaScripts::substitutionCoro()
             "Found %d prims named \"Lua Script Source\"; using the closest one.", source_count));
     }
 
+    // <FS:Trish> Checked after each wait: the source prim removed or the agent gone to another region ends the run
+    auto source_gone = [this, &source_object]()
+    {
+        if (source_object->isDead() || !source_object->getRegion() ||
+            source_object->getRegion()->getRegionID() != mRegionID)
+        {
+            FSCommon::report_to_nearby_chat("\"Lua Script Source\" is gone or the region changed; substitution stopped.");
+            finishOperation();
+            return true;
+        }
+        return false;
+    };
+    // </FS:Trish>
+
     LLInventoryObject::object_list_t source_inventory;
-    if (!fetchInventory(source_object, pump, source_inventory))
+    //if (!fetchInventory(source_object, pump, source_inventory))
+    const bool fetched_source = fetchInventory(source_object, pump, source_inventory); // <FS:Trish/>
+    if (source_gone()) // <FS:Trish/>
+    {
+        return;
+    }
+    if (!fetched_source) // <FS:Trish/>
     {
         FSCommon::report_to_nearby_chat("Unable to retrieve inventory from \"Lua Script Source\".");
         finishOperation();
@@ -759,6 +789,12 @@ void FSRegionLuaScripts::substitutionCoro()
 
     for (auto source = source_scripts.begin(); source != source_scripts.end();)
     {
+        // <FS:Trish>
+        if (source_gone())
+        {
+            return;
+        }
+        // </FS:Trish>
         LLUUID fetched_asset_id;
         S32 fetch_status = LL_ERR_NOERR;
         if (!fetchScriptAsset(source_object, source->second, pump, fetched_asset_id, fetch_status))
@@ -786,6 +822,16 @@ void FSRegionLuaScripts::substitutionCoro()
     uuid_vec_t temporary_agent_items;
     for (auto source = source_scripts.begin(); source != source_scripts.end();)
     {
+        // <FS:Trish> Copies made so far are removed with the rest at the end; stopping here skips that, so they go now
+        if (source_gone())
+        {
+            for (const LLUUID& item_id : temporary_agent_items)
+            {
+                remove_inventory_item(item_id, nullptr, true);
+            }
+            return;
+        }
+        // </FS:Trish>
         LLPointer<LLViewerInventoryItem> agent_item =
             copyTaskScriptToAgentInventory(source_object, source->second);
         if (!agent_item)
@@ -825,14 +871,28 @@ void FSRegionLuaScripts::substitutionCoro()
             continue;
         }
 
-        LLViewerObject* object = gObjectList.findObject(info.id);
-        if (!object || !object->getRegion() || object->getRegion()->getRegionID() != mRegionID)
+        // <FS:Trish> Held across the waits below; a target removed during them is skipped
+        //LLViewerObject* object = gObjectList.findObject(info.id);
+        LLPointer<LLViewerObject> object = gObjectList.findObject(info.id);
+        auto target_gone = [this, &object]()
+        {
+            return !object || object->isDead() || !object->getRegion() || object->getRegion()->getRegionID() != mRegionID;
+        };
+        //if (!object || !object->getRegion() || object->getRegion()->getRegionID() != mRegionID)
+        if (target_gone())
+        // </FS:Trish>
         {
             continue;
         }
 
         LLInventoryObject::object_list_t target_inventory;
-        if (!fetchInventory(object, pump, target_inventory))
+        //if (!fetchInventory(object, pump, target_inventory))
+        const bool fetched_target = fetchInventory(object, pump, target_inventory); // <FS:Trish/>
+        if (target_gone()) // <FS:Trish/>
+        {
+            continue;
+        }
+        if (!fetched_target) // <FS:Trish/>
         {
             FSCommon::report_to_nearby_chat(std::string("Warning: could not read inventory for object \"") +
                 info.name + "\"; skipping it.");
@@ -854,6 +914,12 @@ void FSRegionLuaScripts::substitutionCoro()
             {
                 continue;
             }
+            // <FS:Trish> Removed during the last swap's waits
+            if (target_gone())
+            {
+                break;
+            }
+            // </FS:Trish>
 
             // <FS:Trish> The swap itself is shared with the Script Repositories window
             const std::string original_name = old_script->getName();
