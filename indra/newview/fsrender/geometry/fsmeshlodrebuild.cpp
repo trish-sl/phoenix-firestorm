@@ -427,6 +427,7 @@ namespace
     // touched by the one job at a time (MAX_IN_FLIGHT), each path by the job for that key.
     std::mutex sCacheMutex;
     std::atomic<bool> sCacheScanned{ false };   // set once sCacheBytes and sCachedNames are filled
+    std::mutex sCacheScanMutex;                 // one scan at a time (scanCache)
     U64 sCacheBytes = 0;                        // sCacheMutex
     std::unordered_set<std::string> sCachedNames; // sCacheMutex: the entries holding faces
 
@@ -597,6 +598,13 @@ namespace
     // The job's thread. Indexes the folder once per session, removing leftovers of interrupted writes.
     void scanCache(const std::string& dir)
     {
+        if (sCacheScanned.load(std::memory_order_acquire))
+        {
+            return;
+        }
+        // Two jobs on different workers both scanned: the later one deleted the .tmp the earlier job's write was
+        // still filling, and its swap dropped the names and bytes written since the first scan
+        std::lock_guard<std::mutex> scan_lock(sCacheScanMutex);
         if (sCacheScanned.load(std::memory_order_acquire))
         {
             return;
