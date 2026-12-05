@@ -596,7 +596,9 @@ private:
     U64 mOthersLoggedFrame = 0;
 };
 
-Watcher sWatcher;
+// Deliberately leaked: its thread, still joinable when an exit skipped FSStallWatch::shutdown, called std::terminate
+// at static destruction
+Watcher& sWatcher = *new Watcher;
 Counters sFrameCounters;
 Counters sLastFrame;    // the last frame's share of the counters, formatted only when a hitch asks for it
 bool sHaveCounters = false;

@@ -33,7 +33,9 @@
 
 FSTargetResult fsEnsureTarget(LLRenderTarget& target, U32 width, U32 height, U32 format, bool clear)
 {
-    if (target.isComplete() && target.getWidth() == width && target.getHeight() == height)
+    // The format too: one target asked for in another format (an HDR toggle) is allocated again
+    if (target.isComplete() && target.getWidth() == width && target.getHeight() == height &&
+        target.getFSInternalFormat(0) == format)
     {
         return FSTargetResult::Reused;
     }

@@ -395,21 +395,10 @@ namespace
         {
             names[i] = i < count ? gbuffer.getTexture(i) : gbuffer.getDepth();
         }
-        if (sLayout.mValid && sLayout.mWidth == gbuffer.getWidth() && sLayout.mHeight == gbuffer.getHeight() &&
-            sLayout.mNames == names && (U32)sLayout.mFormats.back() == gbuffer.getFSDepthFormat())
-        {
-            return true;
-        }
-
-        Layout layout;
-        layout.mWidth = gbuffer.getWidth();
-        layout.mHeight = gbuffer.getHeight();
-        layout.mFormats.resize(count + 1);
-        layout.mNames = names;
-
         // The formats the render target allocated, not glGetTexLevelParameteriv: with the render thread on, each
         // query (and the binding query around them) waited for it to replay everything queued, 300 ms and more
         // with the GPU behind. Unsized formats get the sized format the driver picks for them.
+        std::vector<GLint> formats(count + 1);
         for (U32 i = 0; i <= count; ++i)
         {
             GLint fmt = (GLint)(i < count ? gbuffer.getFSInternalFormat(i) : gbuffer.getFSDepthFormat());
@@ -421,8 +410,21 @@ namespace
             {
                 fmt = GL_RGB8;
             }
-            layout.mFormats[i] = fmt;
+            formats[i] = fmt;
         }
+        // The colour formats too: an HDR toggle at the same size can hand back the same recycled names in another
+        // format, and the copies into the probes' textures then failed unseen (errors are only checked at first)
+        if (sLayout.mValid && sLayout.mWidth == gbuffer.getWidth() && sLayout.mHeight == gbuffer.getHeight() &&
+            sLayout.mNames == names && sLayout.mFormats == formats)
+        {
+            return true;
+        }
+
+        Layout layout;
+        layout.mWidth = gbuffer.getWidth();
+        layout.mHeight = gbuffer.getHeight();
+        layout.mFormats = formats;
+        layout.mNames = names;
 
         U64 bytes = 0;
         for (GLint fmt : layout.mFormats)
