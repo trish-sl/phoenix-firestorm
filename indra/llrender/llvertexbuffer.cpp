@@ -684,7 +684,9 @@ public:
         llassert(type == GL_ARRAY_BUFFER || type == GL_ELEMENT_ARRAY_BUFFER);
         llassert(size >= 2);
         llassert(name != 0);
-        llassert(data != nullptr);
+        // <FS:Trish> Vulkanstorm e0caa7a737: a buffer without a CPU copy is released below
+        //llassert(data != nullptr);
+        // </FS:Trish>
 
         clean();
 
@@ -693,6 +695,20 @@ public:
         adjustSize(size);
         llassert(mAllocated >= size);
         mAllocated -= size;
+
+        // <FS:Trish> Vulkanstorm e0caa7a737: a buffer whose CPU copy could not be allocated (ll_aligned_malloc_16 failed in allocate())
+        // has a GL name and no data. Pooled, it went to the next allocation of its size class, which then failed too
+        // even once memory was back, and an owner retrying every frame pooled it again so it never aged out. Its name
+        // is released instead.
+        if (!data)
+        {
+            if (name)
+            {
+                delete_buffers(1, &name);
+            }
+            return;
+        }
+        // </FS:Trish>
         mReserved += size;
 
         auto& pool = type == GL_ELEMENT_ARRAY_BUFFER ? mIBOPool : mVBOPool;
