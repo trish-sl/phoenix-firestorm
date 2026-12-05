@@ -45,6 +45,11 @@
 namespace
 {
     // Deliberately leaked: a process that ends without FSDiskThread::shutdown() (an early exit) must not destroy a
+    // joinable std::thread (std::terminate) or the mutex and queue the thread is still using
+    std::mutex& sMutex = *new std::mutex;
+    std::condition_variable& sWake = *new std::condition_variable;
+    std::deque<std::function<void()>>& sJobs = *new std::deque<std::function<void()>>; // sMutex
+    std::thread& sThread = *new std::thread;
     bool sStarted = false;                      // sMutex
     bool sQuit = false;                         // sMutex
     std::atomic<bool> sEnabled{ false };
