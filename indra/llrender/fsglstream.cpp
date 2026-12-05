@@ -4467,6 +4467,7 @@ namespace
         sThread = nullptr;
         tRecording = false;
         sRunning = false;
+        sScheduledFn = nullptr; // the frame generation present it held is for a context gone; scheduleOnRender ran it on the main thread next
         sOps.mAcquireOnMain();
         if (bool (*fn)(bool) = sRenderPoll.load(std::memory_order_acquire))
         {
