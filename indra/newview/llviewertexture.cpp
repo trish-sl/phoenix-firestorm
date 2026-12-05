@@ -3417,6 +3417,15 @@ bool LLViewerFetchedTexture::processFetchResults(S32& desired_discard, S32 curre
                 LL_INFOS("Texture") << "Map tile " << mUrl << " failed (" << mLastHttpGetStatus.toString()
                                     << "), retrying in " << mMapTileRetryDelay << " s" << LL_ENDL;
             }
+            // Any other texture refused by the server (5xx, 429) was asked again at every visit, a 429 making the
+            // throttling worse: 2 s, doubling up to a minute. An aborted request (no HTTP status) still goes again at once.
+            else if (!mLastHttpGetStatus)
+            {
+                constexpr F32 HTTP_RETRY_MIN = 2.f;
+                constexpr F32 HTTP_RETRY_MAX = 60.f;
+                mMapTileRetryDelay = mMapTileRetryDelay > 0.f ? llmin(mMapTileRetryDelay * 2.f, HTTP_RETRY_MAX) : HTTP_RETRY_MIN;
+                mMapTileRetryTime = LLFrameTimer::getElapsedSeconds() + mMapTileRetryDelay;
+            }
             // </FS:Trish>
         }
         else if ((decode_priority > 0)
