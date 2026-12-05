@@ -439,8 +439,18 @@ LLLocationInputCtrl::LLLocationInputCtrl(const LLLocationInputCtrl::Params& p)
     gInventory.addObserver(mAddLandmarkObserver);
     // <FS:Trish> Vulkanstorm 82f3efb4a5
     // <Vulkanstorm> bulk landmark reads finish asynchronously; refresh the star then
+    // only once the inventory is usable: at login a batch could finish before it loaded, and the star's lookup of the
+    // landmark, favorites and trash folders warned that they didn't exist (the star is refreshed when it loads anyway)
+    //mLandmarksLoadedConnection = gLandmarkList.setLandmarksLoadedCallback(
+    //    boost::bind(&LLLocationInputCtrl::updateAddLandmarkButton, this));
     mLandmarksLoadedConnection = gLandmarkList.setLandmarksLoadedCallback(
-        boost::bind(&LLLocationInputCtrl::updateAddLandmarkButton, this));
+        [this]()
+        {
+            if (gInventory.isInventoryUsable())
+            {
+                updateAddLandmarkButton();
+            }
+        });
     // </FS:Trish>
 
     mParcelChangeObserver = new LLParcelChangeObserver(this);
