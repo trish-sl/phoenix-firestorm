@@ -79,6 +79,9 @@ namespace
             }
             mCv.notify_all();
             mThread.join();
+            // The channels destroyed from now on take the unthreaded path and don't remove themselves: a thread started
+            // again would refresh freed ones
+            mChannels.clear();
         }
 
         bool running() const { return mRunning.load(); }
@@ -97,6 +100,14 @@ namespace
         void removeChannel(LLAudioChannelOpenAL* channel)
         {
             mChannels.erase(std::remove(mChannels.begin(), mChannels.end(), channel), mChannels.end());
+        }
+        // Audio thread: every channel's state read now (see changeDeviceAL)
+        void refreshChannels()
+        {
+            for (LLAudioChannelOpenAL* channel : mChannels)
+            {
+                channel->fsRefreshState();
+            }
         }
 
     private:
@@ -1477,7 +1488,10 @@ void LLAudioEngine_OpenAL::changeDeviceAL(std::optional<std::string> device_name
     {
         alcMakeContextCurrent(mALContext);
 
-        // <FS:Trish> Output device recovery fallback: restart sounds stopped by a disconnect
+        // <FS:Trish> Output device recovery fallback: restart sounds stopped by a disconnect. The channels' states
+        // are read first: the main thread resumes those not playing, and seeing a playing state from before the
+        // reopen (refreshed only after this batch) it skipped them, looped sounds staying silent.
+        sFSAudioThread.refreshChannels();
         mFSResumeChannels.store(true); // FSPerfAudioThread: done by changeDevice() or idle()
         // </FS:Trish>
     }
