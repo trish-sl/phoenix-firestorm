@@ -34,6 +34,7 @@
 #include "llui.h"
 #include "lluictrlfactory.h"
 #include "llviewercontrol.h"
+#include "llviewermenu.h" // gMenuHolder
 #include "llwindow.h"
 #include "llworldmapview.h"
 #include "fsglstream.h"
@@ -428,6 +429,23 @@ NativePopout::~NativePopout()
         sDesktopPositions[mFloater] = mDesktopRect;
     }
     const bool restore_focus = mFocusOnReturn && !sShuttingDown && hasNativeFocus();
+    // Menus shown while the pop-out was up (gear, view and spillover menus, context menus) were moved under its menu
+    // holder (LLMenuGL::sMenuContainer points there in a UIScope) and would be deleted with it: their owners' buttons
+    // then did nothing and their raw pointers dangled. They go back to the main window's holder.
+    if (mMenuHolder)
+    {
+        mMenuHolder->hideMenus();
+        LLView* main_holder = gMenuHolder;
+        if (main_holder && main_holder != mMenuHolder.get())
+        {
+            const LLView::child_list_t children = *mMenuHolder->getChildList(); // a copy: removing changes the list
+            for (LLView* child : children)
+            {
+                mMenuHolder->removeChild(child);
+                main_holder->addChild(child);
+            }
+        }
+    }
     if (mRoot)
     {
         releaseCapture();
