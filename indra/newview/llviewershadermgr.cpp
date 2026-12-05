@@ -1211,7 +1211,10 @@ void LLViewerShaderMgr::setShaders()
         return;
     }
 
-    gPipeline.mShadersLoaded = false;
+    // <FS:Trish> As upstream: a phase that fails is warned about and the viewer carries on (it was made fatal, unintended)
+    //gPipeline.mShadersLoaded = false;
+    gPipeline.mShadersLoaded = true;
+    // </FS:Trish>
 
     // <FS:Trish> Parallel shader compile
     //bool loaded = loadShadersWater();
@@ -1232,7 +1235,11 @@ void LLViewerShaderMgr::setShaders()
             return;
         }
         // </FS:Trish>
-        LL_ERRS("Shader") << "Failed to load required water shaders. See preceding shader compilation/link errors." << LL_ENDL;
+        // <FS:Trish> a warning, as upstream (made fatal, unintended)
+        //LL_ERRS("Shader") << "Failed to load required water shaders. See preceding shader compilation/link errors." << LL_ENDL;
+        LL_WARNS() << "Failed to load water shaders." << LL_ENDL;
+        llassert(loaded);
+        // </FS:Trish>
     }
 
     if (loaded)
@@ -1255,7 +1262,11 @@ void LLViewerShaderMgr::setShaders()
                 return;
             }
             // </FS:Trish>
-            LL_ERRS("Shader") << "Failed to load required effects shaders. See preceding shader compilation/link errors." << LL_ENDL;
+            // <FS:Trish> a warning, as upstream (made fatal, unintended)
+            //LL_ERRS("Shader") << "Failed to load required effects shaders. See preceding shader compilation/link errors." << LL_ENDL;
+            LL_WARNS() << "Failed to load effects shaders." << LL_ENDL;
+            llassert(loaded);
+            // </FS:Trish>
         }
     }
 
@@ -1279,7 +1290,11 @@ void LLViewerShaderMgr::setShaders()
                 return;
             }
             // </FS:Trish>
-            LL_ERRS("Shader") << "Failed to load required interface shaders. See preceding shader compilation/link errors." << LL_ENDL;
+            // <FS:Trish> a warning, as upstream (made fatal, unintended)
+            //LL_ERRS("Shader") << "Failed to load required interface shaders. See preceding shader compilation/link errors." << LL_ENDL;
+            LL_WARNS() << "Failed to load interface shaders." << LL_ENDL;
+            llassert(loaded);
+            // </FS:Trish>
         }
     }
 
@@ -1314,7 +1329,11 @@ void LLViewerShaderMgr::setShaders()
                     return;
                 }
                 // </FS:Trish>
-                LL_ERRS("Shader") << "Failed to load required avatar shaders. See preceding shader compilation/link errors." << LL_ENDL;
+                // <FS:Trish> a warning, as upstream's llassert (made fatal, unintended)
+                //LL_ERRS("Shader") << "Failed to load required avatar shaders. See preceding shader compilation/link errors." << LL_ENDL;
+                LL_WARNS("Shader") << "Failed to load avatar shaders." << LL_ENDL;
+                llassert(loaded);
+                // </FS:Trish>
             }
         }
         else
@@ -1351,12 +1370,22 @@ void LLViewerShaderMgr::setShaders()
             return;
         }
         // </FS:Trish>
-        LL_ERRS("Shader") << "Failed to load required deferred shaders. See preceding shader compilation/link errors." << LL_ENDL;
-        reentrance = false;
-        return;
+        // <FS:Trish> a warning, as upstream's llassert, and on (made fatal, unintended)
+        //LL_ERRS("Shader") << "Failed to load required deferred shaders. See preceding shader compilation/link errors." << LL_ENDL;
+        //reentrance = false;
+        //return;
+        LL_WARNS("Shader") << "Failed to load deferred shaders." << LL_ENDL;
+        llassert(loaded);
+        // </FS:Trish>
     }
     gPipeline.mShadersLoaded = true;
-    fs_shader_load_succeeded(); // <FS:Trish/> shader settings revert on a failed load
+    // <FS:Trish> shader settings revert on a failed load: only a load that worked marks the settings good
+    //fs_shader_load_succeeded();
+    if (loaded)
+    {
+        fs_shader_load_succeeded();
+    }
+    // </FS:Trish>
 
     if (!LLAppViewer::instance()->isSecondInstance())
     {
