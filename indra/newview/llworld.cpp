@@ -105,6 +105,16 @@ namespace
         return budget_ms > 0.f && !LLApp::isExiting();
     }
 
+// <FS:Trish> FSRenderNeighborAdjacentOnly: two regions are adjacent when their squares touch or overlap (diagonal
+// corners included). Each with its own size: measured against the current region's width only, a larger OpenSim
+// var-region to the west or south (its origin farther than that width) never counted as adjacent.
+static bool fs_regions_adjacent(F32 cur_x, F32 cur_y, F32 cur_size, F32 tgt_x, F32 tgt_y, F32 tgt_size)
+{
+    return tgt_x <= cur_x + cur_size && tgt_x + tgt_size >= cur_x &&
+           tgt_y <= cur_y + cur_size && tgt_y + tgt_size >= cur_y;
+}
+// </FS:Trish>
+
     void fs_retire_region(LLViewerRegion* regionp)
     {
         if (!fs_region_teardown_gradual())
@@ -1997,7 +2007,8 @@ void LLWorld::releaseNonAdjacentRegionExperimental()
         F32 tgt_x = 0.f;
         F32 tgt_y = 0.f;
         from_region_handle(regionp->getHandle(), &tgt_x, &tgt_y);
-        if (llabs(tgt_x - cur_x) <= width && llabs(tgt_y - cur_y) <= width)
+        //if (llabs(tgt_x - cur_x) <= width && llabs(tgt_y - cur_y) <= width)
+        if (fs_regions_adjacent(cur_x, cur_y, width, tgt_x, tgt_y, regionp->getWidth()))
         {
             continue;
         }
@@ -2129,7 +2140,8 @@ void LLWorld::fsConnectDeferredNeighbours()
         F32 tgt_x = 0.f;
         F32 tgt_y = 0.f;
         from_region_handle(handle, &tgt_x, &tgt_y);
-        if (llabs(tgt_x - cur_x) <= width && llabs(tgt_y - cur_y) <= width)
+        //if (llabs(tgt_x - cur_x) <= width && llabs(tgt_y - cur_y) <= width)
+        if (fs_regions_adjacent(cur_x, cur_y, width, tgt_x, tgt_y, (F32)llmax(offer.mSizeX, offer.mSizeY)))
         {
             it = mFSDeferredOffers.erase(it);
             LL_INFOS("FSRegionRelease") << "Region " << handle << " is adjacent now: connecting from its offer of "
@@ -2234,7 +2246,24 @@ void process_enable_simulator(LLMessageSystem *msg, void **user_data)
             const F32 dx = llabs(tgt_x - cur_x);
             const F32 dy = llabs(tgt_y - cur_y);
 
-            const bool is_adjacent = (dx <= width && dy <= width);
+            // <FS:Trish> with the offered region's own size (see fs_regions_adjacent)
+            //const bool is_adjacent = (dx <= width && dy <= width);
+            U32 offered_size_x = 256;
+            U32 offered_size_y = 256;
+#ifdef OPENSIM
+            if (LLGridManager::getInstance()->isInOpenSim())
+            {
+                msg->getU32Fast(_PREHASH_SimulatorInfo, _PREHASH_RegionSizeX, offered_size_x);
+                msg->getU32Fast(_PREHASH_SimulatorInfo, _PREHASH_RegionSizeY, offered_size_y);
+                if (offered_size_x == 0 || offered_size_y == 0)
+                {
+                    offered_size_x = 256;
+                    offered_size_y = 256;
+                }
+            }
+#endif
+            const bool is_adjacent = fs_regions_adjacent(cur_x, cur_y, width, tgt_x, tgt_y, (F32)llmax(offered_size_x, offered_size_y));
+            // </FS:Trish>
             // <FS:Trish> FSExperimentalReleaseNonAdjacentRegions: record re-offers of released regions
             LLWorld::getInstance()->noteRegionOffered(handle, is_adjacent || gAgent.getTeleportState() != LLAgent::TELEPORT_NONE);
             // </FS:Trish>
