@@ -3104,7 +3104,10 @@ void LLVertexBuffer::fsSetupStoreAttributes(U32 data_mask)
     U32 bound = sGLRenderBuffer;
     auto at = [&](AttributeType type) -> void*
     {
-        const U32 buffer = chunk->mVB[type];
+        // An attribute the chunk lacks (a shader wanting more than the buffer's mask; only asserted in setBuffer) reads
+        // the positions instead: buffer 0 made the offset a client pointer to a small address in a compatibility context
+        //const U32 buffer = chunk->mVB[type];
+        const U32 buffer = FSGeometryStore::attributeBuffer(chunk, type);
         if (buffer != bound)
         {
             glBindBuffer(GL_ARRAY_BUFFER, buffer);
