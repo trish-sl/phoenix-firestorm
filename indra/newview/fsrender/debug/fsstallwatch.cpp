@@ -75,6 +75,8 @@ struct LiveCpu
     bool mHaveLast = false;
     U64 mWindowCycles = 0;  // this window's cycles and frames
     U32 mWindowFrames = 0;
+    F64 mWindowWallMs = 0.0; // the wall time of the frames counted
+    LARGE_INTEGER mLastQpc{}; // at the last frame mark
     LARGE_INTEGER mWindowStart{};
     // TSC rate: the TSC and QPC at the first frame mark
     U64 mTsc0 = 0;
@@ -116,12 +118,19 @@ void live_cpu_frame()
     {
         return;
     }
-    if (sLive.mHaveLast && cycles >= sLive.mLastCycles)
+    // A frame over 250 ms (a shader rebuild, a teleport: the hitch log reports those) is left out of the mean, which
+    // it would hold far above every normal frame for its half second window
+    const F64 frame_wall_ms = (sLive.mHaveLast && sLive.mQpcFreq.QuadPart > 0)
+                                  ? (F64)(qpc.QuadPart - sLive.mLastQpc.QuadPart) * 1000.0 / (F64)sLive.mQpcFreq.QuadPart
+                                  : 0.0;
+    if (sLive.mHaveLast && cycles >= sLive.mLastCycles && frame_wall_ms < 250.0)
     {
         sLive.mWindowCycles += cycles - sLive.mLastCycles;
+        sLive.mWindowWallMs += frame_wall_ms;
         ++sLive.mWindowFrames;
     }
     sLive.mLastCycles = cycles;
+    sLive.mLastQpc = qpc;
     sLive.mHaveLast = true;
 
     const F64 window = sLive.mQpcFreq.QuadPart > 0
@@ -132,11 +141,14 @@ void live_cpu_frame()
         const F64 rate = tsc_per_ms(qpc);
         if (rate > 0.0)
         {
-            sLiveCpuMs = (F64)sLive.mWindowCycles / rate / (F64)sLive.mWindowFrames;
+            // one thread can't run longer than the frames lasted: where the cycle counter runs faster than the TSC
+            // (it isn't specified to match it) the figure is held to the frame time
+            sLiveCpuMs = llmin((F64)sLive.mWindowCycles / rate, sLive.mWindowWallMs) / (F64)sLive.mWindowFrames;
             sLiveCpuValid = true;
         }
         sLive.mWindowCycles = 0;
         sLive.mWindowFrames = 0;
+        sLive.mWindowWallMs = 0.0;
         sLive.mWindowStart = qpc;
     }
 }
