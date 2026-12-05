@@ -437,6 +437,11 @@ LLLocationInputCtrl::LLLocationInputCtrl(const LLLocationInputCtrl::Params& p)
     mAddLandmarkObserver    = new LLAddLandmarkObserver(this);
     gInventory.addObserver(mRemoveLandmarkObserver);
     gInventory.addObserver(mAddLandmarkObserver);
+    // <FS:Trish> Vulkanstorm 82f3efb4a5
+    // <Vulkanstorm> bulk landmark reads finish asynchronously; refresh the star then
+    mLandmarksLoadedConnection = gLandmarkList.setLandmarksLoadedCallback(
+        boost::bind(&LLLocationInputCtrl::updateAddLandmarkButton, this));
+    // </FS:Trish>
 
     mParcelChangeObserver = new LLParcelChangeObserver(this);
     LLViewerParcelMgr::getInstance()->addObserver(mParcelChangeObserver);
@@ -469,6 +474,9 @@ LLLocationInputCtrl::~LLLocationInputCtrl()
     mParcelPropertiesControlConnection.disconnect();
     mParcelMgrConnection.disconnect();
     mLocationHistoryConnection.disconnect();
+    // <FS:Trish> Vulkanstorm 82f3efb4a5
+    mLandmarksLoadedConnection.disconnect(); // <Vulkanstorm>
+    // </FS:Trish>
 }
 
 void LLLocationInputCtrl::setEnabled(bool enabled)
