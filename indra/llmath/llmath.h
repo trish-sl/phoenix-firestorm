@@ -196,13 +196,20 @@ inline S32 llceil( F32 f )
     return (S32)ceil(f);
 }
 
+// <FS:Trish> An arithmetic round, as upstream's (0.5 always rounds up): lround rounds halves away from zero, so
+// ll_round(-0.5f) became -1 instead of 0 in every negative pixel and rect computation
 inline S32 ll_round(const F32 val)
 {
-    return (S32)lround(val);
+    //return (S32)lround(val);
+    return llfloor(val + 0.5f);
 }
+// </FS:Trish>
 inline F64 ll_round(const F64 val)
 {
-    return round(val);
+    // <FS:Trish> as upstream, see ll_round(F32)
+    //return round(val);
+    return F64(floor(val + 0.5));
+    // </FS:Trish>
 }
 
 inline F32 ll_round( F32 val, F32 nearest )
