@@ -1410,6 +1410,12 @@ void LLWorld::updateRegions(F32 max_update_time)
     releaseNonAdjacentRegionExperimental(); // <FS:Trish/> FSExperimentalReleaseNonAdjacentRegions
     fsConnectDeferredNeighbours(); // <FS:Trish/> FSRenderNeighborAdjacentOnly
     fsUpdateDyingRegions(); // <FS:Trish/> FSPerfRegionTeardownBudgetMs
+    // <FS:Trish> The regions' budget starts after these: the teardown has its own (FSPerfRegionTeardownBudgetMs, 2 ms by
+    // default) and used up their 1 ms, so while any region was being torn down the others got only lightIdleUpdate (no
+    // terrain built, no objects created from the cache) and the agent's region a negative budget. Crossing mainland kept
+    // regions dying, and objects and neighbours' ground took minutes to appear (a selection's full update showed them).
+    update_timer.reset();
+    // </FS:Trish>
 
     // <FS:Trish>
     static LLFrameTimer sAvatarPositionRefreshTimer;
