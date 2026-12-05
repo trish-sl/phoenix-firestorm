@@ -256,6 +256,7 @@ public:
 
     LLEventPoll* mEventPoll;
     std::string mFSEventPollURL; // <FS:Trish/> the URL mEventPoll polls
+    boost::signals2::connection mFSTerrainQueryConnection; // <FS:Trish/> the PBR terrain query waiting for the caps
 
     S32 mSeedCapMaxAttempts;
     S32 mSeedCapAttempts;
@@ -3544,10 +3545,14 @@ void LLViewerRegion::unpackRegionHandshake()
         else
         {
             LLFloaterRegionInfo::sRefreshFromRegion(this);
-            setCapabilitiesReceivedCallback([](const LLUUID&, LLViewerRegion* regionp)
+            // once while it waits: every RegionHandshake before the capabilities added another query
+            if (!mImpl->mFSTerrainQueryConnection.connected())
             {
-                fs_query_terrain_features(regionp);
-            });
+                mImpl->mFSTerrainQueryConnection = setCapabilitiesReceivedCallback([](const LLUUID&, LLViewerRegion* regionp)
+                {
+                    fs_query_terrain_features(regionp);
+                });
+            }
         }
         // </FS:Trish>
     }
