@@ -2400,6 +2400,7 @@ bool LLViewerFetchedTexture::processFetchResults(S32& desired_discard, S32 curre
                 return false;
             }
 
+
             mIsRawImageValid = true;
 
             if (mBoostLevel == LLGLTexture::BOOST_ICON)
@@ -2476,6 +2477,7 @@ bool LLViewerFetchedTexture::processFetchResults(S32& desired_discard, S32 curre
         {
             // We finished but received no data
             if (getDiscardLevel() < 0)
+            //if (getDiscardLevel() < 0)
             {
                 if (getFTType() != FTT_MAP_TILE)
                 {
@@ -2671,6 +2673,7 @@ bool LLViewerFetchedTexture::updateFetch()
         LL_PROFILE_ZONE_NAMED_CATEGORY_TEXTURE("vftuf - current < min");
         make_request = false;
     }
+    {
         make_request = false;
     }
     // </FS:Trish>
