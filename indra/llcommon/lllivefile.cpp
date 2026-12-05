@@ -31,8 +31,70 @@
 
 // <FS:Trish> stat the file off the main thread
 #include <atomic>
+#include <condition_variable>
+#include <deque>
+#include <functional>
 #include <memory>
+#include <mutex>
 #include <thread>
+
+namespace
+{
+    // One thread stats for every live file, started on first use. (A thread was made for every check of every
+    // file, every few seconds, each detached and possibly still in a stat as the process tore down.) Leaked with
+    // its queue: it waits on them until the process ends.
+    class LiveFileStatWorker
+    {
+    public:
+        static LiveFileStatWorker& instance()
+        {
+            static LiveFileStatWorker* sWorker = new LiveFileStatWorker;
+            return *sWorker;
+        }
+
+        // false when no thread could be made
+        bool post(std::function<void()> fn)
+        {
+            std::lock_guard<std::mutex> lock(mMutex);
+            if (!mStarted)
+            {
+                try
+                {
+                    std::thread([this]() { run(); }).detach();
+                }
+                catch (const std::system_error&)
+                {
+                    return false;
+                }
+                mStarted = true;
+            }
+            mQueue.push_back(std::move(fn));
+            mWake.notify_one();
+            return true;
+        }
+
+    private:
+        void run()
+        {
+            while (true)
+            {
+                std::function<void()> fn;
+                {
+                    std::unique_lock<std::mutex> lock(mMutex);
+                    mWake.wait(lock, [this]() { return !mQueue.empty(); });
+                    fn = std::move(mQueue.front());
+                    mQueue.pop_front();
+                }
+                fn();
+            }
+        }
+
+        std::mutex mMutex;
+        std::condition_variable mWake;
+        std::deque<std::function<void()>> mQueue;
+        bool mStarted = false;
+    };
+}
 // </FS:Trish>
 
 const F32 DEFAULT_CONFIG_FILE_REFRESH = 5.0f;
@@ -158,18 +220,14 @@ bool LLLiveFile::Impl::checkAsync()
         mAsync->mState.store(1, std::memory_order_relaxed);
         std::shared_ptr<AsyncStat> state = mAsync;
         std::string filename = mFilename;
-        try
-        {
-            std::thread([state, filename]()
+        if (!LiveFileStatWorker::instance().post([state, filename]()
             {
                 llstat stat_data;
                 const bool exists = LLFile::stat(filename, &stat_data) == 0;
                 state->mExists = exists;
                 state->mModTime = exists ? stat_data.st_mtime : 0;
                 state->mState.store(2, std::memory_order_release);
-            }).detach();
-        }
-        catch (const std::system_error&)
+            }))
         {   // no thread: check the old way
             mAsync->mState.store(0, std::memory_order_relaxed);
             llstat stat_data;
