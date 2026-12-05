@@ -44,10 +44,16 @@
 
 namespace
 {
-    std::mutex sMutex;
-    std::condition_variable sWake;
-    std::deque<std::function<void()>> sJobs;    // sMutex
-    std::thread sThread;
+    // Deliberately leaked: a process ending without FSDiskThread::shutdown() (an early exit) destroyed a joinable
+    // std::thread, which calls std::terminate, and the thread went on using the mutex and queue destroyed with it
+    //std::mutex sMutex;
+    //std::condition_variable sWake;
+    //std::deque<std::function<void()>> sJobs;    // sMutex
+    //std::thread sThread;
+    std::mutex& sMutex = *new std::mutex;
+    std::condition_variable& sWake = *new std::condition_variable;
+    std::deque<std::function<void()>>& sJobs = *new std::deque<std::function<void()>>; // sMutex
+    std::thread& sThread = *new std::thread;
     bool sStarted = false;                      // sMutex
     bool sQuit = false;                         // sMutex
     std::atomic<bool> sEnabled{ false };
