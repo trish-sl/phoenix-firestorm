@@ -1910,6 +1910,7 @@ void LLTextureCache::purgeTexturesLazy(F32 time_limit_sec)
         // </FS:Trish>
         if (ids.empty())
         {
+            mDoPurge = false; // <FS:Trish/> nothing to purge: left set, every cache write asked again
             return; // nothing to purge
         }
 

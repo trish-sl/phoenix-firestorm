@@ -655,10 +655,17 @@ void LLLocalGLTFMaterialMgr::doUpdates()
             continue;
         }
 
+        // <FS:Trish> The first material that fails tells the user once its retries run out, as upstream's update did
+        bool notify = true;
         for (LLLocalGLTFMaterial* unit : units)
         {
-            unit->updateFromModel(new_last_modified, model, false);
+            //unit->updateFromModel(new_last_modified, model, false);
+            if (!unit->updateFromModel(new_last_modified, model, notify))
+            {
+                notify = false;
+            }
         }
+        // </FS:Trish>
     }
 
     mTimer.startTimer();
