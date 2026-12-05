@@ -78,6 +78,23 @@ void FSBuildHistory::noteBaseline(LLViewerObject* object)
         return;
     }
     mBaseline[object->getID()] = capture(object);
+    pruneBaseline();
+}
+
+// The baselines only grew, one for every object ever selected or moved while this was on: past a threshold, those of
+// objects no longer in the object list go (their undo steps keep their own transforms)
+void FSBuildHistory::pruneBaseline()
+{
+    if (mBaseline.size() <= mBaselinePruneAt)
+    {
+        return;
+    }
+    for (auto it = mBaseline.begin(); it != mBaseline.end(); )
+    {
+        LLViewerObject* object = gObjectList.findObject(it->first);
+        it = (!object || object->isDead()) ? mBaseline.erase(it) : std::next(it);
+    }
+    mBaselinePruneAt = llmax((size_t)1024, mBaseline.size() * 2);
 }
 
 void FSBuildHistory::onUpdateSent(const std::vector<LLViewerObject*>& objects, U32 type)
@@ -102,6 +119,7 @@ void FSBuildHistory::onUpdateSent(const std::vector<LLViewerObject*>& objects, U
         }
         mBaseline[object->getID()] = now;
     }
+    pruneBaseline();
     if (entries.empty())
     {
         return;

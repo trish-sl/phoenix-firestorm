@@ -217,7 +217,15 @@ bool FSFloaterScriptProfiler::onReply(const LLSD& fields, S32 field_count)
         {
             return false; // a Script Info asked for elsewhere
         }
-        Entry& entry = mEntries[id];
+        // A row removed while its request was out is not made again by the reply
+        auto found = mEntries.find(id);
+        if (found == mEntries.end())
+        {
+            mInFlight.setNull();
+            sendNext();
+            return true;
+        }
+        Entry& entry = found->second;
         entry.mName = fields[0].asString();
         entry.mRunning = fields[1].asInteger();
         entry.mTotal = fields[2].asInteger();
@@ -235,7 +243,11 @@ bool FSFloaterScriptProfiler::onReply(const LLSD& fields, S32 field_count)
     else if (field_count != 6)
     {
         // the bridge found nothing to inspect: gone, or not in the region
-        mEntries[mInFlight].mMissing = true;
+        auto found = mEntries.find(mInFlight);
+        if (found != mEntries.end())
+        {
+            found->second.mMissing = true;
+        }
     }
     else
     {

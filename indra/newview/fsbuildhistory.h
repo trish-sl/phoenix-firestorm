@@ -86,6 +86,8 @@ private:
     void trim();
 
     std::unordered_map<LLUUID, Transform> mBaseline;
+    size_t              mBaselinePruneAt = 1024;    // pruneBaseline when it grows past this
+    void pruneBaseline();
     std::deque<Step>    mUndo;
     std::deque<Step>    mRedo;
     bool                mStepOpen = false;  // the last step still collects a drag in progress
