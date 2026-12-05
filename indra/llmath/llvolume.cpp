@@ -2559,7 +2559,29 @@ bool LLVolume::unpackVolumeFacesInternal(const LLSD& mdl, bool fs_cache_optimize
             }
 
             //copy out vertices
-            U32 num_verts = static_cast<U32>(pos.size())/(3*2);
+            // <FS:Trish> Vulkanstorm 6c57994535/28a63149c0/ef44abdcf3: the normal and texcoord blobs are read num_verts entries deep below without
+            // further checks, and the indices come from a blob of their own: a face whose normal or texcoord blob is
+            // shorter than its position blob claims, with more vertices than U16 indices reach, or with an index past
+            // its vertices was a heap over-read. It gets the zero-vertex face's single degenerate triangle instead.
+            //U32 num_verts = static_cast<U32>(pos.size())/(3*2);
+            const size_t num_verts_wide = pos.size() / (3 * 2);
+            bool fs_invalid_face = num_verts_wide > 65535
+                || (!norm.empty() && norm.size() < num_verts_wide * 3 * 2)
+                || (!tc.empty() && tc.size() < num_verts_wide * 2 * 2);
+            for (S32 j = 0; !fs_invalid_face && num_verts_wide > 0 && j < face.mNumIndices; ++j)
+            {
+                if (face.mIndices[j] >= num_verts_wide)
+                {
+                    fs_invalid_face = true;
+                }
+            }
+            U32 num_verts = fs_invalid_face ? 0 : static_cast<U32>(num_verts_wide);
+            if (fs_invalid_face)
+            {
+                LL_WARNS() << "Invalid vertex data (positions " << pos.size() << " normals " << norm.size() << " texcoords " << tc.size()
+                           << " bytes, " << face.mNumIndices << " indices) for face index: " << i << LL_ENDL;
+            }
+            // </FS:Trish>
             if (num_verts == 0)
             {
                 LL_WARNS() << "Zero vertices for face index: " << i << LL_ENDL;
@@ -2753,6 +2775,13 @@ bool LLVolume::unpackVolumeFacesInternal(const LLSD& mdl, bool fs_cache_optimize
 
                     while (joint != END_INFLUENCES && idx < weights.size())
                     {
+                        // <FS:Trish> Vulkanstorm 6c57994535/28a63149c0/ef44abdcf3: a truncated blob, the influence needs two bytes
+                        if (idx + 1 >= weights.size())
+                        {
+                            idx = (U32)weights.size();
+                            break;
+                        }
+                        // </FS:Trish>
                         U16 influence = weights[idx++];
                         influence |= ((U16) weights[idx++] << 8);
 
@@ -2765,10 +2794,19 @@ bool LLVolume::unpackVolumeFacesInternal(const LLSD& mdl, bool fs_cache_optimize
                         {
                             joint = END_INFLUENCES;
                         }
-                        else
+                        // <FS:Trish> Vulkanstorm 6c57994535/28a63149c0/ef44abdcf3: the next joint byte may be past a truncated blob
+                        //else
+                        else if (idx < weights.size())
+                        // </FS:Trish>
                         {
                             joint = weights[idx++];
                         }
+                        // <FS:Trish> Vulkanstorm 6c57994535/28a63149c0/ef44abdcf3
+                        else
+                        {
+                            joint = END_INFLUENCES; // truncated blob
+                        }
+                        // </FS:Trish>
                     }
                     F32 wsum = wght.mV[VX] + wght.mV[VY] + wght.mV[VZ] + wght.mV[VW];
                     if (wsum <= 0.f)
