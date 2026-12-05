@@ -2009,6 +2009,18 @@ void LLViewerObjectList::killObjects(LLViewerRegion *regionp)
     LL_PROFILE_ZONE_SCOPED;
     LLViewerObject *objectp;
 
+    // <FS:Trish> Vulkanstorm 7aaa6d2e6f: the agent's avatar is never killed, killObject moves it to the agent's
+    // region. Move it (and its attachments with it) first: an own attachment visited before the avatar still
+    // sat in this region and was killed with it.
+    if (gAgentAvatarp && gAgentAvatarp->getRegion() == regionp)
+    {
+        LLViewerRegion* agent_regionp = gAgent.getRegion();
+        if (agent_regionp && agent_regionp != regionp)
+        {
+            gAgentAvatarp->setRegion(agent_regionp);
+        }
+    }
+    // </FS:Trish>
 
     for (vobj_list_t::iterator iter = mObjects.begin(); iter != mObjects.end(); ++iter)
     {
