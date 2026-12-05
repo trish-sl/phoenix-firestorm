@@ -185,6 +185,7 @@ S32 LLToolBarView::enableCommand(const LLCommandId& commandId, bool enabled)
     return command_location;
 }
 
+// <FS:Trish>
 S32 LLToolBarView::setCommandVisible(const LLCommandId& commandId, bool visible)
 {
     S32 command_location = LLToolBarEnums::TOOLBAR_NONE;
@@ -199,6 +200,7 @@ S32 LLToolBarView::setCommandVisible(const LLCommandId& commandId, bool visible)
 
     return command_location;
 }
+// </FS:Trish>
 
 S32 LLToolBarView::stopCommandInProgress(const LLCommandId& commandId)
 {

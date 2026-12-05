@@ -401,6 +401,42 @@ void init_audio()
 
     if (!mute_audio && false == gSavedSettings.getBOOL("NoPreload"))
     {
+        // <FS:Trish>
+        // gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndAlert")));
+        // gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndBadKeystroke")));
+        // //gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndChatFromObject")));
+        // gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndClick")));
+        // gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndClickRelease")));
+        // gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndHealthReductionF")));
+        // gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndHealthReductionM")));
+        // //gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndIncomingChat")));
+        // //gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndIncomingIM")));
+        // //gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndInvApplyToObject")));
+        // gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndInvalidOp")));
+        // //gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndInventoryCopyToInv")));
+        // gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndMoneyChangeDown")));
+        // gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndMoneyChangeUp")));
+        // //gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndObjectCopyToInv")));
+        // gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndObjectCreate")));
+        // gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndObjectDelete")));
+        // gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndObjectRezIn")));
+        // gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndObjectRezOut")));
+        // gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndSnapshot")));
+        // //gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndStartAutopilot")));
+        // //gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndStartFollowpilot")));
+        // gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndStartIM")));
+        // //gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndStopAutopilot")));
+        // gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndTeleportOut")));
+        // //gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndTextureApplyToObject")));
+        // //gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndTextureCopyToInv")));
+        // gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndTyping")));
+        // gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndWindowClose")));
+        // gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndWindowOpen")));
+        // gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndRestart")));
+        // gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndChatMention")));
+        // gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndRestartOpenSim"))); // <FS:Ansariel> Preload OpenSim restart sound
+        // gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndScriptFloaterOpen"))); // <FS:PP> Separate sound for opening script dialogs
+        // gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndScriptFloaterClose"))); // <FS:Zi> Separate sound for closing script dialogs
         gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndAlert")), true);
         gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndBadKeystroke")), true);
         //gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndChatFromObject")), true);
@@ -463,7 +499,19 @@ void init_audio()
         gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndRadarDrawLeave")), true);
         gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndRadarSimEnter")), true);
         gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndRadarSimLeave")), true);
+        // </FS:Trish>
         // <FS:Zi> Pie menu
+        // <FS:Trish>
+        // gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndPieMenuAppear")));
+        // gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndPieMenuHide")));
+        // gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndPieMenuSliceHighlight0")));
+        // gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndPieMenuSliceHighlight1")));
+        // gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndPieMenuSliceHighlight2")));
+        // gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndPieMenuSliceHighlight3")));
+        // gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndPieMenuSliceHighlight4")));
+        // gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndPieMenuSliceHighlight5")));
+        // gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndPieMenuSliceHighlight6")));
+        // gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndPieMenuSliceHighlight7")));
         gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndPieMenuAppear")), true);
         gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndPieMenuHide")), true);
         gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndPieMenuSliceHighlight0")), true);
@@ -474,6 +522,7 @@ void init_audio()
         gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndPieMenuSliceHighlight5")), true);
         gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndPieMenuSliceHighlight6")), true);
         gAudiop->preloadSound(LLUUID(gSavedSettings.getString("UISndPieMenuSliceHighlight7")), true);
+        // </FS:Trish>
         // </FS:Zi> Pie menu
     }
 

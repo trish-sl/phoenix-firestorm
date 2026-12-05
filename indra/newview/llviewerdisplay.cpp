@@ -968,7 +968,9 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
             gPipeline.updateGeom(max_geom_update_time);
             stop_glerror();
             gPipeline.updateGL(); // <FS:Trish/> FSPerfProfileLogInterval: moved into this block for its timer
+        // <FS:Trish>
         }
+        // </FS:Trish>
 
         //gPipeline.updateGL(); // <FS:Trish/> moved into the block above
 
@@ -1039,7 +1041,9 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
                   //try to generate a shadow before the first frame is through
                     FS_RECORD_BLOCK_TIME(FTM_FS_RENDER_SUN_SHADOW); // <FS:Trish/>
                     gPipeline.generateSunShadow(*LLViewerCamera::getInstance());
+                // <FS:Trish>
                 }
+                // </FS:Trish>
                 FSFrameHooks::run(FSFramePoint::AfterShadows, gPipeline, FSFrameData::get().mActive); // <FS:Trish/> render-architecture
 
                 LLVertexBuffer::unbind();
@@ -1098,6 +1102,7 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
                 LL_PROFILE_ZONE_NAMED_CATEGORY_DISPLAY("List");
                 F32 max_image_decode_time = 0.050f*gFrameIntervalSeconds.value(); // 50 ms/second decode time
                 max_image_decode_time = llclamp(max_image_decode_time, 0.002f, 0.005f ); // min 2ms/frame, max 5ms/frame)
+                // <FS:Trish>
                 static constexpr size_t TEXTURE_BACKLOG_THRESHOLD = 64;
                 if (gTextureList.getMainThreadBacklog() > TEXTURE_BACKLOG_THRESHOLD)
                 {
@@ -1110,6 +1115,7 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
                     // anyone is looking at, so spend it there.
                     max_image_decode_time = 0.015f;
                 }
+                // </FS:Trish>
                 gTextureList.updateImages(max_image_decode_time);
             }
 
@@ -1343,7 +1349,9 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
                 swap();
             }
             // </FS:Trish>
+        // <FS:Trish>
         }
+        // </FS:Trish>
 
 
         LLSpatialGroup::sNoDelete = false;
@@ -1825,7 +1833,9 @@ void render_ui(F32 zoom_factor, int subfield)
     // </FS:Trish>
     FSDynamicResolution::endScene(); // <FS:Trish/> Dynamic resolution: ends the GPU timing
 
+    // <FS:Trish>
     {
+    // </FS:Trish>
         LL_PROFILE_GPU_ZONE("ui"); // <FS:Trish/> FSRenderGPUTimings: the HUD and UI only (see above)
         LLGLState::checkStates();
 

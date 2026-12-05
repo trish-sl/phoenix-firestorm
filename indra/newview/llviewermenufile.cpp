@@ -829,6 +829,19 @@ void do_bulk_upload(std::vector<std::string> filenames, bool allow_2k, const LLU
             // <FS:Trish> Prepared on a worker, uploaded on the main thread material by material
             //tinygltf::Model model;
             //...
+            // tinygltf::Model model;
+            // if (LLTinyGLTFHelper::loadModel(filename, model))
+            // {
+            //     S32 materials_in_file = static_cast<S32>(model.materials.size());
+            //
+            //     for (S32 i = 0; i < materials_in_file; i++)
+            //     {
+            //         // Todo:
+            //         // 1. Decouple bulk upload from material editor
+            //         // 2. Take into account possiblity of identical textures
+            //         LLMaterialEditor::uploadMaterialFromModel(filename, model, i, dest);
+            //     }
+            // }
             fs_upload_gltf(filename, dest);
             // </FS:Trish>
         }
@@ -923,6 +936,30 @@ bool get_bulk_upload_expected_cost(
 
         // <FS:Trish> From the sizes upload_bulk scanned on a worker, instead of parsing the file and making
         // textures of all its maps here each time. A file not scanned ahead is scanned here.
+        // S32 materials_in_file = static_cast<S32>(model.materials.size());
+        //
+        // for (S32 i = 0; i < materials_in_file; i++)
+        // {
+        //     LLPointer<LLFetchedGLTFMaterial> material = new LLFetchedGLTFMaterial();
+        //     std::string material_name;
+        //     bool decode_successful = LLTinyGLTFHelper::getMaterialFromModel(filename, model, i, material.get(), material_name);
+        //
+        //     if (decode_successful)
+        //     {
+        //         // Todo: make it account for possibility of same texture in different
+        //         // materials and even in scope of same material
+        //         if (material->mTextureId[LLGLTFMaterial::GLTF_TEXTURE_INFO_BASE_COLOR].notNull() && material->mBaseColorTexture)
+        //         {
+        //             total_cost += LLAgentBenefitsMgr::current().getTextureUploadCost(material->mBaseColorTexture);
+        // if (material->mTextureId[LLGLTFMaterial::GLTF_TEXTURE_INFO_METALLIC_ROUGHNESS].notNull() && material->mMetallicRoughnessTexture)
+        //     total_cost += LLAgentBenefitsMgr::current().getTextureUploadCost(material->mMetallicRoughnessTexture);
+        // }
+        // if (material->mTextureId[LLGLTFMaterial::GLTF_TEXTURE_INFO_NORMAL].notNull() && material->mNormalTexture)
+        //     total_cost += LLAgentBenefitsMgr::current().getTextureUploadCost(material->mNormalTexture);
+        // }
+        // if (material->mTextureId[LLGLTFMaterial::GLTF_TEXTURE_INFO_EMISSIVE].notNull() && material->mEmissiveTexture)
+        // {
+        //     total_cost += LLAgentBenefitsMgr::current().getTextureUploadCost(material->mEmissiveTexture);
         if (ext == "gltf" || ext == "glb")
         {
             auto scan = sFSGLTFScans.find(filename);

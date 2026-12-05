@@ -487,7 +487,9 @@ public:
     // Owner id is this object's owner
     void setAttachedSound(const LLUUID &audio_uuid, const LLUUID& owner_id, const F32 gain, const U8 flags);
     void adjustAudioGain(const F32 gain);
+    // <FS:Trish>
     void updateAudioSourceRlvRestriction();
+    // </FS:Trish>
     F32  getSoundCutOffRadius() const { return mSoundCutOffRadius; }
     void clearAttachedSound()                               { mAudioSourcep = NULL; }
 
@@ -1045,8 +1047,10 @@ protected:
     F32             mRotTime;                   // Amount (in seconds) that object has rotated according to angular velocity (llSetTargetOmega)
     LLQuaternion    mAngularVelocityRot;        // accumulated rotation from the angular velocity computations
     LLQuaternion    mPreviousRotation;
+    // <FS:Trish>
     LLVector3       mLastMessageAngularVelocity;
     U8              mSmallAngularVelocityUpdateCount;
+    // </FS:Trish>
 
     U8              mAttachmentState;   // this encodes the attachment id in a somewhat complex way. 0 if not an attachment.
     LLViewerObjectMedia* mMedia;    // NULL if no media associated

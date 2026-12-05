@@ -152,7 +152,9 @@ public:
     // Region state
     //--------------------------------------------------------------------
     void            resetRegionCrossingTimer()  { mRegionCrossingTimer.reset(); }
+    // <FS:Trish>
     F32             getRegionCrossingElapsedTimeF32() const { return mRegionCrossingTimer.getElapsedTimeF32(); }
+    // </FS:Trish>
     // <FS:Ansariel> FIRE-12004: Attachments getting lost on TP
     void            setIsCrossingRegion(bool is_crossing) { mIsCrossingRegion = is_crossing; }
     bool            isCrossingRegion() const { return mIsCrossingRegion; }

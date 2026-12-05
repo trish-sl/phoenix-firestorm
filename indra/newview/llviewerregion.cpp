@@ -1796,10 +1796,25 @@ void LLViewerRegion::idleUpdate(F32 max_update_time)
 
     mLastUpdate = LLViewerOctreeEntryData::getCurrentFrame();
 
+    // <FS:Trish>
+    // static LLCachedControl<bool> pbr_terrain_enabled(gSavedSettings, "RenderTerrainPBREnabled", false);
+    // static LLCachedControl<bool> pbr_terrain_experimental_normals(gSavedSettings, "RenderTerrainPBRNormalsEnabled", false);
+    // bool pbr_material = mImpl->mCompositionp && (mImpl->mCompositionp->getMaterialType() == LLTerrainMaterials::Type::PBR);
+    // bool pbr_land = pbr_material && pbr_terrain_enabled && pbr_terrain_experimental_normals;
+    //
+    // if (!pbr_land)
+    // {
+    //     mImpl->mLandp->idleUpdate</*PBR=*/false>(max_update_time);
+    // }
+    // else
+    // {
+    //     mImpl->mLandp->idleUpdate</*PBR=*/true>(max_update_time);
+    // }
     // One normal path for both terrain types. RenderTerrainPBRNormalsEnabled still selects
     // faceted shading, but it does so as a pbrterrainF permutation now -- a per-triangle normal
     // has no per-vertex representation to switch to here.
     mImpl->mLandp->idleUpdate(max_update_time);
+    // </FS:Trish>
 
     if (mParcelOverlay)
     {
@@ -2116,10 +2131,25 @@ void LLViewerRegion::forceUpdate()
 {
     constexpr F32 max_update_time = 0.f;
 
+    // <FS:Trish>
+    // static LLCachedControl<bool> pbr_terrain_enabled(gSavedSettings, "RenderTerrainPBREnabled", false);
+    // static LLCachedControl<bool> pbr_terrain_experimental_normals(gSavedSettings, "RenderTerrainPBRNormalsEnabled", false);
+    // bool pbr_material = mImpl->mCompositionp && (mImpl->mCompositionp->getMaterialType() == LLTerrainMaterials::Type::PBR);
+    // bool pbr_land = pbr_material && pbr_terrain_enabled && pbr_terrain_experimental_normals;
+    //
+    // if (!pbr_land)
+    // {
+    //     mImpl->mLandp->idleUpdate</*PBR=*/false>(max_update_time);
+    // }
+    // else
+    // {
+    //     mImpl->mLandp->idleUpdate</*PBR=*/true>(max_update_time);
+    // }
     // One normal path for both terrain types. RenderTerrainPBRNormalsEnabled still selects
     // faceted shading, but it does so as a pbrterrainF permutation now -- a per-triangle normal
     // has no per-vertex representation to switch to here.
     mImpl->mLandp->idleUpdate(max_update_time);
+    // </FS:Trish>
 
     if (mParcelOverlay)
     {
@@ -3555,7 +3585,9 @@ void LLViewerRegion::unpackRegionHandshake()
             }
         }
         // </FS:Trish>
+    // <FS:Trish>
     }
+    // </FS:Trish>
 
 
     // Now that we have the name, we can load the cache file
@@ -3787,14 +3819,18 @@ void LLViewerRegion::setSeedCapability(const std::string& url)
     delete mImpl->mEventPoll;
     mImpl->mEventPoll = NULL;
 
+    // <FS:Trish>
     setCapabilitiesReceived(false);
     mImpl->mSeedCapAttempts = 0;
     mImpl->mSecondCapabilitiesTracker.clear();
+    // </FS:Trish>
     mImpl->mCapabilities.clear();
     setCapability("Seed", url);
 
+    // <FS:Trish>
     requestSeedCapabilities();
 }
+    // </FS:Trish>
 
 // <FS:Trish> The region is torn down over several frames (LLWorld::fsUpdateDyingRegions); its event poll kept
 // long-polling the disabled simulator until the destructor
@@ -3807,6 +3843,7 @@ void LLViewerRegion::fsBeginTeardown()
 }
 // </FS:Trish>
 
+// <FS:Trish>
 void LLViewerRegion::refreshSeedCapabilities(const std::string& url, bool force)
 {
     if (getCapability("Seed") != url)
@@ -3814,6 +3851,7 @@ void LLViewerRegion::refreshSeedCapabilities(const std::string& url, bool force)
         setSeedCapability(url);
         return;
     }
+// </FS:Trish>
 
     // <FS:Trish> The same seed with its capabilities already here: nothing to refresh, as upstream's setSeedCapability
     // returned. Re-requesting on every crossing into a connected neighbour and every teleport into a known region POSTed
@@ -3830,6 +3868,7 @@ void LLViewerRegion::refreshSeedCapabilities(const std::string& url, bool force)
     }
     // </FS:Trish>
 
+    // <FS:Trish>
     // Keep the currently usable capability map and event poll alive while
     // the replacement request is in flight. This avoids making inventory
     // unavailable during recovery or a reconnect to an existing region.
@@ -3841,17 +3880,28 @@ void LLViewerRegion::refreshSeedCapabilities(const std::string& url, bool force)
 void LLViewerRegion::requestSeedCapabilities()
 {
     // Make any earlier in-flight request stale before starting the refresh.
+    // </FS:Trish>
     mImpl->mHttpResponderID = ++LLViewerRegionImpl::sLastHttpResponderID; // <FS:Trish/>
 
     std::string coroname =
         LLCoros::instance().launch("LLViewerRegionImpl::requestBaseCapabilitiesCoro",
         boost::bind(&LLViewerRegionImpl::requestBaseCapabilitiesCoro, getHandle()));
 
+    // <FS:Trish>
+    // // setSeedCapability can be called from other coros,
+    // // launch() acts like a suspend()
+    // // Make sure we are still good to do
+    // LLCoros::checkStop();
+    //
+    // LL_INFOS("AppInit", "Capabilities") << "Launching " << coroname << " requesting seed capabilities from " << url << " for region " << getRegionID() << LL_ENDL;
     // Seed capability requests can be launched from other coroutines,
     // and launch() acts like a suspend(). Make sure we are still good to do.
+    // </FS:Trish>
     LLCoros::checkStop();
 
+    // <FS:Trish>
     LL_INFOS("AppInit", "Capabilities") << "Launching " << coroname << " requesting seed capabilities for region " << getRegionID() << LL_ENDL;
+    // </FS:Trish>
 }
 
 S32 LLViewerRegion::getNumSeedCapRetries()

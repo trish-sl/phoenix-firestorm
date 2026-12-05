@@ -38,7 +38,9 @@
 #include "lldrawpool.h"
 #include "llglheaders.h"
 #include "llhttpnode.h"
+// <FS:Trish>
 #include "llframetimer.h"
+// </FS:Trish>
 #include "llregionhandle.h"
 #include "llsky.h"
 #include "llsurface.h"
@@ -878,7 +880,9 @@ void LLWorld::removeRegion(const LLHost &host)
     //delete regionp; // Delete last to prevent use after free
     fs_retire_region(regionp);
     // </FS:Trish>
+// <FS:Trish>
 }
+// </FS:Trish>
 
 // <FS:Trish> FSPerfRegionTeardownBudgetMs (see fs_retire_region)
 void LLWorld::fsUpdateDyingRegions()
@@ -1360,7 +1364,9 @@ void LLWorld::updateVisibilities()
             LLSpatialGroup* group = (LLSpatialGroup*) part->mOctree->getListener(0);
             const LLVector4a* bounds = group->getBounds();
             if (LLViewerCamera::getInstance()->AABBInFrustum(bounds[0], bounds[1]))
+            // <FS:Trish>
             {
+            // </FS:Trish>
                 // <FS:Trish> Skip unchanged frames
                 //regionp->calculateCameraDistance();
                 //regionp->getLand().updatePatchVisibilities(gAgent);
@@ -1370,7 +1376,9 @@ void LLWorld::updateVisibilities()
                     regionp->getLand().updatePatchVisibilities(gAgent);
                 }
                 // </FS:Trish>
+            // <FS:Trish>
             }
+            // </FS:Trish>
             else
             {
                 mVisibleRegionList.erase(curiter);
@@ -1403,9 +1411,11 @@ void LLWorld::updateRegions(F32 max_update_time)
     fsConnectDeferredNeighbours(); // <FS:Trish/> FSRenderNeighborAdjacentOnly
     fsUpdateDyingRegions(); // <FS:Trish/> FSPerfRegionTeardownBudgetMs
 
+    // <FS:Trish>
     static LLFrameTimer sAvatarPositionRefreshTimer;
     static LLCachedControl<F32> sAvatarPositionRefreshInterval(
         gSavedSettings, "FSAvatarPositionRefreshIntervalSeconds", 180.0f);
+    // </FS:Trish>
 
     if(LLViewerCamera::getInstance()->isChanged())
     {
@@ -2229,6 +2239,7 @@ void process_enable_simulator(LLMessageSystem *msg, void **user_data)
     }
     // </FS:PP>
 
+    // <FS:Trish>
     // <FS:Debug> Only connect to current/adjacent regions unless teleporting
     static LLCachedControl<bool> fsRenderNeighborAdjacentOnly(gSavedSettings, "FSRenderNeighborAdjacentOnly", false);
     if (fsRenderNeighborAdjacentOnly)
@@ -2245,6 +2256,7 @@ void process_enable_simulator(LLMessageSystem *msg, void **user_data)
             const F32 width = current_region->getWidth();
             const F32 dx = llabs(tgt_x - cur_x);
             const F32 dy = llabs(tgt_y - cur_y);
+    // </FS:Trish>
 
             // <FS:Trish> with the offered region's own size (see fs_regions_adjacent)
             //const bool is_adjacent = (dx <= width && dy <= width);
@@ -2267,10 +2279,12 @@ void process_enable_simulator(LLMessageSystem *msg, void **user_data)
             // <FS:Trish> FSExperimentalReleaseNonAdjacentRegions: record re-offers of released regions
             LLWorld::getInstance()->noteRegionOffered(handle, is_adjacent || gAgent.getTeleportState() != LLAgent::TELEPORT_NONE);
             // </FS:Trish>
+            // <FS:Trish>
             if (!is_adjacent)
             {
                 if (gAgent.getTeleportState() == LLAgent::TELEPORT_NONE)
                 {
+            // </FS:Trish>
                     // <FS:Trish> kept, to connect at once when it becomes adjacent (fsConnectDeferredNeighbours)
                     U32 deferred_size_x = 256;
                     U32 deferred_size_y = 256;
@@ -2288,6 +2302,7 @@ void process_enable_simulator(LLMessageSystem *msg, void **user_data)
 #endif
                     LLWorld::getInstance()->fsDeferOffer(handle, LLHost(ip_u32, port), deferred_size_x, deferred_size_y);
                     // </FS:Trish>
+                    // <FS:Trish>
                     return;
                 }
                 LL_DEBUGS("Teleport") << "Allowing non-adjacent region during teleport: "
@@ -2296,6 +2311,7 @@ void process_enable_simulator(LLMessageSystem *msg, void **user_data)
         }
     }
     // </FS:Debug>
+                    // </FS:Trish>
 
     // which simulator should we modify?
     LLHost sim(ip_u32, port);
@@ -2328,6 +2344,18 @@ void process_enable_simulator(LLMessageSystem *msg, void **user_data)
     //msg->newMessageFast(_PREHASH_UseCircuitCode);
     //...
     //msg->sendReliable(sim);
+    // // <FS:CR> Aurora Sim
+    //     LLWorld::getInstance()->addRegion(handle, sim, region_size_x, region_size_y);
+    // // </FS:CR> Aurora Sim
+    //
+    //     // give the simulator a message it can use to get ip and port
+    //     LL_INFOS() << "simulator_enable() Enabling " << sim << " with code " << msg->getOurCircuitCode() << LL_ENDL;
+    //     msg->newMessageFast(_PREHASH_UseCircuitCode);
+    //     msg->nextBlockFast(_PREHASH_CircuitCode);
+    //     msg->addU32Fast(_PREHASH_Code, msg->getOurCircuitCode());
+    //     msg->addUUIDFast(_PREHASH_SessionID, gAgent.getSessionID());
+    //     msg->addUUIDFast(_PREHASH_ID, gAgent.getID());
+    //     msg->sendReliable(sim);
     LLWorld::getInstance()->fsDeferOfferClear(handle);
     fs_enable_simulator(handle, sim, region_size_x, region_size_y);
     // </FS:Trish>

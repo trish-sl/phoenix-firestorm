@@ -1192,7 +1192,9 @@ void LLOcclusionCullingGroup::checkOcclusion()
             //GLuint available;
             GLuint available = GL_FALSE;
             // </FS:Trish>
+            // <FS:Trish>
             {
+            // </FS:Trish>
                 LL_PROFILE_ZONE_NAMED_CATEGORY_OCTREE("co - query available");
                 // <FS:Trish> FSRenderAsyncOcclusionReadback
                 //glGetQueryObjectuiv(mOcclusionQuery[LLViewerCamera::sCurCameraID], GL_QUERY_RESULT_AVAILABLE, &available);
@@ -1214,7 +1216,9 @@ void LLOcclusionCullingGroup::checkOcclusion()
                     mOcclusionCheckCount[LLViewerCamera::sCurCameraID]++;
                 }
                 // </FS:Trish>
+            // <FS:Trish>
             }
+            // </FS:Trish>
 
             static LLCachedControl<U32> occlusion_timeout(gSavedSettings, "RenderOcclusionTimeout", 4);
 
@@ -1236,7 +1240,9 @@ void LLOcclusionCullingGroup::checkOcclusion()
                 //GLuint query_result;    // Will be # samples drawn, or a boolean depending on mHasOcclusionQuery2 (both are type GLuint)
                 GLuint query_result = 1;    // Will be # samples drawn, or a boolean depending on mHasOcclusionQuery2 (both are type GLuint)
                 // </FS:Trish>
+                // <FS:Trish>
                 {
+                // </FS:Trish>
                     LL_PROFILE_ZONE_NAMED_CATEGORY_OCTREE("co - query result");
                     // <FS:Trish> FSRenderAsyncOcclusionReadback: already collected
                     if (fs_async && fs_ready)

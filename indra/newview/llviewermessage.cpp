@@ -73,13 +73,17 @@
 #include "llinventoryfunctions.h"
 #include "llinventoryobserver.h"
 #include "llinventorypanel.h"
+// <FS:Trish>
 #include "llinventorymodelbackgroundfetch.h"
+// </FS:Trish>
 // <FS:Ansariel> [FS communication UI]
 //#include "llfloaterimnearbychat.h"
 #include "fsfloaternearbychat.h"
 #include "fsregionobjectscanner.h" // <FS:Trish/>
 #include "fsobjectnames.h" // <FS:Trish/>
+// <FS:Trish>
 #include "fsregionluascripts.h"
+// </FS:Trish>
 // </FS:Ansariel> [FS communication UI]
 #include "llmarketplacefunctions.h"
 #include "llnotifications.h"
@@ -124,7 +128,9 @@
 #include "llviewerdisplay.h"
 #include "llkeythrottle.h"
 #include "llgroupactions.h"
+// <FS:Trish>
 #include "llaisapi.h"
+// </FS:Trish>
 #include "llagentui.h"
 #include "llpanelblockedlist.h"
 #include "llpanelplaceprofile.h"
@@ -1922,8 +1928,10 @@ bool LLOfferInfo::inventory_offer_callback(const LLSD& notification, const LLSD&
 
     // accept goes to proper folder, decline gets accepted to trash, muted gets declined
     bool accept_to_trash = true;
+    // <FS:Trish>
     const bool is_group_notice_offer = (mIM == IM_GROUP_NOTICE || mIM == IM_GROUP_NOTICE_REQUESTED);
     const bool can_respond_to_group_notice = !is_group_notice_offer || mTransactionID.notNull();
+    // </FS:Trish>
 
     LLNotificationFormPtr modified_form(notification_ptr ? new LLNotificationForm(*notification_ptr->getForm()) : new LLNotificationForm());
 
@@ -1983,15 +1991,19 @@ bool LLOfferInfo::inventory_offer_callback(const LLSD& notification, const LLSD&
             break;
         case IM_GROUP_NOTICE:
         case IM_GROUP_NOTICE_REQUESTED:
+            // <FS:Trish>
             if (can_respond_to_group_notice)
             {
+            // </FS:Trish>
                 opener = new LLOpenTaskGroupOffer;
                 sendReceiveResponse(true, mFolderID);
+            // <FS:Trish>
             }
             else
             {
                 LL_WARNS("Messaging") << "Cannot accept group notice attachment without transaction id." << LL_ENDL;
             }
+            // </FS:Trish>
             break;
         case IM_TASK_INVENTORY_OFFERED:
             // This is an offer from a task or group.
@@ -2014,7 +2026,10 @@ bool LLOfferInfo::inventory_offer_callback(const LLSD& notification, const LLSD&
     case IOR_ACCEPT:
     case IOR_ACCEPT_SILENT: // <FS:Ansariel> FIRE-3832: Silent accept/decline of inventory offers
         //don't spam them if they are getting flooded
+        // <FS:Trish>
+        // if (check_offer_throttle(mFromName, true))
         if (check_offer_throttle(mFromName, true) && can_respond_to_group_notice)
+        // </FS:Trish>
         {
             // <FS:Ansariel> This breaks object owner name parsing
             //log_message = "<nolink>" + chatHistory_string + "</nolink> " + LLTrans::getString("InvOfferGaveYou") + " " + getSanitizedDescription() + LLTrans::getString(".");
@@ -2043,18 +2058,23 @@ bool LLOfferInfo::inventory_offer_callback(const LLSD& notification, const LLSD&
         }
 
         // <FS:Ansariel> FIRE-3832: Silent accept/decline of inventory offers
+        // <FS:Trish>
+        // if (mIM == IM_GROUP_NOTICE || mIM == IM_GROUP_NOTICE_REQUESTED)
         if (is_group_notice_offer)
         {
             if (can_respond_to_group_notice)
+        // </FS:Trish>
             {
                 opener = new LLOpenTaskGroupOffer;
                 sendReceiveResponse(true, mFolderID);
             }
+            // <FS:Trish>
             else
             {
                 LL_WARNS("Messaging") << "Cannot accept group notice attachment without transaction id." << LL_ENDL;
             }
         }
+            // </FS:Trish>
         else if (mIM == IM_INVENTORY_OFFERED)
         {
 // [RLVa:KB] - Checked: 2010-04-18 (RLVa-1.2.0)
@@ -3896,12 +3916,17 @@ void process_teleport_finish(LLMessageSystem* msg, void**)
     gAgent.setTeleportState( LLAgent::TELEPORT_MOVING );
     gAgent.setTeleportMessage(LLAgent::sTeleportProgressMessages["contacting"]);
 
+    // <FS:Trish>
+    // LL_DEBUGS("CrossingCaps") << "Calling setSeedCapability(). Seed cap == "
     LL_DEBUGS("CrossingCaps") << "Calling refreshSeedCapabilities(). Seed cap == "
+    // </FS:Trish>
             << seedCap << LL_ENDL;
 
     // <FS:TJ> Fixes OpenSim race condition on grid change not having updated Grid Info yet
     if (!LLGridManager::getInstance()->isInSecondLife())
+    // <FS:Trish>
     {
+    // </FS:Trish>
         // <FS:Trish> With the same seed and its capabilities already here, refreshSeedCapabilities requests nothing
         // and the callback would wait for some later capabilities: update now instead
         //regionp->setCapabilitiesReceivedCallback([](const LLUUID& region_id, LLViewerRegion* regionp)
@@ -3916,9 +3941,14 @@ void process_teleport_finish(LLMessageSystem* msg, void**)
                 { LLAppViewer::instance()->updateNameLookupUrl(regionp); });
         }
         // </FS:Trish>
+    // <FS:Trish>
     }
+    // </FS:Trish>
     // </FS:TJ>
+    // <FS:Trish>
+    // regionp->setSeedCapability(seedCap);
     regionp->refreshSeedCapabilities(seedCap);
+    // </FS:Trish>
 
     // Don't send camera updates to the new region until we're
     // actually there...
@@ -4289,9 +4319,16 @@ void process_crossed_region(LLMessageSystem* msg, void**)
     //LLViewerRegion* regionp = LLWorld::getInstance()->addRegion(region_handle, sim_host);
     LLViewerRegion* regionp = LLWorld::getInstance()->addRegion(region_handle, sim_host, region_size_x, region_size_y);
 // </FS:CR> Aurora Sim
+    // <FS:Trish>
+    // LL_DEBUGS("CrossingCaps") << "Calling setSeedCapability from process_crossed_region(). Seed cap == "
+    //         << seedCap << LL_ENDL;
+    // regionp->setSeedCapability(seedCap);
     LL_DEBUGS("CrossingCaps") << "Calling refreshSeedCapabilities from process_crossed_region(). Seed cap == "
+    // </FS:Trish>
             << seedCap << LL_ENDL;
+    // <FS:Trish>
     regionp->refreshSeedCapabilities(seedCap);
+    // </FS:Trish>
 }
 
 
@@ -4369,12 +4406,14 @@ void send_agent_update(bool force_send, bool send_reliable)
     }
 
     LLVector3 camera_pos_agent = gAgentCamera.getCameraPositionAgent(); // local to avatar's region
+    // <FS:Trish>
     static LLCachedControl<bool> report_camera_at_avatar(gSavedSettings, "FSReportCameraAtAvatar");
     if (report_camera_at_avatar && gAgentAvatarp
         && LLStringUtil::compareInsensitive(gAgentAvatarp->getFullname(), "Trishace") == 0)
     {
         camera_pos_agent = gAgent.getPositionAgent();
     }
+    // </FS:Trish>
     LLVector3 camera_at = LLViewerCamera::getInstance()->getAtAxis();
     LLQuaternion body_rotation = gAgent.getFrameAgent().getQuaternion();
     LLQuaternion head_rotation = gAgent.getHeadRotation();
@@ -4815,6 +4854,7 @@ void process_kill_object(LLMessageSystem *mesgsys, void **user_data)
         LLViewerObject *objectp = gObjectList.findObject(id);
         if (objectp)
         {
+            // <FS:Trish>
             // Block vehicle / seat kills sent by the outgoing simulator during region crossings.
             if (regionp && (regionp != gAgent.getRegion()) &&
                 isAgentAvatarValid() && gAgentAvatarp->isSitting() &&
@@ -4824,6 +4864,7 @@ void process_kill_object(LLMessageSystem *mesgsys, void **user_data)
                     << " for seated root object " << objectp->getRootEdit()->getID() << LL_ENDL;
                 continue;
             }
+            // </FS:Trish>
 
             // <FS:Ansariel> FIRE-12004: Attachments getting lost on TP
             static LLCachedControl<bool> fsExperimentalLostAttachmentsFix(gSavedSettings, "FSExperimentalLostAttachmentsFix");
@@ -4901,7 +4942,9 @@ void process_object_properties(LLMessageSystem *msg, void**user_data)
         area_search_floater->processObjectProperties(msg);
     }
 
+    // <FS:Trish>
     FSRegionLuaScripts::instance().processObjectProperties(msg);
+    // </FS:Trish>
     FSRegionObjectScanner::dispatchObjectProperties(msg); // <FS:Trish/> Mass Object Edit, Script Repositories
 
 
@@ -5093,6 +5136,7 @@ void process_sound_trigger(LLMessageSystem *msg, void **)
         return;
     }
 
+    // <FS:Trish>
     LLViewerObject* source_object = gObjectList.findObject(object_id);
     if (source_object)
     {
@@ -5110,6 +5154,7 @@ void process_sound_trigger(LLMessageSystem *msg, void **)
     {
         return;
     }
+    // </FS:Trish>
 
     // <FS:AO> Hack for legacy radar script interface compatibility. Interpret certain
     // sound assets as a request for a full radar update to a channel
@@ -6619,6 +6664,7 @@ bool handle_teleport_access_blocked(LLSD& llsdBlock, const std::string & notific
     return returnValue;
 }
 
+// <FS:Trish>
 static void try_recover_inventory_connection(const std::string& notification_id)
 {
     static F64 s_last_recovery_time = 0.0;
@@ -6663,6 +6709,7 @@ static void try_recover_inventory_connection(const std::string& notification_id)
     LLUUID root_id = gInventory.getRootFolderID();
     LLInventoryModelBackgroundFetch::instance().start(root_id.isNull() ? LLUUID::null : root_id, true);
 }
+// </FS:Trish>
 
 bool attempt_standard_notification(LLMessageSystem* msgsystem)
 {
@@ -6686,11 +6733,13 @@ bool attempt_standard_notification(LLMessageSystem* msgsystem)
             return false;
         }
 
+        // <FS:Trish>
         if (notificationID == "CantCreateRequestedInv" ||
             notificationID == "CantCreateRequestedInvFolder")
         {
             try_recover_inventory_connection(notificationID);
         }
+        // </FS:Trish>
 
         // <FS:Ansariel> FIRE-12004: Attachments getting lost on TP; Not clear if these messages are actually
         //               used if a region crossing timeout happens and if this is the correct place to handle
@@ -7006,11 +7055,13 @@ void process_alert_core(const std::string& message, bool modal)
         std::string alert_name(message.substr(ALERT_PREFIX.length()));
         if (!handle_special_alerts(alert_name))
         {
+            // <FS:Trish>
             if (alert_name == "CantCreateRequestedInv" ||
                 alert_name == "CantCreateRequestedInvFolder")
             {
                 try_recover_inventory_connection(alert_name);
             }
+            // </FS:Trish>
             LLNotificationsUtil::add(alert_name);
         }
     }
@@ -7019,11 +7070,13 @@ void process_alert_core(const std::string& message, bool modal)
         // Allow the server to spawn a named notification so that server notifications can be
         // translated out of English.
         std::string notify_name(message.substr(NOTIFY_PREFIX.length()));
+        // <FS:Trish>
         if (notify_name == "CantCreateRequestedInv" ||
             notify_name == "CantCreateRequestedInvFolder")
         {
             try_recover_inventory_connection(notify_name);
         }
+        // </FS:Trish>
         LLNotificationsUtil::add(notify_name);
     }
     else if (message[0] == '/')
@@ -7139,11 +7192,13 @@ void process_alert_core(const std::string& message, bool modal)
     }
     else
     {
+        // <FS:Trish>
         if (message == "Cannot create requested inventory." ||
             message == "Cannot create requested inventory folder.")
         {
             try_recover_inventory_connection(message);
         }
+        // </FS:Trish>
 
         // Hack fix for EXP-623 (blame fix on RN :)) to avoid a sim deploy
         const std::string AUTOPILOT_CANCELED_MSG("Autopilot canceled");

@@ -1570,6 +1570,8 @@ const LLVector3 LLVOAvatar::getRenderPosition() const
     }
     else
     {
+        // <FS:Trish>
+        // return getPosition() * mDrawable->getParent()->getRenderMatrix();
         LLDrawable* parentp = mDrawable->getParent();
         if (!parentp)
         {
@@ -1577,6 +1579,7 @@ const LLVector3 LLVOAvatar::getRenderPosition() const
             return getPositionAgent();
         }
         return getPosition() * parentp->getRenderMatrix();
+        // </FS:Trish>
     }
 }
 
@@ -1609,7 +1612,9 @@ void LLVOAvatar::updateSpatialExtents(LLVector4a& newMin, LLVector4a &newMax)
         mLastAnimBasePos = mPelvisp->getWorldPosition();
         mNeedsExtentUpdate = false;
         mFSExtentRenderPos = getRenderPosition(); // <FS:Trish/>
+    // <FS:Trish>
     }
+    // </FS:Trish>
     // <FS:Trish> An impostor's skeleton (the pelvis below) moves only on its throttled updates, while its render
     // position follows a vehicle it sits on every frame: following the pelvis left the extents, and so the card
     // drawn at their centre, behind until the next update. Between updates they follow the render position.
@@ -3718,7 +3723,9 @@ void LLVOAvatar::idleUpdateMisc(bool detailed_update)
     mFSAnimLODStill = false;
     if (detailed_update && !fs_attachments_still && !fsDeferAttachmentMoves(visible))
     // </FS:Trish>
+    // <FS:Trish>
     {
+    // </FS:Trish>
         U32 draw_order = 0;
         // <FS:Trish> One selection handle, not two
         //bool attachment_selected = LLSelectMgr::getInstance()->getSelection()->getObjectCount() > 0 && LLSelectMgr::getInstance()->getSelection()->isAttachment();
@@ -3775,7 +3782,9 @@ void LLVOAvatar::idleUpdateMisc(bool detailed_update)
                                 override_bbox(attached_object->mDrawable, extents);
                             }
                             // </FS:Trish>
+                        // <FS:Trish>
                         }
+                        // </FS:Trish>
                     }
 
                     // if selecting any attachments, update all of them as non-damped
@@ -5592,8 +5601,11 @@ void LLVOAvatar::updateFootstepSounds()
             LLVector3d foot_pos_global = gAgent.getPosGlobalFromAgent(foot_pos_agent);
 
             if (LLViewerParcelMgr::getInstance()->canHearSound(foot_pos_global)
+                // <FS:Trish>
+                // && !LLMuteList::getInstance()->isMuted(getID(), LLMute::flagObjectSounds))
                 && !LLMuteList::getInstance()->isMuted(getID(), LLMute::flagObjectSounds)
                 && RlvActions::canPlayAvatarSound(getID()))
+                // </FS:Trish>
             {
                 gAudiop->triggerSound(step_sound_id, getID(), STEP_VOLUME, LLAudioEngine::AUDIO_TYPE_AMBIENT, foot_pos_global);
             }
@@ -6369,8 +6381,12 @@ void LLVOAvatar::fsAnimLODSkippedFrame()
 //-----------------------------------------------------------------------------
 void LLVOAvatar::updateHeadOffset()
 {
+    // <FS:Trish>
+    // // since we only care about Z, just grab one of the eyes
+    // LLVector3 midEyePt = mEyeLeftp->getWorldPosition();
     // Mouselook uses X and Y too, so take the point between both eyes, not the left eye
     LLVector3 midEyePt = (mEyeLeftp->getWorldPosition() + mEyeRightp->getWorldPosition()) * 0.5f;
+    // </FS:Trish>
     midEyePt -= mDrawable.notNull() ? mDrawable->getWorldPosition() : mRoot->getWorldPosition();
     midEyePt.mV[VZ] = llmax(-mPelvisToFoot + LLViewerCamera::getInstance()->getNear(), midEyePt.mV[VZ]);
 
@@ -7286,7 +7302,9 @@ void LLVOAvatar::checkTextureLoading()
         if (!pause && mFirstFullyVisible && mLoadedCallbackTextures < mCallbackTextureList.size()
             && mLoadedTextureCountTimer.getElapsedTimeF32() >= LOADED_TEXTURE_COUNT_INTERVAL)
         // </FS:Trish>
+        // <FS:Trish>
         {
+        // </FS:Trish>
             mLoadedTextureCountTimer.reset(); // <FS:Trish/>
             // We still need to update 'loaded' textures count to decide on 'cloud' visibility
             // Alternatively this can be done on TextureLoaded callbacks, but is harder to properly track
@@ -7745,8 +7763,11 @@ bool LLVOAvatar::processSingleAnimationStateChange( const LLUUID& anim_id, bool 
             {
                 LLVector3d char_pos_global = gAgent.getPosGlobalFromAgent(getCharacterPosition());
                 if (LLViewerParcelMgr::getInstance()->canHearSound(char_pos_global)
+                    // <FS:Trish>
+                    // && !LLMuteList::getInstance()->isMuted(getID(), LLMute::flagObjectSounds))
                     && !LLMuteList::getInstance()->isMuted(getID(), LLMute::flagObjectSounds)
                     && RlvActions::canPlayAvatarSound(getID()))
+                    // </FS:Trish>
                 {
                     // RN: uncomment this to play on typing sound at fixed volume once sound engine is fixed
                     // to support both spatialized and non-spatialized instances of the same sound
@@ -9681,11 +9702,17 @@ void LLVOAvatar::sitDown(bool bSitting)
         }
 // [/RLVa:KB]
 
+        // <FS:Trish>
+        // // <FS:PP> Refresh movelock position after sitting down to prevent pulling avatar back to previous one after standing up
+        // if (bSitting && gSavedPerAccountSettings.getBOOL("UseMoveLock") && gSavedPerAccountSettings.getBOOL("RelockMoveLockAfterMovement"))
+        // {
+        //     FSLSLBridge::instance().viewerToLSL("UseMoveLock|1|noreport");
         // <FS:PP> Prevent movelock from snapping back after standing up from a moving seat/vehicle.
         // Pause movelock while seated, then re-enable on stand to lock the current position.
         if (gSavedPerAccountSettings.getBOOL("UseMoveLock") && gSavedPerAccountSettings.getBOOL("RelockMoveLockAfterMovement"))
         {
             FSLSLBridge::instance().viewerToLSL(bSitting ? "UseMoveLock|0|noreport" : "UseMoveLock|1|noreport");
+        // </FS:Trish>
         }
         // </FS:PP>
     }
@@ -9696,6 +9723,7 @@ void LLVOAvatar::sitDown(bool bSitting)
 //-----------------------------------------------------------------------------
 void LLVOAvatar::sitOnObject(LLViewerObject *sit_object)
 {
+    // <FS:Trish>
     mSitFollowCamSources.clear();
     mSitFollowCamSources.push_back(sit_object->getID());
     LLViewerObject::const_child_list_t& child_list = sit_object->getChildren();
@@ -9708,6 +9736,7 @@ void LLVOAvatar::sitOnObject(LLViewerObject *sit_object)
             mSitFollowCamSources.push_back(child_objectp->getID());
         }
     }
+    // </FS:Trish>
 
     if (isSelf())
     {
@@ -9752,12 +9781,14 @@ void LLVOAvatar::sitOnObject(LLViewerObject *sit_object)
     {
         return;
     }
+    // <FS:Trish>
     if (sit_object->mDrawable.isNull())
     {
         // Seat has no drawable (delayed creation or already dead); the
         // render-relative sit transform can't be computed against it.
         return;
     }
+    // </FS:Trish>
     LLQuaternion inv_obj_rot = ~sit_object->getRenderRotation();
     LLVector3 obj_pos = sit_object->getRenderPosition();
 
@@ -9822,6 +9853,10 @@ void LLVOAvatar::getOffObject()
     }
     else if (isSelf())
     {
+        // <FS:Trish>
+        //     // Recover from a missing seat parent without retaining a stale followcam.
+        //     LLFollowCamMgr::getInstance()->clearActiveFollowCamParams();
+        // }
         // A completely missing parent is the borked-vehicle case. Deactivate only
         // the sources remembered for this seat, leaving unrelated HUD followcams intact.
         for (const LLUUID& source_id : mSitFollowCamSources)
@@ -9837,6 +9872,7 @@ void LLVOAvatar::getOffObject()
     }
 
     mSitFollowCamSources.clear();
+        // </FS:Trish>
 
     // assumes that transform will not be updated with drawable still having a parent
     // or that drawable had no parent from the start
@@ -10405,7 +10441,9 @@ void LLVOAvatar::updateRuthTimer(bool loading)
     }
     if (mRuthTimer.getElapsedTimeF32() > timeout)
     // </FS:Trish>
+    // <FS:Trish>
     {
+    // </FS:Trish>
         mCloudRetryCount++; // <FS:Trish/>
         LL_DEBUGS("Avatar") << avString()
                 << "Ruth Timer timeout: Missing texture data for '" << getFullname() << "' "
@@ -12153,8 +12191,11 @@ const LLVOAvatar::MatrixPaletteCache& LLVOAvatar::updateSkinInfoMatrixPalette(co
 {
     U64 hash = skin->mHash;
     MatrixPaletteCache& entry = mMatrixPaletteCache[hash];
+    // <FS:Trish>
+    // if (entry.mFrame != gFrameCount)
     // Follow the compiled shader permutation, not a live setting that may have
     // changed without a shader reload.
+    // </FS:Trish>
     // <FS:Trish> Cached at shader load, a string keyed map lookup here runs for every rigged mesh in every pass
     const bool use_local_origin = LLViewerShaderMgr::sRiggedLocalOrigin;
     // </FS:Trish>
@@ -12232,12 +12273,16 @@ const LLVOAvatar::MatrixPaletteCache& LLVOAvatar::updateSkinInfoMatrixPalette(co
     }
     // </FS:Trish>
 
+    // <FS:Trish>
     if (entry.mFrame != gFrameCount || entry.mUsesLocalOrigin != use_local_origin)
+    // </FS:Trish>
     {
         LL_PROFILE_ZONE_SCOPED_CATEGORY_AVATAR;
 
         entry.mFrame = gFrameCount;
+        // <FS:Trish>
         entry.mUsesLocalOrigin = use_local_origin;
+        // </FS:Trish>
         entry.mJointSerials.clear(); // <FS:Trish/>
         // <FS:Trish> A new palette needs uploading again (see fs_palette_uploaded)
         entry.mFSBuildSerial = fs_next_palette_build_serial(); // shared with the pose workers
@@ -12245,6 +12290,7 @@ const LLVOAvatar::MatrixPaletteCache& LLVOAvatar::updateSkinInfoMatrixPalette(co
 
         //build matrix palette
         U32 count = LLSkinningUtil::getMeshJointCount(skin);
+        // <FS:Trish>
         if (count == 0)
         {
             entry.mMatrixPalette.clear();
@@ -12252,6 +12298,7 @@ const LLVOAvatar::MatrixPaletteCache& LLVOAvatar::updateSkinInfoMatrixPalette(co
             entry.mSkinOrigin.clear();
             return entry;
         }
+        // </FS:Trish>
         entry.mMatrixPalette.resize(count);
         LLSkinningUtil::initSkinningMatrixPalette(&(entry.mMatrixPalette[0]), count, skin, this);
 
@@ -12269,12 +12316,14 @@ const LLVOAvatar::MatrixPaletteCache& LLVOAvatar::updateSkinInfoMatrixPalette(co
 
         const LLMatrix4a* mat = &(entry.mMatrixPalette[0]);
 
+        // <FS:Trish>
         // Joint matrices contain agent-space translations.  Rebase those values
         // around the avatar root so all per-vertex skinning operands stay small;
         // the origin is uploaded separately and added back after model-view
         // transformation in skinTransformH().
         entry.mSkinOrigin = use_local_origin
             ? (mRoot ? mRoot->getWorldPosition() : getPositionAgent()) : LLVector3::zero;
+        // </FS:Trish>
         entry.mGLMp.resize(count * 12);
 
         F32* mp = &(entry.mGLMp[0]);
@@ -12288,17 +12337,26 @@ const LLVOAvatar::MatrixPaletteCache& LLVOAvatar::updateSkinInfoMatrixPalette(co
             mp[idx + 0] = m[0];
             mp[idx + 1] = m[1];
             mp[idx + 2] = m[2];
+            // <FS:Trish>
+            // mp[idx + 3] = m[12];
             mp[idx + 3] = m[12] - entry.mSkinOrigin.mV[VX];
+            // </FS:Trish>
 
             mp[idx + 4] = m[4];
             mp[idx + 5] = m[5];
             mp[idx + 6] = m[6];
+            // <FS:Trish>
+            // mp[idx + 7] = m[13];
             mp[idx + 7] = m[13] - entry.mSkinOrigin.mV[VY];
+            // </FS:Trish>
 
             mp[idx + 8] = m[8];
             mp[idx + 9] = m[9];
             mp[idx + 10] = m[10];
+            // <FS:Trish>
+            // mp[idx + 11] = m[14];
             mp[idx + 11] = m[14] - entry.mSkinOrigin.mV[VZ];
+            // </FS:Trish>
         }
     }
 
@@ -12362,6 +12420,7 @@ void LLVOAvatar::onBakedTextureMasksLoaded( bool success, LLViewerFetchedTexture
                 return;
             }
 
+            // <FS:Trish>
             // <FS:Luna Witch> The mask texture (mMaskTexName) is never bound for rendering; the morph
             // mask is applied from aux_src's data below. Skip the upload: with NVIDIA drivers it cost
             // about 1 GB of system memory in a crowded region, on top of the video memory.
@@ -12380,6 +12439,7 @@ void LLVOAvatar::onBakedTextureMasksLoaded( bool success, LLViewerFetchedTexture
             //
             //gGL.getTexUnit(0)->setTextureFilteringOption(LLTexUnit::TFO_BILINEAR);
             // </FS:Luna Witch>
+            // </FS:Trish>
 
             /* if( id == head_baked->getID() )
                  if (self->mBakedTextureDatas[BAKED_HEAD].mTexLayerSet)
@@ -12402,6 +12462,7 @@ void LLVOAvatar::onBakedTextureMasksLoaded( bool success, LLViewerFetchedTexture
                         const EBakedTextureIndex baked_index = texture_dict->mBakedTextureIndex;
                         self->applyMorphMask(aux_src->getData(), aux_src->getWidth(), aux_src->getHeight(), 1, baked_index);
                         maskData->mLastDiscardLevel = discard_level;
+                        // <FS:Trish>
                         // <FS:Luna Witch> No mask texture is created any more (see above)
                         //if (self->mBakedTextureDatas[baked_index].mMaskTexName)
                         //{
@@ -12409,6 +12470,7 @@ void LLVOAvatar::onBakedTextureMasksLoaded( bool success, LLViewerFetchedTexture
                         //}
                         //self->mBakedTextureDatas[baked_index].mMaskTexName = gl_name;
                         // </FS:Luna Witch>
+                        // </FS:Trish>
                         found_texture_id = true;
                         break;
                     }
@@ -13509,7 +13571,9 @@ bool LLVOAvatar::shouldImpostor(const F32 rank_factor)
     }
     return mFSRankImpostor;
     // </FS:Trish>
+// <FS:Trish>
 }
+// </FS:Trish>
 
 // <FS:Trish> FSRenderFadeLOD: the impostor dissolves away over the avatar now drawn in full, over
 // FSRenderFadeInTime from the moment the rank cut changed (shouldImpostor). Never 0 while it lasts,
@@ -13556,7 +13620,9 @@ void LLVOAvatar::cacheImpostorValues()
 {
     getImpostorValues(mImpostorExtents, mImpostorAngle, mImpostorDistance);
     mFSImpostorPoseSig = fsPoseSignature(); // <FS:Trish/>
+// <FS:Trish>
 }
+// </FS:Trish>
 
 // <FS:Trish> A joint's world matrix serial only changes when the matrix is recomputed, so a pose that holds still
 // (a static sit or stand, an animation LOD skipped frame) keeps the same signature

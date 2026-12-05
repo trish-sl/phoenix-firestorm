@@ -55,7 +55,9 @@ extern U32 gFrameCount; // <FS:Trish/> FSRenderCreaseAO: the noise offset while 
 #include "pipeline.h"
 
 #include "llfile.h"
+// <FS:Trish>
 #include "lldiriterator.h"
+// </FS:Trish>
 #include "llviewerwindow.h"
 #include "llwindow.h"
 
@@ -121,7 +123,10 @@ LLGLSLShader    gReflectionMipProgram;
 LLGLSLShader    gGaussianProgram;
 LLGLSLShader    gRadianceGenProgram;
 LLGLSLShader    gHeroRadianceGenProgram;
+// <FS:Trish>
+// LLGLSLShader    gIrradianceGenProgram;
 LLGLSLShader    gSHProjectionProgram;
+// </FS:Trish>
 LLGLSLShader    gGlowCombineFXAAProgram;
 LLGLSLShader    gTwoTextureCompareProgram;
 LLGLSLShader    gOneTextureFilterProgram;
@@ -398,12 +403,12 @@ static bool load_fs_colored_shadow_casters(S32 shader_level)
 }
 // </FS:Trish>
 
-// <Vulkanstorm> PCSS soft shadows: the deferred sun program's shadow filter
+// <FS:Trish> Vulkanstorm ec84e25cfb9: PCSS soft shadows: the deferred sun program's shadow filter
 static bool use_pcss_shadows()
 {
     return gSavedSettings.getBOOL("RenderShadowPCSS") && gSavedSettings.getS32("RenderShadowDetail") > 0;
 }
-// </Vulkanstorm>
+// </FS:Trish>
 
 // <FS:Trish> FSRenderShadowScreenFilter: the PCSS sun program with its blocker search (GL 3.3),
 // its shadowUtil.glsl build and the light map blur filter the sun shadow over its penumbra on the
@@ -990,6 +995,7 @@ S32 LLViewerShaderMgr::getShaderLevel(S32 type)
 //============================================================================
 // Shader Management
 
+// <FS:Trish>
 // Hash sorted relative names and contents, including shared GLSL helpers. Run once
 // per reload so same-version developer edits cannot reuse stale program binaries.
 static bool hashShaderSources(HBXXH128& hash, const std::string& root, const std::string& relative = "")
@@ -1044,6 +1050,7 @@ static bool hashShaderSources(HBXXH128& hash, const std::string& root, const std
     }
     return true;
 }
+// </FS:Trish>
 
 // <FS:Trish> A required shader phase failed: when a shader option changed since the last good load
 // (or, at startup, an FS shader option is on), some drivers (e.g. AMD) may reject its code. Put
@@ -1088,32 +1095,45 @@ void LLViewerShaderMgr::setShaders()
 
     {
         static LLCachedControl<bool> shader_cache_enabled(gSavedSettings, "RenderShaderCacheEnabled", true);
+        // <FS:Trish>
+        // static LLUUID old_cache_version;
+        // static LLUUID current_cache_version;
+        // if (current_cache_version.isNull())
         LLUUID old_cache_version;
         LLUUID current_cache_version;
         bool sources_read = false;
+        // </FS:Trish>
         {
             HBXXH128 hash_obj;
             hash_obj.update(LLVersionInfo::instance().getVersion());
+            // <FS:Trish>
             // Program binaries are driver-specific.  Do not reuse binaries
             // after an OpenGL driver update even when the viewer version is
             // unchanged.
             hash_obj.update(gGLManager.mDriverVersionVendorString);
             sources_read = hashShaderSources(hash_obj,
                 gDirUtilp->getExpandedFilename(LL_PATH_APP_SETTINGS, "shaders") + "/");
+            // </FS:Trish>
             current_cache_version = hash_obj.digest();
 
             old_cache_version = LLUUID(gSavedSettings.getString("RenderShaderCacheVersion"));
             gSavedSettings.setString("RenderShaderCacheVersion", current_cache_version.asString());
         }
 
+        // <FS:Trish>
+        // initShaderCache(
+        //     shader_cache_enabled,
         bool use_shader_cache = shader_cache_enabled && sources_read;
 #if LL_WINDOWS
         use_shader_cache = use_shader_cache &&
             !(gGLManager.mIsAMD && gSavedSettings.getBOOL("RenderAMDDisableShaderCache"));
 #endif
         LL_INFOS("ShaderLoading") << "Shader binary cache enabled: " << use_shader_cache << LL_ENDL;
+        // </FS:Trish>
         initShaderCache(
+            // <FS:Trish>
             use_shader_cache,
+            // </FS:Trish>
             old_cache_version,
             current_cache_version,
             LLAppViewer::instance()->isSecondInstance());
@@ -1319,8 +1339,10 @@ void LLViewerShaderMgr::setShaders()
             //loaded = loadShadersAvatar();
             loaded = fsRunBatched([this]() { return loadShadersAvatar(); });
             // </FS:Trish>
+            // <FS:Trish>
             if (!loaded)
             {
+            // </FS:Trish>
                 // <FS:Trish> Shader settings revert on a failed load: retry without the new options rather than exit
                 if (fsRecoverFromShaderFailure("avatar"))
                 {
@@ -1334,7 +1356,9 @@ void LLViewerShaderMgr::setShaders()
                 LL_WARNS("Shader") << "Failed to load avatar shaders." << LL_ENDL;
                 llassert(loaded);
                 // </FS:Trish>
+            // <FS:Trish>
             }
+            // </FS:Trish>
         }
         else
         {
@@ -1360,8 +1384,10 @@ void LLViewerShaderMgr::setShaders()
     const size_t fs_list_size = mShaderList.size();
     loaded = loaded && fsRunBatched([this, fs_list_size]() { mShaderList.resize(fs_list_size); return loadShadersDeferred(); });
     // </FS:Trish>
+    // <FS:Trish>
     if (!loaded)
     {
+    // </FS:Trish>
         // <FS:Trish> Shader settings revert on a failed load: retry without the new options rather than exit
         if (fsRecoverFromShaderFailure("deferred"))
         {
@@ -1377,8 +1403,10 @@ void LLViewerShaderMgr::setShaders()
         LL_WARNS("Shader") << "Failed to load deferred shaders." << LL_ENDL;
         llassert(loaded);
         // </FS:Trish>
+    // <FS:Trish>
     }
     gPipeline.mShadersLoaded = true;
+    // </FS:Trish>
     // <FS:Trish> shader settings revert on a failed load: only a load that worked marks the settings good
     //fs_shader_load_succeeded();
     if (loaded)
@@ -1497,6 +1525,7 @@ std::string LLViewerShaderMgr::loadBasicShaders()
     FSSkinOnce::configureShaders(attribs);
     // </FS:Trish>
 
+    // <FS:Trish>
     // Keep these choices in the global defines so shader binaries and all
     // separately compiled skinning dependencies use the same test permutation.
     if (gSavedSettings.getBOOL("RenderRiggedLocalOrigin"))
@@ -1518,6 +1547,7 @@ std::string LLViewerShaderMgr::loadBasicShaders()
         << gSavedSettings.getBOOL("RenderRiggedLocalOrigin") << ", direct normals="
         << gSavedSettings.getBOOL("RenderRiggedDirectNormals") << ", precise math="
         << precise_skinning << LL_ENDL;
+    // </FS:Trish>
 
     static LLCachedControl<bool> emissive(gSavedSettings, "RenderEnableEmissiveBuffer", false);
 
@@ -1707,7 +1737,9 @@ std::string LLViewerShaderMgr::loadBasicShaders()
     FSTAAJitter::setLodBiasCompiled(fs_jitter_lod);
     // </FS:Trish>
 
+    // <FS:Trish>
     LLGLSLShader::sGlobalDefines = attribs;
+    // </FS:Trish>
     sRiggedLocalOrigin = attribs.count("RIGGED_LOCAL_ORIGIN") != 0; // <FS:Trish/>
     LLGLSLShader::sFSHeightFog = attribs.count("FS_HEIGHT_FOG") != 0; // <FS:Trish/>
 
@@ -1808,7 +1840,7 @@ std::string LLViewerShaderMgr::loadBasicShaders()
         }
     }
 
-    // <Vulkanstorm> PCSS: a second build of shadowUtil.glsl with PCSS_SHADOW defined, kept under
+    // <FS:Trish> Vulkanstorm ec84e25cfb9: PCSS: a second build of shadowUtil.glsl with PCSS_SHADOW defined, kept under
     // its own key for the deferred sun program alone (LLShaderMgr::attachShaderFeatures); every
     // other shadow consumer keeps the build above
     if (use_pcss_shadows())
@@ -1838,7 +1870,7 @@ std::string LLViewerShaderMgr::loadBasicShaders()
         }
         mFragmentShaderObjects[PCSS_SHADOW_UTIL_KEY] = pcss;
     }
-    // </Vulkanstorm>
+    // </FS:Trish>
 
     return std::string();
 }
@@ -2512,7 +2544,9 @@ bool LLViewerShaderMgr::loadShadersDeferred()
                     gDeferredMaterialProgram[i].addPermutation("FS_HAIR", "1");
                 }
                 // </FS:Trish>
+            // <FS:Trish>
             }
+            // </FS:Trish>
 
             FSVBOIT::noteSplatSource(gDeferredMaterialProgram[i]); // <FS:Trish/> FSRenderAlphaVBOIT: its splat copy, if it has FS_VBOIT
             success = gDeferredMaterialProgram[i].createShader();
@@ -2710,19 +2744,29 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         S32 detail = gSavedSettings.getS32("RenderTerrainPBRDetail");
         detail = llclamp(detail, TERRAIN_PBR_DETAIL_MIN, TERRAIN_PBR_DETAIL_MAX);
         const S32 mapping = clamp_terrain_mapping(gSavedSettings.getS32("RenderTerrainPBRPlanarSampleCount"));
+        // <FS:Trish>
         // Faceted terrain shading is a fragment-stage choice, not a surface-data one: a
         // per-triangle normal has no per-vertex representation on a mesh whose vertices are
         // shared, so pbrterrainF derives it from position derivatives instead. See
         // terrain_geometric_normal().
         const bool flat_normals = gSavedSettings.getBOOL("RenderTerrainPBRNormalsEnabled");
+        // </FS:Trish>
         for (U32 paint_type = 0; paint_type < TERRAIN_PAINT_TYPE_COUNT; ++paint_type)
         {
             LLGLSLShader* shader = &gDeferredPBRTerrainProgram[paint_type];
+            // <FS:Trish>
+            // shader->mName = llformat("Deferred PBR Terrain Shader %d %s %s",
+            //         detail,
+            //         (paint_type == TERRAIN_PAINT_TYPE_PBR_PAINTMAP ? "paintmap" : "heightmap-with-noise"),
+            //         (mapping == 1 ? "flat" : "triplanar"));
             shader->mName = llformat("Deferred PBR Terrain Shader %d %s %s %s",
+            // </FS:Trish>
                     detail,
                     (paint_type == TERRAIN_PAINT_TYPE_PBR_PAINTMAP ? "paintmap" : "heightmap-with-noise"),
+                    // <FS:Trish>
                     (mapping == 1 ? "flat" : "triplanar"),
                     (flat_normals ? "faceted" : "smooth"));
+                    // </FS:Trish>
             shader->mFeatures.hasSrgb = true;
             shader->mFeatures.isAlphaLighting = true;
             shader->mFeatures.calculatesAtmospherics = true;
@@ -2738,10 +2782,12 @@ bool LLViewerShaderMgr::loadShadersDeferred()
             shader->addPermutation("TERRAIN_PBR_DETAIL", llformat("%d", detail));
             shader->addPermutation("TERRAIN_PAINT_TYPE", llformat("%d", paint_type));
             shader->addPermutation("TERRAIN_PLANAR_TEXTURE_SAMPLE_COUNT", llformat("%d", mapping));
+            // <FS:Trish>
             if (flat_normals)
             {
                 shader->addPermutation("TERRAIN_FLAT_NORMALS", "1");
             }
+            // </FS:Trish>
 
             add_common_permutations(shader);
             add_specular_aa(shader); // <FS:Trish/>
@@ -3089,13 +3135,13 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         }
         // </FS:Trish>
 
-        // <Vulkanstorm> PCSS: the sun program alone (not the probe variant) filters with
+        // <FS:Trish> Vulkanstorm ec84e25cfb9: PCSS: the sun program alone (not the probe variant) filters with
         // the PCSS build of shadowUtil.glsl
         if (use_pcss_shadows())
         {
             gDeferredSunProgram.addPermutation("PCSS_SHADOW", "1");
         }
-        // </Vulkanstorm>
+        // </FS:Trish>
         // <FS:Trish> FSRenderShadowScreenFilter: writes the penumbra radius as a second output
         if (fs_shadow_screen_filter_built())
         {
@@ -3236,7 +3282,9 @@ bool LLViewerShaderMgr::loadShadersDeferred()
                     shader->addPermutation("FS_HAIR", "1");
                 }
                 // </FS:Trish>
+            // <FS:Trish>
             }
+            // </FS:Trish>
             // <FS:Trish> Hybrid OIT: in-world alpha gets the core and fringe split too
             else if (gFSAlphaHybridOITShaders && !hud)
             {
@@ -3712,7 +3760,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         }
         // </FS:Trish>
 
-        // Coloured shadows: sunlight through translucent casters
+        // <FS:Trish> Coloured shadows: sunlight through translucent casters
         //success = gDeferredSoftenProgram.createShader();
         if (gFSColoredShadowShaders)
         {
@@ -5437,6 +5485,19 @@ bool LLViewerShaderMgr::loadShadersInterface()
         success = gCopyProgram.createShader();
     }
 
+    // <FS:Trish>
+    // if (success)
+    // {
+    //     gCopyDepthProgram.mName = "Copy Depth Shader";
+    //     gCopyDepthProgram.mShaderFiles.clear();
+    //     gCopyDepthProgram.mShaderFiles.push_back(make_pair("interface/copyV.glsl", GL_VERTEX_SHADER));
+    //     gCopyDepthProgram.mShaderFiles.push_back(make_pair("interface/copyF.glsl", GL_FRAGMENT_SHADER));
+    //     gCopyDepthProgram.clearPermutations();
+    //     gCopyDepthProgram.addPermutation("COPY_DEPTH", "1");
+    //     gCopyDepthProgram.mShaderLevel = mShaderLevel[SHADER_INTERFACE];
+    //     success = gCopyDepthProgram.createShader();
+    // }
+    // </FS:Trish>
     if (success)
     {
         gDrawColorProgram.mName = "Draw Color Shader";
@@ -5541,6 +5602,13 @@ bool LLViewerShaderMgr::loadShadersInterface()
 
     if (success && gGLManager.mHasCubeMapArray)
     {
+        // <FS:Trish>
+        // gIrradianceGenProgram.mName = "Irradiance Gen Shader";
+        // gIrradianceGenProgram.mShaderFiles.clear();
+        // gIrradianceGenProgram.mShaderFiles.push_back(make_pair("interface/irradianceGenV.glsl", GL_VERTEX_SHADER));
+        // gIrradianceGenProgram.mShaderFiles.push_back(make_pair("interface/irradianceGenF.glsl", GL_FRAGMENT_SHADER));
+        // gIrradianceGenProgram.mShaderLevel = mShaderLevel[SHADER_INTERFACE];
+        // success = gIrradianceGenProgram.createShader();
         gSHProjectionProgram.mName = "SH Irradiance Projection Shader";
         gSHProjectionProgram.mShaderFiles.clear();
         // Shares the radiance pass's vertex stage: it emits the same fullscreen quad, and the
@@ -5549,6 +5617,7 @@ bool LLViewerShaderMgr::loadShadersInterface()
         gSHProjectionProgram.mShaderFiles.push_back(make_pair("interface/shProjectF.glsl", GL_FRAGMENT_SHADER));
         gSHProjectionProgram.mShaderLevel = mShaderLevel[SHADER_INTERFACE];
         success = gSHProjectionProgram.createShader();
+        // </FS:Trish>
     }
 
     if( !success )
@@ -5585,7 +5654,9 @@ void LLViewerShaderMgr::updateShaderUniforms(LLGLSLShader * shader)
     // </FS:Trish>
 
     uploadValueUniforms(*shader); // <FS:Trish/>
+// <FS:Trish>
 }
+// </FS:Trish>
 
 // <FS:Trish> Specular occlusion and normal-map micro-shadow strengths for deferredUtil.glsl
 // (fsSpecularOcclusion, fsMicroShadow). 0 is off, and at 0 both helpers return their inputs

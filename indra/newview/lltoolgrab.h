@@ -113,7 +113,9 @@ private:
     LLTimer         mGrabTimer;                     // send simulator time between hover movements
 
     LLVector3       mGrabOffsetFromCenterInitial;   // meters from CG of object
+    // <FS:Trish>
     LLVector3       mGrabLookAtOffset;              // look-at point on the grabbed object, object local
+    // </FS:Trish>
     LLVector3d      mGrabHiddenOffsetFromCamera;    // in cursor hidden drag, how far is grab offset from camera
 
     LLVector3d      mDragStartPointGlobal;              // projected into world

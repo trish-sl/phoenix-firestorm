@@ -366,7 +366,9 @@ void LLViewerThrottle::updateDynamicThrottle()
         LL_INFOS() << "Tightening network throttle to " << mCurrentBandwidth << LL_ENDL;
         }
         // </FS:Trish>
+    // <FS:Trish>
     }
+    // </FS:Trish>
     else if (mean_packets_lost <= EASE_THROTTLE_THRESHOLD
              && mBufferLoadRate < LOW_BUFFER_LOAD_TRESHOLD)
     {
@@ -385,7 +387,9 @@ void LLViewerThrottle::updateDynamicThrottle()
         LL_INFOS() << "Easing network throttle to " << mCurrentBandwidth << LL_ENDL;
         }
         // </FS:Trish>
+    // <FS:Trish>
     }
+    // </FS:Trish>
 
     // Now that we've used mBufferLoadRate we reset it to zero because otherwise it only
     // increases (see clamping behavior in setBufferLoadRate()).

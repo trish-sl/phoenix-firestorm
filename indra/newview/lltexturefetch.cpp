@@ -232,6 +232,11 @@ const std::string sTesterName("TextureFetchTester");
 
 // Tuning/Parameterization Constants
 
+// <FS:Trish>
+// static const S32 HTTP_PIPE_REQUESTS_HIGH_WATER = 100;       // Maximum requests to have active in HTTP (pipelined)
+// static const S32 HTTP_PIPE_REQUESTS_LOW_WATER = 50;         // Active level at which to refill
+// static const S32 HTTP_NONPIPE_REQUESTS_HIGH_WATER = 40;
+// static const S32 HTTP_NONPIPE_REQUESTS_LOW_WATER = 20;
 // Sized to what LLCore can actually have in flight, plus a small buffer. LLCore runs at most
 // per-host connections x pipelining depth requests at once (TextureFetchConcurrency, max 12, x
 // PIPELINING_DEPTH 5 = 60), or the per-host limit unpipelined; anything above that sits in its
@@ -242,6 +247,7 @@ static const S32 HTTP_PIPE_REQUESTS_HIGH_WATER = 72;        // Maximum requests 
 static const S32 HTTP_PIPE_REQUESTS_LOW_WATER = 36;         // Active level at which to refill
 static const S32 HTTP_NONPIPE_REQUESTS_HIGH_WATER = 24;
 static const S32 HTTP_NONPIPE_REQUESTS_LOW_WATER = 12;
+// </FS:Trish>
 
 // BUG-3323/SH-4375
 // *NOTE:  This is a heuristic value.  Texture fetches have a habit of using a
@@ -254,11 +260,13 @@ static const S32 HTTP_REQUESTS_RANGE_END_MAX = 20000000;
 // stop after 720 seconds, might be overkill, but cap request can keep going forever.
 static const S32 MAX_CAP_MISSING_RETRIES = 720;
 static const S32 CAP_MISSING_EXPIRATION_DELAY = 1; // seconds
+// <FS:Trish>
 // Core HTTP has its own retry handling, but a failure can still reach the
 // worker after that budget is exhausted. Do not immediately poison a texture
 // as missing for a transient transport or CDN failure.
 static const U32 MAX_TRANSIENT_HTTP_RETRIES = 3;
 static const F32 TRANSIENT_HTTP_RETRY_DELAY = 1.0f;
+// </FS:Trish>
 
 //////////////////////////////////////////////////////////////////////////////
 namespace
@@ -412,7 +420,9 @@ public:
 
     // Threads:  Ttf
     /*virtual*/ void finishWork(S32 param, bool completed); // called from finishRequest() (WORK THREAD)
+    // <FS:Trish>
     /*virtual*/ U32 getRetryDelayMs(); // called from processRequest() (WORK THREAD)
+    // </FS:Trish>
 
     // Threads:  Tmain
     /*virtual*/ bool deleteOK(); // called from update()
@@ -512,6 +522,7 @@ private:
     // Locks:  Mw
     void resetFormattedData();
 
+    // <FS:Trish>
     // A worker can retain an HTTP slot while re-resolving its texture
     // capability after a region change. Release it while the capability is
     // unavailable; WAIT_HTTP_RESOURCE will reacquire one before the retry.
@@ -519,6 +530,7 @@ private:
     // Threads: Ttf
     // Locks: Mw
     void releaseHttpSemaphoreForCapabilityWait();
+    // </FS:Trish>
 
     // get the relative priority of this worker (should map to max virtual size)
     F32 getImagePriority() const;
@@ -526,11 +538,13 @@ private:
     // Locks:  Mw
     void setImagePriority(F32 priority);
 
+    // <FS:Trish>
     // Issue an LLCore cancel for the live request if nothing wants its result. Never touches the
     // worker's lifetime: the cancelled request completes through onCompleted() like any other,
     // which is what releases the slot and lets the worker be deleted.
     // Threads:  Ttf
     bool cancelHttpIfUnwanted();
+    // </FS:Trish>
 
     // Locks:  Mw (ctor invokes without lock)
     void setDesiredDiscard(S32 discard, S32 size);
@@ -609,12 +623,14 @@ private:
     void releaseHttpSemaphore()
         {
             llassert(mHttpHasResource);
+            // <FS:Trish>
             if (!mHttpHasResource)
             {
                 // Releasing a slot this worker does not hold would undercount every other
                 // worker's and eventually trip the assert below. Debug builds still flag it.
                 return;
             }
+            // </FS:Trish>
             mHttpHasResource = false;
             mFetcher->mHttpSemaphore--;
             llassert_always(mFetcher->mHttpSemaphore >= 0);
@@ -665,10 +681,12 @@ private:
     LLTimer mDecodeTimer;
     LLTimer mCacheWriteTimer;
     LLTimer mFetchTimer;
+    // <FS:Trish>
     LLTimer mHttpRequestTimer;
     LLTimer mLowInterestTimer;          // since mImagePriority last fell to (near) zero
     bool mHttpCancelRequested = false;  // a cancel has been issued for the live request
     LLTimer mHttpRetryTimer;
+    // </FS:Trish>
     LLTimer mStateTimer;
     F32 mCacheReadTime; // time for cache read only
     F32 mDecodeTime;    // time for decode only
@@ -716,7 +734,9 @@ private:
     bool mCanUseCapability;
     LLTimer mRegionRetryTimer;
     S32 mRegionRetryAttempt;
+    // <FS:Trish>
     U32 mHttpRetryAttempt;
+    // </FS:Trish>
     LLUUID mLastRegionId;
 
 
@@ -1094,8 +1114,11 @@ LLTextureFetchWorker::LLTextureFetchWorker(LLTextureFetch* fetcher,
       mResourceWaitCount(0U),
       mFetchRetryPolicy(10.f,3600.f,2.f,10),
       mCanUseCapability(true),
+      // <FS:Trish>
+      // mRegionRetryAttempt(0)
       mRegionRetryAttempt(0),
       mHttpRetryAttempt(0)
+      // </FS:Trish>
 {
     // <FS:Ansariel> OpenSim compatibility
     mCanUseNET = !LLGridManager::instance().isInSecondLife() && mUrl.empty() ;
@@ -1112,12 +1135,14 @@ LLTextureFetchWorker::LLTextureFetchWorker(LLTextureFetch* fetcher,
 
 LLTextureFetchWorker::~LLTextureFetchWorker()
 {
+    // <FS:Trish>
     {
         // Normally already gone (onCompleted removes it, and deleteOK refuses while a request is
         // live); this only matters for teardown paths that bypass deleteOK.
         LLMutexLock active_lock(&mFetcher->mHttpActiveMutex);
         mFetcher->mHttpActiveWorkers.erase(this);
     }
+    // </FS:Trish>
 //  LL_INFOS(LOG_TXT) << "Destroy: " << mID
 //          << " Decoded=" << mDecodedDiscard
 //          << " Requested=" << mRequestedDiscard
@@ -1284,13 +1309,16 @@ S32 LLTextureFetchWorker::calcLoadedDiscard(S32 discard, S32 bytes) const
 // Locks:  Mw
 void LLTextureFetchWorker::setImagePriority(F32 priority)
 {
+    // <FS:Trish>
     if (priority < F_ALMOST_ZERO && mImagePriority >= F_ALMOST_ZERO)
     {
         mLowInterestTimer.reset();
     }
+    // </FS:Trish>
     mImagePriority = priority; //should map to max virtual size, abort if zero
 }
 
+// <FS:Trish>
 // Threads:  Ttf
 //
 // Every incomplete worker is re-run on a timer. At the default 16 ms, the thousands of requests
@@ -1365,6 +1393,7 @@ bool LLTextureFetchWorker::cancelHttpIfUnwanted()
                        << (deleted ? "deleted" : "no interest") << ")" << LL_ENDL;
     return true;
 }
+// </FS:Trish>
 
 // Locks:  Mw
 void LLTextureFetchWorker::resetFormattedData()
@@ -1384,6 +1413,7 @@ void LLTextureFetchWorker::resetFormattedData()
     mHaveAllData = false;
 }
 
+// <FS:Trish>
 // Threads: Ttf
 // Locks: Mw
 void LLTextureFetchWorker::releaseHttpSemaphoreForCapabilityWait()
@@ -1401,6 +1431,7 @@ void LLTextureFetchWorker::releaseHttpSemaphoreForCapabilityWait()
         releaseHttpSemaphore();
     }
 }
+// </FS:Trish>
 
 F32 LLTextureFetchWorker::getImagePriority() const
 {
@@ -1439,6 +1470,7 @@ bool LLTextureFetchWorker::doWork(S32 param)
 
     if (mImagePriority < F_ALMOST_ZERO)
     {
+        // <FS:Trish>
         // A texture can lose all visible interest while it is waiting for an
         // HTTP slot.  Leaving it in WAIT_HTTP_RESOURCE2 keeps it in the
         // global fetch map and lets a departed region's requests accumulate
@@ -1446,16 +1478,21 @@ bool LLTextureFetchWorker::doWork(S32 param)
         //
         // Do not abort an active HTTP request here.  Its callback still owns
         // this worker and will release the slot when it completes.
+        // </FS:Trish>
         // <FS:Ansariel> OpenSim compatibility
         //if (mState == INIT || mState == LOAD_FROM_NETWORK)
+        // <FS:Trish>
+        // if (mState == INIT || mState == LOAD_FROM_NETWORK || mState == LOAD_FROM_SIMULATOR)
         if (mState == INIT || mState == LOAD_FROM_NETWORK || mState == LOAD_FROM_SIMULATOR ||
             mState == WAIT_HTTP_RESOURCE || mState == WAIT_HTTP_RESOURCE2 ||
             mState == SEND_HTTP_REQ)
+        // </FS:Trish>
         // </FS:Ansariel>
         {
             LL_PROFILE_ZONE_NAMED_CATEGORY_TEXTURE("tfwdw - priority < 0"); //<FS:Beq/> fix incorrect category
             LL_DEBUGS(LOG_TXT) << mID << " abort: mImagePriority < F_ALMOST_ZERO" << LL_ENDL;
 
+            // <FS:Trish>
             if (mState == WAIT_HTTP_RESOURCE2)
             {
                 mFetcher->removeHttpWaiter(mID);
@@ -1474,6 +1511,7 @@ bool LLTextureFetchWorker::doWork(S32 param)
             {
                 setState(LOAD_FROM_NETWORK);
             }
+            // </FS:Trish>
             return true; // abort
         }
     }
@@ -1755,10 +1793,12 @@ bool LLTextureFetchWorker::doWork(S32 param)
     if (mState == LOAD_FROM_NETWORK)
     {
         LL_PROFILE_ZONE_NAMED_CATEGORY_TEXTURE("tfwdw - LOAD_FROM_NETWORK"); //<FS:Beq/> fix incorrect category
+        // <FS:Trish>
         if (mHttpRetryAttempt && !mHttpRetryTimer.hasExpired())
         {
             return false;
         }
+        // </FS:Trish>
 
         // Check for retries to previous server failures.
         F32 wait_seconds;
@@ -1809,7 +1849,9 @@ bool LLTextureFetchWorker::doWork(S32 param)
                 else
                 {
                     mCanUseCapability = false;
+                    // <FS:Trish>
                     releaseHttpSemaphoreForCapabilityWait();
+                    // </FS:Trish>
                     if (gDisconnected || LLAppViewer::isExiting())
                     {
                         // We lost connection or are shutting down.
@@ -1828,7 +1870,9 @@ bool LLTextureFetchWorker::doWork(S32 param)
             else
             {
                 mCanUseCapability = false;
+                // <FS:Trish>
                 releaseHttpSemaphoreForCapabilityWait();
+                // </FS:Trish>
                 if (gDisconnected || LLAppViewer::isExiting())
                 {
                     // We lost connection or are shutting down.
@@ -1958,6 +2002,7 @@ bool LLTextureFetchWorker::doWork(S32 param)
     if (mState == WAIT_HTTP_RESOURCE2)
     {
         LL_PROFILE_ZONE_NAMED_CATEGORY_TEXTURE("tfwdw - WAIT_HTTP_RESOURCE2"); //<FS:Beq/> fix incorrect category
+        // <FS:Trish>
         // Only releaseHttpWaiters() moves a worker on from here, and it only looks at the waiter
         // set. A worker that reached this state any other way would idle forever, holding its
         // texture in mIsFetching; send it back to queue properly.
@@ -1966,6 +2011,7 @@ bool LLTextureFetchWorker::doWork(S32 param)
             setState(WAIT_HTTP_RESOURCE);
             return false;
         }
+        // </FS:Trish>
         // Just idle it if we make it to the head...
         return false;
     }
@@ -1976,6 +2022,7 @@ bool LLTextureFetchWorker::doWork(S32 param)
         // Also used in llmeshrepository
         static LLCachedControl<bool> disable_range_req(gSavedSettings, "HttpRangeRequestsDisable", false);
 
+        // <FS:Trish>
         if (!mHttpHasResource)
         {
             // Every legitimate way here holds a slot (WAIT_HTTP_RESOURCE acquires one, and
@@ -1984,6 +2031,7 @@ bool LLTextureFetchWorker::doWork(S32 param)
             setState(WAIT_HTTP_RESOURCE);
             return false;
         }
+        // </FS:Trish>
 
         if (! mCanUseHTTP)
         {
@@ -1992,6 +2040,7 @@ bool LLTextureFetchWorker::doWork(S32 param)
             return true; // abort
         }
 
+        // <FS:Trish>
         // The capability URL was resolved when this worker entered the network states, which can
         // be long before it reaches the head of the slot queue -- a whole teleport earlier, for
         // the requests parked in WAIT_HTTP_RESOURCE2 when it started. Sending to the departed
@@ -2011,6 +2060,7 @@ bool LLTextureFetchWorker::doWork(S32 param)
                 return false;
             }
         }
+        // </FS:Trish>
 
         mFetcher->removeFromNetworkQueue(this, false); // <FS:Ansariel> OpenSim compatibility
 
@@ -2042,18 +2092,22 @@ bool LLTextureFetchWorker::doWork(S32 param)
                 }
             }
         }
+        // <FS:Trish>
         if (cur_size > 0 && cur_size >= mDesiredSize)
         {
             // A lower-resolution target may now fit in bytes already cached.
             // Do not turn a zero/negative remaining range into a full GET.
+        // </FS:Trish>
             // <FS:Trish> Alchemy exact J2C byte ranges
             //mLoadedDiscard = mDesiredDiscard;
             mLoadedDiscard = calcLoadedDiscard(mDesiredDiscard, cur_size);
             // </FS:Trish>
+            // <FS:Trish>
             setState(DECODE_IMAGE);
             releaseHttpSemaphore();
             return doWork(param);
         }
+            // </FS:Trish>
         // <FS:Trish> Alchemy exact J2C byte ranges: the bytes in hand already hold the whole codestream
         // (a discard 0 request keeps its open ended size), so there is nothing left to fetch.
         if (haveLayout() && cur_size >= mLayout.mLength)
@@ -2165,12 +2219,14 @@ bool LLTextureFetchWorker::doWork(S32 param)
         }
 
         mHttpActive = true;
+        // <FS:Trish>
         mHttpCancelRequested = false;
         {
             LLMutexLock active_lock(&mFetcher->mHttpActiveMutex);
             mFetcher->mHttpActiveWorkers.insert(this);
         }
         mHttpRequestTimer.reset();
+        // </FS:Trish>
         mFetcher->addToHTTPQueue(mID);
         recordTextureStart(true);
         setState(WAIT_HTTP_REQ);
@@ -2214,11 +2270,13 @@ bool LLTextureFetchWorker::doWork(S32 param)
                             mUrl.clear();
                             ++mRetryAttempt;
                             mLastRegionId.setNull();
+                            // <FS:Trish>
                             // Give the slot back for the trip through INIT: the cache read that
                             // follows needs none, and may satisfy the request outright, in which
                             // case the slot was held until this worker was destroyed.
                             // WAIT_HTTP_RESOURCE acquires a fresh one if the network is needed.
                             releaseHttpSemaphore();
+                            // </FS:Trish>
                             setState(INIT);
                             return false;
                         }
@@ -2253,7 +2311,9 @@ bool LLTextureFetchWorker::doWork(S32 param)
                             mUrl.clear();
                             ++mRetryAttempt;
                             mLastRegionId.setNull();
+                            // <FS:Trish>
                             releaseHttpSemaphore(); // see the 404 case above
+                            // </FS:Trish>
                             setState(INIT);
                             return false;
                         }
@@ -2486,12 +2546,14 @@ bool LLTextureFetchWorker::doWork(S32 param)
 
         llassert_always(mFormattedImage.notNull());
         S32 discard = mHaveAllData && mFormattedImage->getCodec() != IMG_CODEC_J2C ? 0 : mLoadedDiscard;
+        // <FS:Trish>
         if (mFormattedImage->getCodec() == IMG_CODEC_J2C)
         {
             // Demand may have fallen while the network request was active.
             // Keep its bytes, but avoid decoding an unnecessarily large image.
             discard = llmax(discard, mDesiredDiscard);
         }
+        // </FS:Trish>
         if (discard > MAX_DISCARD_LEVEL) // only warn for j2c
         {
             // We encode j2c with fixed amount of discard levels,
@@ -2699,11 +2761,15 @@ bool LLTextureFetchWorker::doWork(S32 param)
         {
             // More data was requested, return to INIT
             setState(INIT);
+            // <FS:Trish>
             //LL_DEBUGS(LOG_TXT) << mID << " more data requested, returning to INIT: "
             //                   << " mDecodedDiscard " << mDecodedDiscard << ">= 0 && mDesiredDiscard " << mDesiredDiscard
+            // </FS:Trish>
             //                   << "<" << " mDecodedDiscard " << mDecodedDiscard << LL_ENDL;
             LL_DEBUGS(LOG_TXT) << mID << " more data requested, returning to INIT: "
+                               // <FS:Trish>
                                << " mDecodedDiscard " << mDecodedDiscard << " mLoadedDiscard " << mLoadedDiscard
+                               // </FS:Trish>
                                << " > mDesiredDiscard " << mDesiredDiscard << LL_ENDL; // <FS:Trish/>
             // return false;
             return doWork(param);
@@ -2730,10 +2796,12 @@ void LLTextureFetchWorker::onCompleted(LLCore::HttpHandle handle, LLCore::HttpRe
     LLMutexLock lock(&mWorkMutex);                                      // +Mw
 
     mHttpActive = false;
+    // <FS:Trish>
     {
         LLMutexLock active_lock(&mFetcher->mHttpActiveMutex);
         mFetcher->mHttpActiveWorkers.erase(this);
     }
+    // </FS:Trish>
 
     if (log_to_viewer_log || log_to_sim)
     {
@@ -2756,6 +2824,7 @@ void LLTextureFetchWorker::onCompleted(LLCore::HttpHandle handle, LLCore::HttpRe
     bool success = true;
     bool partial = false;
     LLCore::HttpStatus status(response->getStatus());
+    // <FS:Trish>
     // A 403 is recoverable when the capability URL belongs to a region we
     // have crossed out of.  A 403 from the current region is not made
     // recoverable here, otherwise a stationary texture can repeatedly create
@@ -2801,6 +2870,7 @@ void LLTextureFetchWorker::onCompleted(LLCore::HttpHandle handle, LLCore::HttpRe
                           << " in " << delay << "s" << LL_ENDL;
         return;
     }
+    // </FS:Trish>
 
     if (!status && (mFTType == FTT_SERVER_BAKE))
     {
@@ -2825,10 +2895,12 @@ void LLTextureFetchWorker::onCompleted(LLCore::HttpHandle handle, LLCore::HttpRe
     else
     {
         mFetchRetryPolicy.onSuccess();
+        // <FS:Trish>
         if (status)
         {
             mHttpRetryAttempt = 0;
         }
+        // </FS:Trish>
     }
 
     std::string reason(status.toString());
@@ -2903,8 +2975,10 @@ void LLTextureFetchWorker::endWork(S32 param, bool aborted)
 void LLTextureFetchWorker::finishWork(S32 param, bool completed)
 {
     LL_PROFILE_ZONE_SCOPED;
+    // <FS:Trish>
     // Covers aborts, which end the work item without passing through DONE.
     mFetcher->notifyRequestReady(mID);
+    // </FS:Trish>
 
     // The following are required in case the work was aborted
     if (mCacheReadHandle != LLTextureCache::nullHandle())
@@ -3527,6 +3601,7 @@ void LLTextureFetchWorker::recordTextureDone(bool is_http, F64 byte_count)
 //////////////////////////////////////////////////////////////////////////////
 // public
 
+// <FS:Trish>
 // static
 bool LLTextureFetch::isTransientFetchFailure(S32 worker_state, const LLCore::HttpStatus& status)
 {
@@ -3543,6 +3618,7 @@ bool LLTextureFetch::isTransientFetchFailure(S32 worker_state, const LLCore::Htt
            worker_state < LLTextureFetchWorker::WAIT_HTTP_REQ &&
            worker_state != LLTextureFetchWorker::LOAD_FROM_SIMULATOR; // UDP failures are reported separately
 }
+// </FS:Trish>
 
 std::string LLTextureFetch::getStateString(S32 state)
 {
@@ -3902,6 +3978,7 @@ void LLTextureFetch::deleteRequest(const LLUUID& id, bool cancel)
     }
 }
 
+// <FS:Trish>
 // Threads:  T*
 bool LLTextureFetch::deleteRequestIfFinished(const LLUUID& id)
 {
@@ -3928,6 +4005,7 @@ bool LLTextureFetch::deleteRequestIfFinished(const LLUUID& id)
     deleteRequest(id, true);
     return true;
 }
+// </FS:Trish>
 
 // NB:  If you change removeRequest() you should probably make
 // parallel changes in deleteRequest().  They're functionally
@@ -4134,9 +4212,13 @@ bool LLTextureFetch::updateRequestPriority(const LLUUID& id, F32 priority)
 {
     LL_PROFILE_ZONE_SCOPED;
 
+    // <FS:Trish>
+    // mRequestQueue.tryPost([=, this]()
+    //     {
     // Priority changes must not wait behind the texture work queue.  During a
     // region crossing, this is how old-region requests become abortable while
     // current requests continue through the normal worker lifecycle.
+    // </FS:Trish>
     LLTextureFetchWorker* worker = getWorker(id);
     if (worker)
     {
@@ -4146,7 +4228,9 @@ bool LLTextureFetch::updateRequestPriority(const LLUUID& id, F32 priority)
         //worker->unlockWorkMutex();                                      // -Mw
         worker->fsPostPriority(priority);
         // </FS:Trish>
+    // <FS:Trish>
     }
+    // </FS:Trish>
 
     return true;
 }
@@ -4253,10 +4337,12 @@ void LLTextureFetch::commonUpdate()
     //releaseHttpWaiters();
     // </FS:Trish>
 
+    // <FS:Trish>
     // Cancel live requests whose results nobody wants, before this update delivers completions.
     cancelUnwantedHttpRequests();
 
     logPipelineDiagnostics();
+    // </FS:Trish>
 
     // Run a cross-thread command, if any.
     cmdDoWork();
@@ -4288,12 +4374,16 @@ size_t LLTextureFetch::update(F32 max_time_ms)
     LL_PROFILE_ZONE_SCOPED;
 
     {
+        // <FS:Trish>
         LLViewerRegion* agent_region = gAgent.getRegion();
         const LLUUID agent_region_id = agent_region ? agent_region->getRegionID() : LLUUID::null;
+        // </FS:Trish>
 
         mNetworkQueueMutex.lock();                                      // +Mfnq
         mMaxBandwidth = LLViewerThrottle::getMaxBandwidthKbps();
+        // <FS:Trish>
         mAgentRegionId = agent_region_id;
+        // </FS:Trish>
 
         add(LLStatViewer::TEXTURE_NETWORK_DATA_RECEIVED, mHTTPTextureBits);
         mHTTPTextureBits = (U32Bits)0;
@@ -4329,6 +4419,7 @@ size_t LLTextureFetch::update(F32 max_time_ms)
     return res;
 }
 
+// <FS:Trish>
 // Threads:  Ttf
 void LLTextureFetch::cancelUnwantedHttpRequests()
 {
@@ -4384,6 +4475,7 @@ LLUUID LLTextureFetch::getAgentRegionId()
     LLMutexLock lock(&mNetworkQueueMutex);                             // +Mfnq
     return mAgentRegionId;
 }
+// </FS:Trish>
 
 // called in the MAIN thread after the TextureCacheThread shuts down.
 //
@@ -4713,12 +4805,14 @@ void LLTextureFetchWorker::setState(e_state new_state)
     mStateTimer.reset();
     mState = new_state;
 
+    // <FS:Trish>
     // Decoded data is handed to the main thread from WAIT_ON_WRITE on (see getRequestFinished),
     // and DONE is a final result either way.
     if (new_state == WAIT_ON_WRITE || new_state == DONE)
     {
         mFetcher->notifyRequestReady(mID);
     }
+    // </FS:Trish>
 }
 
 LLViewerRegion* LLTextureFetchWorker::getRegion()
@@ -4916,7 +5010,9 @@ S32 LLTextureFetch::getFetchState(const LLUUID& id, F32& data_progress_p, F32& r
 
     LLTextureFetchWorker* worker = getWorker(id);
     if (worker && worker->haveWork())
+    // <FS:Trish>
     {
+    // </FS:Trish>
         // <FS:Trish> The worker holds its lock while it works on the request (cache writes and reads
         // included), and the main thread polling a long fetch queue waited on it, texture after texture
         //worker->lockWorkMutex();                                        // +Mw
@@ -5079,6 +5175,8 @@ void LLTextureFetch::releaseHttpWaiters(bool force)
     LL_PROFILE_ZONE_SCOPED;
     // Use mHttpSemaphore rather than mHTTPTextureQueue.size()
     // to avoid a lock.
+    // <FS:Trish>
+    // if (mHttpSemaphore >= mHttpLowWater)
     //
     // Refill once an eighth of the slots are free rather than waiting for usage to fall below
     // the low-water mark. This runs once per frame, so the old gate let up to half the pipe sit
@@ -5086,6 +5184,7 @@ void LLTextureFetch::releaseHttpWaiters(bool force)
     // frames are slow. A small batch threshold still keeps the sort below from running for one
     // slot at a time.
     const S32 refill_batch = llmax(4, mHttpHighWater / 8);
+    // </FS:Trish>
     // <FS:Trish> The self-heal may free fewer slots than a batch, with nothing in flight to free more
     //if (mHttpHighWater - mHttpSemaphore < refill_batch)
     if (!force && mHttpHighWater - mHttpSemaphore < refill_batch)
@@ -5121,10 +5220,13 @@ void LLTextureFetch::releaseHttpWaiters(bool force)
     // ordering assumption of std::set, std::map, etc. so we
     // don't use those containers.  We use a vector and an explicit
     // sort to keep the containers valid later.
+    // <FS:Trish>
+    // typedef std::vector<LLTextureFetchWorker *> worker_list_t;
     // The main thread can change priorities while we sort. Snapshot each one
     // under its worker lock so the comparator has a stable ordering.
     typedef std::pair<F32, LLTextureFetchWorker*> prioritized_worker_t;
     typedef std::vector<prioritized_worker_t> worker_list_t;
+    // </FS:Trish>
     worker_list_t tids2;
 
     tids2.reserve(tids.size());
@@ -5135,9 +5237,12 @@ void LLTextureFetch::releaseHttpWaiters(bool force)
         LLTextureFetchWorker * worker(getWorker(* iter));
         if (worker)
         {
+            // <FS:Trish>
+            // tids2.push_back(worker);
             worker->lockWorkMutex();
             tids2.emplace_back(worker->mImagePriority, worker);
             worker->unlockWorkMutex();
+            // </FS:Trish>
         }
         else
         {
@@ -5154,10 +5259,13 @@ void LLTextureFetch::releaseHttpWaiters(bool force)
     // Sort into priority order, if necessary and only as much as needed
     if (tids2.size() > needed)
     {
+        // <FS:Trish>
+        // LLTextureFetchWorker::Compare compare;
         auto compare = [](const prioritized_worker_t& lhs, const prioritized_worker_t& rhs)
         {
             return lhs.first > rhs.first;
         };
+        // </FS:Trish>
         std::partial_sort(tids2.begin(), tids2.begin() + needed, tids2.end(), compare);
     }
 
@@ -5168,9 +5276,15 @@ void LLTextureFetch::releaseHttpWaiters(bool force)
     // has moved any worker state around....
     for (worker_list_t::iterator iter2(tids2.begin()); tids2.end() != iter2; ++iter2)
     {
+        // <FS:Trish>
+        // LLTextureFetchWorker * worker(* iter2);
+        //
+        // worker->lockWorkMutex();                                        // +Mw
         LLTextureFetchWorker* worker = iter2->second;
+        // </FS:Trish>
 
         worker->lockWorkMutex();                                        // +Mw
+        // <FS:Trish>
         if (worker->mImagePriority < F_ALMOST_ZERO)
         {
             // Let doWork take its normal low-interest completion path without
@@ -5178,6 +5292,7 @@ void LLTextureFetch::releaseHttpWaiters(bool force)
             worker->unlockWorkMutex();
             continue;
         }
+        // </FS:Trish>
         if (LLTextureFetchWorker::WAIT_HTTP_RESOURCE2 != worker->mState)
         {
             // Not in expected state, remove it, try the next one
@@ -5221,6 +5336,7 @@ int LLTextureFetch::getHttpWaitersCount()
     return ret;
 }
 
+// <FS:Trish>
 // Threads: Ttf
 void LLTextureFetch::logPipelineDiagnostics()
 {
@@ -5240,11 +5356,13 @@ void LLTextureFetch::logPipelineDiagnostics()
     S32 retrying = 0;
     F32 oldest_http = 0.0f;
     F32 oldest_capability_wait = 0.0f;
+// </FS:Trish>
     // <FS:Trish> Per-state worker counts: where a large request count is actually waiting.
     S32 state_counts[LLTextureFetchWorker::DONE + 1] = {};
     S32 zero_priority = 0;
     // </FS:Trish>
 
+    // <FS:Trish>
     // Keeping the request-map lock while inspecting a worker prevents its
     // deletion. This method runs only on the texture-fetch thread.
     {
@@ -5259,6 +5377,7 @@ void LLTextureFetch::logPipelineDiagnostics()
             }
 
             worker->lockWorkMutex();                                  // +Mw
+    // </FS:Trish>
             // <FS:Trish> Per-state worker counts
             if (worker->mState >= 0 && worker->mState <= LLTextureFetchWorker::DONE)
             {
@@ -5269,6 +5388,7 @@ void LLTextureFetch::logPipelineDiagnostics()
                 ++zero_priority;
             }
             // </FS:Trish>
+            // <FS:Trish>
             if (worker->mState == LLTextureFetchWorker::WAIT_HTTP_REQ)
             {
                 ++active_http;
@@ -5305,6 +5425,7 @@ void LLTextureFetch::logPipelineDiagnostics()
                       << " oldest_http=" << oldest_http << "s"
                       << " oldest_cap_wait=" << oldest_capability_wait << "s"
                       << LL_ENDL;
+            // </FS:Trish>
 
     // <FS:Trish> Per-state worker counts, plus the cache thread's backlog
     std::ostringstream states;
@@ -5322,7 +5443,9 @@ void LLTextureFetch::logPipelineDiagnostics()
                       << " cache_writes=" << (mTextureCache ? mTextureCache->getNumWrites() : -1)
                       << LL_ENDL;
     // </FS:Trish>
+// <FS:Trish>
 }
+// </FS:Trish>
 
 
 // <FS:Trish> FSTextureFetchSelfHeal

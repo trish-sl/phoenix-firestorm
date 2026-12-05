@@ -116,6 +116,7 @@ void LLTinyGLTFHelper::fsPrepareTextures(const tinygltf::Material& material,
     if (normal_img)
     {
         strip_alpha_channel(normal_img);
+        // normal_tex = LLViewerTextureManager::getFetchedTexture(normal_img, FTType::FTT_LOCAL_FILE, true);
     }
 
     if (mr_img)
@@ -158,9 +159,14 @@ void LLTinyGLTFHelper::fsPrepareTextures(const tinygltf::Material& material,
         copy_red_channel(occlusion_img, mr_img);
     }
 
+    // if (mr_img)
+    // {
+    //     mr_tex = LLViewerTextureManager::getFetchedTexture(mr_img, FTType::FTT_LOCAL_FILE, true);
+    // }
     if (emissive_img)
     {
         strip_alpha_channel(emissive_img);
+        // emissive_tex = LLViewerTextureManager::getFetchedTexture(emissive_img, FTType::FTT_LOCAL_FILE, true);
     }
 }
 // </FS:Trish>

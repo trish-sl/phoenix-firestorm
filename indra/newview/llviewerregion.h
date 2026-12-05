@@ -288,8 +288,10 @@ public:
 
     // Get/set named capability URLs for this region.
     void setSeedCapability(const std::string& url);
+    // <FS:Trish>
     // force: re-request even when the seed is unchanged and the capabilities already arrived (inventory recovery)
     void refreshSeedCapabilities(const std::string& url, bool force = false);
+    // </FS:Trish>
     S32 getNumSeedCapRetries();
     void setCapability(const std::string& name, const std::string& url);
     void setCapabilityDebug(const std::string& name, const std::string& url);
@@ -564,7 +566,9 @@ public:
     void resetInterestList();
 
   private:
+    // <FS:Trish>
     void requestSeedCapabilities();
+    // </FS:Trish>
 
     static S32  sNewObjectCreationThrottle;
     LLViewerRegionImpl * mImpl;

@@ -709,7 +709,9 @@ void LLViewerAssetStorage::assetRequestCoro(
             }
             else
             // </FS:Trish>
+            // <FS:Trish>
             {
+            // </FS:Trish>
             LLFileSystem vf(temp_id, atype, LLFileSystem::WRITE);
             bytes_fetched = size;
             if (!vf.write(raw.data(),size))

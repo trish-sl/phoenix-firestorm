@@ -158,10 +158,12 @@ const F32 PHYSICS_TIMESTEP = 1.f / 45.f;
 const U32 MAX_INV_FILE_READ_FAILS = 25;
 const S32 MAX_OBJECT_BINARY_DATA_SIZE = 60 + 16;
 
+// <FS:Trish>
 constexpr F32 SMALL_ANGULAR_VELOCITY_SPEED = 0.01f;
 constexpr F32 SMALL_ANGULAR_VELOCITY_SQUARED = SMALL_ANGULAR_VELOCITY_SPEED * SMALL_ANGULAR_VELOCITY_SPEED;
 constexpr F32 FULL_ANGULAR_VELOCITY_SPEED = 0.5f;
 constexpr U8 SMALL_ANGULAR_VELOCITY_UPDATE_COUNT = 3;
+// </FS:Trish>
 
 const F64 INVENTORY_UPDATE_WAIT_TIME_DESYNC = 5; // seconds
 const F64 INVENTORY_UPDATE_WAIT_TIME_OUTDATED = 1;
@@ -325,8 +327,10 @@ LLViewerObject::LLViewerObject(const LLUUID &id, const LLPCode pcode, LLViewerRe
     mRotTime(0.f),
     mAngularVelocityRot(),
     mPreviousRotation(),
+    // <FS:Trish>
     mLastMessageAngularVelocity(LLVector3::zero),
     mSmallAngularVelocityUpdateCount(0),
+    // </FS:Trish>
     mAttachmentState(0),
     mMedia(NULL),
     mClickAction(0),
@@ -454,7 +458,9 @@ void LLViewerObject::markDead()
             ws_server->unpublishObject(mID, "deleted");
         }
 
+        // <FS:Trish>
         gObjectList.cacheMotionState(this);
+        // </FS:Trish>
 
         // Root object of this hierarchy unlinks itself.
         if (getParent())
@@ -2546,6 +2552,7 @@ U32 LLViewerObject::processUpdateMessage(LLMessageSystem *mesgsys,
     llassert(accel_mag_sq >= 0.f);
     llassert(getAngularVelocity().magVecSquared() >= 0.f);
 
+    // <FS:Trish>
     // A vehicle should settle residual angular motion.
     const LLVector3 message_angular_velocity = getAngularVelocity();
     const F32 message_angular_velocity_squared = message_angular_velocity.magVecSquared();
@@ -2579,6 +2586,7 @@ U32 LLViewerObject::processUpdateMessage(LLMessageSystem *mesgsys,
         setRotation(mPreviousRotation);
         setChanged(MOVED | SILHOUETTE);
     }
+    // </FS:Trish>
 
     if ((MAG_CUTOFF >= vel_mag_sq) &&
         (MAG_CUTOFF >= accel_mag_sq) &&
@@ -2682,6 +2690,7 @@ void LLViewerObject::idleUpdate(LLAgent &agent, const F64 &frame_time)
     {
         if (!mStatic && sVelocityInterpolate && !isSelected())
         {
+            // <FS:Trish>
             // A vehicle should settle residual angular motion.
             const F64Seconds time_since_last_update = (F64Seconds)frame_time - mLastMessageUpdateSecs;
             const bool seated_physical_vehicle = flagUsePhysics() && mExtrap.ismovingssaton(*this);
@@ -2716,6 +2725,7 @@ void LLViewerObject::idleUpdate(LLAgent &agent, const F64 &frame_time)
                     gObjectList.updateActive(this);
                 }
             }
+            // </FS:Trish>
 
             // calculate dt from last update
             F32 time_dilation = mRegionp ? mRegionp->getTimeDilation() : 1.0f;
@@ -5813,6 +5823,7 @@ bool LLViewerObject::fsUpdateTEMaterialTexturesIfChanged(U8 te)
 }
 // </FS:Trish>
 
+// <FS:Trish>
 bool LLViewerObject::updateTEMaterialTextures(U8 te)
 {
     if (!getTE(te))
@@ -5822,6 +5833,7 @@ bool LLViewerObject::updateTEMaterialTextures(U8 te)
         // the resync retriggers this path once real TE data arrives.
         return false; // nothing bound changed
     }
+// </FS:Trish>
 
     if (getTEref(te).getMaterialParams().notNull())
     {
@@ -7072,8 +7084,10 @@ void LLViewerObject::setAttachedSound(const LLUUID &audio_uuid, const LLUUID& ow
         return;
     }
 
+    // <FS:Trish>
     if (!RlvActions::canPlaySound(this, owner_id))
         return;
+    // </FS:Trish>
 
     // <FS:Ansariel> Asset blacklist
     FSAssetBlacklist& blacklist = FSAssetBlacklist::instance();
@@ -7169,11 +7183,13 @@ void LLViewerObject::adjustAudioGain(const F32 gain)
     }
 }
 
+// <FS:Trish>
 void LLViewerObject::updateAudioSourceRlvRestriction()
 {
     if (mAudioSourcep && !RlvActions::canPlaySound(this, mAudioSourcep->getOwnerID()))
         mAudioSourcep->stop();
 }
+// </FS:Trish>
 
 //----------------------------------------------------------------------------
 
@@ -7843,6 +7859,7 @@ void LLViewerObject::applyAngularVelocity(F32 dt)
     {
         omega = sqrt(omega);
 
+        // <FS:Trish>
         // A vehicle should settle residual angular motion.
         F32 interpolation_scale = 1.f;
         if (flagUsePhysics() &&
@@ -7855,14 +7872,17 @@ void LLViewerObject::applyAngularVelocity(F32 dt)
                 0.f,
                 1.f);
         }
+        // </FS:Trish>
 
         angle = omega * dt;
+        // <FS:Trish>
         angle *= interpolation_scale;
 
         if (angle <= 0.f)
         {
             return;
         }
+        // </FS:Trish>
 
         ang_vel *= 1.f/omega;
 

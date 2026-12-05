@@ -93,7 +93,9 @@ extern LLTrace::BlockTimerStatHandle FTM_RENDER_UI_2D;
 class LLViewerCamera; // <FS:Trish/> render-architecture: LLPipeline::FSLightingFrame
 
 class LLPipeline
+// <FS:Trish>
 {
+// </FS:Trish>
     friend class FSPostChain; // <FS:Trish/> render-architecture: renderFinalize's stages (fsrender/post/fspostchain.h)
     // <FS:Trish> render-architecture 1c: renderDeferredLighting's stages (fsrender/lighting/pipeline_deferredlighting.cpp).
     // What they share, under the names the code had as locals.
@@ -526,12 +528,15 @@ public:
     void renderGeomDeferred(LLCamera& camera, bool do_occlusion = false);
     void renderGeomPostDeferred(LLCamera& camera);
     void renderGeomShadow(LLCamera& camera);
+    // <FS:Trish>
+    // void bindLightFunc(LLGLSLShader& shader);
     void bindBrdfLut(LLGLSLShader& shader);
+    // </FS:Trish>
 
     // bind shadow maps
     // if setup is true, wil lset texture compare mode function and filtering options
     void bindShadowMaps(LLGLSLShader& shader);
-    void bindShadowDepthFetch(LLGLSLShader& shader, bool bind); // <Vulkanstorm/> PCSS raw depth units
+    void bindShadowDepthFetch(LLGLSLShader& shader, bool bind); // <FS:Trish/> Vulkanstorm aeb07d7666a: PCSS raw depth units
     // <FS:Trish> fs_uniforms_set: this program already got the pass's probe and SSR uniforms
     // (they don't change within a pass); only its textures are bound again, other programs having
     // put theirs on the same units meanwhile
@@ -599,7 +604,10 @@ public:
 
     void renderHighlight(const LLViewerObject* obj, F32 fade);
 
+    // <FS:Trish>
+    // void renderShadow(const glm::mat4& view, const glm::mat4& proj, LLCamera& camera, LLCullResult& result, bool depth_clamp);
     void renderShadow(const glm::mat4& view, const glm::mat4& proj, LLCamera& camera, LLCullResult& result, bool depth_clamp, bool do_cull = true);
+    // </FS:Trish>
     void renderSelectedFaces(const LLColor4& color);
     void renderHighlights();
     bool renderVignette(LLRenderTarget* src, LLRenderTarget* dst);
@@ -1392,8 +1400,10 @@ public:
     LLRenderTarget& getWaterDisTarget() { return mRT == &mAuxillaryRT ? mRT->waterDis : mWaterDis; }
     LLRenderTarget& getWaterExclusionTarget() { return mRT == &mAuxillaryRT ? mRT->waterExclusion : mWaterExclusionMask; }
     // </FS:Trish>
+    // <FS:Trish>
     // Optional pre-alpha depth snapshot for RLVa sphere post effect.
     LLRenderTarget              mRlvSphereDepth;
+    // </FS:Trish>
     // <FS:Trish> FSNameTagIgnoreAlpha: the main view's depth before alpha, given to the window for the UI
     // (name tags, floating text) so in-world alpha doesn't cut into them
     LLRenderTarget              mFSTagDepth;
@@ -1412,6 +1422,9 @@ public:
     //noise map
     U32                 mNoiseMap;
     U32                 mTrueNoiseMap;
+    // <FS:Trish>
+    // U32                 mLightFunc;
+    // </FS:Trish>
 
     //smaa
     U32                 mSMAAAreaMap = 0;
@@ -1716,8 +1729,8 @@ public:
     static F32 CameraFieldOfView;
     static F32 RenderShadowNoise;
     static F32 RenderShadowBlurSize;
-    static bool RenderShadowPCSS;          // <Vulkanstorm/> PCSS soft shadows
-    static F32 RenderShadowPCSSLightSize;  // <Vulkanstorm/> PCSS light size multiplier
+    static bool RenderShadowPCSS;          // <FS:Trish/> Vulkanstorm ec84e25cfb9: PCSS soft shadows
+    static F32 RenderShadowPCSSLightSize;  // <FS:Trish/> Vulkanstorm ec84e25cfb9: PCSS light size multiplier
     static F32 RenderSSAOScale;
     static U32 RenderSSAOMaxScale;
     static F32 RenderSSAOFactor;

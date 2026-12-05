@@ -1021,11 +1021,15 @@ public:
         // Float array ready to be sent to GL
         std::vector<F32> mGLMp;
 
+        // <FS:Trish>
+        // MatrixPaletteCache() :
+        //     mFrame(gFrameCount - 1)
         // Agent-space origin used to rebase rigged-mesh joint translations before
         // uploading them.  Keeping this separate from the palette avoids feeding
         // kilometre-scale coordinates through per-vertex fp32 skinning math.
         LLVector3 mSkinOrigin;
         bool mUsesLocalOrigin;
+        // </FS:Trish>
 
         // <FS:Trish> LLJoint::mWorldMatrixSerial of each joint when the palette was built
         std::vector<U64> mJointSerials;
@@ -1043,9 +1047,11 @@ public:
         // </FS:Trish>
 
         MatrixPaletteCache() :
+            // <FS:Trish>
             mFrame(gFrameCount - 1),
             mSkinOrigin(LLVector3::zero),
             mUsesLocalOrigin(false)
+            // </FS:Trish>
         {
         }
     };
@@ -1356,8 +1362,10 @@ private:
     bool            mIsSitting;
     // position backup in case of missing data
     LLVector3       mLastRootPos;
+    // <FS:Trish>
     // Follow-cam sources belonging to the current seat, retained for missing-parent recovery.
     std::vector<LLUUID> mSitFollowCamSources;
+    // </FS:Trish>
 
 /**                    Hierarchy
  **                                                                            **

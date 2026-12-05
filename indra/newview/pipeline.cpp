@@ -26,7 +26,139 @@
 
 #include "llviewerprecompiledheaders.h"
 
+// <FS:Trish>
+// #include "pipeline.h"
+//
+// // library includes
+// #include "llimagepng.h"
+// #include "llaudioengine.h" // For debugging.
+// #include "llerror.h"
+// #include "llviewercontrol.h"
+// #include "llfasttimer.h"
+// #include "llfontgl.h"
+// #include "llfontvertexbuffer.h"
+// #include "llnamevalue.h"
+// #include "llpointer.h"
+// #include "llprimitive.h"
+// #include "llvolume.h"
+// #include "material_codes.h"
+// #include "v3color.h"
+// #include "llui.h"
+// #include "llglheaders.h"
+// #include "llrender.h"
+// #include "llstartup.h"
+// #include "llwindow.h"   // swapBuffers()
+//
+// // newview includes
+// #include "llagent.h"
+// #include "llagentcamera.h"
+// #include "llappviewer.h"
+// #include "lltexturecache.h"
+// #include "lltexturefetch.h"
+// #include "llimageworker.h"
+// #include "lldrawable.h"
+// #include "lldrawpoolalpha.h"
+// #include "lldrawpoolavatar.h"
+// #include "lldrawpoolbump.h"
+// #include "lldrawpooltree.h"
+// #include "lldrawpoolwater.h"
+// #include "llface.h"
+// #include "llfeaturemanager.h"
+// #include "llfloatertelehub.h"
+// #include "llfloaterreg.h"
+// #include "llhudmanager.h"
+// #include "llhudnametag.h"
+// #include "llhudtext.h"
+// #include "lllightconstants.h"
+// #include "llmeshrepository.h"
+// #include "llpipelinelistener.h"
+// #include "llresmgr.h"
+// #include "llselectmgr.h"
+// #include "llsky.h"
+// #include "lltracker.h"
+// #include "lltool.h"
+// #include "lltoolmgr.h"
+// #include "llviewercamera.h"
+// #include "llviewermediafocus.h"
+// #include "llviewertexturelist.h"
+// #include "llviewerobject.h"
+// #include "llviewerobjectlist.h"
+// #include "llviewerparcelmgr.h"
+// #include "llviewerregion.h" // for audio debugging.
+// #include "llviewerwindow.h" // For getSpinAxis
+// #include "llvoavatarself.h"
+// #include "llvocache.h"
+// #include "llvosky.h"
+// #include "llvowlsky.h"
+// #include "llvotree.h"
+// #include "llvovolume.h"
+// #include "llvosurfacepatch.h"
+// #include "llvowater.h"
+// #include "llvotree.h"
+// #include "llvopartgroup.h"
+// #include "llworld.h"
+// #include "llcubemap.h"
+// #include "llviewershadermgr.h"
+// #include "llviewerstats.h"
+// #include "llviewerjoystick.h"
+// #include "llviewerdisplay.h"
+// #include "llspatialpartition.h"
+// #include "llmutelist.h"
+// #include "lltoolpie.h"
+// #include "llnotifications.h"
+// #include "llpathinglib.h"
+// #include "llfloaterpathfindingconsole.h"
+// #include "llfloaterpathfindingcharacters.h"
+// #include "llfloatertools.h"
+// #include "llfloatersnapshot.h" // <FS:Beq/> for snapshotFrame
+// #include "llfloaterflickr.h" // <FS:Beq/> for snapshotFrame
+// #include "fsfloaterprimfeed.h" // <FS:Beq/> for snapshotFrame
+// #include "llsnapshotlivepreview.h" // <FS:Beq/> for snapshotFrame
+// // #include "llpanelface.h"  // <FS:Zi> switchable edit texture/materials panel - include not needed
+// #include "llpathfindingpathtool.h"
+// #include "llscenemonitor.h"
+// #include "llprogressview.h"
+// #include "llcleanup.h"
+// #include "gltfscenemanager.h"
+// // [RLVa:KB] - Checked: RLVa-2.0.0
+// #include "llvisualeffect.h"
+// #include "rlvactions.h"
+// #include "rlvlocks.h"
+// // [/RLVa:KB]
+//
+// #include "llenvironment.h"
+//
+// #include "llenvironment.h"
+// #include "llsettingsvo.h"
+//
+// #include "SMAAAreaTex.h"
+// #include "SMAASearchTex.h"
+// #include "llerror.h"
+//
+// #if LL_CLANG
+// #pragma clang diagnostic push
+// #pragma clang diagnostic ignored "-Wunused-function"
+// #pragma clang diagnostic ignored "-Wunused-variable"
+// #elif LL_GNUC
+// #pragma GCC diagnostic push
+// #pragma GCC diagnostic ignored "-Wunused-function"
+// #pragma GCC diagnostic ignored "-Wunused-variable"
+// #pragma GCC diagnostic ignored "-Wrestrict"
+// #endif
+// #ifndef LL_WINDOWS
+// #define A_GCC 1
+// #endif
+// #define A_CPU 1
+// #include "app_settings/shaders/class1/deferred/CASF.glsl" // This is also C++
+// #if LL_CLANG
+// #pragma clang diagnostic pop
+// #elif LL_GNUC
+// #pragma GCC diagnostic pop
+// #endif
+//
+// extern bool gSnapshot;
 #include "fsrender/core/pipeline_internal.h"
+// </FS:Trish>
 #include "fsrender/core/fsrenderlifecycle.h" // <FS:Trish/> render-architecture
 
 
@@ -85,8 +217,8 @@ F32 LLPipeline::CameraFocalLength;
 F32 LLPipeline::CameraFieldOfView;
 F32 LLPipeline::RenderShadowNoise;
 F32 LLPipeline::RenderShadowBlurSize;
-bool LLPipeline::RenderShadowPCSS;          // <Vulkanstorm/> PCSS
-F32 LLPipeline::RenderShadowPCSSLightSize;  // <Vulkanstorm/> PCSS
+bool LLPipeline::RenderShadowPCSS;          // <FS:Trish/> Vulkanstorm ec84e25cfb9: PCSS
+F32 LLPipeline::RenderShadowPCSSLightSize;  // <FS:Trish/> Vulkanstorm ec84e25cfb9: PCSS
 F32 LLPipeline::RenderSSAOScale;
 U32 LLPipeline::RenderSSAOMaxScale;
 F32 LLPipeline::RenderSSAOFactor;
@@ -133,6 +265,19 @@ LLTrace::EventStatHandle<S64> LLPipeline::sStatBatchSize("renderbatchsize");
 constexpr U32 LLPipeline::MAX_PREVIEW_WIDTH = 2048;
 constexpr U32 LLPipeline::MAX_PREVIEW_HEIGHT = 2048;
 
+// <FS:Trish>
+// const F32 BACKLIGHT_DAY_MAGNITUDE_OBJECT = 0.1f;
+// const F32 BACKLIGHT_NIGHT_MAGNITUDE_OBJECT = 0.08f;
+// const F32 ALPHA_BLEND_CUTOFF = 0.598f;
+// const F32 DEFERRED_LIGHT_FALLOFF = 0.5f;
+// const U32 DEFERRED_VB_MASK = LLVertexBuffer::MAP_VERTEX | LLVertexBuffer::MAP_TEXCOORD0 | LLVertexBuffer::MAP_TEXCOORD1;
+//
+// extern S32 gBoxFrame;
+// extern bool gDisplaySwapBuffers;
+// extern bool gDebugGL;
+// extern bool gCubeSnapshot;
+// extern bool gSnapshotNoPost;
+// </FS:Trish>
 
 
 bool    gAvatarBacklight = false;
@@ -179,6 +324,9 @@ static LLTrace::BlockTimerStatHandle FTM_STATESORT_DRAWABLE("Sort Drawables");
 // "Render breakdown" line. Per pass, per pool type and per shadow map only, never per object or draw.
 // They count every view these functions render: cube snapshots and HUDs land in the same timers,
 // their totals show under the callers' timers (FS Render Reflection Probes, FS Render HUD).
+// static LLStaticHashedString sTint("tint");
+// static LLStaticHashedString sAmbiance("ambiance");
+// static LLStaticHashedString sAlphaScale("alpha_scale");
 LLTrace::BlockTimerStatHandle FTM_FS_GBUFFER_SETUP("FS GBuffer Setup");
 LLTrace::BlockTimerStatHandle FTM_FS_GBUFFER_OCCLUSION("FS GBuffer Occlusion");
 LLTrace::BlockTimerStatHandle FTM_FS_GBUFFER_POOL[] =
@@ -270,20 +418,37 @@ LLTrace::BlockTimerStatHandle& fs_pool_timer(LLTrace::BlockTimerStatHandle* tabl
 }
 // </FS:Trish>
 
+// <FS:Trish>
 LLStaticHashedString sTint("tint");
 LLStaticHashedString sAmbiance("ambiance");
 LLStaticHashedString sAlphaScale("alpha_scale");
+// </FS:Trish>
 static LLStaticHashedString sNormMat("norm_mat");
 static LLStaticHashedString sOffset("offset");
 static LLStaticHashedString sScreenRes("screenRes");
+// <FS:Trish>
+// static LLStaticHashedString sDelta("delta");
+// static LLStaticHashedString sDistFactor("dist_factor");
+// static LLStaticHashedString sKern("kern");
+// static LLStaticHashedString sKernScale("kern_scale");
+// static LLStaticHashedString sSmaaRTMetrics("SMAA_RT_METRICS");
 LLStaticHashedString sDelta("delta");
 LLStaticHashedString sDistFactor("dist_factor");
 LLStaticHashedString sKern("kern");
 LLStaticHashedString sKernScale("kern_scale");
 LLStaticHashedString sSmaaRTMetrics("SMAA_RT_METRICS");
+// </FS:Trish>
 
 //----------------------------------------
 
+// <FS:Trish>
+// void drawBox(const LLVector4a& c, const LLVector4a& r);
+// void drawBoxOutline(const LLVector3& pos, const LLVector3& size);
+// U32 nhpo2(U32 v);
+// LLVertexBuffer* ll_create_cube_vb(U32 type_mask);
+//
+// void display_update_camera();
+// </FS:Trish>
 void drawBoxOutline(const LLVector3& pos, const LLVector3& size);
 
 //----------------------------------------
@@ -351,7 +516,10 @@ bool    LLPipeline::sRenderTextures = true;
 // EventHost API LLPipeline listener.
 static LLPipelineListener sPipelineListener;
 
+// <FS:Trish>
+// static LLCullResult* sCull = NULL;
 LLCullResult* sCull = NULL;
+// </FS:Trish>
 
 // <FS:Trish> Bumped whenever a light joins mLights, so a throttled calcNearbyLights rescans at once
 U32 sLightSetSerial = 0;
@@ -407,7 +575,10 @@ void validate_framebuffer_object();
 
 // Add color attachments for deferred rendering
 // target -- RenderTarget to add attachments to
+// <FS:Trish>
+// bool addDeferredAttachments(LLRenderTarget& target, bool for_impostor = false)
 bool addDeferredAttachments(LLRenderTarget& target, bool for_impostor)
+// </FS:Trish>
 {
     U32 orm = GL_RGBA;
     U32 norm = GL_RGBA16;
@@ -429,7 +600,9 @@ bool addDeferredAttachments(LLRenderTarget& target, bool for_impostor)
         emissive = GL_RGB;
     }
 
+    // <FS:Trish>
     LLRender::sGBufferNormHDR = hdr;
+    // </FS:Trish>
 
     bool valid = true;
     valid      = valid && target.addColorAttachment(orm);    // frag-data[1] specular OR PBR ORM
@@ -465,6 +638,9 @@ LLPipeline::LLPipeline() :
 {
     mNoiseMap = 0;
     mTrueNoiseMap = 0;
+    // <FS:Trish>
+    // mLightFunc = 0;
+    // </FS:Trish>
 
     for(U32 i = 0; i < 8; i++)
     {
@@ -656,8 +832,8 @@ void LLPipeline::init()
     connectRefreshCachedSettingsSafe("CameraFieldOfView");
     connectRefreshCachedSettingsSafe("RenderShadowNoise");
     connectRefreshCachedSettingsSafe("RenderShadowBlurSize");
-    connectRefreshCachedSettingsSafe("RenderShadowPCSS");          // <Vulkanstorm/> PCSS
-    connectRefreshCachedSettingsSafe("RenderShadowPCSSLightSize"); // <Vulkanstorm/> PCSS
+    connectRefreshCachedSettingsSafe("RenderShadowPCSS");          // <FS:Trish/> Vulkanstorm ec84e25cfb9: PCSS
+    connectRefreshCachedSettingsSafe("RenderShadowPCSSLightSize"); // <FS:Trish/> Vulkanstorm ec84e25cfb9: PCSS
     connectRefreshCachedSettingsSafe("RenderSSAOScale");
     connectRefreshCachedSettingsSafe("RenderSSAOMaxScale");
     connectRefreshCachedSettingsSafe("RenderSSAOFactor");
@@ -1169,6 +1345,7 @@ bool LLPipeline::allocateScreenBufferInternal(U32 resX, U32 resY)
             mSMAABlendBuffer.release();
         }
 
+        // <FS:Trish>
         static LLCachedControl<bool> rlv_sphere_opaque_depth(gSavedSettings, "RLVaDebugSphereUseOpaqueDepth", false);
         if (rlv_sphere_opaque_depth())
         {
@@ -1181,6 +1358,7 @@ bool LLPipeline::allocateScreenBufferInternal(U32 resX, U32 resY)
         {
             mRlvSphereDepth.release();
         }
+        // </FS:Trish>
 
         //water reflection texture (always needed as scratch space whether or not transparent water is enabled)
         mWaterDis.allocate(resX, resY, screenFormat, true);
@@ -1329,7 +1507,9 @@ bool LLPipeline::allocateShadowBuffer(U32 resX, U32 resY)
         const F32 far_scale = gCubeSnapshot ? 1.f : llclamp((F32)far_cascade_resolution, 0.25f, 1.f);
         // </FS:Trish>
         for (U32 i = 0; i < 4; i++)
+        // <FS:Trish>
         {
+        // </FS:Trish>
             // <FS:Trish>
             //if (!mRT->shadow[i].allocate(sun_shadow_map_width, sun_shadow_map_height, 0, true))
             const U32 width = i >= 2 ? BlurHappySize(sun_res_x, scale * far_scale) : sun_shadow_map_width;
@@ -1509,8 +1689,8 @@ void LLPipeline::refreshCachedSettings()
     CameraFieldOfView = gSavedSettings.getF32("CameraFieldOfView");
     RenderShadowNoise = gSavedSettings.getF32("RenderShadowNoise");
     RenderShadowBlurSize = gSavedSettings.getF32("RenderShadowBlurSize");
-    RenderShadowPCSS = gSavedSettings.getBOOL("RenderShadowPCSS");                    // <Vulkanstorm/> PCSS
-    RenderShadowPCSSLightSize = gSavedSettings.getF32("RenderShadowPCSSLightSize");  // <Vulkanstorm/> PCSS
+    RenderShadowPCSS = gSavedSettings.getBOOL("RenderShadowPCSS");                    // <FS:Trish/> Vulkanstorm ec84e25cfb9: PCSS
+    RenderShadowPCSSLightSize = gSavedSettings.getF32("RenderShadowPCSSLightSize");  // <FS:Trish/> Vulkanstorm ec84e25cfb9: PCSS
     RenderSSAOScale = gSavedSettings.getF32("RenderSSAOScale");
     RenderSSAOMaxScale = gSavedSettings.getU32("RenderSSAOMaxScale");
     RenderSSAOFactor = gSavedSettings.getF32("RenderSSAOFactor");
@@ -1544,8 +1724,11 @@ void LLPipeline::refreshCachedSettings()
     //RenderScreenSpaceReflectionDistanceBias = gSavedSettings.getF32("RenderScreenSpaceReflectionDistanceBias");
     //RenderScreenSpaceReflectionDepthRejectBias = gSavedSettings.getF32("RenderScreenSpaceReflectionDepthRejectBias");
     //RenderScreenSpaceReflectionAdaptiveStepMultiplier = gSavedSettings.getF32("RenderScreenSpaceReflectionAdaptiveStepMultiplier");
+    // RenderScreenSpaceReflectionGlossySamples = gSavedSettings.getS32("RenderScreenSpaceReflectionGlossySamples");
     // </FS:Trish>
+    // <FS:Trish>
     RenderScreenSpaceReflectionGlossySamples = llclamp(gSavedSettings.getS32("RenderScreenSpaceReflectionGlossySamples"), 1, 128);
+    // </FS:Trish>
     RenderBufferVisualization = gSavedSettings.getS32("RenderBufferVisualization");
     RenderMirrors = gSavedSettings.getBOOL("RenderMirrors");
     RenderHeroProbeUpdateRate = gSavedSettings.getS32("RenderHeroProbeUpdateRate");
@@ -1669,6 +1852,13 @@ void LLPipeline::releaseGLBuffers()
 
 void LLPipeline::releaseLUTBuffers()
 {
+    // <FS:Trish>
+    // if (mLightFunc)
+    // {
+    //     LLImageGL::deleteTextures(1, &mLightFunc);
+    //     mLightFunc = 0;
+    // }
+    // </FS:Trish>
     mPbrBrdfLut.release();
 
     mExposureMap.release();
@@ -1700,7 +1890,9 @@ void LLPipeline::releaseScreenBuffers()
     mFSIndirectHistory[1].release();
     mFSIndirectHistoryFrame = 0;
     // </FS:Trish>
+    // <FS:Trish>
     mRlvSphereDepth.release();
+    // </FS:Trish>
     mFSTagDepth.release(); // <FS:Trish/>
     FSLowResParticles::releaseTargets(); // <FS:Trish/> FSRenderLowResParticles
 
@@ -1752,10 +1944,14 @@ void LLPipeline::releaseSpotShadowTargets()
     {
         //for (U32 i = 0; i < 2; i++)
         for (U32 i = 0; i < FS_MAX_SPOT_SHADOWS; i++) // <FS:Trish/> slots 2+ are allocated on demand
+        // <FS:Trish>
         {
+        // </FS:Trish>
             mSpotShadow[i].release();
             fsReleaseSpotStatic(i); // <FS:Trish/> FSPerfSpotShadowSplit
+        // <FS:Trish>
         }
+        // </FS:Trish>
         fsReleaseSpotColoredTargets(); // <FS:Trish/> they shared these depth buffers
         // <FS:Trish> the projector throttle must not reuse a released map
         for (SpotShadowState& state : mSpotShadowState)
@@ -1916,6 +2112,68 @@ void LLPipeline::createLUTBuffers()
     // <FS:Trish> Twice as tall: the cone-limited slices of FSRenderConeSpecularOcclusion below the stock table
     // (genbrdflutF.glsl, BRDF and fsConeBRDF in deferredUtil.glsl)
     //mPbrBrdfLut.allocate(512, 512, GL_RG16F);
+    //     if (!mLightFunc)
+    //     {
+    //         U32 lightResX = gSavedSettings.getU32("RenderSpecularResX");
+    //         U32 lightResY = gSavedSettings.getU32("RenderSpecularResY");
+    //         F32* ls = nullptr;
+    //         try
+    //         {
+    //             ls = new F32[lightResX*lightResY];
+    //         }
+    //         catch (std::bad_alloc&)
+    //         {
+    //             LLError::LLUserWarningMsg::showOutOfMemory();
+    //             // might be better to set the error into mFatalMessage and rethrow
+    //             LL_ERRS() << "Bad memory allocation in createLUTBuffers! lightResX: "
+    //                 << lightResX << " lightResY: " << lightResY << LL_ENDL;
+    //         }
+    //         F32 specExp = gSavedSettings.getF32("RenderSpecularExponent");
+    //         // Calculate the (normalized) blinn-phong specular lookup texture. (with a few tweaks)
+    //         for (U32 y = 0; y < lightResY; ++y)
+    //         {
+    //             for (U32 x = 0; x < lightResX; ++x)
+    //             {
+    //                 ls[y*lightResX+x] = 0;
+    //                 F32 sa = (F32) x/(lightResX-1);
+    //                 F32 spec = (F32) y/(lightResY-1);
+    //                 F32 n = spec * spec * specExp;
+    //
+    //                 // Nothing special here.  Just your typical blinn-phong term.
+    //                 spec = powf(sa, n);
+    //
+    //                 // Apply our normalization function.
+    //                 // Note: This is the full equation that applies the full normalization curve, not an approximation.
+    //                 // This is fine, given we only need to create our LUT once per buffer initialization.
+    //                 spec *= (((n + 2) * (n + 4)) / (8 * F_PI * (powf(2, -n/2) + n)));
+    //
+    //                 // Since we use R16F, we no longer have a dynamic range issue we need to work around here.
+    //                 // Though some older drivers may not like this, newer drivers shouldn't have this problem.
+    //                 ls[y*lightResX+x] = spec;
+    //             }
+    //         }
+    //
+    //         U32 pix_format = GL_R16F;
+    // #if LL_DARWIN
+    //         if(!gGLManager.mIsApple)
+    //         {
+    //             // Need to work around limited precision with 10.6.8 and older drivers
+    //             //
+    //             pix_format = GL_R32F;
+    //         }
+    // #endif
+    //         LLImageGL::generateTextures(1, &mLightFunc);
+    //         gGL.getTexUnit(0)->bindManual(LLTexUnit::TT_TEXTURE, mLightFunc);
+    //         LLImageGL::setManualImage(LLTexUnit::getInternalType(LLTexUnit::TT_TEXTURE), 0, pix_format, lightResX, lightResY, GL_RED, GL_FLOAT, ls, false);
+    //         gGL.getTexUnit(0)->setTextureAddressMode(LLTexUnit::TAM_CLAMP);
+    //         gGL.getTexUnit(0)->setTextureFilteringOption(LLTexUnit::TFO_TRILINEAR);
+    //         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    //         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    //
+    //         delete [] ls;
+    //     }
+    //
+    //     mPbrBrdfLut.allocate(512, 512, GL_RG16F);
     mPbrBrdfLut.allocate(512, 1024, GL_RG16F);
     // </FS:Trish>
     mPbrBrdfLut.bindTarget();
@@ -2012,3 +2270,6 @@ void LLPipeline::enableShadows(const bool enable_shadows)
 {
     //should probably do something here to wrangle shadows....
 }
+// <FS:Trish>
+// 10822 lines of upstream code (merge-base 32154d2c2f8 lines 1765-12586) were removed or replaced here; see that revision for the original
+// </FS:Trish>

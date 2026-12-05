@@ -484,6 +484,17 @@ static bool handleEnableHDR(const LLSD& newvalue)
     return handleReleaseGLBufferChanged(newvalue) && handleSetShaderChanged(newvalue);
 }
 
+// <FS:Trish>
+// static bool handleLUTBufferChanged(const LLSD& newvalue)
+// {
+//     if (gPipeline.isInit())
+//     {
+//         gPipeline.releaseLUTBuffers();
+//         gPipeline.createLUTBuffers();
+//     }
+//     return true;
+// }
+// </FS:Trish>
 static bool handleAnisotropicFilteringChanged(const LLSD& newval)
 {
     F32 val = static_cast<F32>(newval.asReal());
@@ -787,7 +798,9 @@ void fs_end_settings_batch()
 // </FS:Trish>
 
 static bool handleReflectionProbeDetailChanged(const LLSD& newvalue)
+// <FS:Trish>
 {
+// </FS:Trish>
     // <FS:Trish> Settings batches: once, at the end
     if (sFSSettingsBatch > 0)
     {
@@ -1612,8 +1625,10 @@ bool fs_revert_shader_settings_after_failure(const char* phase)
 }
 // </FS:Trish>
 
+// <FS:Trish>
 void setting_setup_signal_listener(LLControlGroup& group, const std::string& setting, std::function<void(const LLSD& newvalue)> callback)
 {
+// </FS:Trish>
     // <FS:Trish> Shader settings revert on a failed load
     //setting_get_control(group, setting)->getSignal()->connect([callback](LLControlVariable* control, const LLSD& new_val, const LLSD& old_val)
     //{
@@ -1660,7 +1675,9 @@ void settings_setup_listeners()
     setting_setup_signal_listener(gSavedSettings, "RenderTerrainPBRScale", handlePBRTerrainScaleChanged);
     setting_setup_signal_listener(gSavedSettings, "RenderTerrainPBRDetail", handleSetShaderChanged);
     setting_setup_signal_listener(gSavedSettings, "RenderTerrainPBRPlanarSampleCount", handleSetShaderChanged);
+    // <FS:Trish>
     setting_setup_signal_listener(gSavedSettings, "RenderTerrainPBRNormalsEnabled", handleSetShaderChanged);
+    // </FS:Trish>
     // <FS:Trish> A uniform now (LLViewerShaderMgr::uploadValueUniforms), no rebuild needed
     //setting_setup_signal_listener(gSavedSettings, "RenderTerrainPBRTriplanarBlendFactor", handleSetShaderChanged);
     // </FS:Trish>
@@ -1678,6 +1695,9 @@ void settings_setup_listeners()
     setting_setup_signal_listener(gSavedSettings, "RenderHighPrecisionPostProcess", handleReleaseGLBufferChanged);
     // <FS:Trish> A uniform now (LLViewerShaderMgr::uploadValueUniforms), no rebuild needed
     //setting_setup_signal_listener(gSavedSettings, "RenderSpecularExponent", handleSetShaderChanged);
+    // setting_setup_signal_listener(gSavedSettings, "RenderSpecularResX", handleLUTBufferChanged);
+    // setting_setup_signal_listener(gSavedSettings, "RenderSpecularResY", handleLUTBufferChanged);
+    // setting_setup_signal_listener(gSavedSettings, "RenderSpecularExponent", handleLUTBufferChanged);
     // </FS:Trish>
     setting_setup_signal_listener(gSavedSettings, "RenderAnisotropicLevel", handleAnisotropicFilteringChanged);
     gSavedSettings.getControl("RenderAnisotropicLevel")->getValidateSignal()->connect(boost::bind(&validateAnisotropicFiltering, _2));
@@ -1759,7 +1779,7 @@ void settings_setup_listeners()
     setting_setup_signal_listener(gSavedSettings, "RenderHeroProbeResolution", handleHeroProbeResolutionChanged);
     setting_setup_signal_listener(gSavedSettings, "RenderShadowDetail", handleSetShaderChanged);
     setting_setup_signal_listener(gSavedSettings, "RenderDeferredSSAO", handleSetShaderChanged);
-    setting_setup_signal_listener(gSavedSettings, "RenderShadowPCSS", handleSetShaderChanged); // <Vulkanstorm/> PCSS
+    setting_setup_signal_listener(gSavedSettings, "RenderShadowPCSS", handleSetShaderChanged); // <FS:Trish/> Vulkanstorm ec84e25cfb9: PCSS
     setting_setup_signal_listener(gSavedSettings, "FSRenderShadowScreenFilter", handleSetShaderChanged); // <FS:Trish/> shadowUtil.glsl, sun and blur permutation
     setting_setup_signal_listener(gSavedSettings, "FSRenderShadowSlopeBias", handleSetShaderChanged); // <FS:Trish/> sun program permutation
     setting_setup_signal_listener(gSavedSettings, "FSRenderSpecularAA", handleSetShaderChanged); // <FS:Trish/>

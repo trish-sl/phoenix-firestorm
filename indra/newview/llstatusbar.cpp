@@ -679,11 +679,17 @@ void LLStatusBar::refresh()
 
                 if (limit_fps_enabled && max_fps > 0)
                 {
+                    // <FS:Trish>
+                    // fps_color = (fps >= max_fps - 1) ? fps_limit_reached_color : fps_below_limit_color;
+                    // </FS:Trish>
                     fps_color = (shown_fps >= max_fps - 1) ? fps_limit_reached_color : fps_below_limit_color; // <FS:Trish/> was fps
                 }
                 // use vsync if enabled and the freq is lower than the max_fps
                 if (vsync_enabled && vsync_freq > 0 && (!limit_fps_enabled || vsync_freq < (S32)max_fps))
                 {
+                    // <FS:Trish>
+                    // fps_color = (fps >= vsync_freq - 1) ? vsync_limit_reached_color : fps_below_limit_color;
+                    // </FS:Trish>
                     fps_color = (shown_fps >= vsync_freq - 1) ? vsync_limit_reached_color : fps_below_limit_color; // <FS:Trish/> was fps
                 }
             }

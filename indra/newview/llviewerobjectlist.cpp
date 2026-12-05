@@ -147,9 +147,11 @@ void LLViewerObjectList::destroy()
     mDeadObjectList.clear(); // <FS:Trish/>
     mMapObjects.clear();
     mUUIDObjectMap.clear();
+    // <FS:Trish>
     mCachedMotionStates.clear();
     mUnknownUpdateRequests.clear(); // <FS:Trish/>
 }
+    // </FS:Trish>
 
 // <FS:Trish> Terse updates keep arriving for objects we never create (derendered, blacklisted,
 // friends only) or haven't created yet. Ask for a full update at most once per cooldown per object,
@@ -199,6 +201,7 @@ void LLViewerObjectList::suppressUnknownObjectUpdates(LLViewerRegion* regionp, U
 }
 // </FS:Trish>
 
+// <FS:Trish>
 void LLViewerObjectList::cacheMotionState(LLViewerObject* objectp)
 {
     if (!objectp || objectp->getID().isNull())
@@ -209,6 +212,7 @@ void LLViewerObjectList::cacheMotionState(LLViewerObject* objectp)
     const LLVector3& velocity = objectp->getVelocity();
     const LLVector3& acceleration = objectp->getAcceleration();
     const LLVector3& angular_velocity = objectp->getAngularVelocity();
+// </FS:Trish>
 
     // <FS:Trish> An object at rest keeps no entry (it only grew: every object that ever moved stayed for the session),
     // and entries left untouched for 30 minutes are pruned once a minute, except spins (a spinner may send nothing for hours)
@@ -223,7 +227,9 @@ void LLViewerObjectList::cacheMotionState(LLViewerObject* objectp)
     }
     const bool at_rest = velocity.isExactlyZero() && acceleration.isExactlyZero() && angular_velocity.isExactlyZero();
     // </FS:Trish>
+    // <FS:Trish>
     auto iter = mCachedMotionStates.find(objectp->getID());
+    // </FS:Trish>
     // <FS:Trish>
     //if (iter == mCachedMotionStates.end() &&
     //    velocity.isExactlyZero() &&
@@ -243,6 +249,7 @@ void LLViewerObjectList::cacheMotionState(LLViewerObject* objectp)
     }
     // </FS:Trish>
 
+    // <FS:Trish>
     CachedMotionState& state = mCachedMotionStates[objectp->getID()];
     state.mVelocity = velocity;
     state.mAcceleration = acceleration;
@@ -264,6 +271,7 @@ void LLViewerObjectList::restoreMotionState(LLViewerObject* objectp)
     }
 
     const CachedMotionState& state = iter->second;
+    // </FS:Trish>
     // <FS:Trish> The spin is a standing state (llTargetOmega announces it once) and always comes back; a velocity is
     // only trusted when it is recent, as the stop of a physical object out of range may have been missed and it would
     // drift on until its next update
@@ -275,6 +283,7 @@ void LLViewerObjectList::restoreMotionState(LLViewerObject* objectp)
     objectp->setVelocity(velocity);
     objectp->setAcceleration(acceleration);
     // </FS:Trish>
+    // <FS:Trish>
     objectp->setAngularVelocity(state.mAngularVelocity);
 
     // processUpdateMessage() makes its static decision before cached motion
@@ -284,6 +293,7 @@ void LLViewerObjectList::restoreMotionState(LLViewerObject* objectp)
         velocity.magVecSquared() <= F_APPROXIMATELY_ZERO &&
         acceleration.magVecSquared() <= F_APPROXIMATELY_ZERO &&
         state.mAngularVelocity.magVecSquared() <= F_APPROXIMATELY_ZERO;
+    // </FS:Trish>
 }
 
 
@@ -415,6 +425,7 @@ void LLViewerObjectList::processUpdateCore(LLViewerObject* objectp,
         return;
     }
 
+    // <FS:Trish>
     if (from_cache)
     {
         restoreMotionState(objectp);
@@ -424,6 +435,7 @@ void LLViewerObjectList::processUpdateCore(LLViewerObject* objectp,
     {
         cacheMotionState(objectp);
     }
+    // </FS:Trish>
 
     updateActive(objectp);
 
@@ -738,6 +750,7 @@ void LLViewerObjectList::processObjectUpdate(LLMessageSystem *mesgsys,
                 }
                 else if ((flags & FLAGS_TEMPORARY_ON_REZ) == 0)
                 {
+                    // <FS:Trish>
                     U32 special_code = 0;
                     LLViewerObject::unpackU32(&compressed_dp, special_code, "SpecialCode");
                     if (special_code & 0x80)
@@ -774,6 +787,7 @@ void LLViewerObjectList::processObjectUpdate(LLMessageSystem *mesgsys,
                             updateActive(existing_objectp);
                         }
                     }
+                    // </FS:Trish>
 
                     //send to object cache
                     regionp->cacheFullUpdate(compressed_dp, flags);
@@ -881,7 +895,9 @@ void LLViewerObjectList::processObjectUpdate(LLMessageSystem *mesgsys,
                 if (update_type == OUT_TERSE_IMPROVED)
                 {
                     // LL_INFOS() << "terse update for an unknown object (compressed):" << fullid << LL_ENDL;
+                    // <FS:Trish>
                     // Recover by requesting a full object update on the next cache-miss pass.
+                    // </FS:Trish>
                     // <FS:Trish> Throttled per object, sent by the per-frame cache miss pass
                     requestUnknownObjectUpdate(regionp, local_id);
                     // </FS:Trish>
@@ -1013,7 +1029,9 @@ void LLViewerObjectList::processObjectUpdate(LLMessageSystem *mesgsys,
             FSParcelDerender::objectCreated(objectp);
         }
         // </FS:Trish>
+    // <FS:Trish>
     }
+    // </FS:Trish>
 
     // <FS:Trish> Rely on the idleUpdate hysteresis unless an avatar was created or sat/stood
     //LLVOAvatar::setCullNeedsUpdate();
@@ -1022,7 +1040,9 @@ void LLViewerObjectList::processObjectUpdate(LLMessageSystem *mesgsys,
         LLVOAvatar::setCullNeedsUpdate();
     }
     // </FS:Trish>
+// <FS:Trish>
 }
+// </FS:Trish>
 
 void LLViewerObjectList::processCompressedObjectUpdate(LLMessageSystem *mesgsys,
                                              void **user_data,
@@ -2198,6 +2218,9 @@ void LLViewerObjectList::cleanDeadObjects(bool use_timer)
             LL_WARNS() << "Attempt to delete object " << deadp->mID << " but object not in dead list" << LL_ENDL;
             num_divergent++; // this is the number we are adrift in the count
         }
+            // LLPointer<LLViewerObject>::swap(*iter, *target);
+            // *target = NULL;
+            // ++target;
         num_removed++;
 
         S32 idx = deadp->mObjectListIndex;
@@ -2215,6 +2238,7 @@ void LLViewerObjectList::cleanDeadObjects(bool use_timer)
 
         if (use_timer && timer.getElapsedTimeF64() > max_time)
         {
+                // // We've cleaned up all of the dead objects or caught up to the dead tail
             break;
         }
     }

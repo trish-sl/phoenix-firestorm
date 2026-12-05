@@ -179,7 +179,9 @@ void LLViewerJointMesh::uploadJointMatrices()
         {
             LLGLSLShader::sCurBoundShaderPtr->uniform4fv(LLViewerShaderMgr::AVATAR_MATRIX, 45, mat);
             LLGLSLShader::sCurBoundShaderPtr->mFSPaletteSerial = 0; // <FS:Trish/> not an uploadMatrixPalette palette
+        // <FS:Trish>
         }
+        // </FS:Trish>
         FSMotionVectors::noteAvatarPalette(mat); // <FS:Trish/> FSRenderMotionVectorsObjects: the palette the next draws use
         stop_glerror();
 }

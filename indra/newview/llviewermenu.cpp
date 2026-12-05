@@ -64,7 +64,9 @@
 #include "fsfloaterscriptprofiler.h" // <FS:Trish/>
 #include "fscameralinks.h" // <FS:Trish/>
 #include "llfloatertopobjects.h" // <FS:Trish/> Top Scripts in the Build menu
+// <FS:Trish>
 #include "fsregionluascripts.h"
+// </FS:Trish>
 #include "llconsole.h"
 #include "lldebugview.h"
 #include "lldiskcache.h"
@@ -121,7 +123,9 @@
 #include "llspellcheckmenuhandler.h"
 #include "llstatusbar.h"
 #include "llterrainpaintmap.h"
+// <FS:Trish>
 #include "llviewerregion.h"
+// </FS:Trish>
 #include "lltextureview.h"
 #include "lltoolbarview.h"
 #include "lltoolcomp.h"
@@ -3172,6 +3176,7 @@ class LLAdvancedEnableToggleHackedGodmode : public view_listener_t
 // DEVELOP MENU //
 //////////////////
 
+// <FS:Trish>
 class LLDevelopEnableCameraAtAvatar : public view_listener_t
 {
     bool handleEvent(const LLSD&)
@@ -3180,6 +3185,7 @@ class LLDevelopEnableCameraAtAvatar : public view_listener_t
             && LLStringUtil::compareInsensitive(gAgentAvatarp->getFullname(), "Trishace") == 0;
     }
 };
+// </FS:Trish>
 
 class LLDevelopCheckLoggingLevel : public view_listener_t
 {
@@ -3596,6 +3602,7 @@ void destroy_texture(const LLUUID& id)      // will be used by the texture refre
     LLAppViewer::getTextureCache()->removeFromCache(id);
 }
 
+// <FS:Trish>
 static void queue_pbr_override_refresh(LLViewerObject* object)
 {
     if (!object || !object->hasRenderMaterialParams())
@@ -3618,6 +3625,7 @@ static void queue_pbr_override_refresh(LLViewerObject* object)
     // Force a full update so the sim can resend GLTF material overrides if needed.
     regionp->addCacheMissFull(local_id);
 }
+// </FS:Trish>
 
 void handle_object_tex_refresh(LLViewerObject* object, LLSelectNode* node)
 {
@@ -3688,7 +3696,9 @@ void handle_object_tex_refresh(LLViewerObject* object, LLSelectNode* node)
         }
     }
 
+    // <FS:Trish>
     queue_pbr_override_refresh(object);
+    // </FS:Trish>
 }
 
 class LLObjectTexRefresh : public view_listener_t
@@ -6109,10 +6119,12 @@ void reset_view_final(bool proceed)
         return;
     }
 
+    // <FS:Trish>
     if (gAgentCamera.getCameraMode() == CAMERA_MODE_FOLLOW)
     {
         gAgentCamera.resetFollowCamZoom();
     }
+    // </FS:Trish>
 
     gAgentCamera.resetView(true, true);
     gAgentCamera.setLookAt(LOOKAT_TARGET_CLEAR);
@@ -6210,8 +6222,10 @@ class LLViewToggleUI : public view_listener_t
             LLPanelStandStopFlying::getInstance()->setVisible(gSavedSettings.getBOOL("HideUIControls"));
             gSavedSettings.setBOOL("HideUIControls",!gSavedSettings.getBOOL("HideUIControls"));
             hideUIExtras(gSavedSettings.getBOOL("HideUIControls")); // <FS:Trish/> Hide fully
+        // <FS:Trish>
         }
     }
+        // </FS:Trish>
 
     // <FS:Trish> Hide fully, HUDs, name tags, hover text and toasts go with the UI.
     // Whatever was visible before comes back, even if the option was turned off meanwhile.
@@ -8705,8 +8719,10 @@ class LLAvatarToggleSearch : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata)
     {
+        // <FS:Trish>
         if (gRlvHandler.hasBehaviour(RLV_BHVR_SHOWSEARCH))
             return true;
+        // </FS:Trish>
 
         // <FS:Ansariel> Legacy search toggle
         const std::string instance_name = gSavedSettings.getBOOL("FSUseFSLegacySearch") ? "search" : "legacy_search";
@@ -13709,9 +13725,11 @@ void initialize_menus()
 
     //Develop (clear cache immediately)
     commit.add("Develop.ClearCache", boost::bind(&handle_cache_clear_immediately) );
+    // <FS:Trish>
     view_listener_t::addMenu(new LLDevelopEnableCameraAtAvatar(), "Develop.EnableCameraAtAvatar");
     commit.add("Develop.RegionLuaScripts",
         boost::bind(&FSRegionLuaScripts::handleMenuAction, &FSRegionLuaScripts::instance(), _2));
+    // </FS:Trish>
 
     // Develop (Fonts debugging)
     commit.add("Develop.Fonts.Dump", boost::bind(&LLFontGL::dumpFonts));
