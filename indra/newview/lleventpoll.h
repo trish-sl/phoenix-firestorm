@@ -72,11 +72,6 @@ public:
     virtual ~LLEventPoll();
         ///< will stop polling, canceling any poll in progress.
 
-    // <FS:Trish> false once the poll's coroutine has ended for good (cancelled by the server, or given up after errors
-    // on a child region): such a poll is never reused
-    bool isRunning() const;
-    // </FS:Trish>
-
 
 private:
     std::shared_ptr<LLEventPolling::Details::LLEventPollImpl>  mImpl;

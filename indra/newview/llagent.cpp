@@ -5200,25 +5200,16 @@ static bool tryRecoverTeleportFailure()
         return false;
     }
 
-    // Only for a teleport in flight, and only to the region the agent's own avatar object now belongs to: the destination
-    // simulator moved it there, so the move happened and only its completion message was missed. The avatar's predicted
-    // position falling in another region is no such evidence (a failed teleport near a border, or during a crossing,
-    // switched the root region to a child region without the simulator, half connecting the agent), so that fallback
-    // is gone.
-    if (gAgent.getTeleportState() == LLAgent::TELEPORT_NONE)
-    {
-        return false;
-    }
     LLViewerRegion* old_region = gAgent.getRegion();
     LLViewerRegion* candidate = gAgentAvatarp->getRegion();
-    //if (!candidate || candidate == old_region || !candidate->isAlive())
-    //{
-    //    LLViewerRegion* pos_region = LLWorld::getInstance()->getRegionFromPosGlobal(gAgentAvatarp->getPositionGlobal());
-    //    if (pos_region && pos_region != old_region && pos_region->isAlive())
-    //    {
-    //        candidate = pos_region;
-    //    }
-    //}
+    if (!candidate || candidate == old_region || !candidate->isAlive())
+    {
+        LLViewerRegion* pos_region = LLWorld::getInstance()->getRegionFromPosGlobal(gAgentAvatarp->getPositionGlobal());
+        if (pos_region && pos_region != old_region && pos_region->isAlive())
+        {
+            candidate = pos_region;
+        }
+    }
 
     if (!candidate || candidate == old_region || !candidate->isAlive())
     {

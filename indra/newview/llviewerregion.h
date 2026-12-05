@@ -289,8 +289,7 @@ public:
     // Get/set named capability URLs for this region.
     void setSeedCapability(const std::string& url);
     // <FS:Trish>
-    // force: also start a new event poll on an unchanged EventQueueGet URL (inventory recovery: the old one may be stalled)
-    void refreshSeedCapabilities(const std::string& url, bool force = false);
+    void refreshSeedCapabilities(const std::string& url);
     // </FS:Trish>
     S32 getNumSeedCapRetries();
     void setCapability(const std::string& name, const std::string& url);
@@ -504,7 +503,7 @@ public:
     void reInitPartitions();    // <FS:CR> FIRE-11593: Opensim "4096 Bug" Fix by Latif Khalifa
     // <FS:Trish> FSPerfRegionTeardownBudgetMs: LLWorld kills a removed region's objects over several frames
     // before deleting it. They die as they did in the destructor, with the region marked dead.
-    void fsBeginTeardown(); // marks it dead and stops its event poll (the rest goes over the next frames)
+    void fsBeginTeardown() { mDead = true; }
     bool fsIsDead() const { return mDead; }
     // </FS:Trish>
 

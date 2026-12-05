@@ -255,8 +255,6 @@ public:
     CapabilityMap mSecondCapabilitiesTracker;
 
     LLEventPoll* mEventPoll;
-    std::string mFSEventPollURL; // <FS:Trish/> the URL mEventPoll polls
-    boost::signals2::connection mFSTerrainQueryConnection; // <FS:Trish/> the PBR terrain query waiting for the caps
 
     S32 mSeedCapMaxAttempts;
     S32 mSeedCapAttempts;
@@ -3575,14 +3573,10 @@ void LLViewerRegion::unpackRegionHandshake()
         else
         {
             LLFloaterRegionInfo::sRefreshFromRegion(this);
-            // once while it waits: every RegionHandshake before the capabilities added another query
-            if (!mImpl->mFSTerrainQueryConnection.connected())
+            setCapabilitiesReceivedCallback([](const LLUUID&, LLViewerRegion* regionp)
             {
-                mImpl->mFSTerrainQueryConnection = setCapabilitiesReceivedCallback([](const LLUUID&, LLViewerRegion* regionp)
-                {
-                    fs_query_terrain_features(regionp);
-                });
-            }
+                fs_query_terrain_features(regionp);
+            });
         }
         // </FS:Trish>
     // <FS:Trish>
@@ -3832,19 +3826,8 @@ void LLViewerRegion::setSeedCapability(const std::string& url)
 }
     // </FS:Trish>
 
-// <FS:Trish> The region is torn down over several frames (LLWorld::fsUpdateDyingRegions); its event poll kept
-// long-polling the disabled simulator until the destructor
-void LLViewerRegion::fsBeginTeardown()
-{
-    mDead = true;
-    delete mImpl->mEventPoll;
-    mImpl->mEventPoll = NULL;
-    mImpl->mFSEventPollURL.clear();
-}
-// </FS:Trish>
-
 // <FS:Trish>
-void LLViewerRegion::refreshSeedCapabilities(const std::string& url, bool force)
+void LLViewerRegion::refreshSeedCapabilities(const std::string& url)
 {
     if (getCapability("Seed") != url)
     {
@@ -3852,22 +3835,6 @@ void LLViewerRegion::refreshSeedCapabilities(const std::string& url, bool force)
         return;
     }
 // </FS:Trish>
-
-    // <FS:Trish> The seed is POSTed again even when it is unchanged and its capabilities are here: upstream's
-    // setSeedCapability does too (its duplicate-seed branch), and the simulator waits for that request from the agent's
-    // new root region. Skipping it on crossings into connected neighbours left objects unsent there until something
-    // (an area search's select) made the simulator send them. The event poll on an unchanged URL is kept running
-    // (setCapability), so the crossing no longer cuts its long poll.
-    //if (!force && capabilitiesReceived())
-    //{
-    //    return;
-    //}
-    // A forced refresh (recovery) starts a new event poll even on the same URL: the one there may be stalled
-    if (force)
-    {
-        mImpl->mFSEventPollURL.clear();
-    }
-    // </FS:Trish>
 
     // <FS:Trish>
     // Keep the currently usable capability map and event poll alive while
@@ -3914,16 +3881,6 @@ void LLViewerRegion::setCapability(const std::string& name, const std::string& u
 {
     if(name == "EventQueueGet")
     {
-        // <FS:Trish> The poll already on this URL is kept: a capabilities refresh (refreshSeedCapabilities) set it again
-        // and cut the running long poll, losing what it was about to deliver
-        // (only while it still runs: a poll cancelled by the server, or given up on as a child region, stays here
-        // stopped, and would leave the region without an event queue once the agent moves into it)
-        if (mImpl->mEventPoll && mImpl->mFSEventPollURL == url && mImpl->mEventPoll->isRunning())
-        {
-            return;
-        }
-        mImpl->mFSEventPollURL = url;
-        // </FS:Trish>
         delete mImpl->mEventPoll;
         mImpl->mEventPoll = NULL;
         mImpl->mEventPoll = new LLEventPoll(url, getHost());

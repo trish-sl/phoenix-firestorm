@@ -6872,18 +6872,14 @@ static bool tryRecoverAgentRegion(LLViewerRegion* dead_region)
         }
     }
 
-    // <FS:Trish> Only the region the avatar was handed to: the region under its position may be one the simulator never
-    // made the agent's root (a neighbour), and switching there half-connected the agent, as tryRecoverTeleportFailure
-    // found (llagent.cpp)
-    //if (!candidate)
-    //{
-    //    LLViewerRegion* pos_region = LLWorld::getInstance()->getRegionFromPosGlobal(gAgentAvatarp->getPositionGlobal());
-    //    if (pos_region && pos_region != dead_region && pos_region->isAlive())
-    //    {
-    //        candidate = pos_region;
-    //    }
-    //}
-    // </FS:Trish>
+    if (!candidate)
+    {
+        LLViewerRegion* pos_region = LLWorld::getInstance()->getRegionFromPosGlobal(gAgentAvatarp->getPositionGlobal());
+        if (pos_region && pos_region != dead_region && pos_region->isAlive())
+        {
+            candidate = pos_region;
+        }
+    }
 
     if (!candidate)
     {

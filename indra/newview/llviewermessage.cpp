@@ -3924,26 +3924,10 @@ void process_teleport_finish(LLMessageSystem* msg, void**)
 
     // <FS:TJ> Fixes OpenSim race condition on grid change not having updated Grid Info yet
     if (!LLGridManager::getInstance()->isInSecondLife())
-    // <FS:Trish>
     {
-    // </FS:Trish>
-        // <FS:Trish> With the same seed and its capabilities already here, refreshSeedCapabilities requests nothing
-        // and the callback would wait for some later capabilities: update now instead
-        //regionp->setCapabilitiesReceivedCallback([](const LLUUID& region_id, LLViewerRegion* regionp)
-        //    { LLAppViewer::instance()->updateNameLookupUrl(regionp); });
-        if (regionp->getCapability("Seed") == seedCap && regionp->capabilitiesReceived())
-        {
-            LLAppViewer::instance()->updateNameLookupUrl(regionp);
-        }
-        else
-        {
-            regionp->setCapabilitiesReceivedCallback([](const LLUUID& region_id, LLViewerRegion* regionp)
-                { LLAppViewer::instance()->updateNameLookupUrl(regionp); });
-        }
-        // </FS:Trish>
-    // <FS:Trish>
+        regionp->setCapabilitiesReceivedCallback([](const LLUUID& region_id, LLViewerRegion* regionp)
+            { LLAppViewer::instance()->updateNameLookupUrl(regionp); });
     }
-    // </FS:Trish>
     // </FS:TJ>
     // <FS:Trish>
     // regionp->setSeedCapability(seedCap);
@@ -6689,7 +6673,7 @@ static void try_recover_inventory_connection(const std::string& notification_id)
         if (!seed_url.empty())
         {
             LL_WARNS("Inventory") << "Refreshing region seed capabilities for recovery." << LL_ENDL;
-            region->refreshSeedCapabilities(seed_url, true); // <FS:Trish/> recovery re-requests on purpose
+            region->refreshSeedCapabilities(seed_url);
         }
         else
         {
