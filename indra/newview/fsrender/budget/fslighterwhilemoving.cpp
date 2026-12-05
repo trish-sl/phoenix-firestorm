@@ -25,6 +25,9 @@
  * $/LicenseInfo$
  */
 
+#include "llviewerprecompiledheaders.h"
+#include "fsrender/core/pipeline_internal.h"
+
 #include "fsrender/budget/fslighterwhilemoving.h"
 
 #include "llagent.h"
@@ -346,6 +349,7 @@ namespace FSMoving
 
     void noteVolumeUpdate(const LLDrawable* drawable, bool lod_only)
     {
+        fs_note_rebuild_cause(drawable, lod_only);
         if (!drawable || !moving() || !shadowCacheEnabled())
         {
             return;

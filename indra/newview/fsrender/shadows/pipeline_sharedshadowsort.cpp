@@ -61,6 +61,7 @@ U64 sFSSharedShadowStatCascadeInfos = 0;
 namespace
 {
     std::vector<U32>                 sFSSharedShadowChunkCounts; // draw infos per group, filled by the chunk jobs
+    F32                              sFSShadowOnlyRebuildMs = 0.f; // this update's builds of groups only the sun sees
 
     // FSPerfShadowBatchStats
     U64 sFSSharedShadowStatUpdates = 0;
@@ -93,6 +94,7 @@ void LLPipeline::fsShadowSharedSortBegin(LLCamera& camera, LLCullResult& union_r
     // (rebuildPriorityGroups and the delayed mesh rebuilds below add their own.)
     LLTimer rebuild_timer;
     F32 rebuild_ms = 0.f;
+    F32 fs_charged_ms = 0.f; // <FS:Trish/> rebuild_ms already charged to FSPerfInViewRebuildBudgetMs
 
     // stateSort's part: mesh rebuilds, and the LOD state sort of the render-by-group partitions (its
     // stateSort(drawable) only sets the drawables visible; they have no face pools to fill)
@@ -133,6 +135,10 @@ void LLPipeline::fsShadowSharedSortBegin(LLCamera& camera, LLCullResult& union_r
     }
     }
     rebuild_ms += rebuild_timer.getElapsedTimeF32().value() * 1000.f;
+    // <FS:Trish> FSPerfInViewRebuildBudgetMs: the priority groups next get what these rebuilds left of the budget
+    fs_rebuild_budget_charge(rebuild_ms);
+    fs_charged_ms = rebuild_ms;
+    // </FS:Trish>
     {
     FS_RECORD_BLOCK_TIME(FTM_FS_SHADOW_SHARED_PRIORITY);
     rebuildPriorityGroups();
@@ -145,6 +151,7 @@ void LLPipeline::fsShadowSharedSortBegin(LLCamera& camera, LLCullResult& union_r
     // wait for a later update, their shadow a frame or two late. Groups the camera sees are always built.
     static LLCachedControl<F32> group_budget_ms(gSavedSettings, "FSPerfGroupRebuildBudgetMs", 4.f);
     const U32 frame = (U32)LLFrameTimer::getFrameCount();
+    sFSShadowOnlyRebuildMs = 0.f; // fsShadowSharedSortCascade adds the bridges' groups
 
     sFSPostSortGroups.clear();  // the groups whose draw infos count, as postSort's filter passes them
     for (LLCullResult::sg_iterator i = union_result.beginVisibleGroups(); i != union_result.endVisibleGroups(); ++i)
@@ -160,6 +167,20 @@ void LLPipeline::fsShadowSharedSortBegin(LLCamera& camera, LLCullResult& union_r
         if (drawn && group->hasState(LLSpatialGroup::NEW_DRAWINFO) && group->hasState(LLSpatialGroup::GEOM_DIRTY))
         {   // no way this group is going to be drawable without a rebuild
             const bool shadow_only = group->mFSMainVisibleFrame + 1 < frame && !group->isHUDGroup();
+            if (shadow_only && group_budget_ms > 0.f && sFSShadowOnlyRebuildMs >= group_budget_ms)
+            {
+                drawn = false;  // still GEOM_DIRTY: the next update builds it
+            }
+            else
+            {
+                FS_RECORD_BLOCK_TIME(FTM_FS_SHADOW_SHARED_REBUILD);
+                rebuild_timer.reset();
+                group->rebuildGeom();
+                const F32 ms = rebuild_timer.getElapsedTimeF32().value() * 1000.f;
+                rebuild_ms += ms;
+                if (shadow_only)
+                {
+                    sFSShadowOnlyRebuildMs += ms;
                 }
             }
         }
@@ -252,6 +273,7 @@ void LLPipeline::fsShadowSharedSortBegin(LLCamera& camera, LLCullResult& union_r
     }
 
     sFSGroupRebuildMs += rebuild_ms; // see rebuild_timer above
+    fs_rebuild_budget_charge(rebuild_ms - fs_charged_ms); // <FS:Trish/> FSPerfInViewRebuildBudgetMs counts these too
 
     // postSort's delayed mesh rebuilds
     {
@@ -318,6 +340,9 @@ void LLPipeline::fsShadowSharedSortCascade(LLCamera& camera, LLCullResult& resul
     }
     U32 index = 0;
     bool rebuilt = false;
+    // The builds of groups only the sun sees share fsShadowSharedSortBegin's budget: a crowd arriving off screen was
+    // built in one frame
+    static LLCachedControl<F32> group_budget_ms(gSavedSettings, "FSPerfGroupRebuildBudgetMs", 4.f);
     const U32 frame = (U32)LLFrameTimer::getFrameCount();
     LLTimer rebuild_timer;
     F32 rebuild_ms = 0.f;
@@ -346,7 +371,18 @@ void LLPipeline::fsShadowSharedSortCascade(LLCamera& camera, LLCullResult& resul
         if (group->hasState(LLSpatialGroup::NEW_DRAWINFO) && group->hasState(LLSpatialGroup::GEOM_DIRTY))
         {
             const bool shadow_only = group->mFSMainVisibleFrame + 1 < frame && !group->isHUDGroup();
+            if (shadow_only && group_budget_ms > 0.f && sFSShadowOnlyRebuildMs >= group_budget_ms)
+            {
+                continue;   // still GEOM_DIRTY: a later update builds it
+            }
+            rebuild_timer.reset();
             group->rebuildGeom();
+            const F32 ms = rebuild_timer.getElapsedTimeF32().value() * 1000.f;
+            rebuild_ms += ms;
+            if (shadow_only)
+            {
+                sFSShadowOnlyRebuildMs += ms;
+            }
             rebuilt = true;
         }
         for (const auto& pass : group->mDrawMap)
@@ -362,6 +398,8 @@ void LLPipeline::fsShadowSharedSortCascade(LLCamera& camera, LLCullResult& resul
     }
     if (rebuilt)
     {
+        sFSGroupRebuildMs += rebuild_ms;
+        fs_rebuild_budget_charge(rebuild_ms);
         LLVertexBuffer::flushBuffers();
     }
     for (LLCullResult::drawable_iterator iter = sCull->beginVisibleList(); iter != sCull->endVisibleList(); ++iter)

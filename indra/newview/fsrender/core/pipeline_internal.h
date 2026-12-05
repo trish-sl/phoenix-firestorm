@@ -216,6 +216,10 @@ void fs_update_camera_motion();
 extern bool gAvatarBacklight;
 extern bool gCubeSnapshot;
 extern bool gShiftFrame;
+
+// ---- from pipeline_rebuild.cpp ----
+// the main camera cull found a group queued for a rebuild visible (rebuildPriorityGroups lets it go if held back)
+void fsNoteRebuildGroupSeen(LLSpatialGroup* group);
 extern bool gSnapshot;
 extern bool gSnapshotNoPost;
 U32 nhpo2(U32 v);
@@ -308,6 +312,10 @@ bool fs_merge_post_passes();
 extern F32 sFSGroupRebuildMs;
 // the delayed mesh refills within FSPerfInViewRebuildBudgetMs; those that wait for a later frame stay in groups
 void fs_rebuild_mesh_groups(LLSpatialGroup::sg_vector_t& groups);
+// charges rebuild time spent outside the budgeted loops (the shared shadow sort's) to this frame's budget
+void fs_rebuild_budget_charge(F32 ms);
+// counts what an object's update was for, for the FSRebuildBudget line
+void fs_note_rebuild_cause(const LLDrawable* drawable, bool lod_only);
 
 
 
