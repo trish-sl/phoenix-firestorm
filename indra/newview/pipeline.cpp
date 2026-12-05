@@ -851,6 +851,7 @@ void LLPipeline::destroyGL()
     // resolution's averages each time)
     FSDynamicResolution::releaseGL();
     FSGPUWorkDiag::releaseGL();
+    FSAvatarOcclusion::release(); // its uniform buffer (a new context would get a dead name bound and uploaded to)
     // </FS:Trish>
 
     if (mMeshDirtyQueryObject)

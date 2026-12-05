@@ -555,6 +555,7 @@ namespace FSScreenSpaceShadows
             {
                 release_images();   // switched off: give the memory back
             }
+            sTemporal.release();    // and the history's
             return;
         }
         if (gCubeSnapshot || !screen_triangle || !gbuffer.getDepth() || length <= 0.f || strength <= 0.f)
@@ -612,6 +613,10 @@ namespace FSScreenSpaceShadows
             sTemporal.apply(gPipeline, sImage, sWidth, sHeight, GL_R8, temporal_weight, 0.5f))
         {
             visibility = sTemporal.texture();
+        }
+        else if (temporal_weight <= 0.f)
+        {
+            sTemporal.release();
         }
 
         LLGLDepthTest depth(GL_FALSE, GL_FALSE);

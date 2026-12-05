@@ -537,8 +537,16 @@ static void fs_filter_ssr_dual(LLRenderTarget& ssr, std::vector<LLRenderTarget>&
 
 void LLPipeline::filterSSRBuffer()
 {
-    if (!RenderScreenSpaceReflections || gCubeSnapshot) return;
-    if (!sReflectionProbesEnabled) return;
+    // <FS:Trish> Turned off: its temporal history goes too (two RGBA16F + R32F targets at the SSR size)
+    //if (!RenderScreenSpaceReflections || gCubeSnapshot) return;
+    //if (!sReflectionProbesEnabled) return;
+    if (!RenderScreenSpaceReflections || !sReflectionProbesEnabled)
+    {
+        sFSSSRTemporal.release();
+        return;
+    }
+    if (gCubeSnapshot) return;
+    // </FS:Trish>
     if (!mSSRBuffer.isComplete()) return;
     if (!gGaussianProgram.isComplete()) return;
 
@@ -555,6 +563,10 @@ void LLPipeline::filterSSRBuffer()
         {
             glCopyImageSubData(sFSSSRTemporal.texture(), GL_TEXTURE_2D, 0, 0, 0, 0,
                                mSSRBuffer.getTexture(), GL_TEXTURE_2D, 0, 0, 0, 0, (GLsizei)w, (GLsizei)h, 1);
+        }
+        else if (s_ssr_weight <= 0.f)
+        {
+            sFSSSRTemporal.release();
         }
     }
     // </FS:Trish>

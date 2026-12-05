@@ -303,7 +303,28 @@ namespace
 
     void forgetAll()
     {
+        // The objects kept out of the static cache go back first: forgotten, nothing would promote them again and they
+        // stayed active (outside the cache) for the session after every crossing or teleport. Those gone with the old
+        // region are skipped by applyPromotion; it runs with the new generation, after this.
+        std::vector<LLUUID> demoted;
+        demoted.reserve(sDemoted.size());
+        for (const auto& entry : sDemoted)
+        {
+            demoted.push_back(entry.first);
+        }
         ++sGeneration;
+        if (!demoted.empty())
+        {
+            LL::WorkQueue::ptr_t queue = LL::WorkQueue::getInstance("mainloop");
+            const U32 generation = sGeneration;
+            for (const LLUUID& id : demoted)
+            {
+                if (queue)
+                {
+                    queue->post([id, generation]() { applyPromotion(id, generation); });
+                }
+            }
+        }
         sArrivedAt = now();
         sOffenders.clear();
         sFrameHits.clear();

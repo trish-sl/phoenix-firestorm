@@ -111,6 +111,12 @@ U32 FSTemporalFilter::texture() const
 
 bool FSTemporalFilter::apply(LLPipeline& pipe, U32 current, U32 width, U32 height, U32 format, F32 weight, F32 clamp)
 {
+    // FSRenderTemporalFilter off: the history targets go (they stayed allocated until the next buffer release)
+    if (!enabled())
+    {
+        release();
+        return false;
+    }
     if (!current || !width || !height || !enabled() || gCubeSnapshot || !FSFrameData::isScenePass() || !ensure_program())
     {
         return false;

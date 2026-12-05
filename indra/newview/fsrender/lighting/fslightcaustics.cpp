@@ -293,6 +293,10 @@ namespace FSLightCaustics
             sFiltered = sTemporal.apply(pipe, sTarget.getTexture(), width, height, GL_RGBA16F, weight, 3.f);
             // </FS:Trish>
         }
+        else if (weight <= 0.f)
+        {
+            sTemporal.release(); // <FS:Trish/> not filtered: its history goes
+        }
     }
 
     void bindSoften(LLGLSLShader& shader)
