@@ -1499,7 +1499,9 @@ void LLFloaterPreference::setRecommendedSettings()
 {
     resetAutotuneSettings();
     gSavedSettings.getControl("RenderVSyncEnable")->resetToDefault(true);
+    // <FS:Trish> Reset to recommended graphics turns off Depth of Field
     gSavedSettings.getControl("RenderDepthOfField")->resetToDefault(true);
+    // </FS:Trish>
 
     LLFeatureManager::getInstance()->applyRecommendedSettings();
 
@@ -3562,6 +3564,7 @@ LLPanelPreference::LLPanelPreference()
 //virtual
 bool LLPanelPreference::postBuild()
 {
+    // <FS:Trish> Experimental preferences tab
     // This developer diagnostic is intentionally restricted to the account
     // that owns the matching Develop menu action.
     if (LLCheckBoxCtrl* report_camera_at_avatar = findChild<LLCheckBoxCtrl>("report_camera_at_avatar"))
@@ -3574,6 +3577,7 @@ bool LLPanelPreference::postBuild()
             report_camera_at_avatar->setValue(false);
         }
     }
+    // </FS:Trish>
 
     ////////////////////// PanelGeneral ///////////////////
     if (hasChild("display_names_check", true))

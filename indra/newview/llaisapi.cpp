@@ -714,11 +714,12 @@ void AISAPI::FetchCOF(completion_t callback)
     // Only cof folder will be full, but cof can contain an outfit
     // link with embedded outfit folder for request to parse
     body["depth"] = 0;
+    // <FS:Trish> FSFastSelfRez: outfit request sent on the inventory HTTP policy at login
     //LLCoprocedureManager::CoProcedure_t proc(boost::bind(&AISAPI::InvokeAISCommandCoro,
     //                                                     _1, getFn, url, LLUUID::null, body, callback, FETCHCOF));
     //
     //EnqueueAISCommand("FetchCOF", proc);
-    // <FS:Trish> FSFastSelfRez: at login the inventory background fetch keeps about 19 AIS requests going
+    // FSFastSelfRez: at login the inventory background fetch keeps about 19 AIS requests going
     // on the 8 connections of the default HTTP policy, and the outfit request queued behind them for
     // seconds while the avatar waited half loaded. Send it on the inventory policy instead, whose
     // connections only the legacy (non AIS) inventory fetch uses, so it goes out at once.

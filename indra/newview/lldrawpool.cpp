@@ -842,10 +842,12 @@ bool LLRenderPass::uploadMatrixPalette(LLVOAvatar* avatar, const LLMeshSkinInfo*
     {
         return false;
     }
+    // <FS:Trish> FSRenderAvatarShadowCascades: no draw
     if (LLPipeline::fsShadowSkipsAvatar(avatar)) // <FS:Trish/> FSRenderAvatarShadowCascades: no draw
     {
         return false;
     }
+    // </FS:Trish>
     const LLVOAvatar::MatrixPaletteCache& mpc = avatar->updateSkinInfoMatrixPalette(skinInfo);
     U32 count = static_cast<U32>(mpc.mMatrixPalette.size());
 
@@ -855,7 +857,13 @@ bool LLRenderPass::uploadMatrixPalette(LLVOAvatar* avatar, const LLMeshSkinInfo*
         return false;
     }
 
+    // <FS:Trish> Palette uploaded once per program, or into the palette buffer
+    // LLGLSLShader::sCurBoundShaderPtr->uniformMatrix3x4fv(LLViewerShaderMgr::AVATAR_MATRIX,
+    //     count,
+    //     false,
+    //     (GLfloat*)&(mpc.mGLMp[0]));
     fs_upload_palette(mpc, count, avatar, skinInfo); // <FS:Trish/> once per program, or into the palette buffer
+    // </FS:Trish>
 
     return true;
 }
@@ -876,10 +884,12 @@ bool LLRenderPass::uploadMatrixPalette(LLVOAvatar* avatar, const LLMeshSkinInfo*
     {
         return false;
     }
+    // <FS:Trish> FSRenderAvatarShadowCascades: no draw
     if (LLPipeline::fsShadowSkipsAvatar(avatar)) // <FS:Trish/> FSRenderAvatarShadowCascades: no draw
     {
         return false;
     }
+    // </FS:Trish>
 
     if (avatar == lastAvatar && skinInfo->mHash == lastMeshId)
     {
@@ -895,7 +905,13 @@ bool LLRenderPass::uploadMatrixPalette(LLVOAvatar* avatar, const LLMeshSkinInfo*
 
     if (!skipLastSkin)
     {
+        // <FS:Trish> Palette uploaded once per program, or into the palette buffer
+        // LLGLSLShader::sCurBoundShaderPtr->uniformMatrix3x4fv(LLViewerShaderMgr::AVATAR_MATRIX,
+        //     count,
+        //     false,
+        //     (GLfloat*)&(mpc.mGLMp[0]));
         fs_upload_palette(mpc, count, avatar, skinInfo); // <FS:Trish/> once per program, or into the palette buffer
+        // </FS:Trish>
     }
 
     return !skipLastSkin;
@@ -917,10 +933,12 @@ bool LLRenderPass::uploadMatrixPalette(LLVOAvatar* avatar, const LLMeshSkinInfo*
     {
         return false;
     }
+    // <FS:Trish> FSRenderAvatarShadowCascades: no draw
     if (LLPipeline::fsShadowSkipsAvatar(avatar)) // <FS:Trish/> FSRenderAvatarShadowCascades: no draw
     {
         return false;
     }
+    // </FS:Trish>
 
     if (avatar == lastAvatar && skinInfo->mHash == lastMeshId && lastAvatarShader == LLGLSLShader::sCurBoundShaderPtr)
     {
@@ -937,7 +955,13 @@ bool LLRenderPass::uploadMatrixPalette(LLVOAvatar* avatar, const LLMeshSkinInfo*
 
     if (!skipLastSkin)
     {
+        // <FS:Trish> Palette uploaded once per program, or into the palette buffer
+        // LLGLSLShader::sCurBoundShaderPtr->uniformMatrix3x4fv(LLViewerShaderMgr::AVATAR_MATRIX,
+        //     count,
+        //     false,
+        //     (GLfloat*)&(mpc.mGLMp[0]));
         fs_upload_palette(mpc, count, avatar, skinInfo); // <FS:Trish/> once per program, or into the palette buffer
+        // </FS:Trish>
     }
 
     return !skipLastSkin;
@@ -979,8 +1003,10 @@ void LLRenderPass::pushGLTFBatches(U32 type, bool textured)
 void LLRenderPass::pushGLTFBatches(U32 type)
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_DRAWPOOL;
+    // <FS:Trish> GLTF draws skip redundant material binds
     LLFetchedGLTFMaterial* lastMat = nullptr;
     LLViewerTexture* lastTex = nullptr;
+    // </FS:Trish>
     auto* begin = gPipeline.beginRenderMap(type);
     auto* end = gPipeline.endRenderMap(type);
     for (LLCullResult::drawinfo_iterator i = begin; i != end; )
@@ -989,7 +1015,10 @@ void LLRenderPass::pushGLTFBatches(U32 type)
         LLDrawInfo& params = **i;
         LLCullResult::increment_iterator(i, end);
 
+        // <FS:Trish> GLTF draws skip redundant material binds
+        // pushGLTFBatch(params);
         pushGLTFBatch(params, lastMat, lastTex);
+        // </FS:Trish>
     }
 }
 
@@ -1009,6 +1038,17 @@ void LLRenderPass::pushUntexturedGLTFBatches(U32 type)
 }
 
 // static
+// <FS:Trish> GLTF draws skip redundant material binds
+// void LLRenderPass::pushGLTFBatch(LLDrawInfo& params)
+// {
+//     auto& mat = params.mGLTFMaterial;
+//
+//     if (mat.notNull())
+//     {
+//         mat->bind(params.mTexture);
+//     }
+//
+//     LLGLDisable cull_face(mat.notNull() && mat->mDoubleSided ? GL_CULL_FACE : 0);
 void LLRenderPass::pushGLTFBatch(LLDrawInfo& params, LLFetchedGLTFMaterial*& lastMat, LLViewerTexture*& lastTex)
 {
     LLFetchedGLTFMaterial* mat = params.mGLTFMaterial.get();
@@ -1028,6 +1068,7 @@ void LLRenderPass::pushGLTFBatch(LLDrawInfo& params, LLFetchedGLTFMaterial*& las
     }
 
     LLGLDisable cull_face(mat && mat->mDoubleSided ? GL_CULL_FACE : 0);
+    // </FS:Trish>
 
     setup_texture_matrix(params);
 
@@ -1070,8 +1111,10 @@ void LLRenderPass::pushRiggedGLTFBatches(U32 type)
     const LLVOAvatar* lastAvatar = nullptr;
     U64 lastMeshId = 0;
     bool skipLastSkin = false;
+    // <FS:Trish> GLTF draws skip redundant material binds
     LLFetchedGLTFMaterial* lastMat = nullptr;
     LLViewerTexture* lastTex = nullptr;
+    // </FS:Trish>
 
     auto* begin = gPipeline.beginRenderMap(type);
     auto* end = gPipeline.endRenderMap(type);
@@ -1081,7 +1124,10 @@ void LLRenderPass::pushRiggedGLTFBatches(U32 type)
         LLDrawInfo& params = **i;
         LLCullResult::increment_iterator(i, end);
 
+        // <FS:Trish> GLTF draws skip redundant material binds
+        // pushRiggedGLTFBatch(params, lastAvatar, lastMeshId, skipLastSkin);
         pushRiggedGLTFBatch(params, lastAvatar, lastMeshId, skipLastSkin, lastMat, lastTex);
+        // </FS:Trish>
     }
 }
 
@@ -1106,11 +1152,17 @@ void LLRenderPass::pushUntexturedRiggedGLTFBatches(U32 type)
 
 
 // static
+// <FS:Trish> GLTF draws skip redundant material binds
+// void LLRenderPass::pushRiggedGLTFBatch(LLDrawInfo& params, const LLVOAvatar*& lastAvatar, U64& lastMeshId, bool& skipLastSkin)
 void LLRenderPass::pushRiggedGLTFBatch(LLDrawInfo& params, const LLVOAvatar*& lastAvatar, U64& lastMeshId, bool& skipLastSkin, LLFetchedGLTFMaterial*& lastMat, LLViewerTexture*& lastTex)
+// </FS:Trish>
 {
     if (uploadMatrixPalette(params.mAvatar, params.mSkinInfo, lastAvatar, lastMeshId, skipLastSkin))
     {
+        // <FS:Trish> GLTF draws skip redundant material binds
+        // pushGLTFBatch(params);
         pushGLTFBatch(params, lastMat, lastTex);
+        // </FS:Trish>
     }
 }
 

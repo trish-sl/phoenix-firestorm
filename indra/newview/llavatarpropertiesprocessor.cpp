@@ -43,6 +43,7 @@
 #include "message.h"
 #include "llappviewer.h"
 
+// <FS:Trish> Soapstorm (Squeedledorf): observers unregister themselves on destruction
 LLAvatarPropertiesObserver::~LLAvatarPropertiesObserver()
 {
     // A destroyed observer must never remain registered: notifyObservers would
@@ -53,6 +54,7 @@ LLAvatarPropertiesObserver::~LLAvatarPropertiesObserver()
         LLAvatarPropertiesProcessor::getInstance()->removeObserver(this);
     }
 }
+// </FS:Trish>
 
 LLAvatarPropertiesProcessor::LLAvatarPropertiesProcessor()
 {
@@ -105,6 +107,7 @@ void LLAvatarPropertiesProcessor::removeObserver(const LLUUID& avatar_id, LLAvat
     }
 }
 
+// <FS:Trish> Soapstorm (Squeedledorf): observers unregister themselves on destruction
 void LLAvatarPropertiesProcessor::removeObserver(LLAvatarPropertiesObserver* observer)
 {
     if (!observer)
@@ -138,6 +141,7 @@ void LLAvatarPropertiesProcessor::removeObserver(LLAvatarPropertiesObserver* obs
             << swept_ids.str() << LL_ENDL;
     }
 }
+// </FS:Trish>
 
 void LLAvatarPropertiesProcessor::sendRequest(const LLUUID& avatar_id, EAvatarProcessorType type, const std::string &method)
 {
@@ -708,6 +712,8 @@ void LLAvatarPropertiesProcessor::notifyObservers(const LLUUID& id, void* data, 
         // didn't know the agent ID and passed a NULL id.
         if (agent_id == id || agent_id.isNull())
         {
+            // <FS:Trish> Soapstorm (Squeedledorf): use-after-free in observer dispatch
+            // observer->processProperties(data, type);
             // An observer called earlier in this loop may have removed (and
             // possibly deleted) this one, but the snapshot taken above would
             // still hold the stale pointer. Only dispatch if the registration
@@ -722,6 +728,7 @@ void LLAvatarPropertiesProcessor::notifyObservers(const LLUUID& id, void* data, 
             {
                 observer->processProperties(data, type);
             }
+            // </FS:Trish>
         }
     }
 }

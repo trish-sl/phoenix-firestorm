@@ -279,7 +279,7 @@ void LLDrawPoolAvatar::renderPostDeferred(S32 pass)
 }
 
 
-// <FS> Skip setting up avatar shadow passes disabled by RenderAvatarShadowDetail.
+// <FS:Trish> Skip setting up avatar shadow passes disabled by RenderAvatarShadowDetail.
 static S32 fsAvatarShadowDetail()
 {
     static LLCachedControl<S32> detail(gSavedSettings, "RenderAvatarShadowDetail", 2);
@@ -292,13 +292,15 @@ static S32 fsAvatarShadowPass(S32 pass)
     return fsAvatarShadowDetail() == 1 && pass == LLDrawPoolAvatar::SHADOW_PASS_AVATAR_ALPHA_BLEND
         ? LLDrawPoolAvatar::SHADOW_PASS_AVATAR_ALPHA_MASK : pass;
 }
-// </FS>
+// </FS:Trish>
 
 S32 LLDrawPoolAvatar::getNumShadowPasses()
 {
     // avatars opaque, avatar alpha, avatar alpha mask, alpha attachments, alpha mask attachments, opaque attachments...
+    // <FS:Trish> RenderAvatarShadowDetail
     //return NUM_SHADOW_PASSES;
     return fsAvatarShadowDetail() + 1; // </FS>
+    // </FS:Trish>
 }
 
 void LLDrawPoolAvatar::beginShadowPass(S32 pass)
@@ -420,6 +422,7 @@ void LLDrawPoolAvatar::renderShadow(S32 pass)
         return;
     }
 
+    // <FS:Trish> RenderAvatarShadowDetail
     // Optionally skip the costlier avatar shadow passes (alpha blend is the most
     // expensive and least visually important; alpha mask next). Default 2 = full.
     static LLCachedControl<S32> avatar_shadow_detail(gSavedSettings, "RenderAvatarShadowDetail", 2);
@@ -431,6 +434,7 @@ void LLDrawPoolAvatar::renderShadow(S32 pass)
     {
         return;
     }
+    // </FS:Trish>
 
     LLDrawPoolAvatar::sShadowPass = pass;
 

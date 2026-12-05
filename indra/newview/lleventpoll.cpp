@@ -415,15 +415,21 @@ namespace Details
                                 LLSDSerialize::toBinary((*i)["body"], body_stream);
                                 std::string body_str = body_stream.str();
                                 (*i)["body"].clear();
+                                // <FS:Trish> Crossing crash: queued messages hold the poll alive
+                                // work = [this, msg_name, body_str]()
                                 // Crossing crash on linux: Queued messages can outlive the coroutine.
                                 work = [self = shared_from_this(), msg_name, body_str]()
+                                // </FS:Trish>
                                 {
                                     try
                                     {
                                         LLSD body;
                                         std::istringstream istr(body_str);
                                         LLSDSerialize::fromBinary(body, istr, body_str.size());
+                                        // <FS:Trish> Crossing crash: queued messages hold the poll alive
+                                        // handleMessage(msg_name, body);
                                         self->handleMessage(msg_name, body);
+                                        // </FS:Trish>
                                     }
                                     catch (std::bad_alloc&)
                                     {

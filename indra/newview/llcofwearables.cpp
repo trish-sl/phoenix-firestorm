@@ -289,6 +289,7 @@ protected:
 
 //////////////////////////////////////////////////////////////////////////
 
+// <FS:Trish> Outfit synchronization: refresh on COF inventory changes
 class LLCOFWearablesObserver : public LLInventoryObserver
 {
 public:
@@ -308,6 +309,7 @@ public:
 private:
     LLCOFWearables* mPanel;
 };
+// </FS:Trish>
 
 LLCOFWearables::LLCOFWearables() : LLPanel(),
     mAttachments(NULL),
@@ -320,9 +322,12 @@ LLCOFWearables::LLCOFWearables() : LLPanel(),
     mLastSelectedTab(NULL),
     mAccordionCtrl(NULL),
     mCOFVersion(-1),
+    // <FS:Trish> Outfit synchronization: refresh on COF inventory changes
+    // mRefreshPending(false)
     mRefreshPending(false),
     mCOFObserver(nullptr),
     mRefreshQueued(false)
+    // </FS:Trish>
 {
     mClothingMenu = new CofClothingContextMenu(this);
     mAttachmentMenu = new CofAttachmentContextMenu(this);
@@ -331,12 +336,14 @@ LLCOFWearables::LLCOFWearables() : LLPanel(),
 
 LLCOFWearables::~LLCOFWearables()
 {
+    // <FS:Trish> Outfit synchronization: refresh on COF inventory changes
     if (mCOFObserver)
     {
         gInventory.removeObserver(mCOFObserver);
         delete mCOFObserver;
         mCOFObserver = nullptr;
     }
+    // </FS:Trish>
     delete mClothingMenu;
     delete mAttachmentMenu;
     delete mBodyPartMenu;
@@ -395,11 +402,13 @@ bool LLCOFWearables::postBuild()
     mAccordionCtrl->setCommitCallback(boost::bind(&LLCOFWearables::onSelectedTabChanged, this, _2));
     // </FS:Ansariel>
 
+    // <FS:Trish> Outfit synchronization: refresh on COF inventory changes
     if (!mCOFObserver)
     {
         mCOFObserver = new LLCOFWearablesObserver(this);
     }
     gInventory.addObserver(mCOFObserver);
+    // </FS:Trish>
 
     return LLPanel::postBuild();
 }
@@ -508,6 +517,7 @@ void LLCOFWearables::onSelectedTabChanged(const LLSD& param)
     }
 }
 
+// <FS:Trish> Outfit synchronization: refresh on COF inventory changes
 void LLCOFWearables::onCOFInventoryChanged()
 {
     if (mRefreshQueued)
@@ -547,6 +557,7 @@ void LLCOFWearables::onCOFInventoryChanged()
             }
         });
 }
+// </FS:Trish>
 
 void LLCOFWearables::refresh()
 {
@@ -651,6 +662,7 @@ void LLCOFWearables::refresh()
         list->scrollToShowRect(scroll_pos);
     }
 
+    // <FS:Trish> Outfit synchronization: re-commit the selection after a refresh
     LLFlatListView* selected_list = nullptr;
     if (mClothing->numSelected())
     {
@@ -673,6 +685,7 @@ void LLCOFWearables::refresh()
     else
     {
     }
+    // </FS:Trish>
 }
 
 
@@ -851,10 +864,13 @@ void LLCOFWearables::addClothingTypesDummies(const LLAppearanceMgr::wearables_by
 
 LLUUID LLCOFWearables::getSelectedUUID()
 {
+    // <FS:Trish>
+    // if (!mLastSelectedList) return LLUUID::null;
     if (!mLastSelectedList)
     {
         return LLUUID::null;
     }
+    // </FS:Trish>
 
     return mLastSelectedList->getSelectedUUID();
 }

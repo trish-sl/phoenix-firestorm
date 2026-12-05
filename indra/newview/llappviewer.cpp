@@ -40,7 +40,9 @@
 #include "fsrender/transparency/fsavataralpha.h" // <FS:Trish/> FSRenderGPUTimings: the avatar alpha line
 #include "fsrender/avatars/fsavatartribudget.h" // <FS:Trish/> FSRenderAvatarTriangleBudget
 #include "fsrender/debug/fsgpuworkdiag.h" // <FS:Trish/> FSDiagnosticsGPUWork
+// <FS:Trish> Native desktop pop-out windows for floaters
 #include "fsnativepopout.h"
+// </FS:Trish>
 
 // Viewer includes
 #include "llversioninfo.h"
@@ -122,7 +124,9 @@
 #if LL_VELOPACK
 #include "llvelopack.h"
 #endif
+// <FS:Trish> Region recovery after a teleport or crossing failure
 #include "llinstantmessage.h"
+// </FS:Trish>
 #include "llprogressview.h"
 #include "llvocache.h"
 #include "lldiskcache.h"
@@ -1627,9 +1631,11 @@ void LLAppViewer::initMaxHeapSize()
 LLTrace::BlockTimerStatHandle FTM_FRAME("Frame");
 static LLTrace::BlockTimerStatHandle FTM_FS_RENDER_PROBES("FS Render Reflection Probes"); // <FS:Trish/> FSPerfProfileLogInterval
 
+// <FS:Trish> FSPerfProfileLogInterval
 #if LL_WINDOWS
 #include <tlhelp32.h> // <FS:Trish/> FSPerfProfileLogInterval
 #endif
+// </FS:Trish>
 
 // <FS:Trish> FSHitchLogThresholdMs: a frame longer than this (wall clock, in world) logs the timers
 // that took the most time in it, by their own time, so a hitch can be traced from the log. The
@@ -2222,7 +2228,9 @@ bool LLAppViewer::doFrame()
                 gGLActive = true;
 
                 display();
+                // <FS:Trish> Native desktop pop-out windows for floaters
                 FSNativePopout::draw();
+                // </FS:Trish>
                 drain_network_after_long_frame(); // <FS:Trish/> don't let a long render overrun the UDP buffer
 
                 if (LLStartUp::getStartupState() == STATE_STARTED) // <FS:Beq/> FIRE-34590 - Bugsplat caused by updating maps before world is loaded.
@@ -2497,8 +2505,9 @@ static LL::ThreadPool* sFSMeshLODPool = nullptr;
 bool LLAppViewer::cleanup()
 {
     FSRenderThread::shutdown(); // <FS:Trish/> FSRenderThread: GL back to the main thread before any teardown
-    // <FS> Return experimental pop-outs before saving floater/tab settings.
+    // <FS:Trish> Return experimental pop-outs before saving floater/tab settings.
     FSNativePopout::shutdown();
+    // </FS:Trish>
 
 #if LL_VELOPACK
     // Apply any pending Velopack update before shutdown
@@ -5964,8 +5973,10 @@ void LLAppViewer::fastQuit(S32 error_code)
 
 void LLAppViewer::requestQuit()
 {
+    // <FS:Trish> Native desktop pop-out windows for floaters
     // Include detached document editors in the normal unsaved-change checks.
     FSNativePopout::reset();
+    // </FS:Trish>
     LL_INFOS() << "requestQuit" << LL_ENDL;
 
     LLViewerRegion* region = gAgent.getRegion();
@@ -6815,6 +6826,7 @@ public:
         }
 };
 
+// <FS:Trish> Region recovery after a teleport or crossing failure
 static bool tryRecoverAgentRegion(LLViewerRegion* dead_region)
 {
     if (!dead_region || !isAgentAvatarValid())
@@ -6911,6 +6923,7 @@ static bool tryRecoverAgentRegion(LLViewerRegion* dead_region)
 
     return true;
 }
+// </FS:Trish>
 
 static LLTrace::BlockTimerStatHandle FTM_AUDIO_UPDATE("Update Audio");
 static LLTrace::BlockTimerStatHandle FTM_CLEANUP("Cleanup");
@@ -7220,10 +7233,12 @@ void LLAppViewer::idle()
         gEventNotifier.update();
 
         gIdleCallbacks.callFunctions();
+        // <FS:Trish> Native desktop pop-out windows for floaters
         if (gViewerWindow)
         {
             FSNativePopout::update(gViewerWindow->getWindow()->getFullscreen(), gViewerWindow->getDisplayScale());
         }
+        // </FS:Trish>
         gInventory.idleNotifyObservers();
         LLAvatarTracker::instance().idleNotifyObservers();
     }
@@ -7845,6 +7860,7 @@ void LLAppViewer::idleNameCache()
 
     LLAvatarNameCache::getInstance()->idle();
 
+    // <FS:Trish> Periodically refresh friends' display names
     // Periodically refresh friend display names so we don't miss updates
     // when the DisplayNameUpdate message isn't delivered.
     static LLFrameTimer sFriendNameRefreshTimer;
@@ -7860,6 +7876,7 @@ void LLAppViewer::idleNameCache()
         }
         sFriendNameRefreshTimer.reset();
     }
+    // </FS:Trish>
 }
 
 //
@@ -8009,6 +8026,8 @@ void LLAppViewer::idleNetwork()
         if ((mAgentRegionLastAlive && !this_region_alive) // newly dead
             && (mAgentRegionLastID == this_region_id)) // same region
         {
+            // <FS:Trish> Region recovery after a teleport or crossing failure
+            // forceDisconnect(LLTrans::getString("AgentLostConnection"));
             if (tryRecoverAgentRegion(agent_region))
             {
                 agent_region = gAgent.getRegion();
@@ -8022,6 +8041,7 @@ void LLAppViewer::idleNetwork()
             {
                 forceDisconnect(LLTrans::getString("AgentLostConnection"));
             }
+            // </FS:Trish>
         }
         mAgentRegionLastID = this_region_id;
         mAgentRegionLastAlive = this_region_alive;

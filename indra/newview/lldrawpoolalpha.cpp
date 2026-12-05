@@ -296,35 +296,45 @@ void LLDrawPoolAlpha::renderPostDeferred(S32 pass)
     // </FS:Trish>
 
     emissive_shader = &gDeferredEmissiveProgram;
+    // <FS:Trish> Lazy preparation: marked here, prepared at their first bind in the pass
     //prepare_alpha_shader(emissive_shader, false, water_sign);
     fs_mark_for_prepare(emissive_shader); // <FS:Trish/>
+    // </FS:Trish>
 
     pbr_emissive_shader = &gPBRGlowProgram;
+    // <FS:Trish>
     //prepare_alpha_shader(pbr_emissive_shader, false, water_sign);
     fs_mark_for_prepare(pbr_emissive_shader); // <FS:Trish/>
+    // </FS:Trish>
 
 
     fullbright_shader   =
         (LLPipeline::sImpostorRender) ? &gDeferredFullbrightAlphaMaskProgram :
         (LLPipeline::sRenderingHUDs) ? &gHUDFullbrightAlphaMaskAlphaProgram :
         &gDeferredFullbrightAlphaMaskAlphaProgram;
+    // <FS:Trish>
     //prepare_alpha_shader(fullbright_shader, true, water_sign);
     fs_mark_for_prepare(fullbright_shader); // <FS:Trish/>
+    // </FS:Trish>
 
     simple_shader   =
         (LLPipeline::sImpostorRender) ? &gDeferredAlphaImpostorProgram :
         (LLPipeline::sRenderingHUDs) ? &gHUDAlphaProgram :
         &gDeferredAlphaProgram;
 
+    // <FS:Trish>
     //prepare_alpha_shader(simple_shader, true, water_sign); //prime simple shader (loads shadow relevant uniforms)
     fs_mark_for_prepare(simple_shader); // <FS:Trish/>
     fs_mark_for_prepare(&gFSDeferredSkinnedAlphaNoDiscardProgram); // <FS:Trish/> FSRenderAlphaRiggedNoDiscard, prepared as the rigged variant is
+    // </FS:Trish>
 
     LLGLSLShader* materialShader = gDeferredMaterialProgram;
     for (int i = 0; i < LLMaterial::SHADER_COUNT*2; ++i)
     {
+        // <FS:Trish>
         //prepare_alpha_shader(&materialShader[i], true, water_sign);
         fs_mark_for_prepare(&materialShader[i]); // <FS:Trish/>
+        // </FS:Trish>
     }
 
     pbr_shader =
@@ -2098,8 +2108,10 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                     // shader must be bound before LLGLTFMaterial::bind
                     if (current_shader != target_shader)
                     {
+                        // <FS:Trish>
                         //gPipeline.bindDeferredShaderFast(*target_shader);
                         fs_bind_program(*target_shader); // <FS:Trish/>
+                        // </FS:Trish>
                     }
 
                     params.mGLTFMaterial->bind(params.mTexture);
@@ -2182,8 +2194,10 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                     if (current_shader != target_shader)
                     {// If we need shaders, and we're not ALREADY using the proper shader, then bind it
                     // (this way we won't rebind shaders unnecessarily).
+                        // <FS:Trish>
                         //gPipeline.bindDeferredShaderFast(*target_shader);
                         fs_bind_program(*target_shader); // <FS:Trish/>
+                        // </FS:Trish>
 
                         if (params.mFullbright)
                         { // make sure the bind the exposure map for fullbright shaders so they can cancel out exposure

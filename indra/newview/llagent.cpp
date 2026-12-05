@@ -68,7 +68,9 @@
 // </FS:Ansariel> [FS Communication UI]
 #include "llspeakers.h"
 #include "llnotificationsutil.h"
+// <FS:Trish> Region recovery after a teleport or crossing failure
 #include "llviewerdisplay.h"
+// </FS:Trish>
 // <FS:Zi> We don't use the mini location panel in Firestorm
 // #include "llpaneltopinfobar.h"
 #include "llparcel.h"
@@ -98,7 +100,9 @@
 #include "llviewerparcelmgr.h"
 #include "llviewerregion.h"
 #include "llviewerstats.h"
+// <FS:Trish> Region recovery after a teleport or crossing failure
 #include "llviewerthrottle.h"
+// </FS:Trish>
 #include "llviewerwindow.h"
 #include "llvoavatarself.h"
 #include "llwindow.h"
@@ -4271,6 +4275,7 @@ bool LLAgent::leftButtonGrabbed() const
         || (camera_mouse_look && mControlsTakenPassedOnCount[CONTROL_ML_LBUTTON_DOWN_INDEX] > 0);
 }
 
+// <FS:Trish> Passed-on mouselook controls for HUD touch and picking
 bool LLAgent::leftButtonBlocked() const
 {
     static LLCachedControl<bool> mouselook_passon_fix(gSavedSettings, "FSMouseLookPassonFix");
@@ -4287,6 +4292,7 @@ bool LLAgent::leftButtonBlocked() const
 
     return button_taken;
 }
+// </FS:Trish>
 
 bool LLAgent::rotateGrabbed() const
 {
@@ -4711,7 +4717,10 @@ void LLAgent::processScriptControlChange(LLMessageSystem *msg, void **)
             msg->getBOOL("Data", "PassToAgent", passon, block_index );
             for (i = 0; i < TOTAL_CONTROLS; i++)
             {
+                // <FS:Trish> UB shift in script control flag processing
+                // if (controls & ( 1 << i))
                 if (controls & (U32(1) << i))
+                // </FS:Trish>
                 {
                     if (passon)
                     {
@@ -4731,7 +4740,10 @@ void LLAgent::processScriptControlChange(LLMessageSystem *msg, void **)
             msg->getBOOL("Data", "PassToAgent", passon, block_index );
             for (i = 0; i < TOTAL_CONTROLS; i++)
             {
+                // <FS:Trish> UB shift in script control flag processing
+                // if (controls & ( 1 << i))
                 if (controls & (U32(1) << i))
+                // </FS:Trish>
                 {
                     if (passon)
                     {
@@ -5170,6 +5182,7 @@ void LLAgent::handleTeleportFinished()
     LLPerfStats::tunables.autoTuneTimeout = true;
 }
 
+// <FS:Trish> Region recovery after a teleport or crossing failure
 static bool tryRecoverTeleportFailure()
 {
     if (!isAgentAvatarValid())
@@ -5238,16 +5251,19 @@ static bool tryRecoverTeleportFailure()
 
     return true;
 }
+// </FS:Trish>
 
 void LLAgent::handleTeleportFailed()
 {
     LL_WARNS("Teleport") << "Agent handling teleport failure!" << LL_ENDL;
+    // <FS:Trish> Region recovery after a teleport or crossing failure
     if (tryRecoverTeleportFailure())
     {
         setTeleportState(LLAgent::TELEPORT_NONE);
         handleTeleportFinished();
         return;
     }
+    // </FS:Trish>
     if(LLVoiceClient::instanceExists())
     {
         LLVoiceClient::getInstance()->setHidden(false);
@@ -6555,9 +6571,10 @@ void LLAgent::applyExternalActions(const LLGameControl::AgentActions& actions)
     // every frame even though the player is moving with the keyboard instead.
     constexpr U32 CONTROLLER_MOVEMENT_FLAGS = AGENT_CONTROL_AT_POS | AGENT_CONTROL_AT_NEG
                                              | AGENT_CONTROL_LEFT_POS | AGENT_CONTROL_LEFT_NEG;
+    // <FS:Trish> Game control: analog avatar movement
 //    if ((actions.mControlFlags & CONTROLLER_MOVEMENT_FLAGS)
 //        && actions.mIsRunning != getRunning())
-    // <FS:Trish> Game control: analog avatar movement. With the option on the
+    // Game control: analog avatar movement. With the option on the
     // stick never starts a run by itself: the speed tiers below only ever run
     // when always-run is toggled on, so the full-deflection temp run stays off.
     if (!fs_analog_movement
@@ -6626,8 +6643,9 @@ void LLAgent::applyExternalActions(const LLGameControl::AgentActions& actions)
         - (S32)((mExternalActionFlags & AGENT_CONTROL_AT_NEG) >> 1);
     if (direction != 0)
     {
-//        moveAt(direction);
         // <FS:Trish> Game control: analog avatar movement
+//        moveAt(direction);
+        // Game control: analog avatar movement
         if (fs_nudge)
         {
             moveAtNudge(direction);
@@ -6683,8 +6701,9 @@ void LLAgent::applyExternalActions(const LLGameControl::AgentActions& actions)
         - (S32)((mExternalActionFlags & AGENT_CONTROL_LEFT_NEG) >> 1);
     if (direction != 0)
     {
-//        moveLeft(direction);
         // <FS:Trish> Game control: analog avatar movement
+//        moveLeft(direction);
+        // Game control: analog avatar movement
         if (fs_nudge)
         {
             moveLeftNudge(direction);

@@ -575,7 +575,9 @@ private:
     //--------------------------------------------------------------------
 public:
     bool            leftButtonGrabbed() const;
+    // <FS:Trish> Passed-on mouselook controls for HUD touch and picking
     bool            leftButtonBlocked() const;
+    // </FS:Trish>
     bool            rotateGrabbed() const;
     bool            forwardGrabbed() const;
     bool            backwardGrabbed() const;

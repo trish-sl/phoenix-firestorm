@@ -2428,6 +2428,7 @@ bool LLFace::calcPixelArea(F32& cos_angle_to_view_dir, F32& radius)
     {
         // <FS:Trish> FIRE-37045 Hand back the last results, otherwise garbage output
         // can have consequences for callers (TextureAnims unexpectedly pausing)
+        // return true;
         cos_angle_to_view_dir = mCosAngleToViewDir;
         radius = mPixelRadius;
         return mPixelAreaInFrustum;

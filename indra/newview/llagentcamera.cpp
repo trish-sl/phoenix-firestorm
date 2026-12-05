@@ -380,6 +380,21 @@ void LLAgentCamera::resetView(bool reset_camera, bool change_camera, bool moveme
     if (reset_camera && !freeze_time)
     // </FS:PP>
     {
+        // <FS:Trish> Scripted follow-cam pitch survives avatar-movement resets
+        // if (!gViewerWindow->getLeftMouseDown() && cameraThirdPerson())
+        // {
+        //     // leaving mouse-steer mode
+        //     LLVector3 agent_at_axis = gAgent.getAtAxis();
+        //     agent_at_axis -= projected_vec(agent_at_axis, gAgent.getReferenceUpVector());
+        //     agent_at_axis.normalize();
+        //     gAgent.resetAxes(lerp(gAgent.getAtAxis(), agent_at_axis, LLSmoothInterpolation::getInterpolant(0.3f)));
+        // }
+        //
+        // setFocusOnAvatar(true, ANIMATE);
+        //
+        // mCameraFOVZoomFactor = 0.f;
+        //
+        // resetCameraRoll();
         const bool scripted_followcam_active = LLFollowCamMgr::getInstance()->getActiveFollowCamParams() != nullptr;
         // Scripted followcam pitch should survive avatar-movement resets while the followcam is active.
         if (!(movement && (mCameraMode == CAMERA_MODE_FOLLOW || scripted_followcam_active)))
@@ -399,6 +414,7 @@ void LLAgentCamera::resetView(bool reset_camera, bool change_camera, bool moveme
 
             resetCameraRoll();
         }
+        // </FS:Trish>
     }
     resetPanDiff();
     resetOrbitDiff();
@@ -2034,10 +2050,12 @@ LLVector3d LLAgentCamera::calcCameraPositionTargetGlobal(bool *hit_limit, LLVect
         }
         else
         {
+            // <FS:Trish> RheaMercury: mouselook stays between the eyes when animations move the head or hips
             // Follow the head sideways and forward too, so animations that move the head or hips
             // keep the camera between the eyes
             head_offset.mdV[VX] += gAgentAvatarp->mHeadOffset.mV[VX];
             head_offset.mdV[VY] += gAgentAvatarp->mHeadOffset.mV[VY];
+            // </FS:Trish>
             head_offset.mdV[VZ] += gAgentAvatarp->mHeadOffset.mV[VZ];
             camera_position_global = gAgent.getPosGlobalFromAgent(gAgentAvatarp->getRenderPosition());//frame_center_global;
             head_offset = head_offset * gAgentAvatarp->getRenderRotation();
@@ -2511,10 +2529,17 @@ void LLAgentCamera::scrollCamera(F32 clicks)
         LLObjectSelectionHandle selection = LLSelectMgr::getInstance()->getSelection();
         const F32 ROOT_ROOT_TWO = sqrt(F_SQRT2);
 
+        // <FS:Trish> Scrolling stops a camera animation instead of being blocked by it
+        // // Block if camera is animating
+        // if (mCameraAnimating)
+        // {
+        //     return;
+        // }
         if (mCameraAnimating)
         {
             stopCameraAnimation();
         }
+        // </FS:Trish>
 
         if (selection->getObjectCount() && selection->getSelectType() == SELECT_TYPE_HUD)
         {
@@ -3247,7 +3272,10 @@ bool LLAgentCamera::setLookAt(ELookAtType target_type, LLViewerObject *object, L
     static LLCachedControl<bool> isLocalPrivate(gSavedSettings, "PrivateLocalLookAtTarget", false);
 
     // AO, set to absolutely nothing if local lookats are disabled.
+    // <FS:Trish> RLVa: @sendlookat forces real LookAt
+    // if(isLocalPrivate)
     if(isLocalPrivate && !gRlvHandler.hasBehaviour(RLV_BHVR_SENDLOOKAT))
+    // </FS:Trish>
     {
             position.clearVec();
             target_type = LOOKAT_TARGET_NONE;
@@ -3370,6 +3398,7 @@ void LLAgentCamera::notifyFollowCamParamsCleared()
     mLastValidFollowCamParamsTime = 0.0;
 }
 
+// <FS:Trish> Reset View resets the scripted follow-cam zoom
 void LLAgentCamera::resetFollowCamZoom()
 {
     if (mCameraMode == CAMERA_MODE_FOLLOW)
@@ -3377,6 +3406,7 @@ void LLAgentCamera::resetFollowCamZoom()
         mFollowCam.resetZoom();
     }
 }
+// </FS:Trish>
 
 //-----------------------------------------------------------------------------
 // resetFlycamToCurrentView()

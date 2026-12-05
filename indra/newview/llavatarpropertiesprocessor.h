@@ -251,7 +251,10 @@ struct LLAvatarClassifiedInfo
 class LLAvatarPropertiesObserver
 {
 public:
+    // <FS:Trish> Soapstorm (Squeedledorf): observers unregister themselves on destruction
+    // virtual ~LLAvatarPropertiesObserver() {}
     virtual ~LLAvatarPropertiesObserver();
+    // </FS:Trish>
     virtual void processProperties(void* data, EAvatarProcessorType type) = 0;
 };
 
@@ -266,10 +269,12 @@ public:
 
     void removeObserver(const LLUUID& avatar_id, LLAvatarPropertiesObserver* observer);
 
+    // <FS:Trish> Soapstorm (Squeedledorf)
     // Remove every registration of this observer, regardless of avatar id.
     // Called from ~LLAvatarPropertiesObserver so a destroyed observer can
     // never be left dangling in mObservers.
     void removeObserver(LLAvatarPropertiesObserver* observer);
+    // </FS:Trish>
 
     // Request various types of avatar data.  Duplicate requests will be
     // suppressed while waiting for a response from the network.
