@@ -38,6 +38,7 @@
 #include "httpcommon.h"
 #include "workqueue.h"
 #include "gltf/common.h"
+#include "fstexturefetchretry.h" // <FS:Trish/> Vulkanstorm 95c781b500: back-off for fetches without data
 
 #include <map>
 #include <list>
@@ -580,6 +581,7 @@ protected:
     F32 mFetchDeltaTime;
     F32 mRequestDeltaTime;
     S32 mMinDiscardLevel;
+    FSTextureFetchRetry mFSFetchRetry; // <FS:Trish/> Vulkanstorm 95c781b500: fetches in a row that finished without data, and when to ask again
     S8  mDesiredDiscardLevel;           // The discard level we'd LIKE to have - if we have it and there's space
     S8  mMinDesiredDiscardLevel;    // The minimum discard level we'd like to have
 

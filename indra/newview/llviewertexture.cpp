@@ -76,6 +76,8 @@
 #include "lltexturecache.h"
 #include "llviewerwindow.h"
 #include "llwindow.h"
+#include "fsassetblacklist.h" // <FS:Trish/> Vulkanstorm 507dfde3de: a blacklisted texture is missing at once
+#include "llhttpconstants.h" // <FS:Trish/> Vulkanstorm 507dfde3de: HTTP_NOT_FOUND
 ///////////////////////////////////////////////////////////////////////////////
 
 // statics
@@ -3330,6 +3332,11 @@ bool LLViewerFetchedTexture::processFetchResults(S32& desired_discard, S32 curre
                 return false;
             }
 
+            // <FS:Trish> Vulkanstorm 95c781b500: good data starts the failure count over and lifts a hold at a level
+            mFSFetchRetry.clear();
+            mMinDiscardLevel = 0;
+            // </FS:Trish>
+
             mIsRawImageValid = true;
 
             if (mBoostLevel == LLGLTexture::BOOST_ICON)
@@ -3417,7 +3424,46 @@ bool LLViewerFetchedTexture::processFetchResults(S32& desired_discard, S32 curre
             && mFetchState > 1) // 1 - initial, make sure fetcher did at least something
         {
             // We finished but received no data
+            // <FS:Trish> Vulkanstorm 95c781b500, 507dfde3de: both branches below are for good (a texture with
+            // nothing yet is greyed out as missing until Refresh Textures; one with a level is held there),
+            // and they used to run at the first failure: a 403, an empty or broken reply, an aborted request.
+            // Ask again after 1, 2 and 4 s first (transient HTTP failures never get here, see above).
+            // With no data yet the asset is still missing at once when the server says so (404), when it
+            // can't arrive (a local file, a blacklisted asset), when it arrived and did not decode (the
+            // fetcher has retried that already), and for server bakes (their own retry rules) and map tiles
+            // (an empty region answers with an HTTP error).
+            bool fs_give_up = true;
             if (getDiscardLevel() < 0)
+            {
+                static const LLCore::HttpStatus http_not_found(HTTP_NOT_FOUND);
+                bool missing_now = mLastHttpGetStatus == http_not_found
+                                   || getFTType() == FTT_LOCAL_FILE
+                                   || getFTType() == FTT_SERVER_BAKE
+                                   || getFTType() == FTT_MAP_TILE
+                                   || FSAssetBlacklist::getInstance()->isBlacklisted(getID(), LLAssetType::AT_TEXTURE);
+                if (!missing_now)
+                {
+                    S32 requested_discard = -1;
+                    S32 decoded_discard = -1;
+                    bool decoded = false;
+                    LLAppViewer::getTextureFetch()->getLastFetchState(getID(), requested_discard, decoded_discard, decoded);
+                    missing_now = decoded && decoded_discard < 0;
+                }
+                fs_give_up = missing_now || !mFSFetchRetry.failed(sCurrentTime);
+            }
+            else
+            {
+                fs_give_up = !mFSFetchRetry.failed(sCurrentTime);
+            }
+            if (!fs_give_up)
+            {
+                LL_DEBUGS("Texture") << mID << " fetch finished without data, attempt " << mFSFetchRetry.attempts()
+                                     << " at " << mFSFetchRetry.notBefore() << ", stats " << mLastHttpGetStatus.toHex()
+                                     << " worker state " << mFetchState << LL_ENDL;
+            }
+            // </FS:Trish>
+            //if (getDiscardLevel() < 0)
+            if (fs_give_up && getDiscardLevel() < 0) // <FS:Trish/> Vulkanstorm 95c781b500
             {
                 if (getFTType() != FTT_MAP_TILE)
                 {
@@ -3432,7 +3478,8 @@ bool LLViewerFetchedTexture::processFetchResults(S32& desired_discard, S32 curre
                 setIsMissingAsset();
                 desired_discard = -1;
             }
-            else
+            //else
+            else if (fs_give_up) // <FS:Trish/> Vulkanstorm 95c781b500
             {
                 //LL_WARNS() << mID << ": Setting min discard to " << current_discard << LL_ENDL;
                 if (current_discard >= 0)
@@ -3446,8 +3493,22 @@ bool LLViewerFetchedTexture::processFetchResults(S32& desired_discard, S32 curre
                     mMinDiscardLevel = dis_level;
                     //desired_discard = dis_level;
                 }
+                // <FS:Trish> Vulkanstorm 95c781b500
+                LL_INFOS("Texture") << mID << " held at discard level " << mMinDiscardLevel << " after "
+                                    << FSTextureFetchRetry::ATTEMPTS << " retries without data, stats "
+                                    << mLastHttpGetStatus.toHex() << " worker state " << mFetchState << LL_ENDL;
+                // </FS:Trish>
             }
             destroyRawImage();
+
+            // <FS:Trish> Vulkanstorm 95c781b500: the worker has finished, delete it now so that the retry
+            // makes a fresh request when it is due (setIsMissingAsset has already deleted it if it gave up)
+            if (mHasFetcher)
+            {
+                LLAppViewer::getTextureFetch()->deleteRequest(getID(), true);
+                mHasFetcher = false;
+            }
+            // </FS:Trish>
         }
         else if (mRawImage.notNull())
         {
@@ -3665,6 +3726,13 @@ bool LLViewerFetchedTexture::updateFetch()
         LL_PROFILE_ZONE_NAMED_CATEGORY_TEXTURE("vftuf - current < min");
         make_request = false;
     }
+    // <FS:Trish> Vulkanstorm 95c781b500: waiting to ask again after a fetch that finished without data
+    else if (!mIsFetching && !mFSFetchRetry.ready(sCurrentTime))
+    {
+        LL_PROFILE_ZONE_NAMED_CATEGORY_TEXTURE("vftuf - retry wait");
+        make_request = false;
+    }
+    // </FS:Trish>
     // <FS:Trish> Failed map tile still backing off
     else if (!mIsFetching && mMapTileRetryTime > 0.0 && LLFrameTimer::getElapsedSeconds() < mMapTileRetryTime)
     {
@@ -3818,6 +3886,10 @@ void LLViewerFetchedTexture::clearFetchedResults()
 {
     // <FS:Ansariel> For texture refresh
     mIsMissingAsset = false;
+    // <FS:Trish> Vulkanstorm 95c781b500: and the level failed fetches held it at, with any retry wait
+    mMinDiscardLevel = 0;
+    mFSFetchRetry.clear();
+    // </FS:Trish>
 
     if(mNeedsCreateTexture || mIsFetching)
     {

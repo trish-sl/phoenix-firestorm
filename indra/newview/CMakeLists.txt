@@ -1253,6 +1253,7 @@ set(viewer_HEADER_FILES
     fsscrolllistctrl.h
     fsslurl.h
     fsslurlcommand.h
+    fstexturefetchretry.h
     fstoolhudmove.h
     fstoolmeasure.h
     fsvirtualtrackpad.h
