@@ -26,6 +26,11 @@
 #include <boost/fiber/algo/round_robin.hpp>
 #include <condition_variable> // <FS:Perf>
 #include <mutex> // <FS:Perf>
+// <FS:Trish> ThreadPoolBase::close: a bounded join
+#if LL_WINDOWS
+#include "llwin32headers.h"
+#endif
+// </FS:Trish>
 
 /*****************************************************************************
 *   Custom fiber scheduler for worker threads
@@ -166,6 +171,20 @@ void LL::ThreadPoolBase::close()
             if (pair.second.joinable())
             {
                 LL_DEBUGS("ThreadPool") << mName << " waiting on thread " << pair.first << LL_ENDL;
+                // <FS:Trish> A worker that doesn't finish once its queue is closed (blocked in a task) hung the viewer at
+                // logout: this runs on the main thread from the "quitting" status, and the join waited forever. It is
+                // waited for 10 s, then named in the log and left to end with the process.
+#if LL_WINDOWS
+                const DWORD waited = WaitForSingleObject((HANDLE)pair.second.native_handle(), 10000);
+                if (waited == WAIT_TIMEOUT)
+                {
+                    LL_WARNS("ThreadPool") << mName << ": thread " << pair.first
+                                           << " didn't finish within 10 s of its queue closing; left running so shutdown can go on" << LL_ENDL;
+                    pair.second.detach();
+                    continue;
+                }
+#endif
+                // </FS:Trish>
                 pair.second.join();
             }
         }
