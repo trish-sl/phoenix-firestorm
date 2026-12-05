@@ -1008,11 +1008,17 @@ LLMeshRepoThread::~LLMeshRepoThread()
     }
 
     // <FS:Trish> The queues own their decompositions (unique_ptr) now
+    //while (!mDecompositionQ.empty())
+    //{
     //    delete mDecompositionQ.front();
     //    mDecompositionQ.pop_front();
+    //}
     //
+    //while (!mPhysicsQ.empty())
+    //{
     //    delete mPhysicsQ.front();
     //    mPhysicsQ.pop_front();
+    //}
     // </FS:Trish>
 
     // <FS:Trish> Replies still in flight would otherwise call wake() on a deleted thread
@@ -1509,6 +1515,7 @@ void LLMeshRepoThread::constructUrl(LLUUID mesh_id, std::string * url, int * leg
     int res_version(0); // <FS:Ansariel> [UDP Assets]
 
     if (gAgent.getRegion())
+    //if (gAgent.getRegion())
     {
         {
             LLMutexLock lock(mMutex);
@@ -1543,14 +1550,16 @@ void LLMeshRepoThread::constructUrl(LLUUID mesh_id, std::string * url, int * leg
             LL_WARNS_ONCE(LOG_MESH) << "Current region does not have ViewerAsset or GetMesh capability!  Cannot load "
             // </FS:Ansariel> [UDP Assets
                                     << gAgent.getRegion()->getRegionID() << LL_ENDL;
+            //                        << gAgent.getRegion()->getRegionID() << LL_ENDL;
             LL_DEBUGS_ONCE(LOG_MESH) << "Cannot load mesh " << mesh_id << " due to missing capability." << LL_ENDL;
         }
     }
-    else
-    {
-        LL_WARNS_ONCE(LOG_MESH) << "Current region is not loaded so there is no capability to load from! Cannot load meshes." << LL_ENDL;
-        LL_DEBUGS_ONCE(LOG_MESH) << "Cannot load mesh " << mesh_id << " due to missing capability." << LL_ENDL;
-    }
+    //else
+    //{
+    //    LL_WARNS_ONCE(LOG_MESH) << "Current region is not loaded so there is no capability to load from! Cannot load meshes." << LL_ENDL;
+    //    LL_DEBUGS_ONCE(LOG_MESH) << "Cannot load mesh " << mesh_id << " due to missing capability." << LL_ENDL;
+    //}
+    // </FS:Trish>
 
     *url = res_url;
     *legacy_version = res_version; // <FS:Ansariel> [UDP Assets]
@@ -1897,6 +1906,10 @@ bool LLMeshRepoThread::fetchMeshDecomposition(const LLUUID& mesh_id)
                     mHttpRequestSet.insert(handler);
                 }
             }
+            else
+            {
+            }
+            // </FS:Trish>
         }
     }
     else
@@ -2003,6 +2016,10 @@ bool LLMeshRepoThread::fetchMeshPhysicsShape(const LLUUID& mesh_id)
                     mHttpRequestSet.insert(handler);
                 }
             }
+            else
+            {
+            }
+            // </FS:Trish>
         }
         else
         { //no physics shape whatsoever, report back NULL
@@ -2181,6 +2198,8 @@ void LLMeshRepoThread::headerUnavailable(const LLVolumeParams& mesh_params)
             mUnavailableQ.emplace_back(mesh_params, lod);
         }
     }
+}
+
 //return false if failed to get mesh lod.
 bool LLMeshRepoThread::fetchMeshLOD(const LLVolumeParams& mesh_params, S32 lod)
 {
@@ -5077,6 +5096,8 @@ void LLMeshRepository::notifyLoadedMeshes()
             static std::string region_name("never name a region this");
 
             if (gAgent.getRegion()->getName() != region_name && gAgent.getRegion()->capabilitiesReceived())
+            //if (gAgent.getRegion()->getName() != region_name && gAgent.getRegion()->capabilitiesReceived())
+            // </FS:Trish>
             {
                 region_name = gAgent.getRegion()->getName();
                 // <FS:Ansariel> [UDP Assets]
