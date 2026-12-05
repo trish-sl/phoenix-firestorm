@@ -640,20 +640,25 @@ bool LLFloaterCompileQueue::processScript(LLHandle<LLFloaterCompileQueue> hfloat
     {
         // <FS:Ansariel> [LSL PreProc]
         //HandleScriptUserData    userData(pump.getName());
+        //HandleScriptUserData userData;
+        LLScriptQueueData* datap = nullptr; // for the preprocessor only
+        // </FS:Trish>
         // <FS:Trish> The LSL preprocessor is for LSL only 
         //if (gSavedSettings.getBOOL("_NACL_LSLPreprocessor"))
         if (!script_is_lua && !floater->mLuaFallback && floater->mLSLProc && gSavedSettings.getBOOL("_NACL_LSLPreprocessor"))
         // </FS:Trish>
         {
             // Need to dump some stuff into an LLScriptQueueData struct for the LSL PreProc.
-            LLScriptQueueData* datap = new LLScriptQueueData(hfloater.get()->getKey().asUUID(), object->getID(), experienceId, item);
-            userData = HandleScriptUserData(pump.getName(), datap);
-        }
-        else
-        {
-            userData = HandleScriptUserData(pump.getName(), NULL);
+            datap = new LLScriptQueueData(hfloater.get()->getKey().asUUID(), object->getID(), experienceId, item);
             datap->mCompileTarget = compile_target; // <FS:Trish/>
+            //userData = HandleScriptUserData(pump.getName(), datap); // <FS:Trish/> made in the request below
         }
+        // <FS:Trish>
+        //else
+        //{
+        //    userData = HandleScriptUserData(pump.getName(), NULL);
+        //}
+        // </FS:Trish>
         // </FS:Ansariel>
 
         // request the asset
@@ -666,7 +671,9 @@ bool LLFloaterCompileQueue::processScript(LLHandle<LLFloaterCompileQueue> hfloat
             item->getAssetUUID(),
             item->getType(),
             &LLFloaterCompileQueue::handleScriptRetrieval,
-            &userData);
+            //&userData);
+            new HandleScriptUserData(pump.getName(), datap));
+            // </FS:Trish>
 
         result = llcoro::suspendUntilEventOnWithTimeout(pump, QUEUE_INVENTORY_FETCH_TIMEOUT,
             LLSDMap("timeout", LLSD::Boolean(true)));
@@ -810,7 +817,6 @@ bool LLFloaterCompileQueue::processScript(LLHandle<LLFloaterCompileQueue> hfloat
             boost::bind(&LLFloaterCompileQueue::handleHTTPFailureResponse, pump.getName(), _3, _4));
 
         LLViewerAssetUpload::EnqueueInventoryUpload(url, uploadInfo);
-    }
 
         result = llcoro::suspendUntilEventOnWithTimeout(pump, QUEUE_INVENTORY_FETCH_TIMEOUT, LLSDMap("timeout", LLSD::Boolean(true)));
 
