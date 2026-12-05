@@ -1816,6 +1816,14 @@ void LLRender::flush()
 
         mCount = 0;
 
+        // <FS:Trish> Vulkanstorm 9cceecd222: only an incomplete primitive was pending, nothing to draw (an empty buffer upload never returned)
+        if (count == 0)
+        {
+            resetStriders(0);
+            return;
+        }
+        // </FS:Trish>
+
         if (mBuffer)
         {
 

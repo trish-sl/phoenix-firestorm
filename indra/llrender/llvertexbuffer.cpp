@@ -2322,6 +2322,7 @@ U8* LLVertexBuffer::mapVertexBuffer(LLVertexBuffer::AttributeType type, U32 inde
     // macOS OpenGL behavior workaround. LL_ARM64 check might be not needed
     if (!gGLManager.mIsApple)
 #endif
+    if (count > 0) // <FS:Trish/> Vulkanstorm 9cceecd222: an empty range would wrap the end to 0xFFFFFFFF
     {
         U32 start = mOffsets[type] + sTypeSize[type] * index;
         U32 end = start + sTypeSize[type] * count-1;
@@ -2370,6 +2371,7 @@ U8* LLVertexBuffer::mapIndexBuffer(U32 index, S32 count)
 #if LL_DARWIN || LL_ARM64
     if (!gGLManager.mIsApple)
 #endif
+    if (count > 0) // <FS:Trish/> Vulkanstorm 9cceecd222: an empty range would wrap the end to 0xFFFFFFFF
     {
         U32 start = sizeof(U16) * index;
         U32 end = start + sizeof(U16) * count-1;
@@ -2404,6 +2406,13 @@ U8* LLVertexBuffer::mapIndexBuffer(U32 index, S32 count)
 //  dst -- mMappedData or mMappedIndexData
 void LLVertexBuffer::flush_vbo(GLenum target, U32 start, U32 end, void* data, U8* dst)
 {
+    // <FS:Trish> Vulkanstorm 9cceecd222: an empty range (end == start - 1, which wraps to 0xFFFFFFFF for start 0) made the block loop
+    // below never end; the geometry store path is guarded too
+    if (end == start - 1)
+    {
+        return;
+    }
+    // </FS:Trish>
     // <FS:Trish> FSPerfGeometryStore: into the slice, attribute by attribute; nothing below applies to it
     if (mFSStore.mChunk)
     {
