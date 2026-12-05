@@ -36,7 +36,9 @@ class LLScrollListCtrl;
 class LLGLTFMaterial;
 class LLViewerObject;
 class LLTextureEntry;
+// <FS:Trish> Load each local GLTF file once for all its materials
 namespace tinygltf { class Model; }
+// </FS:Trish>
 
 class LLLocalGLTFMaterial : public LLFetchedGLTFMaterial
 {
@@ -53,16 +55,20 @@ public: /* accessors */
 
 public:
     bool updateSelf();
+    // <FS:Trish> Load each local GLTF file once for all its materials
     bool updateFromModel(const std::filesystem::file_time_type& new_last_modified, const tinygltf::Model& model, bool notify_on_fail);
     std::filesystem::file_time_type getLastModified() const;
     bool isLinkActive() const;
     void handleMissingFile(bool notify);
     void handleDecodeFailure(bool notify);
+    // </FS:Trish>
 
 private:
     bool loadMaterial();
+    // <FS:Trish> Load each local GLTF file once for all its materials
     bool loadMaterialFromModel(const tinygltf::Model& model);
     bool applyMaterialLoaded(const std::filesystem::file_time_type& new_last_modified);
+    // </FS:Trish>
 
 private: /* private enums */
     enum ELinkStatus

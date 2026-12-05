@@ -89,6 +89,9 @@ void LLReflectionMap::autoAdjustOrigin()
 
         if (part && part->mPartitionType == LLViewerRegion::PARTITION_VOLUME)
         {
+            // <FS:Trish> Guard probe sampling against NaN and index overflow
+            //mPriority = 0;
+            // </FS:Trish>
             // cast a ray towards 8 corners of bounding box
             // nudge origin towards center of empty space
 
@@ -176,6 +179,9 @@ void LLReflectionMap::autoAdjustOrigin()
     }
     else if (mViewerObject && !mViewerObject->isDead())
     {
+        // <FS:Trish> Guard probe sampling against NaN and index overflow
+        //mPriority = 1;
+        // </FS:Trish>
         mOrigin.load3(mViewerObject->getPositionAgent().mV);
 
         if (mViewerObject->getVolume() && ((LLVOVolume*)mViewerObject.get())->getReflectionProbeIsBox())
@@ -190,6 +196,7 @@ void LLReflectionMap::autoAdjustOrigin()
     }
 }
 
+// <FS:Trish> Guard probe sampling against NaN and index overflow
 void LLReflectionMap::syncToViewerObject()
 {
     if (!mViewerObject || mViewerObject->isDead())
@@ -268,6 +275,7 @@ bool LLReflectionMap::neighborsAreStale() const
 
     return delta.getLength3().getF32() > slack;
 }
+// </FS:Trish>
 
 bool LLReflectionMap::intersects(LLReflectionMap* other) const
 {
@@ -306,8 +314,10 @@ F32 LLReflectionMap::getNearClip() const
     {
         ret = mViewerObject->getReflectionProbeNearClip();
     }
+    // <FS:Trish> an orphaned probe is an automatic probe
     //else if (mGroup)
     else if (mGroup || mOrphaned) // <FS:Trish/> an orphaned probe is an automatic probe
+    // </FS:Trish>
     {
         ret = mRadius * 0.5f; // default to half radius for automatic object probes
     }
@@ -433,8 +443,10 @@ bool LLReflectionMap::isRelevant() const
 }
 
 
+// <FS:Trish>
 //void LLReflectionMap::doOcclusion(const LLVector4a& eye)
 void LLReflectionMap::doOcclusion(const LLVector4a& eye, bool in_frustum) // <FS:Trish/>
+// </FS:Trish>
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_PIPELINE;
     if (LLGLSLShader::sProfileEnabled)
@@ -522,11 +534,14 @@ void LLReflectionMap::doOcclusion(const LLVector4a& eye, bool in_frustum) // <FS
         }
         // </FS:Trish>
 
+        // <FS:Trish> Fix synchronous probe occlusion queries
+        //if (result > 0)
         if (do_query)
         {
             // <FS:Trish/> untracked query: a new one goes out below, nothing to read
         }
         else if (result > 0)
+        // </FS:Trish>
         {
             do_query = true;
             // <FS:Trish> as read above while recording

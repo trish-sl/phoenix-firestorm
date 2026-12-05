@@ -43,7 +43,9 @@ public:
     virtual void changed(U32 mask) override;
 
     void notifyOutfitLockChanged() { mOutfitLockChanged();  }
+    // <FS:Trish> Prevent BOM bake and outfit synchronization issues
     void notifyCOFChanged();
+    // </FS:Trish>
 
     typedef boost::signals2::signal<void (void)> signal_t;
 

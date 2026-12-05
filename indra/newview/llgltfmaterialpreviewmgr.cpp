@@ -507,11 +507,16 @@ bool LLGLTFPreviewTexture::render()
         gPipeline.bindDeferredShader(shader);
         fixup_shader_constants(shader);
 
+        // <FS:Trish> Skip redundant material/texture binds
         LLFetchedGLTFMaterial* lastMat = nullptr;
         LLViewerTexture* lastTex = nullptr;
+        // </FS:Trish>
         for (PreviewSpherePart& part : preview_sphere)
         {
+            // <FS:Trish>
+            //LLRenderPass::pushGLTFBatch(*part->mDrawInfo);
             LLRenderPass::pushGLTFBatch(*part->mDrawInfo, lastMat, lastTex);
+            // </FS:Trish>
         }
 
         gPipeline.unbindDeferredShader(shader);

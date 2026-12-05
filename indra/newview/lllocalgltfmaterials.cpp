@@ -30,7 +30,9 @@
 /* own header */
 #include "lllocalgltfmaterials.h"
 
+// <FS:Trish> Load each local GLTF file once for all its materials
 #include <unordered_map>
+// </FS:Trish>
 
 /* misc headers */
 #include "fsyspath.h"
@@ -54,6 +56,7 @@ static const S32 LL_LOCAL_UPDATE_RETRIES    = 5;
 /*=======================================*/
 /*  LLLocalGLTFMaterial: unit class            */
 /*=======================================*/
+// <FS:Trish> Load each local GLTF file once for all its materials
 static bool get_file_last_modified(const std::string& filename, std::filesystem::file_time_type& last_modified)
 {
     if (!gDirUtilp->fileExists(filename))
@@ -65,6 +68,7 @@ static bool get_file_last_modified(const std::string& filename, std::filesystem:
     last_modified = std::filesystem::last_write_time(fsyspath(filename), ec);
     return !ec;
 }
+// </FS:Trish>
 
 LLLocalGLTFMaterial::LLLocalGLTFMaterial(std::string filename, S32 index)
     : mFilename(filename)
@@ -134,22 +138,90 @@ bool LLLocalGLTFMaterial::updateSelf()
     if (mLinkStatus == LS_ON)
     {
         // verifying that the file exists
+        // <FS:Trish> Load each local GLTF file once for all its materials
+        //if (gDirUtilp->fileExists(mFilename))
         std::filesystem::file_time_type new_last_modified;
         if (get_file_last_modified(mFilename, new_last_modified))
+        // </FS:Trish>
         {
             // verifying that the file has indeed been modified
+            // <FS:Trish> Load each local GLTF file once for all its materials
+            //const std::filesystem::file_time_type new_last_modified = std::filesystem::last_write_time(fsyspath(mFilename));
+            // </FS:Trish>
             if (mLastModified != new_last_modified)
             {
                 if (loadMaterial())
                 {
+                    // <FS:Trish> Load each local GLTF file once for all its materials
+                    //// decode is successful, we can safely proceed.
+                    //if (mWorldID.isNull())
+                    //{
+                        //mWorldID.generate();
+                    //}
+                    //mLastModified = new_last_modified;
+//
+                    //// addMaterial will replace material witha a new
+                    //// pointer if value already exists but we are
+                    //// reusing existing pointer, so it should add only.
+                    //gGLTFMaterialList.addMaterial(mWorldID, this);
+//
+                    //mUpdateRetries = LL_LOCAL_UPDATE_RETRIES;
+//
+                    //for (LLTextureEntry* entry : mTextureEntires)
+                    //{
+                        //// Normally a change in applied material id is supposed to
+                        //// drop overrides thus reset material, but local materials
+                        //// currently reuse their existing asset id, and purpose is
+                        //// to preview how material will work in-world, overrides
+                        //// included, so do an override to render update instead.
+                        //LLGLTFMaterial* override_mat = entry->getGLTFMaterialOverride();
+                        //if (override_mat)
+                        //{
+                            //// do not create a new material, reuse existing pointer
+                            //LLFetchedGLTFMaterial* render_mat = (LLFetchedGLTFMaterial*)entry->getGLTFRenderMaterial();
+                            //if (render_mat)
+                            //{
+                                //llassert(dynamic_cast<LLFetchedGLTFMaterial*>(entry->getGLTFRenderMaterial()) != nullptr);
+                                //*render_mat = *this;
+                                //render_mat->applyOverride(*override_mat);
+                            //}
+                        //}
+                    //}
+//
+                    //materialBegin();
+                    //materialComplete(true);
+                    //updated = true;
                     updated = applyMaterialLoaded(new_last_modified);
+                    // </FS:Trish>
                 }
 
                 // if decoding failed, we get here and it will attempt to decode it in the next cycles
                 // until mUpdateRetries runs out. this is done because some software lock the material while writing to it
                 else
                 {
+                    // <FS:Trish> Load each local GLTF file once for all its materials
+                    //if (mUpdateRetries)
+                    //{
+                        //mUpdateRetries--;
+                    //}
+                    //else
+                    //{
+                        //LL_WARNS("GLTF") << "During the update process the following file was found" << "\n"
+                            //<< "but could not be opened or decoded for " << LL_LOCAL_UPDATE_RETRIES << " attempts." << "\n"
+                            //<< "Filename: " << mFilename << "\n"
+                            //<< "Disabling further update attempts for this file." << LL_ENDL;
+//
+                        //LLSD notif_args;
+                        //notif_args["FNAME"] = mFilename;
+                        //notif_args["NRETRIES"] = LL_LOCAL_UPDATE_RETRIES;
+                        //LLNotificationsUtil::add("LocalBitmapsUpdateFailedFinal", notif_args);
+//
+                        //mLinkStatus = LS_BROKEN;
+                        //materialBegin();
+                        //materialComplete(false);
+                    //}
                     handleDecodeFailure(true);
+                    // </FS:Trish>
                 }
             }
 
@@ -157,13 +229,27 @@ bool LLLocalGLTFMaterial::updateSelf()
 
         else
         {
+            // <FS:Trish> Load each local GLTF file once for all its materials
+            //LL_WARNS("GLTF") << "During the update process, the following file was not found." << "\n"
+                //<< "Filename: " << mFilename << "\n"
+                //<< "Disabling further update attempts for this file." << LL_ENDL;
+//
+            //LLSD notif_args;
+            //notif_args["FNAME"] = mFilename;
+            //LLNotificationsUtil::add("LocalBitmapsUpdateFileNotFound", notif_args);
+//
+            //mLinkStatus = LS_BROKEN;
+            //materialBegin();
+            //materialComplete(false);
             handleMissingFile(true);
+            // </FS:Trish>
         }
     }
 
     return updated;
 }
 
+// <FS:Trish> Load each local GLTF file once for all its materials
 bool LLLocalGLTFMaterial::updateFromModel(const std::filesystem::file_time_type& new_last_modified, const tinygltf::Model& model, bool notify_on_fail)
 {
     if (mLinkStatus != LS_ON)
@@ -320,6 +406,7 @@ bool LLLocalGLTFMaterial::applyMaterialLoaded(const std::filesystem::file_time_t
     materialComplete(true);
     return true;
 }
+// </FS:Trish>
 
 bool LLLocalGLTFMaterial::loadMaterial()
 {
@@ -435,6 +522,8 @@ S32 LLLocalGLTFMaterialMgr::addUnit(const std::vector<std::string>& filenames)
 S32 LLLocalGLTFMaterialMgr::addUnit(const std::string& filename)
 {
     tinygltf::Model model;
+    // <FS:Trish> Load each local GLTF file once for all its materials
+    //LLTinyGLTFHelper::loadModel(filename, model);
     if (!LLTinyGLTFHelper::loadModel(filename, model))
     {
         LL_WARNS("GLTF") << "Attempted to add invalid or unreadable image file, attempt cancelled.\n"
@@ -446,6 +535,7 @@ S32 LLLocalGLTFMaterialMgr::addUnit(const std::string& filename)
 
         return 0;
     }
+    // </FS:Trish>
 
     auto materials_in_file = model.materials.size();
     if (materials_in_file <= 0)
@@ -453,6 +543,7 @@ S32 LLLocalGLTFMaterialMgr::addUnit(const std::string& filename)
         return 0;
     }
 
+    // <FS:Trish> Load each local GLTF file once for all its materials
     std::filesystem::file_time_type new_last_modified;
     if (!get_file_last_modified(filename, new_last_modified))
     {
@@ -465,21 +556,39 @@ S32 LLLocalGLTFMaterialMgr::addUnit(const std::string& filename)
 
         return 0;
     }
+    // </FS:Trish>
 
     S32 loaded_materials = 0;
+    // <FS:Trish> Load each local GLTF file once for all its materials
     bool notify_fail = true;
+    // </FS:Trish>
     for (size_t i = 0; i < materials_in_file; i++)
     {
+        // <FS:Trish> Load each local GLTF file once for all its materials
+        //// Todo: this is rather inefficient, files will be spammed with
+        //// separate loads and date checks, find a way to improve this.
+        //// May be doUpdates() should be checking individual files.
+        // </FS:Trish>
         LLPointer<LLLocalGLTFMaterial> unit = new LLLocalGLTFMaterial(filename, static_cast<S32>(i));
 
         // load material from file
+        // <FS:Trish> Load each local GLTF file once for all its materials
+        //if (unit->updateSelf())
         if (unit->updateFromModel(new_last_modified, model, false))
+        // </FS:Trish>
         {
             mMaterialList.emplace_back(unit);
             loaded_materials++;
         }
         else
         {
+            // <FS:Trish> Load each local GLTF file once for all its materials
+            //LL_WARNS("GLTF") << "Attempted to add invalid or unreadable image file, attempt cancelled.\n"
+                //<< "Filename: " << filename << LL_ENDL;
+//
+            //LLSD notif_args;
+            //notif_args["FNAME"] = filename;
+            //LLNotificationsUtil::add("LocalGLTFVerifyFail", notif_args);
             if (notify_fail)
             {
                 LL_WARNS("GLTF") << "Attempted to add invalid or unreadable image file, attempt cancelled.\n"
@@ -490,6 +599,7 @@ S32 LLLocalGLTFMaterialMgr::addUnit(const std::string& filename)
                 LLNotificationsUtil::add("LocalGLTFVerifyFail", notif_args);
                 notify_fail = false;
             }
+            // </FS:Trish>
 
             unit = NULL;
         }
@@ -609,16 +719,22 @@ void LLLocalGLTFMaterialMgr::doUpdates()
     // preventing theoretical overlap in cases with huge number of loaded images.
     mTimer.stopTimer();
 
+    // <FS:Trish> Load each local GLTF file once for all its materials
     std::unordered_map<std::string, std::vector<LLLocalGLTFMaterial*> > units_by_file;
+    // </FS:Trish>
     for (local_list_iter iter = mMaterialList.begin(); iter != mMaterialList.end(); iter++)
     {
+        // <FS:Trish> Load each local GLTF file once for all its materials
+        //(*iter)->updateSelf();
         LLLocalGLTFMaterial* unit = iter->get();
         if (unit && unit->isLinkActive())
         {
             units_by_file[unit->getFilename()].push_back(unit);
         }
+        // </FS:Trish>
     }
 
+    // <FS:Trish> Load each local GLTF file once for all its materials
     for (const auto& [filename, units] : units_by_file)
     {
         if (units.empty())
@@ -655,7 +771,7 @@ void LLLocalGLTFMaterialMgr::doUpdates()
             continue;
         }
 
-        // <FS:Trish> The first material that fails tells the user once its retries run out, as upstream's update did
+        // The first material that fails tells the user once its retries run out, as upstream's update did
         bool notify = true;
         for (LLLocalGLTFMaterial* unit : units)
         {
@@ -665,8 +781,8 @@ void LLLocalGLTFMaterialMgr::doUpdates()
                 notify = false;
             }
         }
-        // </FS:Trish>
     }
+    // </FS:Trish>
 
     mTimer.startTimer();
 }

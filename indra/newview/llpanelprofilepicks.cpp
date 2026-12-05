@@ -472,6 +472,8 @@ void LLPanelProfilePicks::updateButtons()
         // <FS:Ansariel> RLVa support
         //mNewButton->setEnabled(canAddNewPick());
         // [RLVa:ID] - @editpicks support
+        //mNewButton->setEnabled(canAddNewPick() && !gRlvHandler.hasBehaviour(RLV_BHVR_SHOWLOC));
+        //mDeleteButton->setEnabled(canDeletePick());
         bool can_edit_picks = RlvActions::canEditPicks();
         mNewButton->setEnabled(canAddNewPick() && !gRlvHandler.hasBehaviour(RLV_BHVR_SHOWLOC) && can_edit_picks);
         mDeleteButton->setEnabled(canDeletePick() && can_edit_picks);
@@ -547,6 +549,7 @@ void LLPanelProfilePicks::commitUnsavedChanges()
 void LLPanelProfilePicks::updateRlvRestrictions(ERlvBehaviour behavior)
 {
     // [RLVa:ID] - @editpicks support
+    //if (behavior == RLV_BHVR_SHOWLOC)
     if (behavior == RLV_BHVR_SHOWLOC || behavior == RLV_BHVR_EDITPICKS)
     // [/RLVa:ID]
     {
@@ -683,6 +686,8 @@ void LLPanelProfilePick::setAvatarId(const LLUUID& avatar_id)
     if (getSelfProfile())
     {
         // [RLVa:ID] - @editpicks support
+        //mPickName->setEnabled(true);
+        //mPickDescription->setEnabled(true);
         bool can_edit = RlvActions::canEditPicks();
         mPickName->setEnabled(can_edit);
         mPickDescription->setEnabled(can_edit);

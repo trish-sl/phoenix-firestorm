@@ -33,10 +33,12 @@
 
 #include "llinventory.h"
 
+// <FS:Trish> Script running state in object contents
 #include <map>
 #include <memory> // <FS:Trish/>
 #include <set>
 #include <unordered_map>
+// </FS:Trish>
 
 class LLScrollContainer;
 class LLFolderView;
@@ -71,9 +73,11 @@ public:
     LLFolderViewModelInventory& getRootViewModel() { return mInventoryViewModel; }
 
     void doToSelected(const LLSD& userdata);
+    // <FS:Trish> Script running state in object contents
     void toggleScript();
     void stopScripts();
     bool canStopScripts() const;
+    // </FS:Trish>
     // <FS:Trish> Whole linkset view: items act on their own link
     bool canStopScripts(const LLUUID& task_id) const;
     // "run", "stop" or "reset" for every selected script, each in its own link
@@ -175,10 +179,12 @@ private:
     // </FS:Trish>
     std::map<LLUUID, S32> mScriptVM; // <FS:Trish/> -1 unknown, 0 LSL2, 1 Mono, 2 Lua
 
+    // <FS:Trish> Script running state in object contents
     static std::set<LLPanelObjectInventory*> sInstances;
 
     std::map<LLUUID, bool> mScriptRunningState;
     std::set<LLUUID> mScriptRunningRequested;
+    // </FS:Trish>
 
     LLScrollContainer* mScroller;
     LLFolderView* mFolders;

@@ -200,6 +200,7 @@ void LLFloaterSettingsPicker::setTrackMode(ETrackMode mode)
 
 void LLFloaterSettingsPicker::draw()
 {
+    // <FS:Trish> Settings picker Share button works
     if (mCheckFocusLost)
     {
         mCheckFocusLost = false;
@@ -215,6 +216,7 @@ void LLFloaterSettingsPicker::draw()
             return;
         }
     }
+    // </FS:Trish>
 
     LLView *owner = mOwnerHandle.get();
     static LLCachedControl<F32> max_opacity(gSavedSettings, "PickerContextOpacity", 0.4f);
@@ -438,9 +440,12 @@ void LLFloaterSettingsPicker::onFocusLost()
 {
     if (isInVisibleChain())
     {
+        // <FS:Trish> Settings picker Share button works
+        //closeFloater();
         // Decide in draw(), floaters opened from here (Share opens the avatar
         // picker) only become dependents after taking focus
         mCheckFocusLost = true;
+        // </FS:Trish>
     }
 }
 

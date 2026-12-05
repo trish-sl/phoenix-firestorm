@@ -540,10 +540,16 @@ public:
     std::set<UUIDBasedRequest> mPhysicsShapeRequests;
 
     // list of completed Decomposition info requests
+    // <FS:Trish> Decompositions owned by unique_ptr
+    //std::list<LLModel::Decomposition*> mDecompositionQ;
     std::list<std::unique_ptr<LLModel::Decomposition>> mDecompositionQ;
+    // </FS:Trish>
 
     // list of completed Physics Mesh info requests
+    // <FS:Trish> Decompositions owned by unique_ptr
+    //std::list<LLModel::Decomposition*> mPhysicsQ;
     std::list<std::unique_ptr<LLModel::Decomposition>> mPhysicsQ;
+    // </FS:Trish>
 
     //queue of requested headers
     std::queue<HeaderRequest> mHeaderReqQ;
@@ -635,8 +641,10 @@ public:
     bool fetchMeshLOD(const LLVolumeParams& mesh_params, S32 lod, U32 http_failures = 0);
     // </FS:Trish>
     EMeshProcessingResult headerReceived(const LLVolumeParams& mesh_params, U8* data, S32 data_size, U32 flags = 0);
+    // <FS:Trish> Mesh failure cleanup (i-doll fork, Amalthea Skydancer)
     // A terminal header failure clears pending LODs and queues unavailable notifications.
     void headerUnavailable(const LLVolumeParams& mesh_params);
+    // </FS:Trish>
     // <FS:Trish> Vulkanstorm 7aaa6d2e6f, 8a13ed8eb0, ce9e8e3778, 3406bf4329: a header request failed.
     // final (404, 410, other 4xx, not a header): the mesh is stored with the no-data stub header, and what
     // waits for it is released. Otherwise it is asked again (FSMeshRetry), then given up with one warning.
@@ -977,7 +985,10 @@ public:
     void notifyMeshUnavailable(const LLVolumeParams& mesh_params, S32 request_lod, S32 volume_lod);
     void notifySkinInfoReceived(LLMeshSkinInfo* info);
     void notifySkinInfoUnavailable(const LLUUID& info);
+    // <FS:Trish> Decompositions owned by unique_ptr
+    //void notifyDecompositionReceived(LLModel::Decomposition* info, bool physics_mesh);
     void notifyDecompositionReceived(std::unique_ptr<LLModel::Decomposition> info, bool physics_mesh);
+    // </FS:Trish>
 
     S32 getActualMeshLOD(const LLVolumeParams& mesh_params, S32 lod);
     static S32 getActualMeshLOD(LLMeshHeader& header, S32 lod);

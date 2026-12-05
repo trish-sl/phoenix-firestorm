@@ -143,6 +143,7 @@ extern bool gTeleportDisplay;
 
 static U32 sUpdateCount = 0;
 
+// <FS:Trish> Render: Port Alchemy PBR BRDF and occlusion corrections
 #if !LL_RELEASE_FOR_DOWNLOAD
 namespace
 {
@@ -163,6 +164,7 @@ namespace
     }();
 }
 #endif // !LL_RELEASE_FOR_DOWNLOAD
+// </FS:Trish>
 
 // get the next highest power of two of v (or v if v is already a power of two)
 //defined in llvertexbuffer.cpp
@@ -194,6 +196,7 @@ void LLReflectionMapManager::initCubeFree()
     }
 }
 
+// <FS:Trish> Reflections: Fuse probe walks, gate the hero probe and hoist radiance prefilter setup
 // Order probes for the cube-slot handout below: placed probes first, then by distance.
 //
 // This order decides which probes exist in VRAM at all, so it is where artist intent has to be
@@ -206,6 +209,7 @@ void LLReflectionMapManager::initCubeFree()
 // exactly that when a person did, so priority leads and distance orders within each group.
 // Automatic probes are a fallback for space nobody placed a probe in; they should be what gives
 // when there is not enough room for everything.
+// </FS:Trish>
 // <FS:Trish> ProbeCull logging state
 namespace
 {
@@ -229,12 +233,19 @@ namespace
 
 struct CompareProbeDistance
 {
+    // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+    //LLReflectionMap* mDefaultProbe;
+//
+    //bool operator()(const LLPointer<LLReflectionMap>& lhs, const LLPointer<LLReflectionMap>& rhs)
     bool operator()(const LLPointer<LLReflectionMap>& lhs, const LLPointer<LLReflectionMap>& rhs) const
+    // </FS:Trish>
     {
+        // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
         if (lhs->mPriority != rhs->mPriority)
         {
             return lhs->mPriority > rhs->mPriority;
         }
+        // </FS:Trish>
 
         // <FS:Trish> Within each kind, probes in view first: in a wide view more probes are on screen than there
         // are slots, and the ones behind the camera were keeping slots that visible ones went without.
@@ -296,17 +307,22 @@ static bool check_priority(LLReflectionMap* a, LLReflectionMap* b)
         return true;
     }
     else if (!a->mComplete && !b->mComplete)
+    // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+    //{ //neither probe is complete, use distance
     { //neither probe is complete, generate the placed one first, then use distance
+    // </FS:Trish>
         // <FS:Trish> A missing probe on screen is filled before one off screen
         if (a->mInView != b->mInView)
         {
             return a->mInView;
         }
         // </FS:Trish>
+        // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
         if (a->mPriority != b->mPriority)
         {
             return a->mPriority > b->mPriority;
         }
+        // </FS:Trish>
         return a->mDistance < b->mDistance;
     }
     else if (a->mComplete && b->mComplete)
@@ -315,7 +331,9 @@ static bool check_priority(LLReflectionMap* a, LLReflectionMap* b)
     }
 
     // a or b is not complete,
+    // <FS:Trish> Attempt to make proves less flaky from culling
     //if (sUpdateCount % 3 == 0)
+    // </FS:Trish>
     if (!sMissingInView && sUpdateCount % 3 == 0) // <FS:Trish/> not while a probe on screen has no map yet
     { // every third update, allow complete probes to cut in line in front of non-complete probes to avoid spammy probe generators from deadlocking scheduler (SL-20258))
         return !b->mComplete;
@@ -328,7 +346,10 @@ static bool check_priority(LLReflectionMap* a, LLReflectionMap* b)
 // helper class to seed octree with probes
 void LLReflectionMapManager::update()
 {
+    // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+    //if (!LLPipeline::sReflectionProbesEnabled || gTeleportDisplay || LLStartUp::getStartupState() < STATE_STARTED)
     if (!LLPipeline::sReflectionProbesEnabled || gTeleportDisplay || LLStartUp::getStartupState() < STATE_PRECACHE)
+    // </FS:Trish>
     {
         return;
     }
@@ -352,15 +373,24 @@ void LLReflectionMapManager::update()
         U32 probe_count_temp = mDynamicProbeCount;
         if (mRenderReflectionProbeDynamicAllocation > -1)
         {
+            // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+            //if (LLPipeline::sReflectionProbeLevel == (S32)LLReflectionMap::ProbeLevel::NONE)// <FS:Beq/> No longer required use the pipeline cached version instead
             if (mRenderReflectionProbeLevel == 0)
+            // </FS:Trish>
             {
                 mDynamicProbeCount = 1;
             }
+            // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+            //else if (LLPipeline::sReflectionProbeLevel == (S32)LLReflectionMap::ProbeLevel::MANUAL_ONLY)// <FS:Beq/> No longer required use the pipeline cached version instead
             else if (mRenderReflectionProbeLevel == 1)
+            // </FS:Trish>
             {
                 mDynamicProbeCount = (U32)mProbes.size();
             }
+            // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+            //else if (LLPipeline::sReflectionProbeLevel == (S32)LLReflectionMap::ProbeLevel::MANUAL_AND_TERRAIN)// <FS:Beq/> No longer required use the pipeline cached version instead
             else if (mRenderReflectionProbeLevel == 2)
+            // </FS:Trish>
             {
                 mDynamicProbeCount = llmax((U32)mProbes.size(), 128);
             }
@@ -572,6 +602,7 @@ void LLReflectionMapManager::update()
         // </FS:Trish>
     }
 
+    // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
     // Occlusion state only means anything for as long as the queries that produce it keep
     // running, and they stop whenever LLPipeline::sUseOcclusion drops out of its "query"
     // level -- the UseOcclusion setting, a feature-table veto, or simply turning on wireframe.
@@ -606,6 +637,7 @@ void LLReflectionMapManager::update()
         const F32 ECLIPSE_HYSTERESIS = 0.5f;
 
         std::vector<LLReflectionMap*> manual_probes;
+    // </FS:Trish>
 
         // <FS:Trish> Every automatic probe against every manual one each frame showed up in idle profiles.
         // Probes move slowly and the hysteresis absorbs a short delay, so classify a few times a second,
@@ -622,11 +654,14 @@ void LLReflectionMapManager::update()
         }
         // </FS:Trish>
 
+        // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
         for (auto& probe : mProbes)
         {
             probe->syncToViewerObject();
+        // </FS:Trish>
 
             if (check_eclipses && // <FS:Trish/>
+                // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
                 probe != mDefaultProbe && probe->mViewerObject && probe->mComplete &&
                 probe->mCubeIndex != -1 && probe->mFadeIn >= 1.f && probe->isRelevant())
             {
@@ -635,6 +670,7 @@ void LLReflectionMapManager::update()
         }
 
         for (auto& probe : mProbes)
+                // </FS:Trish>
         {
             // <FS:Trish>
             if (!check_eclipses)
@@ -642,6 +678,7 @@ void LLReflectionMapManager::update()
                 break;
             }
             // </FS:Trish>
+            // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
             if (probe == mDefaultProbe || probe->mViewerObject)
             { // only automatic probes are ever displaced
                 continue;
@@ -658,6 +695,7 @@ void LLReflectionMapManager::update()
                     break;
                 }
             }
+            // </FS:Trish>
 
             // <FS:Trish>
             if (eclipsed != probe->mInsideManualProbe)
@@ -665,6 +703,7 @@ void LLReflectionMapManager::update()
                 logCull(eclipsed ? "eclipsed by manual probe" : "+un-eclipsed (manual probe gone)", probe);
             }
             // </FS:Trish>
+            // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
             probe->mInsideManualProbe = eclipsed;
         }
     }
@@ -677,8 +716,11 @@ void LLReflectionMapManager::update()
     // for probes that loop did not skip: an irrelevant probe, or any probe at all while paused,
     // kept whatever value it last held and sorted on that. A newly created probe holds -1, which
     // is nearer than anything real.
+            // </FS:Trish>
     LLViewerCamera* camera = LLViewerCamera::getInstance(); // <FS:Trish/>
+    // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
     for (auto& probe : mProbes)
+    // </FS:Trish>
     {
         // <FS:Trish> On screen! Spare the poor probe. A few meters of margin, so a probe at the edge of the view
         // doesn't jump between the front and the back of the slot order as the camera turns a little.
@@ -694,6 +736,7 @@ void LLReflectionMapManager::update()
         probe->mFSRecentlyInView = probe->mInView || (gFrameTimeSeconds - probe->mFSLastInViewTime) < FS_PROBE_IN_VIEW_HOLD;
         // </FS:Trish>
 
+        // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
         if (probe == mDefaultProbe)
         {
             // 64m for the purposes of prioritization once it has been generated once, and a
@@ -707,16 +750,22 @@ void LLReflectionMapManager::update()
           // pass only ever looks past mReflectionProbeCount, so a probe that stopped mattering
           // while close to the camera used to hold its slot indefinitely
             probe->mDistance = FLT_MAX;
+        // </FS:Trish>
             probe->mInView = false; // <FS:Trish/> or the in-view ordering would sort it ahead of relevant ones
             probe->mFSRecentlyInView = false; // <FS:Trish/>
+            // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
             continue;
         }
 
         LLVector4a d;
         d.setSub(camera_pos, probe->mOrigin);
         probe->mDistance = d.getLength3().getF32() - probe->mRadius;
+            // </FS:Trish>
     }
 
+    // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+    //// update distance to camera for all probes
+    // </FS:Trish>
     std::sort(mProbes.begin()+1, mProbes.end(), CompareProbeDistance());
     llassert(mProbes[0] == mDefaultProbe);
     llassert(mProbes[0]->mCubeArray == mTexture);
@@ -724,26 +773,43 @@ void LLReflectionMapManager::update()
 
     // make sure we're assigning cube slots to the closest probes
 
+    // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+    //// first free any cube indices for distant probes
+    //for (U32 i = mReflectionProbeCount; i < mProbes.size(); ++i)
     // first free any cube indices for distant probes, and for probes that can no longer affect
     // anything. The second case was unreachable before: relevance had no bearing on the sort, so
     // an irrelevant probe near the camera sat inside the budget and held its slot indefinitely,
     // while still being complete enough for getReflectionMaps to keep handing it to the shader.
     // Index 0 is the default probe and is never released.
     //
+    // </FS:Trish>
     // <FS:Trish> In our world we can blow budgets, only evict a probe once another needs a slot while over budget.
     const U32 release_limit = mReflectionProbeCount + llmax(4U, mReflectionProbeCount / 8);
     // </FS:Trish>
+    // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
     for (U32 i = 1; i < mProbes.size(); ++i)
+    // </FS:Trish>
     {
         LLReflectionMap* probe = mProbes[i];
         llassert(probe != nullptr);
 
+        // <FS:Trish> Reflections: Fuse probe walks, gate the hero probe and hoist radiance prefilter setup
+        //if (probe && probe->mCubeIndex != -1 && mUpdatingProbe != probe)
+        // </FS:Trish>
         // <FS:Trish>
         //if (probe && probe->mCubeIndex != -1 && mUpdatingProbe != probe &&
         //    (i >= mReflectionProbeCount || !probe->isRelevant()))
         if (probe && probe->mCubeIndex != -1 && mUpdatingProbe != probe &&
             (i >= release_limit || !probe->isRelevant()))
         { // free this index
+            // <FS:Trish> Reflections: Fuse probe walks, gate the hero probe and hoist radiance prefilter setup
+            //mCubeFree.push_back(probe->mCubeIndex);
+//
+            //probe->mCubeArray = nullptr;
+            //probe->mCubeIndex = -1;
+            //probe->mComplete = false;
+            //probe->mFadeIn = 0;
+            // </FS:Trish>
             releaseCubeIndex(probe, probe->isRelevant() ? "slot released (far past budget)" : "slot released (no longer relevant)");
         }
         // </FS:Trish>
@@ -758,16 +824,21 @@ void LLReflectionMapManager::update()
     const U32 evict_margin = llmin(16U, count / 8);
     // </FS:Trish>
 
+    // <FS:Trish> Reflections: Fuse probe walks, gate the hero probe and hoist radiance prefilter setup
     //for (U32 i = 1; i < count && !mCubeFree.empty(); ++i)
+    // </FS:Trish>
     for (U32 i = 1; i < count; ++i) // <FS:Trish/> evictCubeIndex can make room
     {
         // find the closest probe that needs a cube index
         LLReflectionMap* probe = mProbes[i];
 
+        // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+        //if (probe->mCubeIndex == -1)
         // Relevance checked here as well as in the release pass above. When there are fewer
         // probes than slots every probe is inside the budget, so without this an irrelevant one
         // would be handed a slot and have it taken back on the next frame, forever.
         if (probe->mCubeIndex == -1 && probe->isRelevant())
+        // </FS:Trish>
         {
             // <FS:Trish>
             //S32 idx = allocateCubeIndex();
@@ -783,6 +854,9 @@ void LLReflectionMapManager::update()
         }
     }
 
+    // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+    //mResetFade = llmin((F32)(mResetFade + gFrameIntervalSeconds * 2.f), 1.f);
+    // </FS:Trish>
     // <FS:Trish> Is a probe on screen waiting for its first map? Then refreshes of complete probes wait.
     sMissingInView = false;
     for (U32 i = 1; i < mProbes.size() && i < mReflectionProbeCount; ++i)
@@ -822,11 +896,35 @@ void LLReflectionMapManager::update()
             continue;
         }
 
+        // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+        //LLVector4a d;
+//
+        //if (probe != mDefaultProbe)
+        //{
+            //if (probe->mViewerObject) //make sure probes track the viewer objects they are attached to
+            //{
+                //probe->mOrigin.load3(probe->mViewerObject->getPositionAgent().mV);
+            //}
+            //d.setSub(camera_pos, probe->mOrigin);
+            //probe->mDistance = d.getLength3().getF32() - probe->mRadius;
+        //}
+        //else if (probe->mComplete)
+        //{
+            //// make default probe have a distance of 64m for the purposes of prioritization (if it's already been generated once)
+            //probe->mDistance = 64.f;
+        //}
+        //else
+        //{
+            //probe->mDistance = -4096.f; //boost priority of default probe when it's not complete
+        //}
+//
+        // </FS:Trish>
         if (probe->mComplete)
         {
             probe->autoAdjustOrigin();
             probe->mFadeIn = llmin((F32) (probe->mFadeIn + gFrameIntervalSeconds), 1.f);
 
+            // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
             // Rebuild the neighbour graph once the influence volume has drifted away from the
             // one it was built against.
             //
@@ -842,6 +940,7 @@ void LLReflectionMapManager::update()
             {
                 updateNeighbors(probe);
             }
+            // </FS:Trish>
         }
         if (probe->mOccluded && probe->mComplete)
         {
@@ -883,12 +982,23 @@ void LLReflectionMapManager::update()
             closestDynamic = probe;
         }
 
+        // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+        //// <FS:Beq> This code is no longer required and this update loop should self-cleanse
+        //// However: There appears to be something that causes the reference count to be 2 for some probes that should no longer be in use.
+        //// if (mRenderReflectionProbeLevel == 0)
+        //// {
+        ////     // only update default probe when coverage is set to none
+        ////     llassert(probe == mDefaultProbe);
+        ////     break;
+        //// }
+        //// </FS:Beq>
         if (mRenderReflectionProbeLevel == 0)
         {
             // only update default probe when coverage is set to none
             llassert(probe == mDefaultProbe);
             break;
         }
+        // </FS:Trish>
     }
 
     // <FS:Trish> Spread the realtime probe's faces over several frames
@@ -923,12 +1033,18 @@ void LLReflectionMapManager::update()
     static LLCachedControl<F32> sUpdatePeriod(gSavedSettings, "RenderDefaultProbeUpdatePeriod", 2.f);
     if ((gFrameTimeSeconds - mDefaultProbe->mLastUpdateTime) < sUpdatePeriod)
     {
+        // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+        //if (LLPipeline::sReflectionProbeLevel == (S32)LLReflectionMap::ProbeLevel::NONE) // <FS:Beq/> No longer required use the pipeline cached version instead
         if (mRenderReflectionProbeLevel == 0)
+        // </FS:Trish>
         { // when probes are disabled don't update the default probe more often than the prescribed update period
             oldestProbe = nullptr;
         }
     }
+    // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+    //else if (LLPipeline::sReflectionProbeLevel > (S32)LLReflectionMap::ProbeLevel::NONE) // <FS:Beq/> No longer required use the pipeline cached version instead
     else if (mRenderReflectionProbeLevel > 0)
+    // </FS:Trish>
     { // when probes are enabled don't update the default probe less often than the prescribed update period
       // <FS:Trish> FSPerfProbeSlowSky: while the sun, moon and sky light haven't moved on since the sky probe's
       // last capture, it is retaken every FSPerfProbeSkyUnchangedPeriod seconds instead (the clouds still drift)
@@ -1002,14 +1118,20 @@ void LLReflectionMapManager::update()
         // as far as this occluded probe is concerned, an origin/radius update is as good as a full update
         oldestOccluded->autoAdjustOrigin();
         if (oldestOccluded->mLastUpdateTime > 0.f) // <FS:Trish/> preserve sky invalidation until recaptured
+            // <FS:Trish> Fix reflection probe refresh lighting
+        //oldestOccluded->mLastUpdateTime = gFrameTimeSeconds;
             oldestOccluded->mLastUpdateTime = gFrameTimeSeconds;
+            // </FS:Trish>
     }
 }
 
 void LLReflectionMapManager::refreshSettings()
 {
     mRenderReflectionProbeDetail = gSavedSettings.getS32("RenderReflectionProbeDetail");
+    // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+    ////mRenderReflectionProbeLevel = gSavedSettings.getS32("RenderReflectionProbeLevel"); // <FS:Beq/> No longer required use the pipeline cached version instead
     mRenderReflectionProbeLevel = gSavedSettings.getS32("RenderReflectionProbeLevel");
+    // </FS:Trish>
     mRenderReflectionProbeCount = gSavedSettings.getU32("RenderReflectionProbeCount");
     mRenderReflectionProbeDynamicAllocation = gSavedSettings.getS32("RenderReflectionProbeDynamicAllocation");
     cleanupQueryPool();
@@ -1058,9 +1180,12 @@ U32 LLReflectionMapManager::probeCount()
 
 U32 LLReflectionMapManager::probeMemory()
 {
+    // <FS:Trish> Reflections: Probe irradiance as 9 SH coefficients instead of a convolved cubemap
+    //return (mDynamicProbeCount * 6 * (mProbeResolution * mProbeResolution) * 4) / 1024 / 1024 + (mDynamicProbeCount * 6 * (LL_IRRADIANCE_MAP_RESOLUTION * LL_IRRADIANCE_MAP_RESOLUTION) * 4) / 1024 / 1024;
     // The SH coefficient strip is 9 x probes x RGBA16F -- tens of kilobytes, below the
     // resolution this reports in.
     return (mDynamicProbeCount * 6 * (mProbeResolution * mProbeResolution) * 4) / 1024 / 1024;
+    // </FS:Trish>
 }
 
 GLuint LLReflectionMapManager::allocateQuery()
@@ -1098,12 +1223,14 @@ void LLReflectionMapManager::getReflectionMaps(std::vector<LLReflectionMap*>& ma
     modelview.loadu(gGLModelView);
     LLVector4a oa; // scratch space for transformed origin
 
+    // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
     // Occlusion is measured from the main camera, so it says nothing about what a probe capture
     // rendering from somewhere else can see. llviewerdisplay stops the queries for the duration
     // of a snapshot for exactly that reason -- "don't read or write it during cube snapshots" --
     // but only the write half was ever honoured, and this is the read. Without it every capture
     // omits whatever the player happens not to be looking at, and bakes that into the probe.
     const bool honor_occlusion = !gCubeSnapshot;
+    // </FS:Trish>
 
     // <FS:Trish>
     const bool cull_frustum = honor_occlusion && LLViewerCamera::sCurCameraID == LLViewerCamera::CAMERA_WORLD;
@@ -1128,11 +1255,15 @@ void LLReflectionMapManager::getReflectionMaps(std::vector<LLReflectionMap*>& ma
     U32 lastIdx = 0;
     for (U32 i = 0; count < maps.size() && i < mProbes.size(); ++i)
     {
+        // <FS:Trish> Reflections: Fuse probe walks, gate the hero probe and hoist radiance prefilter setup
+        //mProbes[i]->mLastBindTime = gFrameTimeSeconds; // something wants to use this probe, indicate it's been requested
+        //if (mProbes[i]->mCubeIndex != -1)
         // Every probe that does not make the list gets its index cleared, not just the ones
         // without a cube slot. A probe that is occluded or not yet complete used to keep the
         // index it held on some earlier frame, and that slot now belongs to a different probe:
         // the neighbour packer rejects -1 but has no way to tell a stale index from a live one,
         // so a neighbour entry could point at an unrelated probe.
+        // </FS:Trish>
         // <FS:Trish>
         //if (mProbes[i]->mCubeIndex != -1 && mProbes[i]->mComplete &&
         //    !(honor_occlusion && mProbes[i]->mOccluded))
@@ -1142,10 +1273,19 @@ void LLReflectionMapManager::getReflectionMaps(std::vector<LLReflectionMap*>& ma
               !camera->sphereInFrustum(LLVector3(mProbes[i]->mOrigin.getF32ptr()), mProbes[i]->mRadius)))
         // </FS:Trish>
         {
+            // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+            //if (!mProbes[i]->mOccluded && mProbes[i]->mComplete)
+            //{
+                //maps[count++] = mProbes[i];
+                //modelview.affineTransform(mProbes[i]->mOrigin, oa);
+                //mProbes[i]->mMinDepth = -oa.getF32ptr()[2] - mProbes[i]->mRadius;
+                //mProbes[i]->mMaxDepth = -oa.getF32ptr()[2] + mProbes[i]->mRadius;
+            //}
             maps[count++] = mProbes[i];
             modelview.affineTransform(mProbes[i]->mOrigin, oa);
             mProbes[i]->mMinDepth = -oa.getF32ptr()[2] - mProbes[i]->mRadius;
             mProbes[i]->mMaxDepth = -oa.getF32ptr()[2] + mProbes[i]->mRadius;
+            // </FS:Trish>
         }
         else
         {
@@ -1179,6 +1319,14 @@ void LLReflectionMapManager::getReflectionMaps(std::vector<LLReflectionMap*>& ma
 
 LLReflectionMap* LLReflectionMapManager::registerSpatialGroup(LLSpatialGroup* group)
 {
+    // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+    //// <FS:Beq> [FIRE-35070] Don't register probes if we're not using them
+    //if( LLPipeline::sReflectionProbeLevel == (S32)LLReflectionMap::ProbeLevel::NONE)
+    //{
+        //return nullptr;
+    //}
+    //// </FS:Beq>
+    // </FS:Trish>
     if (!group)
     {
         return nullptr;
@@ -1231,12 +1379,14 @@ LLReflectionMap* LLReflectionMapManager::registerViewerObject(LLViewerObject* vo
 
     LLReflectionMap* probe = new LLReflectionMap();
     probe->mViewerObject = vobj;
+    // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
     // A placed probe, and it is one from the moment it exists. This used to be derived inside
     // autoAdjustOrigin, which is a placement pass and does not run on a probe until it has
     // already won a cube slot -- so a new manual probe carried an automatic probe's priority
     // through the sort that hands slots out, and in a region with none free it could never
     // reach the code that would have told the sort otherwise.
     probe->mPriority = 1;
+    // </FS:Trish>
     probe->mOrigin.load3(vobj->getPositionAgent().mV);
 
     if (gCubeSnapshot)
@@ -1582,7 +1732,9 @@ void LLReflectionMapManager::updateProbeFace(LLReflectionMap* probe, U32 face)
 
     S32 sourceIdx = mReflectionProbeCount;
 
+    // <FS:Trish> Reflections: Spread realtime probe faces over several frames
     //if (probe != mUpdatingProbe)
+    // </FS:Trish>
     if (probe != mUpdatingProbe || mRealtimeUpdating) // <FS:Trish/> spread realtime faces must stay in their own scratch cube
     { // this is the "realtime" probe that's updating every frame, use the secondary scratch space channel
         sourceIdx += 1;
@@ -1606,18 +1758,34 @@ void LLReflectionMapManager::updateProbeFace(LLReflectionMap* probe, U32 face)
         gGL.flush();
         U32 res = mProbeResolution * 2;
 
+        // <FS:Trish> Render: Port Alchemy PBR BRDF and occlusion corrections
+        //static LLStaticHashedString resScale("resScale");
+        //static LLStaticHashedString direction("direction");
+        //static LLStaticHashedString znear("znear");
+        //static LLStaticHashedString zfar("zfar");
+//
+        // </FS:Trish>
         LLRenderTarget* screen_rt = &gPipeline.mAuxillaryRT.screen;
+        // <FS:Trish> Render: Port Alchemy PBR BRDF and occlusion corrections
         static LLStaticHashedString sResScale("resScale");
         static LLStaticHashedString sDirection("direction");
+        // </FS:Trish>
 
         // perform a gaussian blur on the super sampled render before downsampling
         {
             gGaussianProgram.bind();
+            // <FS:Trish> Render: Port Alchemy PBR BRDF and occlusion corrections
+            //gGaussianProgram.uniform1f(resScale, 1.f / (mProbeResolution * 2));
+            //S32 diffuseChannel = gGaussianProgram.enableTexture(LLShaderMgr::DEFERRED_DIFFUSE, LLTexUnit::TT_TEXTURE);
             gGaussianProgram.uniform1f(sResScale, 1.f / (mProbeResolution * 2));
             S32 diffuseChannel = gGaussianProgram.enableTexture(LLShaderMgr::DEFERRED_DIFFUSE);
+            // </FS:Trish>
 
             // horizontal
+            // <FS:Trish> Render: Port Alchemy PBR BRDF and occlusion corrections
+            //gGaussianProgram.uniform2f(direction, 1.f, 0.f);
             gGaussianProgram.uniform2f(sDirection, 1.f, 0.f);
+            // </FS:Trish>
             gGL.getTexUnit(diffuseChannel)->bind(screen_rt);
             mRenderTarget.bindTarget();
             gPipeline.mScreenTriangleVB->setBuffer();
@@ -1625,7 +1793,10 @@ void LLReflectionMapManager::updateProbeFace(LLReflectionMap* probe, U32 face)
             mRenderTarget.flush();
 
             // vertical
+            // <FS:Trish> Render: Port Alchemy PBR BRDF and occlusion corrections
+            //gGaussianProgram.uniform2f(direction, 0.f, 1.f);
             gGaussianProgram.uniform2f(sDirection, 0.f, 1.f);
+            // </FS:Trish>
             gGL.getTexUnit(diffuseChannel)->bind(&mRenderTarget);
             screen_rt->bindTarget();
             gPipeline.mScreenTriangleVB->setBuffer();
@@ -1637,7 +1808,10 @@ void LLReflectionMapManager::updateProbeFace(LLReflectionMap* probe, U32 face)
         S32 mips = (S32)(log2((F32)mProbeResolution) + 0.5f);
 
         gReflectionMipProgram.bind();
+        // <FS:Trish> Render: Port Alchemy PBR BRDF and occlusion corrections
+        //S32 diffuseChannel = gReflectionMipProgram.enableTexture(LLShaderMgr::DEFERRED_DIFFUSE, LLTexUnit::TT_TEXTURE);
         S32 diffuseChannel = gReflectionMipProgram.enableTexture(LLShaderMgr::DEFERRED_DIFFUSE);
+        // </FS:Trish>
 
         for (int i = 0; i < mMipChain.size(); ++i)
         {
@@ -1653,7 +1827,10 @@ void LLReflectionMapManager::updateProbeFace(LLReflectionMap* probe, U32 face)
             }
 
 
+            // <FS:Trish> Render: Port Alchemy PBR BRDF and occlusion corrections
+            //gReflectionMipProgram.uniform1f(resScale, 1.f/(mProbeResolution*2));
             gReflectionMipProgram.uniform1f(sResScale, 1.f/(mProbeResolution*2));
+            // </FS:Trish>
 
             gPipeline.mScreenTriangleVB->setBuffer();
             gPipeline.mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
@@ -1687,20 +1864,29 @@ void LLReflectionMapManager::updateProbeFace(LLReflectionMap* probe, U32 face)
 
     if (face == 5)
     {
+        // <FS:Trish> Reflections: Probe irradiance as 9 SH coefficients instead of a convolved cubemap
+        //mMipChain[0].bindTarget();
+        //static LLStaticHashedString sSourceIdx("sourceIdx");
+//
+        // </FS:Trish>
         if (isRadiancePass())
         {
             const bool fs_blend = FSProbeBlend::beginRadiance(*this, probe); // <FS:Trish/> FSRenderProbeRefreshBlend
 
+            // <FS:Trish> Reflections: Probe irradiance as 9 SH coefficients instead of a convolved cubemap
             mMipChain[0].bindTarget();
+            // </FS:Trish>
 
             //generate radiance map (even if this is not the irradiance map, we need the mip chain for the irradiance map)
             gRadianceGenProgram.bind();
             mVertexBuffer->setBuffer();
 
+            // <FS:Trish> Reflections: Probe irradiance as 9 SH coefficients instead of a convolved cubemap
             static LLStaticHashedString sSourceIdx("sourceIdx");
             static LLStaticHashedString sMipLevel("mipLevel");
             static LLStaticHashedString sRoughness("roughness");
             static LLStaticHashedString sWidth("u_width");
+            // </FS:Trish>
             S32 channel = gRadianceGenProgram.enableTexture(LLShaderMgr::REFLECTION_PROBES, LLTexUnit::TT_CUBE_MAP_ARRAY);
             mTexture->bind(channel);
             gRadianceGenProgram.uniform1i(sSourceIdx, sourceIdx);
@@ -1717,6 +1903,11 @@ void LLReflectionMapManager::updateProbeFace(LLReflectionMap* probe, U32 face)
             for (int i = 0; i < mMipChain.size(); ++i)
             {
                 LL_PROFILE_GPU_ZONE("probe radiance gen");
+                // <FS:Trish> Reflections: Probe irradiance as 9 SH coefficients instead of a convolved cubemap
+                //static LLStaticHashedString sMipLevel("mipLevel");
+                //static LLStaticHashedString sRoughness("roughness");
+                //static LLStaticHashedString sWidth("u_width");
+                // </FS:Trish>
 
                 gRadianceGenProgram.uniform1f(sRoughness, (F32)i / (F32)(mMipChain.size() - 1));
                 gRadianceGenProgram.uniform1f(sMipLevel, (GLfloat)i);
@@ -1744,7 +1935,9 @@ void LLReflectionMapManager::updateProbeFace(LLReflectionMap* probe, U32 face)
             }
 
             gRadianceGenProgram.unbind();
+            // <FS:Trish> Reflections: Probe irradiance as 9 SH coefficients instead of a convolved cubemap
             mMipChain[0].flush();
+            // </FS:Trish>
 
             // <FS:Trish> FSRenderProbeRefreshBlend: the new maps fade in over the next frames
             if (fs_blend)
@@ -1755,6 +1948,50 @@ void LLReflectionMapManager::updateProbeFace(LLReflectionMap* probe, U32 face)
         }
         else
         {
+            // <FS:Trish> Reflections: Probe irradiance as 9 SH coefficients instead of a convolved cubemap
+            ////generate irradiance map
+            //gIrradianceGenProgram.bind();
+            //S32 channel = gIrradianceGenProgram.enableTexture(LLShaderMgr::REFLECTION_PROBES, LLTexUnit::TT_CUBE_MAP_ARRAY);
+            //mTexture->bind(channel);
+//
+            //gIrradianceGenProgram.uniform1i(sSourceIdx, sourceIdx);
+            //gIrradianceGenProgram.uniform1f(LLShaderMgr::REFLECTION_PROBE_MAX_LOD, mMaxProbeLOD);
+//
+            //mVertexBuffer->setBuffer();
+            //int start_mip = 0;
+            //// find the mip target to start with based on irradiance map resolution
+            //for (start_mip = 0; start_mip < mMipChain.size(); ++start_mip)
+            //{
+                //if (mMipChain[start_mip].getWidth() == LL_IRRADIANCE_MAP_RESOLUTION)
+                //{
+                    //break;
+                //}
+            //}
+//
+            ////for (int i = start_mip; i < mMipChain.size(); ++i)
+            //{
+                //int i = start_mip;
+                //LL_PROFILE_GPU_ZONE("probe irradiance gen");
+                //glViewport(0, 0, mMipChain[i].getWidth(), mMipChain[i].getHeight());
+                //for (int cf = 0; cf < 6; ++cf)
+                //{ // for each cube face
+                    //LLCoordFrame frame;
+                    //frame.lookAt(LLVector3(0, 0, 0), LLCubeMapArray::sClipToCubeLookVecs[cf], LLCubeMapArray::sClipToCubeUpVecs[cf]);
+//
+                    //F32 mat[16];
+                    //frame.getOpenGLRotation(mat);
+                    //gGL.loadMatrix(mat);
+//
+                    //mVertexBuffer->drawArrays(gGL.TRIANGLE_STRIP, 0, 4);
+//
+                    //S32 res = mMipChain[i].getWidth();
+                    //mIrradianceMaps->bind(channel);
+                    //glCopyTexSubImage3D(GL_TEXTURE_CUBE_MAP_ARRAY, i - start_mip, 0, 0, probe->mCubeIndex * 6 + cf, 0, 0, res, res);
+                    //mTexture->bind(channel);
+                //}
+            //}
+//
+            //gIrradianceGenProgram.unbind();
             LL_PROFILE_GPU_ZONE("probe sh project");
 
             // Nine coefficients replace the 16x16x6 irradiance cubemap this used to convolve.
@@ -1813,7 +2050,12 @@ void LLReflectionMapManager::updateProbeFace(LLReflectionMap* probe, U32 face)
                 FSProbeBlend::endIrradiance(*this, probe);
             }
             // </FS:Trish>
+            // </FS:Trish>
         }
+        // <FS:Trish> Reflections: Probe irradiance as 9 SH coefficients instead of a convolved cubemap
+//
+        //mMipChain[0].flush();
+        // </FS:Trish>
     }
 }
 
@@ -1845,6 +2087,7 @@ void LLReflectionMapManager::shift(const LLVector4a& offset)
     {
         probe->mOrigin.add(offset);
 
+        // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
         // Carried along, because a rigid translation of every probe at once leaves the neighbour
         // graph describing exactly the same geometry. Without this a region crossing would mark
         // all of them stale on the same frame and rebuild the whole graph against itself.
@@ -1852,6 +2095,7 @@ void LLReflectionMapManager::shift(const LLVector4a& offset)
         {
             probe->mNeighborOrigin.add(offset);
         }
+        // </FS:Trish>
 
         probe->mGroupCenter.add(offset); // <FS:Trish/> octree nodes shift with it
     }
@@ -1861,10 +2105,12 @@ void LLReflectionMapManager::updateNeighbors(LLReflectionMap* probe)
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_DISPLAY;
 
+    // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
     // Recorded whether or not there is a list to build. The default probe never has neighbours,
     // and without this it would report itself stale on every frame forever.
     probe->mNeighborOrigin = probe->mOrigin;
     probe->mNeighborRadius = probe->mRadius;
+    // </FS:Trish>
 
     if (mDefaultProbe == probe)
     {
@@ -1914,6 +2160,7 @@ void LLReflectionMapManager::updateUniforms()
     LL_PROFILE_GPU_ZONE("rmmu - uniforms")
 
 
+    // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
     // Have active manual probes live-track the object they're associated with, BEFORE anything
     // derives from their origin or radius.
     //
@@ -1927,16 +2174,27 @@ void LLReflectionMapManager::updateUniforms()
     {
         probe->syncToViewerObject();
     }
+    // </FS:Trish>
 
     mReflectionMaps.resize(mReflectionProbeCount);
     getReflectionMaps(mReflectionMaps);
 
+    // <FS:Trish> Reflections: Water SSR no longer reflects its own previous-frame output
+    //F32 minDepth[256];
+//
+    // </FS:Trish>
     for (int i = 0; i < 256; ++i)
     {
         mProbeData.refBucket[i][0] = mReflectionProbeCount;
+        // <FS:Trish> Reflections: Water SSR no longer reflects its own previous-frame output
+        //mProbeData.refBucket[i][1] = mReflectionProbeCount;
         mProbeData.refBucket[i][1] = 0;
+        // </FS:Trish>
         mProbeData.refBucket[i][2] = mReflectionProbeCount;
         mProbeData.refBucket[i][3] = mReflectionProbeCount;
+        // <FS:Trish> Reflections: Water SSR no longer reflects its own previous-frame output
+        //minDepth[i] = FLT_MAX;
+        // </FS:Trish>
     }
 
     // load modelview matrix into matrix 4a
@@ -1975,18 +2233,31 @@ void LLReflectionMapManager::updateUniforms()
             //      1. Determine minimum and maximum depth of each influence volume and store in mDepth (done in getReflectionMaps)
             //      2. Sort by minimum depth
             //      3. Prepare a bucket for each 1m of depth out to 256m
+            // <FS:Trish> Reflections: Water SSR no longer reflects its own previous-frame output
+            ////      4. For each bucket, store the index of the nearest probe that might influence pixels in that bucket
+            ////      5. In the shader, lookup the bucket for the pixel depth to get the index of the first probe that could possibly influence
+            ////          the current pixel.
             //      4. Store the first and one-past-last probe indices for each bucket.
             //      5. Limit the shader's depth-sorted scan to that range. Neighbor lists may
             //         still refer to any active probe, including the overflow fallback.
+            // </FS:Trish>
             unsigned int depth_min = llclamp(llfloor(refmap->mMinDepth), 0, 255);
             unsigned int depth_max = llclamp(llfloor(refmap->mMaxDepth), 0, 255);
             for (U32 i = depth_min; i <= depth_max; ++i)
             {
+                // <FS:Trish> Reflections: Water SSR no longer reflects its own previous-frame output
+                //if (refmap->mMinDepth < minDepth[i])
                 if (mProbeData.refBucket[i][0] == mReflectionProbeCount)
+                // </FS:Trish>
                 {
+                    // <FS:Trish> Reflections: Water SSR no longer reflects its own previous-frame output
+                    //minDepth[i] = refmap->mMinDepth;
+                    // </FS:Trish>
                     mProbeData.refBucket[i][0] = refmap->mProbeIndex;
                 }
+                // <FS:Trish> Reflections: Water SSR no longer reflects its own previous-frame output
                 mProbeData.refBucket[i][1] = refmap->mProbeIndex + 1;
+                // </FS:Trish>
             }
         }
 
@@ -1995,9 +2266,32 @@ void LLReflectionMapManager::updateUniforms()
 
         llassert(refmap->mCubeIndex >= 0); // should always be  true, if not, getReflectionMaps is bugged
 
+        // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+        //{
+            //if (refmap->mViewerObject && refmap->mViewerObject->getVolume())
+            //{ // have active manual probes live-track the object they're associated with
+                //LLVOVolume* vobj = (LLVOVolume*)refmap->mViewerObject.get();
+//
+                //refmap->mOrigin.load3(vobj->getPositionAgent().mV);
+//
+                //if (vobj->getReflectionProbeIsBox())
+                //{
+                    //LLVector3 s = vobj->getScale().scaledVec(LLVector3(0.5f, 0.5f, 0.5f));
+                    //refmap->mRadius = s.magVec();
+                //}
+                //else
+                //{
+                    //refmap->mRadius = refmap->mViewerObject->getScale().mV[0] * 0.5f;
+                //}
+            //}
+            //modelview.affineTransform(refmap->mOrigin, oa);
+            //mProbeData.refSphere[count].set(oa.getF32ptr());
+            //mProbeData.refSphere[count].mV[3] = refmap->mRadius;
+        //}
         modelview.affineTransform(refmap->mOrigin, oa);
         mProbeData.refSphere[count].set(oa.getF32ptr());
         mProbeData.refSphere[count].mV[3] = refmap->mRadius;
+        // </FS:Trish>
 
         mProbeData.refIndex[count][0] = refmap->mCubeIndex;
         llassert(nc % 4 == 0);
@@ -2008,21 +2302,29 @@ void LLReflectionMapManager::updateUniforms()
         // only possibile influence volumes are boxes and spheres, so detect boxes and treat everything else as spheres
         if (refmap->getBox(mProbeData.refBox[count]))
         { // negate priority to indicate this probe has a box influence volume
+            // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+            //mProbeData.refIndex[count][3] = -mProbeData.refIndex[count][3];
             // Negated from at least 1, because -0 and 0 are the same integer: a box probe that
             // reached here with priority 0 would be read back as an automatic SPHERE, losing
             // both its shape and its precedence. A box influence volume only exists on a probe
             // attached to a viewer object, which is a manual probe by definition.
             mProbeData.refIndex[count][3] = -llmax(mProbeData.refIndex[count][3], 1);
+            // </FS:Trish>
         }
 
         mProbeData.refParams[count].set(
             llmax(minimum_ambiance, refmap->getAmbiance())*ambscale, // ambiance scale
             radscale, // radiance scale
             refmap->mFadeIn, // fade in weight
+            // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+            //oa.getF32ptr()[2] - refmap->mRadius); // z near
             0.f); // unused
+            // </FS:Trish>
 
         S32 ni = nc; // neighbor ("index") - index into refNeighbor to write indices for current reflection probe's neighbors
+        // <FS:Trish> Reflections: Water SSR no longer reflects its own previous-frame output
         bool neighbors_truncated = false;
+        // </FS:Trish>
         {
             //LL_PROFILE_ZONE_NAMED_CATEGORY_DISPLAY("rmmsu - refNeighbors");
             //pack neghbor list
@@ -2031,34 +2333,54 @@ void LLReflectionMapManager::updateUniforms()
 
             for (auto& neighbor : refmap->mNeighbors)
             {
+                // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+                //if (ni >= 4096)
+                //{ // out of space
+                    //break;
+                //}
+//
                 // mProbeIndex alone decides this. getReflectionMaps clears it on every probe it
                 // leaves out, so it already carries occlusion, completeness and the cube slot,
                 // and it is the only one of those that agrees with the list the shader will
                 // actually index. Re-testing mOccluded here would disagree with it during a
                 // cube snapshot, where occlusion measured from the main camera is ignored:
                 // the probe would be in the scan list and unreachable as a neighbour.
+                // </FS:Trish>
                 GLint idx = neighbor->mProbeIndex;
+                // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+                //if (idx == -1 || neighbor->mOccluded || neighbor->mCubeIndex == -1)
                 if (idx == -1)
+                // </FS:Trish>
                 {
                     continue;
                 }
 
+                // <FS:Trish> Reflections: Water SSR no longer reflects its own previous-frame output
                 if (ni >= 4096 || neighbor_count >= max_neighbors)
                 {
                     neighbors_truncated = true;
                     break;
                 }
+                // </FS:Trish>
 
                 // this neighbor may be sampled
                 mProbeData.refNeighbor[ni++] = idx;
 
                 neighbor_count++;
+                // <FS:Trish> Reflections: Water SSR no longer reflects its own previous-frame output
+                //if (neighbor_count >= max_neighbors)
+                //{
+                    //break;
+                //}
+                // </FS:Trish>
             }
         }
 
+        // <FS:Trish> Reflections: Water SSR no longer reflects its own previous-frame output
         // A partial list cannot justify ending the shader's probe search. Use a negative
         // count to request a full scan without enlarging the uniform block.
         mProbeData.refIndex[count][2] = neighbors_truncated ? -1 : ni - nc;
+        // </FS:Trish>
 
         if (nc == ni)
         {
@@ -2067,6 +2389,10 @@ void LLReflectionMapManager::updateUniforms()
         }
         else
         {
+            // <FS:Trish> Reflections: Water SSR no longer reflects its own previous-frame output
+            //mProbeData.refIndex[count][2] = ni - nc;
+//
+            // </FS:Trish>
             // move the cursor forward
             nc = ni;
             if (nc % 4 != 0)
@@ -2114,14 +2440,26 @@ void LLReflectionMapManager::updateUniforms()
     mProbeData.heroMipCount   = gPipeline.mHeroProbeManager.mHeroData.heroMipCount;
     mProbeData.heroProbeCount = gPipeline.mHeroProbeManager.mHeroData.heroProbeCount;
 
+    // <FS:Trish> Render: Port Alchemy PBR BRDF and occlusion corrections
+    ////copy mProbeData into uniform buffer object
     // Copy mProbeData into the uniform buffer object.
+    // </FS:Trish>
     if (mUBO == 0)
     {
         glGenBuffers(1, &mUBO);
     }
+    // <FS:Trish> Render: Port Alchemy PBR BRDF and occlusion corrections
+//
+    //{
+        //LL_PROFILE_ZONE_NAMED_CATEGORY_DISPLAY("rmmsu - update buffer");
+        //glBindBuffer(GL_UNIFORM_BUFFER, mUBO);
+        //glBufferData(GL_UNIFORM_BUFFER, sizeof(ReflectionProbeData), &mProbeData, GL_STREAM_DRAW);
+        //glBindBuffer(GL_UNIFORM_BUFFER, 0);
+    //}
     glBindBuffer(GL_UNIFORM_BUFFER, mUBO);
     glBufferData(GL_UNIFORM_BUFFER, sizeof(ReflectionProbeData), &mProbeData, GL_STREAM_DRAW);
     glBindBuffer(GL_UNIFORM_BUFFER, 0);
+    // </FS:Trish>
 
 #if 0
     if (!gCubeSnapshot)
@@ -2155,7 +2493,10 @@ void LLReflectionMapManager::setUniforms()
 }
 
 
+// <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+//void renderReflectionProbe(LLReflectionMap* probe, std::map<LLSpatialGroup*, int> groupCount, std::map<LLViewerObject*, int> objCount, std::map<F32*, int> locCount)
 void renderReflectionProbe(LLReflectionMap* probe)
+// </FS:Trish>
 {
     if (probe->isRelevant())
     {
@@ -2178,7 +2519,10 @@ void renderReflectionProbe(LLReflectionMap* probe)
         gGL.end();
         gGL.flush();
 
+        // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+        //gGL.diffuseColor4f(0, 1, 1, 1);
         gGL.diffuseColor4f(1, 1, 0, 1);
+        // </FS:Trish>
         gGL.begin(gGL.LINES);
         for (auto& neighbor : probe->mNeighbors)
         {
@@ -2190,6 +2534,46 @@ void renderReflectionProbe(LLReflectionMap* probe)
         }
         gGL.end();
         gGL.flush();
+        // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+//
+        //// --- New: draw a point at the probe origin color-coded by type ---
+        //bool dupByGroup = (probe->mGroup       && groupCount[ probe->mGroup       ] > 1);
+        //bool dupByObject= (probe->mViewerObject && objCount[ probe->mViewerObject ] > 1);
+        //bool dupByLoc   = (                   locCount[ probe->mOrigin.getF32ptr()] > 1);
+//
+        //const bool is_manual    = probe->mViewerObject != nullptr;
+        //const bool is_automatic = (probe->mGroup != nullptr) && !is_manual;
+        //// terrain/water is when neither manual nor automatic
+        //// const bool is_terrain   = !is_manual && !is_automatic;
+//
+        //if (is_manual)
+        //{
+            //// red dot for manual probes
+            //gGL.diffuseColor4f(1.f, 0.f, 0.f, 1.f);
+        //}
+        //else if (is_automatic)
+        //{
+            //// blue dot for automatic probes
+            //gGL.diffuseColor4f(0.f, 0.f, 1.f, 1.f);
+        //}
+        //else
+        //{
+            //// green dot for terrain/water probes
+            //gGL.diffuseColor4f(0.f, 1.f, 0.f, 1.f);
+        //}
+//
+        //// use a bigger dot if *any* duplicate condition is true
+        //const float normalSize = 9.f;
+        //const float bigSize    = 18.f;
+        //float pointSize = (dupByGroup || dupByObject || dupByLoc)
+                            //? bigSize
+                            //: normalSize;
+        //glPointSize(pointSize);
+        //gGL.begin(gGL.POINTS);
+        //gGL.vertex3fv(po);
+        //gGL.end();
+        //gGL.flush();
+        // </FS:Trish>
     }
 
 #if 0
@@ -2240,6 +2624,7 @@ void renderReflectionProbe(LLReflectionMap* probe)
 #endif
 }
 
+// <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
 void renderReflectionProbe(LLReflectionMap* probe,
                            std::map<LLSpatialGroup*, int> group_count,
                            std::map<LLViewerObject*, int> object_count,
@@ -2263,14 +2648,33 @@ void renderReflectionProbe(LLReflectionMap* probe,
     gGL.end();
     gGL.flush();
 }
+// </FS:Trish>
 
 void LLReflectionMapManager::renderDebug()
 {
     gDebugProgram.bind();
+    // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+//
+    //std::map<LLSpatialGroup*, int>  groupCount;
+    //std::map<LLViewerObject*, int>  objCount;
+    //std::map<F32*,            int>  locCount;
+    // </FS:Trish>
 
+    // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+    //for (LLReflectionMap* probe : mProbes)
+    //{
+        //if (!probe->isRelevant()) continue;
+        //groupCount[ probe->mGroup ]++;
+        //objCount[ probe->mViewerObject ]++;
+        //locCount[ probe->mOrigin.getF32ptr() ]++;
+    //}
+    // </FS:Trish>
     for (auto& probe : mProbes)
     {
+        // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+        //renderReflectionProbe(probe, groupCount, objCount, locCount);
         renderReflectionProbe(probe);
+        // </FS:Trish>
     }
 
     gDebugProgram.unbind();
@@ -2280,8 +2684,11 @@ void LLReflectionMapManager::initReflectionMaps()
 {
     static LLCachedControl<U32> ref_probe_res(gSavedSettings, "RenderReflectionProbeResolution", 128U);
     U32 probe_resolution = nhpo2(llclamp(ref_probe_res(), (U32)64, (U32)512));
+    // <FS:Trish> Reflections: Probe irradiance as 9 SH coefficients instead of a convolved cubemap
+    //if (mTexture.isNull() || mReflectionProbeCount != mDynamicProbeCount || mProbeResolution != probe_resolution || mReset)
     // No irradiance resolution to size any more: irradiance is nine SH coefficients whatever
     // the environment looks like, so the setting that used to pick a cubemap edge length is gone.
+    // </FS:Trish>
     // <FS:Trish> FSRenderProbeRefreshBlend: the spare cubes it needs at the end of the array (0 while off)
     //if (mTexture.isNull() || mReflectionProbeCount != mDynamicProbeCount || mProbeResolution != probe_resolution ||
     //    !mSHCoeffs.isComplete() || mReset)
@@ -2303,23 +2710,35 @@ void LLReflectionMapManager::initReflectionMaps()
         mProbeResolution = probe_resolution;
         mMaxProbeLOD = log2f((F32)mProbeResolution) - 1.f; // number of mips - 1
 
+        // <FS:Trish> Reflections: Probe irradiance as 9 SH coefficients instead of a convolved cubemap
         // Signed storage: the linear and quadratic bands are negative over half the sphere, so
         // none of the unsigned float formats the radiance chain uses can hold these.
         mSHCoeffs.release();
         mSHCoeffs.allocate(LL_SH_COEFF_COUNT, mReflectionProbeCount + 2, GL_RGBA16F);
+        // </FS:Trish>
 
         if (mTexture.isNull() ||
             mTexture->getWidth() != mProbeResolution ||
+            // <FS:Trish> Render: Reflection probes blend in when they refresh instead of jumping
             //mReflectionProbeCount + 2 != mTexture->getCount())
+            // </FS:Trish>
             mReflectionProbeCount + 2 + fs_extra != mTexture->getCount()) // <FS:Trish/> FSRenderProbeRefreshBlend
         {
+// <FS:Trish> Reflections: Probe irradiance as 9 SH coefficients instead of a convolved cubemap
 #if 0 // Cubemap copy critically flawed and overflows
+// </FS:Trish>
             if (mTexture)
             {
                 mTexture = new LLCubeMapArray(*mTexture, mProbeResolution, mReflectionProbeCount + 2);
+                // <FS:Trish> Reflections: Probe irradiance as 9 SH coefficients instead of a convolved cubemap
+//
+                //mIrradianceMaps = new LLCubeMapArray(*mIrradianceMaps, LL_IRRADIANCE_MAP_RESOLUTION, mReflectionProbeCount);
+                // </FS:Trish>
             }
             else
+// <FS:Trish> Reflections: Probe irradiance as 9 SH coefficients instead of a convolved cubemap
 #endif
+// </FS:Trish>
             {
                 mTexture = new LLCubeMapArray();
 
@@ -2327,6 +2746,12 @@ void LLReflectionMapManager::initReflectionMaps()
 
                 // store mReflectionProbeCount+2 cube maps, final two cube maps are used for render target and radiance map generation
                 // source)
+                // <FS:Trish> Reflections: Probe irradiance as 9 SH coefficients instead of a convolved cubemap
+                //mTexture->allocate(mProbeResolution, 3, mReflectionProbeCount + 2, true, render_hdr);
+//
+                //mIrradianceMaps = new LLCubeMapArray();
+                //mIrradianceMaps->allocate(LL_IRRADIANCE_MAP_RESOLUTION, 3, mReflectionProbeCount, false, render_hdr);
+                // </FS:Trish>
                 // <FS:Trish> FSRenderProbeRefreshBlend: and its spare cubes
                 //mTexture->allocate(mProbeResolution, 3, mReflectionProbeCount + 2, true, render_hdr);
                 mTexture->allocate(mProbeResolution, 3, mReflectionProbeCount + 2 + fs_extra, true, render_hdr);
@@ -2355,14 +2780,18 @@ void LLReflectionMapManager::initReflectionMaps()
             probe->mCubeArray = nullptr;
             probe->mCubeIndex = -1;
             probe->mNeighbors.clear();
+            // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
             probe->mNeighborRadius = -1.f; // list cleared, so it describes nothing
+            // </FS:Trish>
             probe->mFadeIn = 0;
+            // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
             // Both of these decide whether a probe is allowed to render, so a reset that left
             // them standing could not clear a probe that was stuck on either -- and this is the
             // path a teleport, a sky change or a probe-count change goes through, which is
             // exactly where someone would expect to get their probes back.
             probe->mOccluded = false;
             probe->mInsideManualProbe = false;
+            // </FS:Trish>
             probe->mOccludedResults = 0; // <FS:Trish/>
         }
 
@@ -2407,11 +2836,13 @@ void LLReflectionMapManager::initReflectionMaps()
 
         buff->getVertexStrider(v);
 
+        // <FS:Trish> Render: Port Alchemy PBR BRDF and occlusion corrections
         // NOTE: z=-1 is load-bearing. radianceGenV/irradianceGenV use this position for BOTH
         // the clip-space gl_Position AND (rotated by modelview) the cubemap SAMPLE DIRECTION,
         // so z is the forward axis of the convolution -- do NOT flatten it. The clip-volume
         // conflict under reverse-Z (z=-1 is outside ZERO_TO_ONE) is resolved in the shaders,
         // which remap only the output clip z while keeping the direction from this raw z=-1.
+        // </FS:Trish>
         v[0] = LLVector3(-1, -1, -1);
         v[1] = LLVector3(1, -1, -1);
         v[2] = LLVector3(-1, 1, -1);
@@ -2431,7 +2862,10 @@ void LLReflectionMapManager::cleanup()
     mMipChain.clear();
 
     mTexture = nullptr;
+    // <FS:Trish> Reflections: Probe irradiance as 9 SH coefficients instead of a convolved cubemap
+    //mIrradianceMaps = nullptr;
     mSHCoeffs.release();
+    // </FS:Trish>
 
     mProbes.clear();
     mKillList.clear();
@@ -2449,11 +2883,15 @@ void LLReflectionMapManager::cleanup()
     FSProbeRelight::release(); // FSPerfProbeRelight: its stored G-buffers and program
     // </FS:Trish>
 
+    // <FS:Trish> Render: Port Alchemy PBR BRDF and occlusion corrections
+    //glDeleteBuffers(1, &mUBO);
+    //mUBO = 0;
     if (mUBO != 0)
     {
         glDeleteBuffers(1, &mUBO);
         mUBO = 0;
     }
+    // </FS:Trish>
 
     cleanupQueryPool();
 
@@ -2479,11 +2917,17 @@ void LLReflectionMapManager::doOcclusion()
 
     for (auto& probe : mProbes)
     {
+        // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+        //if (probe != nullptr && probe != mDefaultProbe)
         if (probe.isNull() || probe == mDefaultProbe)
+        // </FS:Trish>
         {
+            // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
             continue;
+            // </FS:Trish>
         }
 
+        // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
         // A probe holding no cube data, or one relevance has switched off, cannot reach the
         // frame whatever a query says about it -- and each query costs a box draw, so this was
         // up to a couple of hundred of them per frame spent on probes with nothing to show.
@@ -2493,6 +2937,7 @@ void LLReflectionMapManager::doOcclusion()
         {
             probe->mOccluded = false;
             continue;
+        // </FS:Trish>
         }
 
         // <FS:Trish>
@@ -2505,21 +2950,35 @@ void LLReflectionMapManager::doOcclusion()
 
 void LLReflectionMapManager::forceDefaultProbeAndUpdateUniforms(bool force)
 {
+    // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+    //static std::vector<bool> mProbeWasOccluded;
     // Saved against the probe itself rather than against its position in mProbes. The list can
     // gain or lose entries between the two calls -- the create and kill lists are drained in
     // update(), and a probe can be dropped the moment nothing outside the manager holds it --
     // and an index-keyed restore then hands one probe's occlusion state to another. The
     // LLPointer also keeps every saved probe alive until the restore.
     static std::vector<std::pair<LLPointer<LLReflectionMap>, bool> > sSavedOcclusion;
+    // </FS:Trish>
 
     if (force)
     {
+        // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+        //llassert(mProbeWasOccluded.empty());
         llassert(sSavedOcclusion.empty());
+        // </FS:Trish>
 
+        // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+        //for (size_t i = 0; i < mProbes.size(); ++i)
         for (auto& probe : mProbes)
+        // </FS:Trish>
         {
+            // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+            //auto& probe = mProbes[i];
+            //mProbeWasOccluded.push_back(probe->mOccluded);
+            //if (probe != nullptr && probe != mDefaultProbe)
             sSavedOcclusion.emplace_back(probe, probe->mOccluded);
             if (probe != mDefaultProbe)
+            // </FS:Trish>
             {
                 probe->mOccluded = true;
             }
@@ -2529,12 +2988,27 @@ void LLReflectionMapManager::forceDefaultProbeAndUpdateUniforms(bool force)
     }
     else
     {
+        // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+        //llassert(mProbes.size() == mProbeWasOccluded.size());
+//
+        //const size_t n = llmin(mProbes.size(), mProbeWasOccluded.size());
+        //for (size_t i = 0; i < n; ++i)
         for (auto& saved : sSavedOcclusion)
+        // </FS:Trish>
         {
+            // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+            //auto& probe = mProbes[i];
+            //llassert(probe->mOccluded == (probe != mDefaultProbe));
+            //probe->mOccluded = mProbeWasOccluded[i];
             saved.first->mOccluded = saved.second;
+            // </FS:Trish>
         }
+        // <FS:Trish> Reflections: Guard probe sampling and SSR tracing against NaN and index overflow
+        //mProbeWasOccluded.clear();
+        //mProbeWasOccluded.shrink_to_fit();
         sSavedOcclusion.clear();
         sSavedOcclusion.shrink_to_fit();
+        // </FS:Trish>
     }
 }
 

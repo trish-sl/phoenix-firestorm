@@ -427,7 +427,9 @@ public:
 
 private:
     bool canClose() override;
+    // <FS:Trish> Script running state in object contents
     void onClose(bool app_quitting) override;
+    // </FS:Trish>
     void closeIfNeeded();
     void draw() override;
 

@@ -112,7 +112,9 @@
 // </FS:CR> Aurora Sim
 #include "fsareasearch.h"
 #include "fsregionobjectscanner.h" // <FS:Trish/>
+// <FS:Trish> Mass Object Edit
 #include "fsregionluascripts.h"
+// </FS:Trish>
 #include "llglheaders.h"
 #include "llinventoryobserver.h"
 #include "llscripteditorws.h"
@@ -6298,9 +6300,12 @@ void LLSelectMgr::processObjectProperties(LLMessageSystem* msg, void** user_data
         {
             // <FS:Techwolf Lupindo> area search
             FSAreaSearch* area_search_floater = LLFloaterReg::findTypedInstance<FSAreaSearch>("area_search");
+            // <FS:Trish> Don't spam the log for background property scans
+            //if (!area_search_floater || !area_search_floater->isActive()) // Don't spam the log when areasearch is active.
             if ((!area_search_floater || !area_search_floater->isActive()) &&
                 !FSRegionLuaScripts::instance().isScanning() &&
                 !FSRegionObjectScanner::anyScanning()) // Don't spam the log for background property scans.
+            // </FS:Trish>
             {
             // </FS:Techwolf Lupindo>
             LL_WARNS() << "Couldn't find object " << id << " selected." << LL_ENDL;
@@ -6419,6 +6424,7 @@ void LLSelectMgr::processObjectProperties(LLMessageSystem* msg, void** user_data
             node->mDescription.assign(desc);
             FSCutoutMaterials::instance().onObjectProperties(node->getObject(), name); // <FS:Trish/> Snapshot paper cutout
 
+            // <FS:Trish> Request an object update when edit rights changed
             LLViewerObject* obj = node->getObject();
             if (obj && LLViewerObject::isObjectInPendingUpdate(owner_id, obj))
             {
@@ -6427,6 +6433,7 @@ void LLSelectMgr::processObjectProperties(LLMessageSystem* msg, void** user_data
                 // changed while this object was already in the region.
                 obj->requestObjectUpdate();
             }
+            // </FS:Trish>
 
             node->mSaleInfo = sale_info;
             node->mAggregatePerm = ag_perms;
@@ -7016,10 +7023,12 @@ void LLSelectMgr::renderSilhouettes(bool for_hud)
                 LLViewerObject* objectp = node->getObject();
                 if (!objectp)
                     continue;
+                // <FS:Trish> MOAP focus draws no build-mode selection outline outside build mode
                 // When media-on-a-prim grabs focus outside build mode, avoid drawing
                 // build-style selection highlight for that focused object.
                 if (!LLToolMgr::instance().inBuildMode() && focus_item_id.notNull() && objectp->getID() == focus_item_id)
                     continue;
+                // </FS:Trish>
 
                 if (objectp->mDrawable
                     && objectp->mDrawable->getVOVolume()
@@ -7668,8 +7677,10 @@ void LLSelectNode::renderOneSilhouette(const LLColor4 &color)
                 }
             }
             gGL.end();
+            // <FS:Trish>
             //u_coord = fmod(animationTime * LLSelectMgr::sHighlightUAnim, 1.f);
             u_coord = (F32)fmod(animationTime * (F64)LLSelectMgr::sHighlightUAnim, 1.0); // <FS:Trish/>
+            // </FS:Trish>
         }
 
         gGL.flush();

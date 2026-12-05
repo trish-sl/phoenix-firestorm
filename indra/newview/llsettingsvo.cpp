@@ -492,7 +492,10 @@ LLSettingsSky::ptr_t LLSettingsVOSky::buildFromLegacyPreset(const std::string &n
     {
         messages["REASONS"] = LLTrans::getString("SettingValidationError", LLSDMap("NAME", name));
         LL_WARNS("SETTINGS") << "Sky setting validation failed!\n" << results << LL_ENDL;
+        // <FS:Trish> Stop building a legacy sky that failed validation
+        //LLSettingsSky::ptr_t();
         return LLSettingsSky::ptr_t();
+        // </FS:Trish>
     }
 
     LLSettingsSky::ptr_t skyp = std::make_shared<LLSettingsVOSky>(newsettings);

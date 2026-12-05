@@ -54,7 +54,9 @@
 #include "lltooldraganddrop.h"
 #include "llfilesystem.h"
 #include "lllogchat.h"
+// <FS:Trish> Script running state in object contents
 #include "llpanelobjectinventory.h"
+// </FS:Trish>
 
 #include "llagent.h"
 #include "llmenugl.h"
@@ -2230,7 +2232,10 @@ LLScriptEdContainer::~LLScriptEdContainer()
     // [SL:KB] - Patch: Build-ScriptRecover | Checked: 2011-11-23 (Catznip-3.2.0) | Added: Catznip-3.2.0
     // Clean up the backup file (unless we've gotten disconnected)
     if (!mBackupFilename.empty() && gAgent.getRegion())
+        // <FS:Trish> also the compile target file
+        //LLFile::remove(mBackupFilename);
         remove_script_backup(mBackupFilename); // <FS:Trish/> also the compile target file
+        // </FS:Trish>
     delete mBackupTimer;
     // [/SL:KB]
 }
@@ -2597,7 +2602,10 @@ void LLPreviewLSL::callbackLSLCompileSucceeded()
     // Script was successfully saved so delete our backup copy if we have one and the editor is still pristine
     if ( (!mBackupFilename.empty()) && (!mScriptEd->hasChanged()) )
     {
+        // <FS:Trish> also the compile target file
+        //LLFile::remove(mBackupFilename);
         remove_script_backup(mBackupFilename); // <FS:Trish/> also the compile target file
+        // </FS:Trish>
         mBackupFilename.clear();
     }
 // [/SL:KB]
@@ -2644,7 +2652,10 @@ void LLPreviewLSL::callbackLSLCompileFailed(const LLSD& compile_errors)
     // Script was successfully saved so delete our backup copy if we have one and the editor is still pristine
     if ( (!mBackupFilename.empty()) && (!mScriptEd->hasChanged()) )
     {
+        // <FS:Trish> also the compile target file
+        //LLFile::remove(mBackupFilename);
         remove_script_backup(mBackupFilename); // <FS:Trish/> also the compile target file
+        // </FS:Trish>
         mBackupFilename.clear();
     }
 // [/SL:KB]
@@ -3091,7 +3102,10 @@ void LLLiveLSLEditor::callbackLSLCompileSucceeded(const LLUUID& task_id,
     // Script was successfully saved so delete our backup copy if we have one and the editor is still pristine
     if ( (!mBackupFilename.empty()) && (!mScriptEd->hasChanged()) )
     {
+        // <FS:Trish> also the compile target file
+        //LLFile::remove(mBackupFilename);
         remove_script_backup(mBackupFilename); // <FS:Trish/> also the compile target file
+        // </FS:Trish>
         mBackupFilename.clear();
     }
 // [/SL:KB]
@@ -3141,7 +3155,10 @@ void LLLiveLSLEditor::callbackLSLCompileFailed(const LLSD& compile_errors)
     // Script was successfully saved so delete our backup copy if we have one and the editor is still pristine
     if ( (!mBackupFilename.empty()) && (!mScriptEd->hasChanged()) )
     {
+        // <FS:Trish> also the compile target file
+        //LLFile::remove(mBackupFilename);
         remove_script_backup(mBackupFilename); // <FS:Trish/> also the compile target file
+        // </FS:Trish>
         mBackupFilename.clear();
     }
 // [/SL:KB]
@@ -3181,7 +3198,9 @@ void LLLiveLSLEditor::loadAsset()
                     mScriptEd->setScriptText(getString("not_allowed"), false);
                     mScriptEd->mEditor->makePristine();
                     mScriptEd->enableSave(false);
+                    // <FS:Trish> Fix the script editor compile-target dropdown
                     mScriptEd->mCompileTarget->setEnabled(false);
+                    // </FS:Trish>
                     mAssetStatus = PREVIEW_ASSET_LOADED;
                 }
                 else if(copyManipulate || isGodlike)
@@ -3602,6 +3621,7 @@ bool LLLiveLSLEditor::canClose()
     return mScriptEd->canClose();
 }
 
+// <FS:Trish> Script running state in object contents
 void LLLiveLSLEditor::onClose(bool app_quitting)
 {
     LLCheckBoxCtrl* runningCheckbox = getChild<LLCheckBoxCtrl>("running");
@@ -3623,6 +3643,7 @@ void LLLiveLSLEditor::onClose(bool app_quitting)
         }
     }
 }
+// </FS:Trish>
 
 void LLLiveLSLEditor::closeIfNeeded()
 {
@@ -3667,8 +3688,10 @@ void LLLiveLSLEditor::processScriptRunningReply(LLMessageSystem* msg, void**)
     msg->getUUIDFast(_PREHASH_Script, _PREHASH_ObjectID, object_id);
     msg->getUUIDFast(_PREHASH_Script, _PREHASH_ItemID, item_id);
 
+    // <FS:Trish> Script running state in object contents
     bool running = false;
     msg->getBOOLFast(_PREHASH_Script, _PREHASH_Running, running);
+    // </FS:Trish>
 
     // <FS:Trish> Script Repositories asks for the running state and compile target before a swap
     {
@@ -3692,10 +3715,16 @@ void LLLiveLSLEditor::processScriptRunningReply(LLMessageSystem* msg, void**)
         // </FS:Trish>
         instance->mHaveRunningInfo = true;
 
+        // <FS:Trish> Script running state in object contents
+        //bool running;
+        //msg->getBOOLFast(_PREHASH_Script, _PREHASH_Running, running);
+        // </FS:Trish>
         instance->mRunningCheckbox->set(running);
 
+        // <FS:Trish> Fix the script editor compile-target dropdown
         if (apply_script_state) // <FS:Trish/>
         {
+        // </FS:Trish>
 
         bool mono = false, luau = false, luau_language = false;
         msg->getBOOLFast(_PREHASH_Script, _PREHASH_Mono, mono);
@@ -3761,7 +3790,10 @@ void LLLiveLSLEditor::processScriptRunningReply(LLMessageSystem* msg, void**)
 
 void LLLiveLSLEditor::onCompileTargetChanged()
 {
+    // <FS:Trish> Fix the script editor compile-target dropdown
+    //mScriptEd->mCompileTarget->setEnabled(have_script_upload_cap(mObjectUUID));
     mScriptEd->mCompileTarget->setEnabled(getIsModifiable() && have_script_upload_cap(mObjectUUID));
+    // </FS:Trish>
     mScriptEd->enableSave(getIsModifiable());
     bool is_lua = mScriptEd->mCompileTarget->getValue().asString() == "luau";
     mScriptEd->mEditor->setLuauLanguage(is_lua);

@@ -67,6 +67,7 @@ public:
     // return true if given Reflection Map's influence volume intersect's with this one's
     bool intersects(LLReflectionMap* other) const;
 
+    // <FS:Trish> Guard probe sampling against NaN and index overflow
     // True if this probe's influence volume completely swallows other's, to the point where
     // other cannot change any pixel this one already covers. Stricter than plain containment
     // for sphere volumes -- see the implementation.
@@ -77,6 +78,7 @@ public:
 
     // True if this probe has moved or resized enough that its neighbor list may be stale.
     bool neighborsAreStale() const;
+    // </FS:Trish>
 
     // Get the ambiance value to use for this probe
     F32 getAmbiance() const;
@@ -98,6 +100,7 @@ public:
 
     // perform occlusion query/readback
     // <FS:Trish>
+    //void doOcclusion(const LLVector4a& eye);
     void doOcclusion(const LLVector4a& eye, bool in_frustum = true);
     // </FS:Trish>
 
@@ -130,8 +133,10 @@ public:
     // probe has had at least one full update and is ready to render
     bool mComplete = false;
 
+    // <FS:Trish> Guard probe sampling against NaN and index overflow
     // automatic probe completely covered by a manual probe
     bool mInsideManualProbe = false;
+    // </FS:Trish>
 
     // fade in parameter for this probe
     F32 mFadeIn = 0.f;
@@ -143,9 +148,11 @@ public:
     // set of any LLReflectionMaps that intersect this map (maintained by LLReflectionMapManager
     std::vector<LLReflectionMap*> mNeighbors;
 
+    // <FS:Trish> Guard probe sampling against NaN and index overflow
     // influence volume the neighbor list was built against
     LLVector4a mNeighborOrigin;
     F32 mNeighborRadius = -1.f;
+    // </FS:Trish>
 
     // spatial group this probe is tracking (if any)
     LLSpatialGroup* mGroup = nullptr;
@@ -157,7 +164,9 @@ public:
     // currently only 0 or 1
     // 0 - automatic probe
     // 1 - manual probe
+    // <FS:Trish> Guard probe sampling against NaN and index overflow
     // Set once when the probe is registered.
+    // </FS:Trish>
     U32 mPriority = 0;
 
     // occlusion culling state
