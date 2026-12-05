@@ -568,6 +568,7 @@ public:
         llassert(data == nullptr);  // non null data indicates a buffer that wasn't freed
         llassert(size >= 2);  // any buffer size smaller than a single index is nonsensical
 
+        const U32 fs_asked = size; // <FS:Trish/> before it is rounded up
         mDistributed += size;
         adjustSize(size);
         mAllocated += size;
@@ -617,6 +618,21 @@ public:
             // </FS:Trish>
 
             data = (U8*)ll_aligned_malloc_16(size);
+            // <FS:Trish> Out of memory: give the GL buffer back here and take it out of the totals, so that half a buffer
+            // never reaches the pool. The caller finds no memory and fails as before.
+            if (!data)
+            {
+                U32& bound = type == GL_ELEMENT_ARRAY_BUFFER ? LLVertexBuffer::sGLRenderIndices : LLVertexBuffer::sGLRenderBuffer;
+                if (bound == name)
+                {
+                    bound = 0;
+                }
+                delete_buffers(1, &name);
+                name = 0;
+                mDistributed -= fs_asked;
+                mAllocated -= size;
+            }
+            // </FS:Trish>
         }
         else
         {
@@ -1642,6 +1658,12 @@ U8* LLVertexBuffer::mapVertexBuffer(LLVertexBuffer::AttributeType type, U32 inde
     {
         count = mNumVerts - index;
     }
+    // <FS:Trish> Nothing will be written, so there is no region to upload: its last byte would come before its first
+    if (count <= 0)
+    {
+        return mMappedData+mOffsets[type]+sTypeSize[type]*index;
+    }
+    // </FS:Trish>
 
 #if LL_DARWIN || LL_ARM64
     // Region tracking not needed on apple silicon - it recreates entire buffer
@@ -1693,6 +1715,12 @@ U8* LLVertexBuffer::mapIndexBuffer(U32 index, S32 count)
     {
         count = mNumIndices-index;
     }
+    // <FS:Trish> Nothing will be written, so there is no region to upload: its last byte would come before its first
+    if (count <= 0)
+    {
+        return mMappedIndexData + sizeof(U16)*index;
+    }
+    // </FS:Trish>
 
 #if LL_DARWIN || LL_ARM64
     if (!gGLManager.mIsApple)

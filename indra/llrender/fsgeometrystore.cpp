@@ -391,6 +391,7 @@ namespace
         {
             if (!names[i])
             {
+                glDeleteBuffers((GLsizei)(count + 1), names); // the names it did give (0 is ignored)
                 return nullptr;
             }
         }

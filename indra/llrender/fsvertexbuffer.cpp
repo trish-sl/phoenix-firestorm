@@ -840,6 +840,9 @@ void LLVertexBuffer::fsSetupStoreAttributes(U32 data_mask)
     U32 bound = sGLRenderBuffer;
     auto at = [&](AttributeType type) -> void*
     {
+        // An attribute the chunk lacks (a shader wanting more than the buffer's mask; only asserted in setBuffer) reads
+        // the positions instead: buffer 0 made the offset a client pointer to a small address in a compatibility context
+        const U32 buffer = FSGeometryStore::attributeBuffer(chunk, type);
         if (buffer != bound)
         {
             glBindBuffer(GL_ARRAY_BUFFER, buffer);
@@ -1057,7 +1060,10 @@ bool LLVertexBuffer::fsAllocateBufferStore(U32 nverts, U32 nindices, bool& resul
 // LLVertexBuffer::flush_vbo(): true when nothing below applies (an empty range, or a buffer in the store).
 bool LLVertexBuffer::fsFlushVBO(GLenum target, U32 start, U32 end, void* data, U8* dst)
 {
+    // end is the last byte of the range. With nothing to send it lies one before start, or wraps round to the largest
+    // number when start is 0, and the upload loop of the caller would then never reach it.
     const U32 bytes = end - start + 1;
+    if (bytes == 0)
     {
         return true;
     }

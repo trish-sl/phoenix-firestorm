@@ -856,7 +856,19 @@ bool LLRender::init(bool needs_vertex_buffer)
         U32 ret;
         glGenVertexArrays(1, &ret);
         glBindVertexArray(ret);
-        LLVertexBuffer::invalidateAttributeSetup(); // </FS:Beq> A new VAO has no configured pointers.
+        // <FS:Trish> The main context's only (needs_vertex_buffer: the shared contexts of the texture upload and GL
+        // worker threads pass false): a vertex array object belongs to the context that made it, and these are the
+        // main context's globals. The upload thread's init, run after the main one, replaced the default VAO with a
+        // name from its own context, which the main context then bound for every draw (geometry drawn from the
+        // wrong VAO or none), and reset the main thread's attribute tracking from another thread.
+        //LLVertexBuffer::invalidateAttributeSetup(); // </FS:Beq> A new VAO has no configured pointers.
+        //LLVertexBuffer::fsSetDefaultVAO(ret); // <FS:Trish/> FSPerfVertexArrayObjects
+        if (needs_vertex_buffer)
+        {
+            LLVertexBuffer::invalidateAttributeSetup(); // <FS:Beq/> A new VAO has no configured pointers.
+            LLVertexBuffer::fsSetDefaultVAO(ret); // FSPerfVertexArrayObjects
+        }
+        // </FS:Trish>
     }
 
     if (needs_vertex_buffer)
@@ -1604,7 +1616,8 @@ void LLRender::flush()
 
         mCount = 0;
 
-        if (mBuffer)
+        //if (mBuffer)
+        if (mBuffer && count > 0) // <FS:Trish/> nothing is left when only part of a triangle or line was given
         {
 
             LLVertexBuffer *vb;
@@ -1631,7 +1644,8 @@ void LLRender::flush()
 
             drawBuffer(vb, mMode, count);
         }
-        else
+        //else
+        else if (!mBuffer) // <FS:Trish/>
         {
             // mBuffer is present in main thread and not present in an image thread
             LL_ERRS() << "A flush call from outside main rendering thread" << LL_ENDL;

@@ -209,6 +209,17 @@ bool LLImageGL::fsMakeWritable(bool copy_contents, S32 bind_unit)
         return false;
     }
     // Only moved when its levels can come along (below: GPU-compressed, or an uncompressed 2D texture). Any
+    // other (natively compressed, a cube map) got a fresh name with no storage in its place and drew as incomplete;
+    // refused, the change it was moved for doesn't apply but the image stays.
+    if (copy_contents)
+    {
+        const bool copyable = mCurrentDiscardLevel >= 0 && mTarget == GL_TEXTURE_2D &&
+            ((mFSCompressedFormat && mFSCompressedLevels > 0) || !isCompressed());
+        if (!copyable)
+        {
+            return false;
+        }
+    }
     const GLuint old_name = mTexName;
     GLuint fresh = 0;
     generateTextures(1, &fresh, mTarget);
