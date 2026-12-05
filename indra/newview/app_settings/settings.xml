@@ -18317,7 +18317,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Type</key>
       <string>S32</string>
       <key>Value</key>
-      <integer>20</integer>
+      <integer>30</integer>
     </map>
     <key>UseCircuitCodeTimeout</key>
     <map>
@@ -23609,7 +23609,7 @@ Change of this parameter will affect the layout of buttons in notification toast
     <key>Type</key>
     <string>U32</string>
     <key>Value</key>
-    <integer>1</integer>        
+    <integer>512</integer>
   </map>
   <key>ResetUIScaleOnFirstRun</key>
   <map>
