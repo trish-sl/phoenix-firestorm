@@ -84,6 +84,7 @@ class FSFloaterPoser : public LLFloater, public LLEditMenuHandler
 public:
     void updatePosedBones(const std::string& jointName, const LLQuaternion& rotation);
     void beginPosedBoneDrag() { mPoserAnimator.beginJointDrag(); }
+    void endPosedBoneDrag() { mPoserAnimator.endJointDrag(); }
     void dragPosedBone(const std::string& jointName, const LLVector3& offset);
     LLQuaternion getManipGimbalRotation(const std::string& jointName);
     void selectJointByName(const std::string& jointName);
@@ -302,6 +303,14 @@ public:
     void onCommitSlider(const LLUICtrl* slider, const S32 id);
     void onClickSymmetrize(const S32 ID);
     void onClickLockWorldRotBtn();
+    /// <summary>
+    /// Pins the selected wrists and ankles where they are, or releases them if all are already pinned.
+    /// </summary>
+    void onClickPinJointBtn();
+    /// <summary>
+    /// Enables the pin button when a wrist or ankle that is being posed is selected, and shows whether the selection is pinned.
+    /// </summary>
+    void refreshPinButton();
 
     // UI Refreshments
     void refreshRotationSlidersAndSpinners();
@@ -309,6 +318,16 @@ public:
     void refreshScaleSlidersAndSpinners();
     void refreshTrackpadCursor();
     void enableOrDisableRedoAndUndoButton();
+
+    /// <summary>
+    /// Gets the selected joints which are being posed: those undo and redo act on.
+    /// </summary>
+    std::vector<const FSPoserAnimator::FSPoserJoint*> getPosedSelectedJoints(LLVOAvatar* avatar);
+
+    /// <summary>
+    /// Makes the tool-tip for the undo or redo button.
+    /// </summary>
+    std::string describeHistoryEntry(const FSPoseHistoryEntry* entry, const std::string& stringPrefix);
 
 
     /// <summary>
@@ -576,6 +595,7 @@ public:
     LLButton* mRecaptureBtn{ nullptr };
     LLButton* mTogglePosingBonesBtn{ nullptr };
     LLButton* mToggleLockWorldRotBtn{ nullptr };
+    LLButton* mTogglePinJointBtn{ nullptr };
     LLButton* mToggleMirrorRotationBtn{ nullptr };
     LLButton* mToggleSympatheticRotationBtn{ nullptr };
     LLButton* mToggleDeltaModeBtn{ nullptr };
