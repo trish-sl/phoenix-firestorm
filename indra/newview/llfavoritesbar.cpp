@@ -190,8 +190,14 @@ private:
         // <FS:Ansariel> FIRE-20370: Viewer sends multiple map block requests when hovering over favorites bar button
         else
         {
-            mIsFailed = true;
-            mEventTimer.stop();
+            // <FS:Trish> The landmark asset or its region handle may still be loading
+            // (getLandmarkGlobalPos() starts that); retry on the timer instead of giving up
+            // for good, tick() still fails after MAX_LANDMARK_REQUEST_RETRIES
+            //mIsFailed = true;
+            //mEventTimer.stop();
+            mIsLoading = true;
+            mEventTimer.start();
+            // </FS:Trish>
         }
         // </FS:Ansariel>
     }

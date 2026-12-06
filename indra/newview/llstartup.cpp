@@ -3005,6 +3005,12 @@ bool idle_startup()
             callAfterCOFFetch(set_flags_and_update_appearance);
         }
         // </FS:Trish>
+        // <FS:Trish> Registered with the viewer callbacks instead: the favorites and landmarks
+        // panels load cached landmark assets earlier in this state and send RegionHandleRequest
+        // before this point, so their replies came in with no handler and were dropped
+        //LL_INFOS() << " Landmark" << LL_ENDL;
+        //LLLandmark::registerCallbacks(msg);
+        // </FS:Trish>
         do_startup_frame();
 
         // <FS:Ansariel> Moved before inventory creation.
@@ -3917,6 +3923,10 @@ bool login_alert_status(const LLSD& notification, const LLSD& response)
 
 void register_viewer_callbacks(LLMessageSystem* msg)
 {
+    // <FS:Trish> Landmark region handle replies (RegionIDAndHandleReply), registered before
+    // anything can send a RegionHandleRequest
+    LLLandmark::registerCallbacks(msg);
+    // </FS:Trish>
     msg->setHandlerFuncFast(_PREHASH_LayerData,                 process_layer_data);
     // <FS:Ansariel> OpenSim compatibility
     msg->setHandlerFuncFast(_PREHASH_ImageData,                 LLViewerTextureList::receiveImageHeader);
@@ -4870,6 +4880,16 @@ bool init_benefits(LLSD& response)
 //bool process_login_success_response()
 bool process_login_success_response(U32 &first_sim_size_x, U32 &first_sim_size_y)
 // </FS:CR> Aurora Sim
+// <FS:Trish>
+// HTTP LOGIN RESPONSE PROCESSING
+// Called after successful HTTP XMLRPC authentication. Extracts critical data
+// from LoginServer response needed to establish the UDP connection:
+//   - agent_id, session_id, secure_session_id (authentication tokens)
+//   - circuit_code (used in UseCircuitCode UDP message)
+//   - sim_ip, sim_port (simulator address for UDP circuit)
+//   - seed_capability (URL for fetching HTTP capability endpoints)
+//
+// </FS:Trish>
 {
     LLSD response = LLLoginInstance::getInstance()->getResponse();
 

@@ -187,6 +187,9 @@ FSFloaterPlaceDetails::FSFloaterPlaceDetails(const LLSD& seed)
     : LLFloater(seed),
     mPanelLandmarkInfo(NULL),
     mPanelPlaceInfo(NULL),
+    mOverflowBtn(nullptr),
+    mPlaceMenu(nullptr),
+    mLandmarkMenu(nullptr),
     mIsInEditMode(false),
     mIsInCreateMode(false),
     mGlobalPos(),
@@ -214,6 +217,16 @@ FSFloaterPlaceDetails::~FSFloaterPlaceDetails()
     delete mInventoryObserver;
     delete mRemoteParcelObserver;
     delete mParcelObserver;
+
+    // The overflow menus live in gMenuHolder, so remove them with the floater instead of leaking a pair per opened window
+    if (LLView* menu = mPlaceMenuHandle.get())
+    {
+        menu->die();
+    }
+    if (LLView* menu = mLandmarkMenuHandle.get())
+    {
+        menu->die();
+    }
 
     if (mAgentParcelChangedConnection.connected())
     {
@@ -260,11 +273,19 @@ bool FSFloaterPlaceDetails::postBuild()
     {
         LL_WARNS() << "Error loading Place menu" << LL_ENDL;
     }
+    else
+    {
+        mPlaceMenuHandle = mPlaceMenu->getHandle();
+    }
 
     mLandmarkMenu = LLUICtrlFactory::getInstance()->createFromFile<LLToggleableMenu>("menu_landmark.xml", gMenuHolder, LLViewerMenuHolderGL::child_registry_t::instance());
     if (!mLandmarkMenu)
     {
         LL_WARNS() << "Error loading Landmark menu" << LL_ENDL;
+    }
+    else
+    {
+        mLandmarkMenuHandle = mLandmarkMenu->getHandle();
     }
 
     updateVerbs();
@@ -564,8 +585,16 @@ void FSFloaterPlaceDetails::setItem(LLInventoryItem* item)
 
     mPanelLandmarkInfo->displayItemInfo(mItem);
 
+    // The landmark asset can arrive after this floater has been closed and destroyed, so only call back through a handle
+    LLHandle<FSFloaterPlaceDetails> handle = getDerivedHandle<FSFloaterPlaceDetails>();
     LLLandmark* lm = gLandmarkList.getAsset(mItem->getAssetUUID(),
-                                            boost::bind(&FSFloaterPlaceDetails::onLandmarkLoaded, this, _1));
+                                            [handle](LLLandmark* landmark)
+                                            {
+                                                if (FSFloaterPlaceDetails* self = handle.get())
+                                                {
+                                                    self->onLandmarkLoaded(landmark);
+                                                }
+                                            });
     if (lm)
     {
         onLandmarkLoaded(lm);
@@ -780,7 +809,15 @@ void FSFloaterPlaceDetails::onOverflowMenuItemClicked(const LLSD& param)
     }
     else if (item == "copy")
     {
-        LLLandmarkActions::getSLURLfromPosGlobal(mGlobalPos, boost::bind(&FSFloaterPlaceDetails::onSLURLBuilt, this, _1));
+        // The region name lookup can answer after this floater has been closed and destroyed, so only call back through a handle
+        LLHandle<FSFloaterPlaceDetails> handle = getDerivedHandle<FSFloaterPlaceDetails>();
+        LLLandmarkActions::getSLURLfromPosGlobal(mGlobalPos, [handle](std::string& slurl)
+        {
+            if (FSFloaterPlaceDetails* self = handle.get())
+            {
+                self->onSLURLBuilt(slurl);
+            }
+        });
     }
     else if (item == "delete")
     {

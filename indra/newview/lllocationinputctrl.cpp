@@ -51,6 +51,7 @@
 #include "lllandmarklist.h"
 #include "llpathfindingmanager.h"
 #include "llworld.h" // <FS:Beq pp Oren/> FIRE-30768: SLURL's don't work in VarRegions
+#include "llregionhandle.h" // <FS:Trish/> to_region_handle / from_region_handle
 #include "llpathfindingnavmesh.h"
 #include "llpathfindingnavmeshstatus.h"
 #include "llteleporthistory.h"
@@ -438,6 +439,10 @@ LLLocationInputCtrl::LLLocationInputCtrl(const LLLocationInputCtrl::Params& p)
     gInventory.addObserver(mRemoveLandmarkObserver);
     gInventory.addObserver(mAddLandmarkObserver);
 
+        {
+            {
+            }
+        });
     mParcelChangeObserver = new LLParcelChangeObserver(this);
     LLViewerParcelMgr::getInstance()->addObserver(mParcelChangeObserver);
 
@@ -773,7 +778,11 @@ void LLLocationInputCtrl::onLocationPrearrange(const LLSD& data)
             {
                 // <FS:Beq pp Oren> FIRE-30768: SLURL's don't work in VarRegions
                 LLViewerRegion* regionp = LLWorld::instance().getRegionFromID(result->mRegionID);
-                if (regionp)
+                // <FS:Trish> Don't drop teleport history entries for regions we are not connected to.
+                // The region is only needed for its origin in the SL tooltip; in SL every region is
+                // 256m, so the origin can be derived from the global position.
+                //if (regionp)
+                // </FS:Trish>
                 {
                     LLSD value;
                     value["item_type"] = TELEPORT_HISTORY;
@@ -784,7 +793,11 @@ void LLLocationInputCtrl::onLocationPrearrange(const LLSD& data)
                     //value["tooltip"] = LLSLURL(region_name, result->mGlobalPos).getSLURLString();
                     if (LLGridManager::getInstance()->isInSecondLife())
                     {
-                        value["tooltip"] = LLSLURL(region_name, regionp->getOriginGlobal(), result->mGlobalPos).getSLURLString();
+                        // <FS:Trish> Fall back to the 256m grid origin when the region isn't connected
+                        //value["tooltip"] = LLSLURL(region_name, regionp->getOriginGlobal(), result->mGlobalPos).getSLURLString();
+                        const LLVector3d region_origin = regionp ? regionp->getOriginGlobal() : from_region_handle(to_region_handle(result->mGlobalPos));
+                        value["tooltip"] = LLSLURL(region_name, region_origin, result->mGlobalPos).getSLURLString();
+                        // </FS:Trish>
                     }
                     else
                     {
@@ -795,10 +808,12 @@ void LLLocationInputCtrl::onLocationPrearrange(const LLSD& data)
                     // </FS:TJ>
                     addLocationHistoryEntry(result->getTitle(), value);
                 }
-                else
-                {
-                    LL_WARNS("LocationInputCtrl") << "unable to resolve region " << result->mRegionID << LL_ENDL;
-                }
+                // <FS:Trish> Entries are no longer dropped
+                //else
+                //{
+                //    LL_WARNS("LocationInputCtrl") << "unable to resolve region " << result->mRegionID << LL_ENDL;
+                //}
+                // </FS:Trish>
                 // </FS:Beq pp Oren>
             }
             result = std::find_if(result + 1, th_items.end(), boost::bind(

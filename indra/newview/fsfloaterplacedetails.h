@@ -104,6 +104,8 @@ private:
     LLMenuButton*                           mOverflowBtn;
     LLToggleableMenu*                       mPlaceMenu;
     LLToggleableMenu*                       mLandmarkMenu;
+    LLHandle<LLView>                        mPlaceMenuHandle;
+    LLHandle<LLView>                        mLandmarkMenuHandle;
     LLTimer                                 mResetInfoTimer;
 
     bool                mIsInEditMode;
