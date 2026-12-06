@@ -2599,6 +2599,10 @@ void LLViewerObjectList::renderObjectsForMap(LLNetMap &netmap)
 // </FS:CR>
     static LLCachedControl<F32> max_radius(gSavedSettings, "MiniMapPrimMaxRadius");
     static LLCachedControl<F32> max_zdistance_from_avatar(gSavedSettings, "MiniMapPrimMaxVertDistance");
+    // <FS:Trish> LL #1026: reflection probes are invisible in world, so they stay off the map too unless
+    // probe volumes are being shown (Build > Options > Show Reflection Probe Volumes)
+    static LLCachedControl<bool> show_probe_volumes(gSavedSettings, "RenderReflectionProbeVolumes", false);
+    // </FS:Trish>
 
     for (vobj_list_t::iterator iter = mMapObjects.begin(); iter != mMapObjects.end(); ++iter)
     {
@@ -2613,6 +2617,12 @@ void LLViewerObjectList::renderObjectsForMap(LLNetMap &netmap)
         {
             continue;
         }
+        // <FS:Trish> LL #1026
+        if (!show_probe_volumes && objectp->isReflectionProbe())
+        {
+            continue;
+        }
+        // </FS:Trish>
         const LLVector3& scale = objectp->getScale();
         const LLVector3d pos = objectp->getPositionGlobal();
         const F64 water_height = F64( objectp->getRegion()->getWaterHeight() );
