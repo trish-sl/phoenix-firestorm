@@ -5024,18 +5024,9 @@ bool LLAgent::teleportCore(bool is_local)
         gAgent.setTeleportState( LLAgent::TELEPORT_START );
 
         // <FS:Ansariel> Draw Distance stepping; originally based on SpeedRez by Henri Beauchamp, licensed under LGPL
-        if (gSavedSettings.getBOOL("FSRenderFarClipStepping"))
-        {
-            LLPresetsManager::instance().setIsDrawDistanceSteppingActive(true);
-            F32 draw_distance = gSavedSettings.getF32("RenderFarClip");
-            if (gSavedDrawDistance < draw_distance)
-            {
-                gSavedDrawDistance = draw_distance;
-            }
-            gSavedSettings.setF32("FSSavedRenderFarClip", gSavedDrawDistance);
-            gSavedSettings.setF32("RenderFarClip", 32.0f);
-            gLastDrawDistanceStep = 32.0f;
-        }
+        // <FS:Trish> [FIRE-13876] Moved into startDrawDistanceStepping() so simulator-started teleports can use it too
+        startDrawDistanceStepping();
+        // </FS:Trish>
         // </FS:Ansariel>
     }
     make_ui_sound("UISndTeleportOut");
@@ -5044,6 +5035,25 @@ bool LLAgent::teleportCore(bool is_local)
 
     return true;
 }
+
+// <FS:Trish> [FIRE-13876] Draw Distance stepping (by Ansariel, originally based on SpeedRez by Henri Beauchamp, licensed under LGPL),
+// shared by teleportCore() and process_teleport_start() for teleports started by the simulator (llTeleportAgent and similar)
+void LLAgent::startDrawDistanceStepping()
+{
+    if (gSavedSettings.getBOOL("FSRenderFarClipStepping"))
+    {
+        LLPresetsManager::instance().setIsDrawDistanceSteppingActive(true);
+        F32 draw_distance = gSavedSettings.getF32("RenderFarClip");
+        if (gSavedDrawDistance < draw_distance)
+        {
+            gSavedDrawDistance = draw_distance;
+        }
+        gSavedSettings.setF32("FSSavedRenderFarClip", gSavedDrawDistance);
+        gSavedSettings.setF32("RenderFarClip", 32.0f);
+        gLastDrawDistanceStep = 32.0f;
+    }
+}
+// </FS:Trish>
 
 bool LLAgent::hasRestartableFailedTeleportRequest()
 {
