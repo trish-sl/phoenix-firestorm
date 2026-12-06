@@ -29,6 +29,22 @@
 
 #include "fsrender/core/pipeline_internal.h"
 #include "fsrender/post/fspostchain.h"
+#endif
+#define A_CPU 1
+#include "app_settings/shaders/class1/deferred/CASF.glsl" // This is also C++
+#if LL_CLANG
+#pragma clang diagnostic pop
+#elif LL_GNUC
+#pragma GCC diagnostic pop
+#endif
+
+void LLPipeline::generateGlow(LLRenderTarget* src)
+{
+    LL_PROFILE_GPU_ZONE("glow generate");
+    // <FS:Trish> [FIRE-35886, FIRE-33589] With zero iterations the blur loop never writes mGlow[1], so the last frame's glow stayed on screen; clear it instead
+    //if (sRenderGlow)
+    if (sRenderGlow && RenderGlowIterations > 0)
+    // </FS:Trish>
     {
         mGlow[2].bindTarget();
         mGlow[2].clear();
