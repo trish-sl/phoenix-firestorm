@@ -109,7 +109,29 @@ void LLFetchedGLTFMaterial::bind(LLViewerTexture* media_tex)
 
     if (!LLPipeline::sShadowRender)
     {
-        if (normalTex != nullptr && normalTex->getDiscardLevel() <= 4)
+        // <FS:Trish> LL #5701: a map that is set but has no GL data yet would bind the grey default image,
+        // which suits none of these: a grey normal map bends the lighting, a grey metallic-roughness map makes
+        // the surface half metallic, shiny and darkened, and a grey emissive map makes it glow. Each gets a
+        // neutral stand-in until it arrives. Binding would also have asked a deleted texture to come back at
+        // once, so still do that. (The GPU-driven PBR pass gives such a texture no bindless handle, so its
+        // material comes through here.)
+        auto still_loading = [](LLViewerTexture* tex) -> bool
+        {
+            if (tex != nullptr && !tex->hasGLTexture())
+            {
+                tex->forceImmediateUpdate();
+                return true;
+            }
+            return false;
+        };
+
+        //if (normalTex != nullptr && normalTex->getDiscardLevel() <= 4)
+        if (still_loading(normalTex))
+        {
+            shader->bindTexture(LLShaderMgr::BUMP_MAP, LLViewerFetchedTexture::sFlatNormalImagep);
+        }
+        else if (normalTex != nullptr && normalTex->getDiscardLevel() <= 4)
+        // </FS:Trish>
         {
             shader->bindTexture(LLShaderMgr::BUMP_MAP, normalTex);
         }
@@ -118,7 +140,15 @@ void LLFetchedGLTFMaterial::bind(LLViewerTexture* media_tex)
             shader->bindTexture(LLShaderMgr::BUMP_MAP, LLViewerFetchedTexture::sFlatNormalImagep);
         }
 
-        if (metallicRoughnessTex != nullptr)
+        // <FS:Trish> LL #5701
+        //if (metallicRoughnessTex != nullptr)
+        if (still_loading(metallicRoughnessTex))
+        {
+            // unoccluded, fully rough, not metallic
+            shader->bindTexture(LLShaderMgr::SPECULAR_MAP, LLViewerTexture::sNeutralORMImagep);
+        }
+        else if (metallicRoughnessTex != nullptr)
+        // </FS:Trish>
         {
             shader->bindTexture(LLShaderMgr::SPECULAR_MAP, metallicRoughnessTex); // PBR linear packed Occlusion, Roughness, Metal.
         }
@@ -127,7 +157,15 @@ void LLFetchedGLTFMaterial::bind(LLViewerTexture* media_tex)
             shader->bindTexture(LLShaderMgr::SPECULAR_MAP, LLViewerFetchedTexture::sWhiteImagep);
         }
 
-        if (emissiveTex != nullptr)
+        // <FS:Trish> LL #5701
+        //if (emissiveTex != nullptr)
+        if (!media_tex && still_loading(emissiveTex))
+        {
+            // no emission: emissive maps are mostly black
+            shader->bindTexture(LLShaderMgr::EMISSIVE_MAP, LLViewerTexture::sBlackImagep);
+        }
+        else if (emissiveTex != nullptr)
+        // </FS:Trish>
         {
             shader->bindTexture(LLShaderMgr::EMISSIVE_MAP, emissiveTex);  // PBR sRGB Emissive
         }

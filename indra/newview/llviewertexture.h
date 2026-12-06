@@ -323,6 +323,7 @@ public:
     static LLPointer<LLViewerTexture> sNullImagep; // Null texture for non-textured objects.
     static LLPointer<LLViewerTexture> sBlackImagep; // Texture to show NOTHING (pure black)
     static LLPointer<LLViewerTexture> sCheckerBoardImagep;  // Texture to show NOTHING (pure black)
+    static LLPointer<LLViewerTexture> sNeutralORMImagep; // <FS:Trish/> LL #5701: PBR packed occlusion 1, roughness 1, metallic 0, for a metallic-roughness map still loading
 };
 
 

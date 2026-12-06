@@ -84,6 +84,7 @@
 LLPointer<LLViewerTexture>        LLViewerTexture::sNullImagep = nullptr;
 LLPointer<LLViewerTexture>        LLViewerTexture::sBlackImagep = nullptr;
 LLPointer<LLViewerTexture>        LLViewerTexture::sCheckerBoardImagep = nullptr;
+LLPointer<LLViewerTexture>        LLViewerTexture::sNeutralORMImagep = nullptr; // <FS:Trish/> LL #5701
 LLPointer<LLViewerFetchedTexture> LLViewerFetchedTexture::sMissingAssetImagep = nullptr;
 LLPointer<LLViewerFetchedTexture> LLViewerFetchedTexture::sWhiteImagep = nullptr;
 LLPointer<LLViewerFetchedTexture> LLViewerFetchedTexture::sDefaultParticleImagep = nullptr;
@@ -470,6 +471,15 @@ void LLViewerTextureManager::init()
         LLViewerTexture::sNullImagep = LLViewerTextureManager::getLocalTexture(raw.get(), true);
     }
 
+    // <FS:Trish> LL #5701: PBR linear packed occlusion (R), roughness (G), metallic (B): unoccluded, fully
+    // rough, not metallic. Neither shiny nor darkened, close to a Blinn-Phong surface without a specular map.
+    {
+        LLPointer<LLImageRaw> raw = new LLImageRaw(1,1,3);
+        raw->clear(0xFF, 0xFF, 0x00, 0xFF);
+        LLViewerTexture::sNeutralORMImagep = LLViewerTextureManager::getLocalTexture(raw.get(), true);
+    }
+    // </FS:Trish>
+
     const S32 dim = 128;
     LLPointer<LLImageRaw> image_raw = new LLImageRaw(dim,dim,3);
     U8* data = image_raw->getData();
@@ -553,6 +563,7 @@ void LLViewerTextureManager::cleanup()
     LLViewerTexture::sNullImagep = NULL;
     LLViewerTexture::sBlackImagep = NULL;
     LLViewerTexture::sCheckerBoardImagep = NULL;
+    LLViewerTexture::sNeutralORMImagep = NULL; // <FS:Trish/> LL #5701
     LLViewerFetchedTexture::sDefaultImagep = NULL;
     LLViewerFetchedTexture::sSmokeImagep = NULL;
     LLViewerFetchedTexture::sMissingAssetImagep = NULL;
