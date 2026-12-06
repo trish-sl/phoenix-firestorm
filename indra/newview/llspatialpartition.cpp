@@ -3946,7 +3946,10 @@ public:
         {
             if (mInheritedMask[i] && !(group->mOcclusionState[i] & mInheritedMask[i]))
             {
-                LL_ERRS() << "Spatial group failed inherited mask test." << LL_ENDL;
+                // <FS:Trish> [FIRE-30551] Debug consistency check only, showing a debug display must not crash the viewer
+                //LL_ERRS() << "Spatial group failed inherited mask test." << LL_ENDL;
+                LL_WARNS_ONCE("SpatialPartition") << "Spatial group failed inherited mask test." << LL_ENDL;
+                // </FS:Trish>
             }
         }
 
