@@ -858,7 +858,7 @@ void FloaterQuickPrefs::selectSkyPreset(const LLSD& preset)
     else // note the else here bridges the endif
 #endif
     {
-        instance.setSelectedEnvironment(LLEnvironment::ENV_LOCAL);
+        instance.setSelectedEnvironment(LLEnvironment::ENV_LOCAL, LLEnvironment::getManualTransitionTime());
         instance.setManualEnvironment(LLEnvironment::ENV_LOCAL, preset.asUUID());
     }
 }
@@ -888,7 +888,7 @@ void FloaterQuickPrefs::selectWaterPreset(const LLSD& preset)
     else // beware the trailing else here.
 #endif
     {
-        instance.setSelectedEnvironment(LLEnvironment::ENV_LOCAL);
+        instance.setSelectedEnvironment(LLEnvironment::ENV_LOCAL, LLEnvironment::getManualTransitionTime());
         instance.setManualEnvironment(LLEnvironment::ENV_LOCAL, preset.asUUID());
     }
 }
@@ -916,7 +916,7 @@ void FloaterQuickPrefs::selectDayCyclePreset(const LLSD& preset)
     else // beware trailing else that bridges the endif
 #endif
     {
-        instance.setSelectedEnvironment(LLEnvironment::ENV_LOCAL);
+        instance.setSelectedEnvironment(LLEnvironment::ENV_LOCAL, LLEnvironment::getManualTransitionTime());
         instance.setManualEnvironment(LLEnvironment::ENV_LOCAL, preset.asUUID());
     }
 }
@@ -1012,7 +1012,9 @@ void FloaterQuickPrefs::onClickResetToRegionDefault()
 {
     mWLPresetsCombo->setValue(LLSD(PRESET_NAME_REGION_DEFAULT));
     mWaterPresetsCombo->setValue(LLSD(PRESET_NAME_REGION_DEFAULT));
-    LLEnvironment::instance().setSharedEnvironment();
+    // Same as LLEnvironment::setSharedEnvironment(), but with the user's transition time (FIRE-34227)
+    LLEnvironment::instance().clearEnvironment(LLEnvironment::ENV_LOCAL);
+    LLEnvironment::instance().setSelectedEnvironment(LLEnvironment::ENV_LOCAL, LLEnvironment::getManualTransitionTime());
 }
 
 void FloaterQuickPrefs::setSelectedSky(const std::string& preset_name)
