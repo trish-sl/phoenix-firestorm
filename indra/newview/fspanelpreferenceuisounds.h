@@ -36,6 +36,7 @@ class FSPanelPreferenceUISounds : public LLPanelPreference
 {
 public:
     FSPanelPreferenceUISounds();
+    ~FSPanelPreferenceUISounds() override;
     bool postBuild() override;
 
     void refreshList();

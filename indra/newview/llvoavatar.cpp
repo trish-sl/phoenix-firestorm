@@ -7251,7 +7251,11 @@ const LLUUID& LLVOAvatar::getStepSound() const
         // <FS:PP> FIRE-3169: Option to change the default footsteps sound
         // return sStepSoundOnLand;
         static LLCachedControl<std::string> UISndFootsteps(gSavedSettings, "UISndFootsteps");
-        static const LLUUID sFootstepsSnd = LLUUID(UISndFootsteps);
+        // <FS:Trish> Pick up changes to the footsteps sound without a restart
+        //static const LLUUID sFootstepsSnd = LLUUID(UISndFootsteps);
+        static LLUUID sFootstepsSnd;
+        sFootstepsSnd.set(UISndFootsteps(), false);
+        // </FS:Trish>
         return sFootstepsSnd;
         // </FS:PP>
     }

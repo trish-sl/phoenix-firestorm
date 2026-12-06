@@ -1870,7 +1870,11 @@ void LLFloaterPreference::onClickBrowseCrashLogs()
 }
 void LLFloaterPreference::onClickBrowseSettingsDir()
 {
-    gViewerWindow->getWindow()->openFile(gDirUtilp->getExpandedFilename(LL_PATH_USER_SETTINGS,""));
+    // <FS:Trish> [FIRE-33580] Open the viewer's top settings folder, which holds user_settings and the
+    // per-account folders, so support can point users at either without "go up one folder"
+    //gViewerWindow->getWindow()->openFile(gDirUtilp->getExpandedFilename(LL_PATH_USER_SETTINGS,""));
+    gViewerWindow->getWindow()->openFile(gDirUtilp->getOSUserAppDir());
+    // </FS:Trish>
 }
 void LLFloaterPreference::onClickBrowseChatLogDir()
 {
@@ -6292,7 +6296,10 @@ void LLFloaterPreference::loadFontPresetsFromDir(const std::string& dir, LLCombo
             font_selection_combo->add("Inter", file);
         }
         //hack to get "fonts_[name].xml" to "Name"
-        else
+        // <FS:Trish> Skip files not named fonts_[name].xml; a shorter name made substr() throw and crash Preferences
+        //else
+        else if (file.length() > 10 && file.compare(0, 6, "fonts_") == 0)
+        // </FS:Trish>
         {
             std::string fontpresetname = file.substr(6, file.length() - 10);
             LLStringUtil::replaceChar(fontpresetname, '_', ' ');

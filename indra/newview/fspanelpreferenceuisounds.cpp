@@ -59,6 +59,17 @@ FSPanelPreferenceUISounds::FSPanelPreferenceUISounds()
     mCommitCallbackRegistrar.add("Pref.ResetSelectedUISound",   boost::bind(&FSPanelPreferenceUISounds::onResetSound, this));
 }
 
+FSPanelPreferenceUISounds::~FSPanelPreferenceUISounds()
+{
+    // The context menu lives in gMenuHolder, not in this panel, so it would
+    // otherwise outlive us (and keep a callback bound to this) every time the
+    // preferences floater is closed and destroyed.
+    if (LLContextMenu* menu = mContextMenuHandle.get())
+    {
+        menu->die();
+    }
+}
+
 bool FSPanelPreferenceUISounds::postBuild()
 {
     mSoundsList    = getChild<LLScrollListCtrl>("ui_sounds_list");
