@@ -1345,7 +1345,7 @@ void LLDrawPoolAlpha::renderDebugAlpha()
         renderAlphaHighlight();
 
         pushUntexturedBatches(LLRenderPass::PASS_ALPHA_MASK);
-        pushUntexturedBatches(LLRenderPass::PASS_ALPHA_INVISIBLE);
+        //pushUntexturedBatches(LLRenderPass::PASS_ALPHA_INVISIBLE); // <FS:Trish/> [secondlife/viewer#2937] Moved to the green invisible highlight below
 
         // Material alpha mask
         gGL.diffuseColor4f(0, 0, 1, 1);
@@ -1356,8 +1356,11 @@ void LLDrawPoolAlpha::renderDebugAlpha()
         pushUntexturedBatches(LLRenderPass::PASS_FULLBRIGHT_ALPHA_MASK);
         pushUntexturedBatches(LLRenderPass::PASS_GLTF_PBR_ALPHA_MASK);
 
+        // <FS:Trish> [secondlife/viewer#2937] Fully transparent faces show in green, like invisiprims
         gGL.diffuseColor4f(0, 1, 0, 1);
         pushUntexturedBatches(LLRenderPass::PASS_INVISIBLE);
+        pushUntexturedBatches(LLRenderPass::PASS_ALPHA_INVISIBLE);
+        // </FS:Trish>
         // <FS:Beq> FIRE-32132 et al. Allow rigged mesh transparency highlights to be toggled
         if (sShowDebugAlphaRigged)
         {
@@ -1365,7 +1368,7 @@ void LLDrawPoolAlpha::renderDebugAlpha()
         gHighlightProgram.mRiggedVariant->bind();
         gGL.diffuseColor4f(0, 1, 0, 1);// <FS:Beq/> FIRE-32132 et al. (can plain PASS_ALPHA_MASK_RIGGED exist?) paint it green if so.
         pushRiggedBatches(LLRenderPass::PASS_ALPHA_MASK_RIGGED, false);
-        pushRiggedBatches(LLRenderPass::PASS_ALPHA_INVISIBLE_RIGGED, false);
+        //pushRiggedBatches(LLRenderPass::PASS_ALPHA_INVISIBLE_RIGGED, false); // <FS:Trish/> [secondlife/viewer#2937] Moved to the green invisible highlight below
 
         // Material alpha mask
         gGL.diffuseColor4f(0, 1, 1, 1);// <FS:Beq/> FIRE-32132 et al. Allow rigged mesh transparency highlights to be toggled
@@ -1378,6 +1381,7 @@ void LLDrawPoolAlpha::renderDebugAlpha()
 
         gGL.diffuseColor4f(0, 1, 0, 1);
         pushRiggedBatches(LLRenderPass::PASS_INVISIBLE_RIGGED, false);
+        pushRiggedBatches(LLRenderPass::PASS_ALPHA_INVISIBLE_RIGGED, false); // <FS:Trish/> [secondlife/viewer#2937] With the other invisible faces
         // <FS:Beq> FIRE-32132 et al. Allow rigged mesh transparency highlights to be toggled
         }
         // </FS:Beq>
