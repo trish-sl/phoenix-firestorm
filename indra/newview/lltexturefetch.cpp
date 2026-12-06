@@ -2552,6 +2552,14 @@ bool LLTextureFetchWorker::doWork(S32 param)
             // Demand may have fallen while the network request was active.
             // Keep its bytes, but avoid decoding an unnecessarily large image.
             discard = llmax(discard, mDesiredDiscard);
+            // Never past the texture's own last level. Small textures (16x16 has 4 levels) and some upload tools
+            // have fewer than MAX_DISCARD_LEVEL; asked for more, OpenJPEG fails and the texture is marked missing
+            // for the session (as if the cache were damaged; Texture Refresh "fixed" it).
+            const LLImageJ2C* j2c = dynamic_cast<const LLImageJ2C*>(mFormattedImage.get());
+            if (j2c && j2c->getLayout().mHeaderLength > 0 && discard > j2c->getLayout().mLevels)
+            {
+                discard = j2c->getLayout().mLevels;
+            }
         }
         // </FS:Trish>
         if (discard > MAX_DISCARD_LEVEL) // only warn for j2c
@@ -4868,6 +4876,13 @@ bool LLTextureFetch::receiveImageHeader(const LLHost& host, const LLUUID& id, U8
 //      LL_WARNS(LOG_TXT) << "Img: " << id << ":" << " Empty Image Header" << LL_ENDL;
         res = false;
     }
+    // <FS:Trish> A malformed header from the region is a bad packet, not a reason to crash
+    else if (totalbytes == 0 || totalbytes > (U32)S32_MAX || (data_size != FIRST_PACKET_SIZE && (U32)data_size != totalbytes))
+    {
+        LL_WARNS_ONCE(LOG_TXT) << "Img: " << id << " malformed image header, size " << totalbytes << ", first packet " << data_size << LL_ENDL;
+        res = false;
+    }
+    // </FS:Trish>
     if (!res)
     {
         mNetworkQueueMutex.lock();                                      // +Mfnq
@@ -4886,8 +4901,10 @@ bool LLTextureFetch::receiveImageHeader(const LLHost& host, const LLUUID& id, U8
     worker->mImageCodec = codec;
     worker->mTotalPackets = packets;
     worker->mFileSize = (S32)totalbytes;
-    llassert_always(totalbytes > 0);
-    llassert_always(data_size == FIRST_PACKET_SIZE || data_size == worker->mFileSize);
+    // <FS:Trish> Checked above with the other bad packet conditions
+    //llassert_always(totalbytes > 0);
+    //llassert_always(data_size == FIRST_PACKET_SIZE || data_size == worker->mFileSize);
+    // </FS:Trish>
     res = worker->insertPacket(0, data, data_size);
     worker->setState(LLTextureFetchWorker::LOAD_FROM_SIMULATOR);
     worker->unlockWorkMutex();                                          // -Mw

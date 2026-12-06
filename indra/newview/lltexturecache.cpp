@@ -2559,10 +2559,20 @@ LLPointer<LLImageRaw> LLTextureCache::readFromFastCache(const LLUUID& id, S32& d
             return NULL;
         }
 
-        S32 image_size = head[0] * head[1] * head[2];
-        if(image_size <= 0
-           || image_size > TEXTURE_FAST_CACHE_DATA_SIZE
-           || head[3] < 0) //invalid
+        // <FS:Trish> The header comes from a file that can be damaged. An entry holds TEXTURE_FAST_CACHE_DATA_SIZE bytes, so
+        // neither side of its image can be longer than that: with each side checked first the product can't overflow, or
+        // come out positive from two negative sides. The discard level is a shift below, so it has a top too.
+        //S32 image_size = head[0] * head[1] * head[2];
+        //if(image_size <= 0
+        //   || image_size > TEXTURE_FAST_CACHE_DATA_SIZE
+        //   || head[3] < 0) //invalid
+        auto fs_within = [](S32 value, S32 most) { return value > 0 && value <= most; };
+        const bool fs_sides_ok = fs_within(head[0], TEXTURE_FAST_CACHE_DATA_SIZE) && fs_within(head[1], TEXTURE_FAST_CACHE_DATA_SIZE)
+                                 && fs_within(head[2], 4);
+        S32 image_size = fs_sides_ok ? head[0] * head[1] * head[2] : 0;
+        if(!fs_within(image_size, TEXTURE_FAST_CACHE_DATA_SIZE)
+           || head[3] < 0 || head[3] > MAX_IMAGE_MIP) //invalid
+        // </FS:Trish>
         {
             closeFastCache();
             return NULL;
