@@ -694,6 +694,8 @@
       <integer>24</integer>
       <key>FSRenderPhotoShadowsSoftness</key>
       <real>1.0</real>
+      <key>FSRenderPhysicalLights</key>
+      <boolean>0</boolean>
       <key>FSRenderPointLightScatter</key>
       <boolean>1</boolean>
       <key>FSRenderPointLightScatterAnisotropy</key>

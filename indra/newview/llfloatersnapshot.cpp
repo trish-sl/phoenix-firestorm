@@ -853,7 +853,20 @@ void LLFloaterSnapshot::Impl::updateResolution(LLUICtrl* ctrl, void* data, bool 
         {
             // take resolution from current window size
             LL_DEBUGS() << "Setting preview res from window: " << gViewerWindow->getWindowWidthRaw() << "x" << gViewerWindow->getWindowHeightRaw() << LL_ENDL;
-            previewp->setSize(gViewerWindow->getWindowWidthRaw(), gViewerWindow->getWindowHeightRaw());
+            // <FS:Trish> Without the UI the picture is the 3D view, which the toolbars make smaller than the
+            // window: the window's size asked for more than the screen buffers hold, so every snapshot
+            // reallocated all of them for it and back (a hitch, twice with the preview refresh). The 3D
+            // view's size is drawn as it is.
+            //previewp->setSize(gViewerWindow->getWindowWidthRaw(), gViewerWindow->getWindowHeightRaw());
+            if (gSavedSettings.getBOOL("RenderUIInSnapshot"))
+            {
+                previewp->setSize(gViewerWindow->getWindowWidthRaw(), gViewerWindow->getWindowHeightRaw());
+            }
+            else
+            {
+                previewp->setSize(gViewerWindow->getWorldViewWidthRaw(), gViewerWindow->getWorldViewHeightRaw());
+            }
+            // </FS:Trish>
         }
         else if (width == -1 || height == -1)
         {
@@ -877,8 +890,13 @@ void LLFloaterSnapshot::Impl::updateResolution(LLUICtrl* ctrl, void* data, bool 
             {
                 LL_DEBUGS() << "No custom res chosen, setting preview res from window: "
                     << gViewerWindow->getWindowWidthRaw() << "x" << gViewerWindow->getWindowHeightRaw() << LL_ENDL;
-                new_width = gViewerWindow->getWindowWidthRaw();
-                new_height = gViewerWindow->getWindowHeightRaw();
+                // <FS:Trish> the 3D view's size without the UI (see the current window case above)
+                //new_width = gViewerWindow->getWindowWidthRaw();
+                //new_height = gViewerWindow->getWindowHeightRaw();
+                const bool fs_ui = gSavedSettings.getBOOL("RenderUIInSnapshot");
+                new_width = fs_ui ? gViewerWindow->getWindowWidthRaw() : gViewerWindow->getWorldViewWidthRaw();
+                new_height = fs_ui ? gViewerWindow->getWindowHeightRaw() : gViewerWindow->getWorldViewHeightRaw();
+                // </FS:Trish>
             }
 
             llassert(new_width > 0 && new_height > 0);
