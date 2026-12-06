@@ -25,15 +25,18 @@
 
 uniform mat4 texture_matrix0;
 uniform mat4 modelview_projection_matrix;
+uniform mat4 modelview_matrix;          // <FS:Trish/> FSRenderImpostorDepth
 
 in vec3 position;
 in vec2 texcoord0;
 
 out vec2 vary_texcoord0;
+out float vary_fs_eye_z;                // <FS:Trish/> FSRenderImpostorDepth: the card's eye space z
 
 void main()
 {
     //transform vertex
     gl_Position = modelview_projection_matrix * vec4(position.xyz, 1.0);
     vary_texcoord0 = (texture_matrix0 * vec4(texcoord0,0,1)).xy;
+    vary_fs_eye_z = (modelview_matrix * vec4(position.xyz, 1.0)).z; // <FS:Trish/>
 }

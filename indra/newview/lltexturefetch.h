@@ -61,6 +61,7 @@ class LLTextureFetch : public LLWorkerThread
 public:
     static std::string getStateString(S32 state);
 
+    // <FS:Trish>
     // True when a fetch that ended without data should simply be asked for again later, rather
     // than taken as the server's final word: a retryable HTTP failure (5xx, transport error) or
     // 429, or a worker that was aborted before it ever sent a request (lost interest, region
@@ -70,6 +71,7 @@ public:
     //
     // Threads:  T*
     static bool isTransientFetchFailure(S32 worker_state, const LLCore::HttpStatus& status);
+    // </FS:Trish>
 
     LLTextureFetch(LLTextureCache* cache, bool threaded, bool qa_mode);
     ~LLTextureFetch();
@@ -111,7 +113,9 @@ public:
     //
     // Threads:  T*
     void deleteRequest(const LLUUID& id, bool cancel);
+    // <FS:Trish>
     bool deleteRequestIfFinished(const LLUUID& id);
+    // </FS:Trish>
 
     void deleteAllRequests();
 
@@ -262,9 +266,11 @@ public:
     // Threads:  T*
     int getHttpWaitersCount();
 
+    // <FS:Trish>
     // Emits a periodic, opt-in snapshot of the HTTP texture pipeline.
     // Threads: Ttf
     void logPipelineDiagnostics();
+    // </FS:Trish>
 
     // <FS:Trish> FSTextureFetchSelfHeal: about once a second, if requests have sat in
     // WAIT_HTTP_RESOURCE2 for a while and the slot count exceeds the requests really in
@@ -387,6 +393,7 @@ private:
     LLMutex mQueueMutex;        //to protect mRequestMap and mCommands only
     LLMutex mNetworkQueueMutex; //to protect mNetworkQueue, mHTTPTextureQueue and mCancelQueue. // <FS:Ansariel> OpenSim compatibility
 
+    // <FS:Trish>
     // The agent's region as of the last main-thread update(). Workers compare it with the region
     // their capability URL came from, so they never touch gAgent from the fetch thread for this.
     // Protected by mNetworkQueueMutex.
@@ -417,6 +424,7 @@ private:
 
     LLMutex mReadyMutex;                // leaf lock: never held while taking another
     std::vector<LLUUID> mReadyRequests; // mReadyMutex
+    // </FS:Trish>
 
     LLTextureCache* mTextureCache;
 
@@ -465,7 +473,9 @@ private:
     LLCore::HttpRequest::policy_t       mHttpMetricsPolicyClass;        // T*
     S32                                 mHttpHighWater;                 // Ttf
     S32                                 mHttpLowWater;                  // Ttf
+    // <FS:Trish>
     LLFrameTimer                        mPipelineDiagnosticsTimer;      // Ttf
+    // </FS:Trish>
     // <FS:Trish> FSTextureFetchSelfHeal
     LLAtomicBool                        mSelfHealEnabled;               // written Tmain, read Ttf
     LLFrameTimer                        mSelfHealCheckTimer;            // Ttf

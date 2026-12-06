@@ -30,6 +30,8 @@
 
 #include "lltextureview.h"
 
+#include "fsrender/textures/fstexturecompress.h" // <FS:Trish/>
+
 #include "llrect.h"
 #include "llerror.h"
 #include "lllfsthread.h"
@@ -551,11 +553,16 @@ void LLGLTexMemBar::draw()
    F64 raw_image_bytes_MB = raw_image_bytes / (1024.0 * 1024.0);
    F64 saved_raw_image_bytes_MB = saved_raw_image_bytes / (1024.0 * 1024.0);
    F64 aux_raw_image_bytes_MB = aux_raw_image_bytes / (1024.0 * 1024.0);
-   static LLCachedControl<F32> tex_mem_usage_bias(gSavedSettings, "RenderTextureMemoryUsageBias", 1.0f);
+   // <FS:Trish>
+   // F64 texture_bytes_alloc = LLImageGL::getTextureBytesAllocated() / 1024.0 / 512.0;
+   // F64 vertex_bytes_alloc = LLVertexBuffer::getBytesAllocated() / 1024.0 / 512.0;
+   // F64 render_bytes_alloc = LLRenderTarget::sBytesAllocated / 1024.0 / 512.0;
+   static LLCachedControl<F32> tex_mem_usage_bias(gSavedSettings, "RenderTextureMemoryUsageBias", 1.8f);
    const F32 usage_bias = llclamp(tex_mem_usage_bias(), 0.25f, 4.0f);
    F64 texture_bytes_alloc = (LLImageGL::getTextureBytesAllocated() / 1024.0 / 1024.0) * usage_bias;
    F64 vertex_bytes_alloc = (LLVertexBuffer::getBytesAllocated() / 1024.0 / 1024.0) * usage_bias;
    F64 render_bytes_alloc = LLRenderTarget::sBytesAllocated / 1024.0 / 1024.0;
+   // </FS:Trish>
 
     //----------------------------------------------------------------------------
     LLGLSUIDefault gls_ui;
@@ -730,6 +737,15 @@ void LLGLTexMemBar::draw()
                     vertex_bytes_alloc,
                     render_bytes_alloc,
         texture_bytes_alloc+vertex_bytes_alloc);
+    // <FS:Trish> FSRenderTextureCompress: how much of the texture memory is held compressed, and what that saves
+    if (FSTextureCompress::enabled())
+    {
+        const FSTextureCompress::Stats st = FSTextureCompress::stats();
+        text += llformat("  Compressed: %u tex (%u colour, %u normal, %u met-rough) in %.0f MB, saves %.0f MB, %u queued",
+                         st.mHeld, st.mColor, st.mNormal, st.mOrm, (F64)st.mHeldBytes / 1048576.0,
+                         (F64)st.mSavedBytes / 1048576.0, st.mQueued);
+    }
+    // </FS:Trish>
     LLFontGL::getFontMonospace()->renderUTF8(text, 0, 0, v_offset + line_height * 6,
         text_color, LLFontGL::LEFT, LLFontGL::TOP);
 
@@ -811,7 +827,11 @@ void LLGLTexMemBar::draw()
                     LLMeshRepository::sMeshRequestCount, LLMeshRepository::sHTTPRequestCount, LLMeshRepository::sHTTPLargeRequestCount,
                     LLMeshRepository::sHTTPRetryCount, LLMeshRepository::sHTTPErrorCount,
                     (U32)LLMeshRepository::sCacheReads, (U32)LLMeshRepository::sCacheWrites,
-                    LLMeshRepoThread::sRequestLowWater, LLMeshRepoThread::sRequestWaterLevel, LLMeshRepoThread::sRequestHighWater);
+                    // <FS:Trish> Vulkanstorm 98ca4fb558: atomics now
+                    //LLMeshRepoThread::sRequestLowWater, LLMeshRepoThread::sRequestWaterLevel, LLMeshRepoThread::sRequestHighWater);
+                    LLMeshRepoThread::sRequestLowWater.load(std::memory_order_relaxed), LLMeshRepoThread::sRequestWaterLevel.load(std::memory_order_relaxed),
+                    LLMeshRepoThread::sRequestHighWater.load(std::memory_order_relaxed));
+                    // </FS:Trish>
     LLFontGL::getFontMonospace()->renderUTF8(text, 0, 0, v_offset + line_height*2,
                                              text_color, LLFontGL::LEFT, LLFontGL::TOP);
 
@@ -980,7 +1000,9 @@ void LLTextureView::draw()
     constexpr F32 FS_REBUILD_INTERVAL = 0.25f;
     if (!mFreezeView && (mTextureBars.empty() || !mGLTexMemBar || mFSRebuildTimer.getElapsedTimeF32() >= FS_REBUILD_INTERVAL))
     // </FS:Trish>
+    // <FS:Trish>
     {
+    // </FS:Trish>
         mFSRebuildTimer.reset(); // <FS:Trish/>
 //      LLViewerObject *objectp;
 //      S32 te;

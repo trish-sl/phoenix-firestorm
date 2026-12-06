@@ -204,6 +204,15 @@ static void get_item_and_permissions(
     from_library = data.has(prefix + "fromlibrary") && data.get(prefix + "fromlibrary").asBoolean();
     LLViewerInventoryItem* itemp_res = NULL;
 
+    // <FS:Trish> No asset, no item: the search below by asset id would walk the whole inventory (trash too) for a null
+    // id, once per face, and could take an empty notecard or calling card as the item
+    if (id.isNull())
+    {
+        itemp = NULL;
+        return;
+    }
+    // </FS:Trish>
+
     if (data.has(prefix + "itemid"))
     {
         LLUUID item_id = data.get(prefix + "itemid").asUUID();
@@ -2218,8 +2227,8 @@ void FSPanelFace::updateUI(bool force_set_values /*false*/)
             mCtrlTexScaleV->setEnabled(editable && !has_pbr_material);
             mCtrlShinyScaleV->setEnabled(editable && !has_pbr_material && specmap_id.notNull() && enable_material_controls);
             mCtrlBumpyScaleV->setEnabled(editable && !has_pbr_material && normmap_id.notNull() && enable_material_controls);
-            childSetEnabled("flipTextureScaleSV", mCtrlShinyScaleU->getEnabled());
-            childSetEnabled("flipTextureScaleNV", mCtrlBumpyScaleU->getEnabled());
+            childSetEnabled("flipTextureScaleSV", mCtrlShinyScaleV->getEnabled()); // <FS:Trish/> the V control, was U
+            childSetEnabled("flipTextureScaleNV", mCtrlBumpyScaleV->getEnabled()); // <FS:Trish/> the V control, was U
 
             if (force_set_values)
             {
@@ -5603,7 +5612,11 @@ void FSPanelFace::onPasteTexture(LLViewerObject* objectp, S32 te)
             }
 
             // PBR/GLTF
-            if (te_data["te"].has("pbr"))
+            // <FS:Trish> A Blinn-Phong face is copied with a null "pbr": it clears the target's material as before, rather
+            // than going through the permission checks (which found no item for it and kept the material)
+            //if (te_data["te"].has("pbr"))
+            if (te_data["te"].has("pbr") && te_data["te"]["pbr"].asUUID().notNull())
+            // </FS:Trish>
             {
                 const LLUUID pbr_id = te_data["te"]["pbr"].asUUID();
                 bool pbr_full_perm = false;
@@ -5623,6 +5636,12 @@ void FSPanelFace::onPasteTexture(LLViewerObject* objectp, S32 te)
                         if (te_data["te"].has(prefix + "imageid"))
                         {
                             LLUUID tex_id = te_data["te"][prefix + "imageid"];
+                            // <FS:Trish> No texture in this slot: nothing to protect
+                            if (tex_id.isNull())
+                            {
+                                continue;
+                            }
+                            // </FS:Trish>
 
                             bool full_perm = false;
                             bool from_library = false;

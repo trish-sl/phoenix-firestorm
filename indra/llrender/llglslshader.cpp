@@ -2414,7 +2414,7 @@ LLUUID LLGLSLShader::hash()
     hash_obj.update(gGLManager.mGLVendor);
     hash_obj.update(gGLManager.mGLRenderer);
     hash_obj.update(gGLManager.mGLVersionString);
-    hash_obj.update(gGLManager.mDriverVersionVendorString);
+    hash_obj.update(gGLManager.mDriverVersionVendorString); // <FS:Trish/> shader binary cache keyed on the driver version (ad57913d7d1)
     return hash_obj.digest();
 }
 

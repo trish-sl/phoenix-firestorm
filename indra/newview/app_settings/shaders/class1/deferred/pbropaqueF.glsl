@@ -117,9 +117,21 @@ uniform mat3 normal_matrix;
 // own slope is read again at that mip, a ninth tap.
 uniform float fs_normal_map_ao; // FSRenderNormalMapAO ? its strength : 0
 
+// a normal map tap; a BC5 normal map (FSRenderTextureCompressNormals) holds x and y only, blue reads 0: z rebuilt there
+vec3 fsNormalMapAOTap(vec2 uv, float lod)
+{
+    vec3 t = textureLod(bumpMap, uv, lod).xyz;
+    vec3 n = t * 2.0 - 1.0;
+    if (t.z == 0.0)
+    {
+        n.z = sqrt(max(1.0 - dot(n.xy, n.xy), 0.0));
+    }
+    return n;
+}
+
 float fsNormalMapAOSlope(vec2 uv, int axis, float lod)
 {
-    vec3 n = textureLod(bumpMap, uv, lod).xyz * 2.0 - 1.0;
+    vec3 n = fsNormalMapAOTap(uv, lod);
     return -n[axis] / max(n.z, 0.2);
 }
 
@@ -162,7 +174,7 @@ float fsNormalMapAO(vec2 uv, vec3 n)
     // the pixel's own slope from the same mip as its neighbours' (the caller's tap may be anisotropic, finer)
     if (lod > 0.0)
     {
-        n = textureLod(bumpMap, uv, lod).xyz * 2.0 - 1.0;
+        n = fsNormalMapAOTap(uv, lod);
     }
     vec2 slope = -n.xy / max(n.z, 0.2);
     float vis = 0.5 * (fsNormalMapAOVisibility(uv, slope, texel, 3.0, lod) + fsNormalMapAOVisibility(uv, slope, texel, 10.0, lod));
@@ -189,7 +201,15 @@ void main()
     vec3 col = basecolor.rgb;
 
     // from mikktspace.com
-    vec3 vNt = texture(bumpMap, normal_texcoord.xy).xyz*2.0-1.0;
+    // <FS:Trish> FSRenderTextureCompress: a BC5 normal map holds x and y only, blue reads 0: z rebuilt there
+    //vec3 vNt = texture(bumpMap, normal_texcoord.xy).xyz*2.0-1.0;
+    vec3 fs_nt = texture(bumpMap, normal_texcoord.xy).xyz;
+    vec3 vNt = fs_nt*2.0-1.0;
+    if (fs_nt.z == 0.0)
+    {
+        vNt.z = sqrt(max(1.0 - dot(vNt.xy, vNt.xy), 0.0));
+    }
+    // </FS:Trish>
     float sign = vary_sign;
     vec3 vN = vary_normal;
     vec3 vT = vary_tangent.xyz;
@@ -247,7 +267,7 @@ void main()
     float fs_alpha_test = basecolor.a;
     if (minimum_alpha > 0.0)
     {
-        fs_alpha_test *= FS_ALPHA_SCALE(FS_ALPHA_LOD(diffuseMap, base_color_texcoord.xy));
+        fs_alpha_test *= FS_ALPHA_HASH * FS_ALPHA_SCALE(FS_ALPHA_LOD(diffuseMap, base_color_texcoord.xy));
     }
     if (fs_alpha_test < minimum_alpha)
 #else

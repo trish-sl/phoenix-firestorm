@@ -103,8 +103,17 @@ protected:
     std::string mOutFilename;
     LLLFSThread::handle_t mFileHandle;
 
+    // <FS:Trish> Vulkanstorm c8f31a587a/7a96289526/6168b1ddc0
+    // Closes mVF when it is open. The ov_callbacks close function (cache_close) deletes
+    // mInFilep, so it is null afterwards; never delete mInFilep while mVF is open.
+    void closeVF();
+
+    // </FS:Trish>
     LLFileSystem *mInFilep;
     OggVorbis_File mVF;
+    // <FS:Trish> Vulkanstorm c8f31a587a/7a96289526/6168b1ddc0
+    bool mVFOpen;
+    // </FS:Trish>
     S32 mCurrentSection;
 };
 
@@ -179,6 +188,9 @@ LLVorbisDecodeState::LLVorbisDecodeState(const LLUUID &uuid, const std::string &
     mBytesRead = -1;
     mUUID = uuid;
     mInFilep = NULL;
+    // <FS:Trish> Vulkanstorm c8f31a587a/7a96289526/6168b1ddc0
+    mVFOpen = false;
+    // </FS:Trish>
     mCurrentSection = 0;
     mOutFilename = out_filename;
     mFileHandle = LLLFSThread::nullHandle();
@@ -190,13 +202,36 @@ LLVorbisDecodeState::LLVorbisDecodeState(const LLUUID &uuid, const std::string &
 
 LLVorbisDecodeState::~LLVorbisDecodeState()
 {
-    if (!mDone)
+    // <FS:Trish> Vulkanstorm c8f31a587a/7a96289526/6168b1ddc0
+    //if (!mDone)
+    if (mVFOpen)
     {
+        // Every path that leaves mVF open (decode errors, abandoned decodes) ends here
+        closeVF();
+    }
+    else
+    // </FS:Trish>
+    {
+        // <FS:Trish> Vulkanstorm c8f31a587a/7a96289526/6168b1ddc0
+        // never opened, or ov_open_callbacks failed and left the file to us
+        // </FS:Trish>
         delete mInFilep;
         mInFilep = NULL;
     }
 }
 
+// <FS:Trish> Vulkanstorm c8f31a587a/7a96289526/6168b1ddc0
+void LLVorbisDecodeState::closeVF()
+{
+    if (mVFOpen)
+    {
+        mVFOpen = false;
+        ov_clear(&mVF); // cache_close deletes mInFilep
+        mInFilep = NULL;
+    }
+}
+
+// </FS:Trish>
 
 bool LLVorbisDecodeState::initDecode()
 {
@@ -223,6 +258,9 @@ bool LLVorbisDecodeState::initDecode()
         LL_WARNS("AudioEngine") << r << " Input to vorbis decode does not appear to be an Ogg bitstream: " << mUUID << LL_ENDL;
         return(false);
     }
+    // <FS:Trish> Vulkanstorm c8f31a587a/7a96289526/6168b1ddc0
+    mVFOpen = true;
+    // </FS:Trish>
 
     S32 sample_count = (S32)ov_pcm_total(&mVF, -1);
     size_t size_guess = (size_t)sample_count;
@@ -268,8 +306,11 @@ bool LLVorbisDecodeState::initDecode()
         {
             LL_WARNS("AudioEngine") << "Bad asset encoded by: " << comment->vendor << LL_ENDL;
         }
-        delete mInFilep;
-        mInFilep = NULL;
+        // <FS:Trish> Vulkanstorm c8f31a587a/7a96289526/6168b1ddc0
+        //delete mInFilep;
+        //mInFilep = NULL;
+        closeVF();
+        // </FS:Trish>
         return false;
     }
 
@@ -281,8 +322,11 @@ bool LLVorbisDecodeState::initDecode()
     catch (std::bad_alloc&)
     {
         LL_WARNS("AudioEngine") << "Out of memory when trying to alloc buffer: " << size_guess << LL_ENDL;
-        delete mInFilep;
-        mInFilep = NULL;
+        // <FS:Trish> Vulkanstorm c8f31a587a/7a96289526/6168b1ddc0
+        //delete mInFilep;
+        //mInFilep = NULL;
+        closeVF();
+        // </FS:Trish>
         return false;
     }
 
@@ -429,7 +473,10 @@ bool LLVorbisDecodeState::finishDecode()
 
     if (mFileHandle == LLLFSThread::nullHandle())
     {
-        ov_clear(&mVF);
+        // <FS:Trish> Vulkanstorm c8f31a587a/7a96289526/6168b1ddc0
+        //ov_clear(&mVF);
+        closeVF();
+        // </FS:Trish>
 
         // write "data" chunk length, in little-endian format
         S32 data_length = static_cast<S32>(mWAVBuffer.size()) - WAV_HEADER_SIZE;
@@ -545,8 +592,19 @@ void LLVorbisDecodeState::flushBadFile()
         mInFilep->remove();
 
         // <FS:ND> FIRE-15975; Delete the current file, or we might end with stale locks during the re-transfer
-        delete mInFilep;
-        mInFilep = NULL;
+        // <FS:Trish> Vulkanstorm c8f31a587a/7a96289526/6168b1ddc0
+        //delete mInFilep;
+        //mInFilep = NULL;
+        if (mVFOpen)
+        {
+            closeVF(); // deletes mInFilep through cache_close; a plain delete would leave mVF dangling
+        }
+        else
+        {
+            delete mInFilep;
+            mInFilep = NULL;
+        }
+        // </FS:Trish>
         // </FS:ND>
     }
 }
@@ -662,14 +720,18 @@ void LLAudioDecodeMgr::Impl::startMoreDecodes()
             {
                 LLPointer<LLVorbisDecodeState> decode_state = beginDecodingAndWritingAudio(decode_id);
 
-                if (!decode_state)
-                {
-                    if (gAudiop)
-                        gAudiop->markSoundCorrupt(decode_id);
+                // <FS:Trish> Vulkanstorm c8f31a587a/7a96289526/6168b1ddc0
+                //if (!decode_state)
+                //{
+                //    if (gAudiop)
+                //        gAudiop->markSoundCorrupt(decode_id);
 
-                    // Audio decode has errored
-                    return decode_state;
-                }
+                //    // Audio decode has errored
+                //    return decode_state;
+                //}
+                // A null decode_state means the audio decode has errored. The reply on the main
+                // thread marks the sound corrupt: mCorruptData is not thread-safe.
+                // </FS:Trish>
 
                 // Disk write of decoded audio is now in progress off-thread
                 return decode_state;
@@ -750,6 +812,25 @@ LLPointer<LLVorbisDecodeState> beginDecodingAndWritingAudio(const LLUUID &decode
 
 void LLAudioDecodeMgr::Impl::enqueueFinishAudio(const LLUUID &decode_id, LLPointer<LLVorbisDecodeState>& decode_state)
 {
+    // <FS:Trish> Vulkanstorm c8f31a587a/7a96289526/6168b1ddc0
+    if (!decode_state)
+    {
+        // The decode errored on the worker thread. Count it here, on the main thread
+        // (the only one that touches mCorruptData), flag the audio data as failed and
+        // drop the placeholder: a null entry left in mDecodes counts against the
+        // concurrent decode limit forever.
+        llassert_always(gAudiop);
+        gAudiop->markSoundCorrupt(decode_id);
+        if (LLAudioData* adp = gAudiop->getAudioData(decode_id))
+        {
+            adp->setHasCompletedDecode(true);
+            adp->setHasDecodeFailed(true);
+        }
+        mDecodes.erase(decode_id);
+        return;
+    }
+
+    // </FS:Trish>
     // Assumed fast
     if (tryFinishAudio(decode_id, decode_state))
     {
@@ -811,6 +892,7 @@ bool tryFinishAudio(const LLUUID &decode_id, LLPointer<LLVorbisDecodeState> deco
     if (valid)
     {
         adp->setHasWAVLoadFailed(false);
+        // <FS:Trish> Pin preloaded UI sounds in memory (from Roger Luedecke)
         if (adp->isPinned() && !adp->getBuffer())
         {
             adp->load();
@@ -819,6 +901,7 @@ bool tryFinishAudio(const LLUUID &decode_id, LLPointer<LLVorbisDecodeState> deco
                 adp->getBuffer()->setPinned(true);
             }
         }
+        // </FS:Trish>
     }
 
     return true;

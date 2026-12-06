@@ -81,7 +81,9 @@
 #include "llviewerregion.h"
 #include "llcorehttputil.h"
 #include "lluiusage.h"
+// <FS:Trish> No 'incoming IM' announcements before startup completes
 #include "llstartup.h"
+// </FS:Trish>
 #include "llurlregistry.h"
 // [RLVa:KB] - Checked: 2013-05-10 (RLVa-1.4.9)
 #include "rlvactions.h"
@@ -134,11 +136,13 @@ void startP2PVoiceCoro(std::string url, LLUUID tempSessionId, LLUUID creatorId, 
 void chatterBoxInvitationCoro(std::string url, LLUUID sessionId, LLIMMgr::EInvitationType invitationType, const LLSD& voiceChannelInfo);
 void chatterBoxHistoryCoro(std::string url, LLUUID sessionId, std::string from, std::string message, U32 timestamp);
 void start_deprecated_conference_chat(const LLUUID& temp_session_id, const LLUUID& creator_id, const LLUUID& other_participant_id, const LLSD& agents_to_invite);
+// <FS:Trish> Recreate stale conference IM sessions
 static void inviteConferenceCoro(std::string url, LLUUID sessionId, LLSD agents);
 
 static void invite_conference_participants(const LLUUID& session_id, const uuid_vec_t& ids);
 static void restart_conference_if_stale(const LLUUID& session_id);
 static void record_conference_invite_ids(const LLUUID& session_id, const uuid_vec_t& ids);
+// </FS:Trish>
 
 const LLUUID LLOutgoingCallDialog::OCD_KEY = LLUUID("7CF78E11-0CFE-498D-ADB9-1417BF03DDB4");
 //
@@ -146,6 +150,7 @@ const LLUUID LLOutgoingCallDialog::OCD_KEY = LLUUID("7CF78E11-0CFE-498D-ADB9-141
 //
 LLIMMgr* gIMMgr = NULL;
 
+// <FS:Trish> Recreate stale conference IM sessions
 static std::map<LLUUID, uuid_vec_t> sConferenceInviteIds;
 static std::set<LLUUID> sStaleConferenceRestarted;
 
@@ -215,6 +220,7 @@ static void invite_conference_participants(const LLUUID& session_id, const uuid_
     LLCoros::instance().launch("inviteConferenceCoro",
         boost::bind(&inviteConferenceCoro, url, session_id, agents));
 }
+// </FS:Trish>
 
 
 bool LLSessionTimeoutTimer::tick()
@@ -701,6 +707,7 @@ void startConferenceCoro(std::string url,
     }
 }
 
+// <FS:Trish> Recreate stale conference IM sessions
 static void inviteConferenceCoro(std::string url, LLUUID sessionId, LLSD agents)
 {
     LLCore::HttpRequest::policy_t httpPolicy(LLCore::HttpRequest::DEFAULT_POLICY_ID);
@@ -727,6 +734,7 @@ static void inviteConferenceCoro(std::string url, LLUUID sessionId, LLSD agents)
         }
     }
 }
+// </FS:Trish>
 
 void startP2PVoiceCoro(std::string url, LLUUID sessionID, LLUUID creatorId, LLUUID otherParticipantId)
 {
@@ -1640,8 +1648,10 @@ void LLIMModel::LLIMSession::loadHistory()
     if (isP2P())
     {
         mChatServiceHistory.load(
+            // <FS:Trish> FSChatHistoryLinesShown
             //mOtherParticipantID, mHistoryFileName, 200,
             mOtherParticipantID, mHistoryFileName, lines_shown > 0 ? llmin((U32)lines_shown, 200U) : 200U, // <FS:Trish/> FSChatHistoryLinesShown
+            // </FS:Trish>
             [this](const chat_message_list_t& history)
             {
                 // The settings callback may still be queued when a read completes.
@@ -4089,8 +4099,8 @@ void LLIMMgr::addMessage(
         LLIMModel::instance().addMessage(new_session_id, message_display_name, display_id, msg, true, is_region_msg, timestamp,
                                        incoming_direct
                                            ? LLChatServiceHistoryCore::incomingContext(original_text, !is_offline_msg)
-                                           //: LLSD(),
                                            // <FS:Trish> An announcement may bring the Chat Service context of what it reports (sent auto-response)
+                                           //: LLSD(),
                                            : (is_announcement && original_text.isMap()) ? original_text : LLSD(),
                                            // </FS:Trish>
                                        is_announcement, keyword_alert_performed); // <FS:Ansariel> Added is_announcement parameter
@@ -4354,11 +4364,13 @@ LLUUID LLIMMgr::addSession(
         std::string session_name = LLIMModel::getInstance()->getName(session_id);
         LLIMMgr::getInstance()->notifyObserverSessionActivated(session_id, session_name, other_participant_id);
 
+        // <FS:Trish> Recreate stale conference IM sessions
         if (dialog == IM_SESSION_CONFERENCE_START)
         {
             FSCommon::report_to_nearby_chat("Reusing conference chat");
             invite_conference_participants(session_id, ids);
         }
+        // </FS:Trish>
     }
 
     //we don't need to show notes about online/offline, mute/unmute users' statuses for existing sessions
@@ -4393,12 +4405,15 @@ bool LLIMMgr::leaveSession(const LLUUID& session_id)
         static LLCachedControl<S32> s_nSnoozeTime(gSavedSettings, "GroupSnoozeTime", 900);
         snoozed_sessions_t::iterator itSession = mSnoozedSessions.find(session_id);
         F64 expirationTime = LLTimer::getTotalSeconds() + F64(s_nSnoozeTime);
+        // <FS:Trish> Snooze duration menu (-2 = until reopened)
+        //if (im_session->mSnoozeTime > -1)
         if (im_session->mSnoozeTime == -2)
         {
             expirationTime = -1.0;
             im_session->mSnoozeTime = -1;
         }
         else if (im_session->mSnoozeTime > -1)
+        // </FS:Trish>
         {
             expirationTime = LLTimer::getTotalSeconds() + F64(im_session->mSnoozeTime);
             im_session->mSnoozeTime = -1;
@@ -4412,7 +4427,9 @@ bool LLIMMgr::leaveSession(const LLUUID& session_id)
     else
     {
         LLIMModel::getInstance()->sendLeaveSession(session_id, im_session->mOtherParticipantID);
+        // <FS:Trish> Snooze duration menu
         mSnoozedSessions.erase(session_id);
+        // </FS:Trish>
         // <FS:Amalthea> Group close: protect against in-flight messages re-opening the floater
         if (im_session->isGroupSessionType())
         {
@@ -4624,8 +4641,11 @@ bool LLIMMgr::hasSession(const LLUUID& session_id)
 bool LLIMMgr::checkSnoozeExpiration(const LLUUID& session_id) const
 {
     snoozed_sessions_t::const_iterator itSession = mSnoozedSessions.find(session_id);
+    // <FS:Trish> Snooze duration menu (negative = until reopened)
+    //return (mSnoozedSessions.end() != itSession) && (itSession->second <= LLTimer::getTotalSeconds());
     return (mSnoozedSessions.end() != itSession) && (itSession->second >= 0.0) &&
         (itSession->second <= LLTimer::getTotalSeconds());
+    // </FS:Trish>
 }
 
 bool LLIMMgr::isSnoozedSession(const LLUUID& session_id) const
@@ -4638,10 +4658,16 @@ bool LLIMMgr::restoreSnoozedSession(const LLUUID& session_id)
     snoozed_sessions_t::iterator itSession = mSnoozedSessions.find(session_id);
     if (mSnoozedSessions.end() != itSession)
     {
+        // <FS:Trish> Snooze duration menu: keep the entry unless the group can be restored
+        //mSnoozedSessions.erase(itSession);
+        //
+        // </FS:Trish>
         LLGroupData groupData;
         if (gAgent.getGroupData(session_id, groupData))
         {
+            // <FS:Trish> Snooze duration menu
             mSnoozedSessions.erase(itSession);
+            // </FS:Trish>
             gIMMgr->addSession(groupData.mName, IM_SESSION_INVITE, session_id);
 
             uuid_vec_t ids;
@@ -5138,7 +5164,10 @@ void LLIMMgr::processIMTypingCore(const LLUUID& from_id, const EInstantMessage i
 
     // <FS:Ansariel> Announce incoming IMs
     static LLCachedControl<bool> announceIncomingIM(gSavedSettings, "FSAnnounceIncomingIM");
+    // <FS:Trish> No 'incoming IM' announcements before startup completes
+    //if (typing && !gIMMgr->hasSession(session_id) && announceIncomingIM)
     if (typing && !gIMMgr->hasSession(session_id) && announceIncomingIM && LLStartUp::getStartupState() == STATE_STARTED)
+    // </FS:Trish>
     {
         LLAvatarNameCache::get(from_id, boost::bind(&typingNameCallback, _1, _2, session_id));
     }
@@ -5260,16 +5289,21 @@ public:
 
         if ( !success )
         {
+            // <FS:Trish> Recreate stale conference IM sessions
             const std::string error = body["error"].asString();
             if (error == "session_does_not_exist_error")
             {
                 restart_conference_if_stale(session_id);
             }
+            // </FS:Trish>
 
             //throw an error dialog
             gIMMgr->showSessionEventError(
                 body["event"].asString(),
+                // <FS:Trish> Recreate stale conference IM sessions
+                //body["error"].asString(),
                 error,
+                // </FS:Trish>
                 session_id);
         }
     }

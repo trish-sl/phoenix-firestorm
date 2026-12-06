@@ -869,7 +869,10 @@ void LLVOCacheEntry::updateDebugSettings()
     // <FS:Beq> FIRE-32688 Area search and other visibility issues
     // If this machine has limited RAM, then restore the LL defaults.
     // So long as we have at least 8GB of RAM, then we will use our values.
+    // <FS:Trish>
+    // if( LLMemory::getAvailableMemKB() * KB_to_MB < 8096 )
     if( LLMemory::getMaxMemKB() * KB_to_MB < 8096 )
+    // </FS:Trish>
     {
         if( (U32)low_mem_bound_MB > 768 )
         {
@@ -1443,7 +1446,10 @@ S32 LLVOCachePartition::cull(LLCamera &camera, bool do_occlusion)
 
     ((LLViewerOctreeGroup*)mOctree->getListener(0))->rebound();
 
+    // <FS:Trish>
+    // if(LLViewerCamera::sCurCameraID != LLViewerCamera::CAMERA_WORLD)
     if(LLViewerCamera::sCurCameraID != LLViewerCamera::CAMERA_WORLD || gCubeSnapshot)
+    // </FS:Trish>
     {
         return 0; //no need for those cameras.
     }
@@ -2059,7 +2065,9 @@ bool LLVOCache::readFromCache(U64 handle, const LLUUID& id, LLVOCacheEntry::voca
                     const S64 file_size = LLFile::size(filename);
                     // </FS:Trish>
                     for (S32 i = 0; i < num_entries && apr_file.eof() != APR_EOF; i++)
+                    // <FS:Trish>
                     {
+                    // </FS:Trish>
                         // <FS:Trish> Stop at the end of the file
                         const S32 offset = apr_file.seek(APR_CUR, 0);
                         if (file_size > 0 && offset >= file_size)

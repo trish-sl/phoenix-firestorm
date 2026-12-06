@@ -29,7 +29,9 @@
 
 #include <map>
 #include <set>
+// <FS:Trish>
 #include <unordered_map>
+// </FS:Trish>
 
 // common includes
 #include "llstring.h"
@@ -214,15 +216,19 @@ public:
     S32 mNumDeadObjectUpdates;
     S32 mNumDeadObjects;
 
+    // <FS:Trish>
     struct CachedMotionState
     {
         LLVector3 mVelocity = LLVector3::zero;
         LLVector3 mAcceleration = LLVector3::zero;
         LLVector3 mAngularVelocity = LLVector3::zero;
+        F64 mTime = 0.0;    // <FS:Trish/> when it was last written (LLFrameTimer::getTotalSeconds)
     };
+    F64 mFSMotionPruneTime = 0.0; // <FS:Trish/> last prune of mCachedMotionStates
 
     void cacheMotionState(LLViewerObject* objectp);
     void restoreMotionState(LLViewerObject* objectp);
+    // </FS:Trish>
 
     // <FS:Trish> Throttled full update requests for terse updates of objects we don't know
     void requestUnknownObjectUpdate(LLViewerRegion* regionp, U32 local_id);
@@ -254,7 +260,9 @@ protected:
 
     std::unordered_map<LLUUID, LLPointer<LLViewerObject> > mUUIDObjectMap;
 
+    // <FS:Trish>
     std::unordered_map<LLUUID, CachedMotionState> mCachedMotionStates;
+    // </FS:Trish>
 
     // <FS:Trish> region handle -> local id -> time before which no new request is sent
     std::unordered_map<U64, std::unordered_map<U32, F64>> mUnknownUpdateRequests;

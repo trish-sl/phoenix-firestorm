@@ -55,6 +55,7 @@ void LLOutfitObserver::changed(U32 mask)
     checkBaseOutfit();
 }
 
+// <FS:Trish> Prevent BOM bake and outfit synchronization issues
 void LLOutfitObserver::notifyCOFChanged()
 {
     if (!gInventory.isInventoryUsable())
@@ -65,6 +66,7 @@ void LLOutfitObserver::notifyCOFChanged()
     LLAppearanceMgr::getInstance()->updateIsDirty();
     mCOFChanged();
 }
+// </FS:Trish>
 
 // static
 S32 LLOutfitObserver::getCategoryVersion(const LLUUID& cat_id)

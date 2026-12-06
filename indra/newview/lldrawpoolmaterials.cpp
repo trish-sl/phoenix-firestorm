@@ -32,7 +32,7 @@
 #include "pipeline.h"
 #include "llglcommonfunc.h"
 #include "llvoavatar.h"
-#include "fsgpudrivenmaterials.h" // <FS:Trish/> FSPerfGPUDrivenMaterials
+#include "fsrender/gpudriven/fsgpudrivenmaterials.h" // <FS:Trish/> FSPerfGPUDrivenMaterials
 
 LLDrawPoolMaterials::LLDrawPoolMaterials()
 :  LLRenderPass(LLDrawPool::POOL_MATERIALS)
@@ -51,6 +51,7 @@ S32 LLDrawPoolMaterials::getNumDeferredPasses()
     return 12*2;
 }
 
+// <FS:Trish> Empty legacy material passes skip the shader bind
 // Render-map pass type for each non-rigged material pass; rigged passes use type + 1.
 // Kept in sync with the shader index table in beginDeferredPass and the type list in
 // renderDeferred (which now indexes this same array).
@@ -81,15 +82,18 @@ bool LLDrawPoolMaterials::isPassEmpty(S32 pass)
     U32 type = sMaterialPassType[pass] + (rigged ? 1 : 0);
     return gPipeline.beginRenderMap(type) == gPipeline.endRenderMap(type);
 }
+// </FS:Trish>
 
 void LLDrawPoolMaterials::beginDeferredPass(S32 pass)
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_MATERIAL;
 
+    // <FS:Trish> Empty legacy material passes skip the shader bind
     if (isPassEmpty(pass))
     {   // nothing to draw this pass -- skip the (costly) deferred shader bind
         return;
     }
+    // </FS:Trish>
 
     bool rigged = false;
     if (pass >= 12)
@@ -134,10 +138,13 @@ void LLDrawPoolMaterials::endDeferredPass(S32 pass)
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_MATERIAL;
 
+    // <FS:Trish> Empty legacy material passes skip the shader bind
+    // mShader->unbind();
     if (!isPassEmpty(pass))
     {   // only unbind if beginDeferredPass actually bound a shader for this pass
         mShader->unbind();
     }
+    // </FS:Trish>
 
     LLRenderPass::endRenderPass(pass);
 }
@@ -146,10 +153,31 @@ void LLDrawPoolMaterials::renderDeferred(S32 pass)
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_MATERIAL;
 
+    // <FS:Trish> Empty legacy material passes skip the shader bind; the pass type table moved to sMaterialPassType
+    // static const U32 type_list[] =
+    // {
+    //     LLRenderPass::PASS_MATERIAL,
+    //     //LLRenderPass::PASS_MATERIAL_ALPHA,
+    //     LLRenderPass::PASS_MATERIAL_ALPHA_MASK,
+    //     LLRenderPass::PASS_MATERIAL_ALPHA_EMISSIVE,
+    //     LLRenderPass::PASS_SPECMAP,
+    //     //LLRenderPass::PASS_SPECMAP_BLEND,
+    //     LLRenderPass::PASS_SPECMAP_MASK,
+    //     LLRenderPass::PASS_SPECMAP_EMISSIVE,
+    //     LLRenderPass::PASS_NORMMAP,
+    //     //LLRenderPass::PASS_NORMMAP_BLEND,
+    //     LLRenderPass::PASS_NORMMAP_MASK,
+    //     LLRenderPass::PASS_NORMMAP_EMISSIVE,
+    //     LLRenderPass::PASS_NORMSPEC,
+    //     //LLRenderPass::PASS_NORMSPEC_BLEND,
+    //     LLRenderPass::PASS_NORMSPEC_MASK,
+    //     LLRenderPass::PASS_NORMSPEC_EMISSIVE,
+    // };
     if (isPassEmpty(pass))
     {   // beginDeferredPass skipped the bind for this empty pass; nothing to draw
         return;
     }
+    // </FS:Trish>
 
     bool rigged = false;
     if (pass >= 12)
@@ -158,9 +186,15 @@ void LLDrawPoolMaterials::renderDeferred(S32 pass)
         pass -= 12;
     }
 
+    // <FS:Trish> Pass type table moved to sMaterialPassType
+    // llassert(pass < sizeof(type_list)/sizeof(U32));
     llassert(pass < sizeof(sMaterialPassType)/sizeof(U32));
+    // </FS:Trish>
 
+    // <FS:Trish> Pass type table moved to sMaterialPassType
+    // U32 type = type_list[pass];
     U32 type = sMaterialPassType[pass];
+    // </FS:Trish>
     if (rigged)
     {
         type += 1;

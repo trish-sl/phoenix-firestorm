@@ -91,6 +91,7 @@ static void handle_click_action_play();
 static void handle_click_action_open_media(LLPointer<LLViewerObject> objectp);
 static ECursorType cursor_from_parcel_media(U8 click_action);
 
+// <FS:Trish>
 static bool is_avatar_or_attachment(LLViewerObject* object)
 {
     if (!object)
@@ -115,6 +116,7 @@ static bool is_avatar_or_attachment(LLViewerObject* object)
 
     return false;
 }
+// </FS:Trish>
 
 LLToolPie::LLToolPie()
 :   LLTool(std::string("Pie")),
@@ -225,16 +227,23 @@ bool LLToolPie::handleMouseDown(S32 x, S32 y, MASK mask)
 bool LLToolPie::handleRightMouseDown(S32 x, S32 y, MASK mask)
 {
     bool pick_reflection_probe = gSavedSettings.getBOOL("SelectReflectionProbes");
+    // <FS:Trish>
     bool allow_transparent = gSavedSettings.getBOOL("FSEnableRightclickOnTransparentObjects");
     const bool pick_rigged = true;
+    // </FS:Trish>
 
     // don't pick transparent so users can't "pay" transparent objects
     mPick = gViewerWindow->pickImmediate(x, y,
+                                         // <FS:Trish>
+                                         // /*bool pick_transparent*/ gSavedSettings.getBOOL("FSEnableRightclickOnTransparentObjects"), // false, // <FS:Ansariel> FIRE-1396: Allow selecting transparent objects
+                                         // /*bool pick_rigged*/ true,
                                          /*bool pick_transparent*/ allow_transparent, // false, // <FS:Ansariel> FIRE-1396: Allow selecting transparent objects
                                          /*bool pick_rigged*/ pick_rigged,
+                                         // </FS:Trish>
                                          /*bool pick_particle*/ true,
                                          /*bool pick_unselectable*/ true,
                                          pick_reflection_probe);
+    // <FS:Trish>
     if (!is_avatar_or_attachment(mPick.getObject()))
     {
         LLPickInfo nonrigged_pick = gViewerWindow->pickImmediate(x, y,
@@ -274,6 +283,7 @@ bool LLToolPie::handleRightMouseDown(S32 x, S32 y, MASK mask)
             }
         }
     }
+    // </FS:Trish>
     mPick.mKeyMask = mask;
 
     // claim not handled so UI focus stays same

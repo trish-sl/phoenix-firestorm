@@ -26,7 +26,9 @@
 
 #pragma once
 
+// <FS:Trish> Guard probe sampling against NaN and index overflow
 #include <map>
+// </FS:Trish>
 
 #include "llreflectionmap.h"
 #include "llrendertarget.h"
@@ -39,17 +41,24 @@ class LLViewerObject;
 // number of reflection probes to keep in vram
 #define LL_MAX_REFLECTION_PROBE_COUNT 256
 
+// <FS:Trish> Port Alchemy PBR BRDF and occlusion corrections
+//// reflection probe resolution
+//#define LL_IRRADIANCE_MAP_RESOLUTION 16
 // Second-order SH: one DC term, three linear, five quadratic.
 #define LL_SH_COEFF_COUNT 9
+// </FS:Trish>
 
 // reflection probe mininum scale
 #define LL_REFLECTION_PROBE_MINIMUM_SCALE 1.f;
 
+// <FS:Trish> Guard probe sampling against NaN and index overflow
+//void renderReflectionProbe(LLReflectionMap* probe, std::map<LLSpatialGroup*, int> groupCount, std::map<LLViewerObject*, int> objCount, std::map<F32*, int> locCount); // <FS:Beq/> enhanced metadata render for probes
 void renderReflectionProbe(LLReflectionMap* probe);
 void renderReflectionProbe(LLReflectionMap* probe,
                            std::map<LLSpatialGroup*, int> group_count,
                            std::map<LLViewerObject*, int> object_count,
                            std::map<F32*, int> location_count);
+// </FS:Trish>
 
 class alignas(16) LLReflectionMapManager
 {
@@ -83,7 +92,10 @@ public:
         //  x - irradiance scale
         //  y - radiance scale
         //  z - fade in
+        // <FS:Trish> Port Alchemy PBR BRDF and occlusion corrections
+        ////  w - znear
         //  w - unused (std140 keeps this a vec4)
+        // </FS:Trish>
         LLVector4 refParams[LL_MAX_REFLECTION_PROBE_COUNT];
 
         LLVector4 heroSphere;
@@ -91,14 +103,20 @@ public:
         // indices used by probe:
         //  [i][0] - cubemap array index for this probe
         //  [i][1] - index into "refNeighbor" for probes that intersect this probe
+        // <FS:Trish> Water SSR fixes, packed neighbor counts
+        ////  [i][2] - number of probes  that intersect this probe, or -1 for no neighbors
         //  [i][2] - packed neighbor count, or -1 if truncated (shader must scan all probes)
+        // </FS:Trish>
         //  [i][3] - priority (probe type stored in sign bit - positive for spheres, negative for boxes)
         GLint refIndex[LL_MAX_REFLECTION_PROBE_COUNT][4];
 
         // list of neighbor indices
         GLint refNeighbor[4096];
 
+        // <FS:Trish> Water SSR fixes, packed neighbor counts
+        //GLint refBucket[256][4]; // lookup table for which index to start with for the given Z depth
         GLint refBucket[256][4]; // x/y: first/one-past-last probe index for the given Z depth
+        // </FS:Trish>
         // numbrer of active refmaps
         GLint refmapCount;
 
@@ -265,9 +283,12 @@ private:
     LLPointer<LLVertexBuffer> mVertexBuffer;
 
     // storage for reflection probe irradiance maps
+    // <FS:Trish> Port Alchemy PBR BRDF and occlusion corrections
+    //LLPointer<LLCubeMapArray> mIrradianceMaps;
     // Nine RGB SH coefficients per probe, laid out 9 wide with one row per cubemap layer.
     // Signed, so RGBA16F rather than the unsigned float the radiance chain uses.
     LLRenderTarget mSHCoeffs;
+    // </FS:Trish>
 
     // list of free cubemap indices
     std::list<S32> mCubeFree;
@@ -287,7 +308,10 @@ private:
     // list of reflection maps to create
     std::vector<LLPointer<LLReflectionMap> > mCreateList;
 
+    // <FS:Trish> Port Alchemy PBR BRDF and occlusion corrections
+    //// handle to UBO
     // reflection-probe constant block (bound to LLGLSLShader::UB_REFLECTION_PROBES)
+    // </FS:Trish>
     U32 mUBO = 0;
 
     // list of maps being used for rendering
@@ -324,10 +348,12 @@ private:
     // resolution of reflection probes
     U32 mProbeResolution = 128;
 
+    // <FS:Trish> Port Alchemy PBR BRDF and occlusion corrections
     // resolution of irradiance maps
     // Face edge length the SH projection integrates over. Irradiance is band-limited to nine
     // coefficients, so this only has to be fine enough not to alias the source before the
     // integral -- it is not an output resolution and does not bound reconstruction quality.
+    // </FS:Trish>
     // <FS:Trish> 16: the mip the projection reads is already a box-filtered average of the finer ones, and
     // nine coefficients hold nothing a 16x16 face cannot; a quarter of the texels for the same integral
     //U32 mSHProjectionRes = 32;
@@ -344,6 +370,9 @@ private:
     bool mReset = false;
 
     float mResetFade = 1.f;
+    // <FS:Trish> Port Alchemy PBR BRDF and occlusion corrections
+    //float mGlobalFadeTarget = 1.f;
+    // </FS:Trish>
 
     // if true, only update the default probe
     bool mPaused = false;

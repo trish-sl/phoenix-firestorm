@@ -719,6 +719,7 @@ void LLTaskInvFVBridge::buildContextMenu(LLMenuGL& menu, U32 flags)
 // [/RLVa:KB]
     }
     items.push_back(std::string("Task Properties"));
+    // <FS:Trish> Script running state in object contents
     if (item->getType() == LLAssetType::AT_LSL_TEXT)
     {
         items.push_back(std::string("Task Stop Script"));
@@ -758,6 +759,7 @@ void LLTaskInvFVBridge::buildContextMenu(LLMenuGL& menu, U32 flags)
         }
         // </FS:Trish>
     }
+    // </FS:Trish>
     // <FS:Ansariel> Improved object properties
     //if ((flags & FIRST_SELECTED_ITEM) == 0)
     //{
@@ -911,6 +913,7 @@ void LLTaskCategoryBridge::buildContextMenu(LLMenuGL& menu, U32 flags)
     std::vector<std::string> items;
     std::vector<std::string> disabled_items;
 
+    // <FS:Trish> Script running state in object contents
     LLInventoryObject* category = findInvObject();
     if (category && category->getParentUUID().isNull() && category->getName() == "Contents")
     {
@@ -922,6 +925,7 @@ void LLTaskCategoryBridge::buildContextMenu(LLMenuGL& menu, U32 flags)
             disabled_items.push_back(std::string("Task Stop Scripts"));
         }
     }
+    // </FS:Trish>
 
     hide_context_entries(menu, items, disabled_items);
 }
@@ -1267,8 +1271,10 @@ public:
         LLTaskInvFVBridge(panel, uuid, name) {}
 
     LLUIImagePtr getIcon() const override;
+    // <FS:Trish> Script running state in object contents
     LLFontGL::StyleFlags getLabelStyle() const override;
     std::string getLabelSuffix() const override;
+    // </FS:Trish>
     //static bool enableIfCopyable( void* userdata );
 };
 
@@ -1282,6 +1288,7 @@ LLUIImagePtr LLTaskScriptBridge::getIcon() const
     return LLInventoryIcon::getIcon(mAssetType, mInventoryType, misc_flag, false);
 }
 
+// <FS:Trish> Script running state in object contents
 LLFontGL::StyleFlags LLTaskScriptBridge::getLabelStyle() const
 {
     LLFontGL::StyleFlags style = LLTaskInvFVBridge::getLabelStyle();
@@ -1343,6 +1350,7 @@ std::string LLTaskScriptBridge::getLabelSuffix() const
 
     return suffix;
 }
+// </FS:Trish>
 
 class LLTaskLSLBridge : public LLTaskScriptBridge
 {
@@ -1824,7 +1832,9 @@ LLTaskInvFVBridge* LLTaskInvFVBridge::createObjectBridge(LLPanelObjectInventory*
 ///----------------------------------------------------------------------------
 
 static LLDefaultChildRegistry::Register<LLPanelObjectInventory> r("panel_inventory_object");
+// <FS:Trish> Script running state in object contents
 std::set<LLPanelObjectInventory*> LLPanelObjectInventory::sInstances;
+// </FS:Trish>
 
 void do_nothing()
 {
@@ -1841,12 +1851,16 @@ LLPanelObjectInventory::LLPanelObjectInventory(const LLPanelObjectInventory::Par
     mInventoryViewModel(p.name),
     mShowRootFolder(p.show_root_folder)
 {
+    // <FS:Trish> Script running state in object contents
     sInstances.insert(this);
+    // </FS:Trish>
 
     // Setup context menu callbacks
     mCommitCallbackRegistrar.add("Inventory.DoToSelected", boost::bind(&LLPanelObjectInventory::doToSelected, this, _2));
+    // <FS:Trish> Script running state in object contents
     mCommitCallbackRegistrar.add("Inventory.StopScript", boost::bind(&LLPanelObjectInventory::toggleScript, this));
     mCommitCallbackRegistrar.add("Inventory.StopScripts", boost::bind(&LLPanelObjectInventory::stopScripts, this));
+    // </FS:Trish>
     mCommitCallbackRegistrar.add("Inventory.FSTaskScripts", boost::bind(&LLPanelObjectInventory::doScriptsAction, this, _2)); // <FS:Trish/>
     mCommitCallbackRegistrar.add("Inventory.EmptyTrash", boost::bind(&LLInventoryModel::emptyFolderType, &gInventory, "ConfirmEmptyTrash", LLFolderType::FT_TRASH));
     mCommitCallbackRegistrar.add("Inventory.EmptyLostAndFound", boost::bind(&LLInventoryModel::emptyFolderType, &gInventory, "ConfirmEmptyLostAndFound", LLFolderType::FT_LOST_AND_FOUND));
@@ -1863,7 +1877,9 @@ LLPanelObjectInventory::LLPanelObjectInventory(const LLPanelObjectInventory::Par
 // Destroys the object
 LLPanelObjectInventory::~LLPanelObjectInventory()
 {
+    // <FS:Trish> Script running state in object contents
     sInstances.erase(this);
+    // </FS:Trish>
 
     if (mFolders)
     {
@@ -1890,6 +1906,7 @@ bool LLPanelObjectInventory::postBuild()
     return true;
 }
 
+// <FS:Trish> Script running state in object contents
 // <FS:Trish> Script state is per link
 bool LLPanelObjectInventory::getScriptRunningState(const LLUUID& task_id, const LLUUID& item_id, bool& running) const
 {
@@ -2011,6 +2028,7 @@ void LLPanelObjectInventory::handleScriptRunningReply(const LLUUID& object_id, c
         // </FS:Trish>
     }
 }
+// </FS:Trish>
 
 // <FS:Trish> Script counts for the Content tab
 // Adds the scripts of one object to the counts
@@ -2108,6 +2126,7 @@ void LLPanelObjectInventory::doToSelected(const LLSD& userdata)
     }
 }
 
+// <FS:Trish> Script running state in object contents
 // <FS:Trish> Any link of the linkset
 bool LLPanelObjectInventory::canStopScripts() const
 {
@@ -2260,13 +2279,16 @@ void LLPanelObjectInventory::toggleScript()
         // </FS:Trish>
     }
 }
+// </FS:Trish>
 
 void LLPanelObjectInventory::clearContents()
 {
     mHaveInventory = false;
     mIsInventoryEmpty = true;
+    // <FS:Trish> Script running state in object contents
     mScriptRunningState.clear();
     mScriptRunningRequested.clear();
+    // </FS:Trish>
     if (LLToolDragAndDrop::getInstance() && LLToolDragAndDrop::getInstance()->getSource() == LLToolDragAndDrop::SOURCE_WORLD)
     {
         LLToolDragAndDrop::getInstance()->endDrag();
@@ -2281,15 +2303,6 @@ void LLPanelObjectInventory::clearContents()
         link.second.mKeys.clear();
     }
     // </FS:Trish>
-
-    if (mFolders)
-    {
-        mFolders->cancelRenaming();
-        if (LLEditMenuHandler::gEditMenuHandler == mFolders)
-        {
-            LLEditMenuHandler::gEditMenuHandler = NULL;
-        }
-    }
 
     if (mFolders)
     {
@@ -2331,8 +2344,10 @@ void LLPanelObjectInventory::reset()
     p.view_model = &mInventoryViewModel;
     p.root = NULL;
     p.options_menu = "menu_inventory.xml";
+    // <FS:Trish> Script running state in object contents
     // Enable label styling and suffixes (used for stopped scripts).
     p.use_label_suffix = true;
+    // </FS:Trish>
 
     // <FS:Ansariel> Inventory specials
     p.for_inventory = true;
@@ -3314,7 +3329,7 @@ void LLPanelObjectInventory::removeLinkFolder(const LLUUID& link_id)
     mLinksetSummaryDirty = true;
 }
 
-void LLPanelObjectInventory::buildLinkFolder(const LLUUID& link_id)
+void LLPanelObjectInventory::buildLinkFolder(const LLUUID& link_id, bool keep_empty)
 {
     auto it = mLinkFolders.find(link_id);
     if (it == mLinkFolders.end() || !mFolders)
@@ -3349,9 +3364,10 @@ void LLPanelObjectInventory::buildLinkFolder(const LLUUID& link_id)
     LLInventoryObject::object_list_t contents;
     object->getInventoryContents(contents);
     link.mCount = (S32)contents.size();
-    if (!inventory_root || contents.empty())
+    if (!inventory_root || (contents.empty() && !keep_empty))
     {
-        // Links without contents are left out
+        // Links without contents are left out (but the root link, empty, when the whole linkset has none: see
+        // updateLinkset)
         return;
     }
 
@@ -3450,6 +3466,37 @@ void LLPanelObjectInventory::updateLinkset()
         mIsInventoryEmpty = empty;
         mFolders->setEnabled(true);
         mFolders->requestArrange();
+    }
+
+    // A linkset with no contents in any link showed only "no items match", with nowhere to drop an item or make a
+    // script: once every link has loaded, its root link is shown as an empty folder, as the single object view shows
+    // the object's. It goes again as soon as any link has contents.
+    if (mFolders)
+    {
+        auto root_it = mLinkFolders.find(mLinksetRootID);
+        if (root_it != mLinkFolders.end())
+        {
+            bool any_contents = false;
+            for (const auto& folder : mLinkFolders)
+            {
+                if (folder.second.mCount > 0)
+                {
+                    any_contents = true;
+                    break;
+                }
+            }
+            const bool want_empty_root = mLinksetLoader->getPendingCount() == 0 && !any_contents;
+            const bool empty_root_shown = root_it->second.mFolder && root_it->second.mCount == 0;
+            LLViewerObject* root_object = gObjectList.findObject(mLinksetRootID);
+            const bool can_show = !want_empty_root || (root_object && !root_object->isDead() && root_object->getInventoryRoot());
+            if (want_empty_root != empty_root_shown && can_show)
+            {
+                buildLinkFolder(mLinksetRootID, want_empty_root);
+                mIsInventoryEmpty = !mLinkFolders[mLinksetRootID].mFolder && !any_contents;
+                mFolders->setEnabled(true);
+                mFolders->requestArrange();
+            }
+        }
     }
 
     mHaveInventory = mLinksetLoader->getPendingCount() == 0;

@@ -110,6 +110,7 @@ namespace
         LLViewerFetchedTexture* get(const LLUUID& avatar_id, bool& has_picture)
         {
             Entry& entry = mEntries[avatar_id];
+            entry.mLastUsed = LLFrameTimer::getElapsedSeconds(); // <FS:Trish/> see prune
             if (!entry.mKnown)
             {
                 // asked for and no answer (the request failed, or the region had no profile capability yet):
@@ -155,6 +156,7 @@ namespace
 
         void idle()
         {
+            prune(); // <FS:Trish/>
             constexpr F32 REQUEST_INTERVAL = 0.5f;
             if (mQueue.empty() || mRequestTimer.getElapsedTimeF32() < REQUEST_INTERVAL)
             {
@@ -206,8 +208,45 @@ namespace
         }
 
     private:
+        // <FS:Trish> Entries only grew, each holding its picture at full resolution as a UI texture for the session: hours
+        // at a busy place kept hundreds resident. A picture not drawn for 2 minutes is let go (fetched again if its tag
+        // shows), and an entry not asked for in 30 minutes is forgotten.
+        void prune()
+        {
+            constexpr F32 PRUNE_INTERVAL = 30.f;
+            constexpr F64 TEXTURE_IDLE = 120.0;
+            constexpr F64 ENTRY_IDLE = 1800.0;
+            if (mPruneTimer.getElapsedTimeF32() < PRUNE_INTERVAL)
+            {
+                return;
+            }
+            mPruneTimer.reset();
+            const F64 now = LLFrameTimer::getElapsedSeconds();
+            for (auto it = mEntries.begin(); it != mEntries.end(); )
+            {
+                Entry& entry = it->second;
+                const F64 idle_for = now - entry.mLastUsed;
+                if (idle_for > ENTRY_IDLE && !entry.mQueued)
+                {
+                    if (entry.mRequested && !entry.mKnown)
+                    {
+                        LLAvatarPropertiesProcessor::getInstance()->removeObserver(it->first, this);
+                    }
+                    it = mEntries.erase(it);
+                    continue;
+                }
+                if (idle_for > TEXTURE_IDLE)
+                {
+                    entry.mTexture = nullptr;
+                }
+                ++it;
+            }
+        }
+        // </FS:Trish>
+
         struct Entry
         {
+            F64     mLastUsed = 0.0; // <FS:Trish/> LLFrameTimer::getElapsedSeconds when get() last asked
             LLUUID  mImage;
             bool    mKnown = false;
             bool    mQueued = false;
@@ -221,6 +260,7 @@ namespace
         std::map<LLUUID, Entry> mEntries;
         std::deque<LLUUID>      mQueue;
         LLFrameTimer            mRequestTimer;
+        LLFrameTimer            mPruneTimer; // <FS:Trish/>
     };
 
     bool fs_pill_style()

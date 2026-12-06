@@ -58,7 +58,10 @@ const F32 DEFAULT_MIN_DISTANCE = 2.0f;
 #define LL_MAX_AUDIO_CHANNELS 30
 // <FS:Ansariel> FIRE-4276: Increase number of audio buffers
 //#define LL_MAX_AUDIO_BUFFERS 40   // Some extra for preloading, maybe?
+// <FS:Trish> Pinned UI sounds (from Roger Luedecke)
+//#define LL_MAX_AUDIO_BUFFERS 60
 #define LL_MAX_AUDIO_BUFFERS 100 // Extra headroom for Firestorm's additional pinned UI sounds
+// </FS:Trish>
 // </FS:Ansariel>
 
 class LLAudioSource;
@@ -154,7 +157,10 @@ public:
     // NaCl End
     void triggerSound(SoundData& soundData);
 
+    // <FS:Trish> Pinned UI sounds (from Roger Luedecke)
+    //bool preloadSound(const LLUUID &id);
     bool preloadSound(const LLUUID &id, bool pin_buffer = false);
+    // </FS:Trish>
 
     void addAudioSource(LLAudioSource *asp);
     void cleanupAudioSource(LLAudioSource *asp);
@@ -355,7 +361,7 @@ public:
     virtual void setGain(const F32 gain)                            { mGain = llclamp(gain, 0.f, 1.f); }
 
     const LLUUID &getID() const     { return mID; }
-    const LLUUID &getOwnerID() const { return mOwnerID; }
+    const LLUUID &getOwnerID() const { return mOwnerID; } // <FS:Trish/> RLVa sound restrictions
     // NaCl - Sound Explorer
     const LLUUID &getLogID() const { return mLogID; }
     // NaCl End
@@ -446,7 +452,7 @@ class LLAudioData
     bool hasCompletedDecode() const { return mHasCompletedDecode; }
     bool hasDecodeFailed() const { return mHasDecodeFailed; }
     bool hasWAVLoadFailed() const { return mHasWAVLoadFailed; }
-    bool isPinned() const { return mPinned; }
+    bool isPinned() const { return mPinned; } // <FS:Trish/> Pinned UI sounds (from Roger Luedecke)
     // <FS:Trish> FSPerfDiskThread: whether the files are on disk isn't known yet. Not fetched,
     // decoded or played until it is; LLAudioEngine::fsPostLocalCheck() sets the flags then.
     bool isFSCheckingLocal() const { return mFSCheckingLocal; }
@@ -457,7 +463,7 @@ class LLAudioData
     void setHasCompletedDecode(const bool hcd) { mHasCompletedDecode = hcd; }
     void setHasDecodeFailed(const bool hdf) { mHasDecodeFailed = hdf; }
     void setHasWAVLoadFailed(const bool hwlf) { mHasWAVLoadFailed = hwlf; }
-    void setPinned(const bool pinned);
+    void setPinned(const bool pinned); // <FS:Trish/> Pinned UI sounds (from Roger Luedecke)
 
     friend class LLAudioEngine;  // Severe laziness, bad.
 
@@ -478,7 +484,7 @@ class LLAudioData
     bool           mHasDecodeFailed;     // Set true if decoding failed, meaning the sound asset is bad
     bool mHasWAVLoadFailed;  // Set true if loading the decoded WAV file failed, meaning the sound asset should be decoded instead if
                              // possible
-    bool           mPinned{ false };
+    bool           mPinned{ false }; // <FS:Trish/> Pinned UI sounds (from Roger Luedecke)
 };
 
 
@@ -549,19 +555,22 @@ public:
     virtual ELoadState getLoadState() { return LOAD_READY; }
     // </FS:Trish>
 
+    // <FS:Trish> Pinned UI sounds (from Roger Luedecke)
     void setPinned(bool pinned) { mPinned = pinned; }
     bool isPinned() const { return mPinned; }
+    // </FS:Trish>
 
     friend class LLAudioEngine;
     friend class LLAudioChannel;
     friend class LLAudioData;
 protected:
     bool mInUse;
-    bool mPinned{ false };
+    bool mPinned{ false }; // <FS:Trish/> Pinned UI sounds (from Roger Luedecke)
     LLAudioData *mAudioDatap;
     LLFrameTimer mLastUseTimer;
 };
 
+// <FS:Trish> Pinned UI sounds (from Roger Luedecke)
 inline void LLAudioData::setPinned(const bool pinned)
 {
     mPinned = pinned;
@@ -570,6 +579,7 @@ inline void LLAudioData::setPinned(const bool pinned)
         mBufferp->setPinned(pinned);
     }
 }
+// </FS:Trish>
 
 struct SoundData
 {

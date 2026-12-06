@@ -33,10 +33,14 @@
 #include "llvovolume.h"
 
 #include <sstream>
+// <FS:Trish>
 #include <unordered_map>
+// </FS:Trish>
 
 #include "llviewercontrol.h"
+// <FS:Trish>
 #include "llcallbacklist.h"
+// </FS:Trish>
 #include "lldir.h"
 #include "llflexibleobject.h"
 #include "llfloatertools.h"
@@ -98,15 +102,15 @@
 #include "rlvlocks.h"
 // [/RLVa:KB]
 #include "llviewernetwork.h"
-#include "fsparallelgeometry.h" // <FS:Trish/> parallel geometry fill
+#include "fsrender/geometry/fsparallelgeometry.h" // <FS:Trish/> parallel geometry fill
 #include "fsobjectupdatedecoder.h" // <FS:Trish/> FSPerfThreadedObjectUpdates
-#include "fsvolumeprebuild.h" // <FS:Trish/> FSPerfThreadedGeometry
-#include "fsgpuocclusion.h" // <FS:Trish/> FSRenderGPUOcclusionCulling
-#include "fslighterwhilemoving.h" // <FS:Trish/> FSRenderLighterWhileMoving
-#include "fsavataralpha.h" // <FS:Trish/> FSRenderAvatarTintOpaqueAlpha, FSRenderAlphaRiggedNoDiscard
+#include "fsrender/geometry/fsvolumeprebuild.h" // <FS:Trish/> FSPerfThreadedGeometry
+#include "fsrender/geometry/fsgpuocclusion.h" // <FS:Trish/> FSRenderGPUOcclusionCulling
+#include "fsrender/budget/fslighterwhilemoving.h" // <FS:Trish/> FSRenderLighterWhileMoving
+#include "fsrender/transparency/fsavataralpha.h" // <FS:Trish/> FSRenderAvatarTintOpaqueAlpha, FSRenderAlphaRiggedNoDiscard
 #include "fsriggedpick.h" // <FS:Trish/> FSPerfFastRiggedPick
-#include "fslodfade.h" // <FS:Trish/> FSRenderFadeLOD
-#include "fspointlightshadows.h" // <FS:Trish/> FSRenderLocalLightShadows: detail of the casters
+#include "fsrender/geometry/fslodfade.h" // <FS:Trish/> FSRenderFadeLOD
+#include "fsrender/shadows/fspointlightshadows.h" // <FS:Trish/> FSRenderLocalLightShadows: detail of the casters
 
 const F32 FORCE_SIMPLE_RENDER_AREA = 512.f;
 const F32 FORCE_CULL_AREA = 8.f;
@@ -125,6 +129,7 @@ LLPointer<LLObjectMediaNavigateClient> LLVOVolume::sObjectMediaNavigateClient = 
 
 extern bool gCubeSnapshot;
 
+// <FS:Trish>
 namespace
 {
 constexpr size_t LARGE_LINKSET_RESYNC_THRESHOLD = 128;
@@ -276,6 +281,7 @@ void requestLargeLinksetResync(LLVOVolume* objectp)
     doAfterInterval([root_id]() { flushLargeLinksetResync(root_id); }, (F32)delay);
 }
 } // namespace
+// </FS:Trish>
 
 // NaCl - Graphics crasher protection
 static bool enableVolumeSAPProtection()
@@ -285,6 +291,7 @@ static bool enableVolumeSAPProtection()
 }
 // NaCl End
 
+// <FS:Trish>
 static bool gltf_blend_has_transparency(const LLGLTFMaterial* mat)
 {
     if (!mat || (mat->mAlphaMode != LLGLTFMaterial::ALPHA_MODE_BLEND &&
@@ -317,6 +324,7 @@ static bool gltf_blend_has_transparency(const LLGLTFMaterial* mat)
 
     return mat->mTextureId[LLGLTFMaterial::GLTF_TEXTURE_INFO_BASE_COLOR].notNull();
 }
+// </FS:Trish>
 
 // Implementation class of LLMediaDataClientObject.  See llmediadataclient.h
 class LLMediaDataClientObjectImpl : public LLMediaDataClientObject
@@ -427,7 +435,9 @@ LLVOVolume::LLVOVolume(const LLUUID &id, const LLPCode pcode, LLViewerRegion *re
     // NaCl End
 {
     mTexAnimMode = 0;
+    // <FS:Trish>
     mTextureAnimPrepared = false;
+    // </FS:Trish>
     mRelativeXform.setIdentity();
     mRelativeXformInvTrans.setIdentity();
 
@@ -625,7 +635,9 @@ U32 LLVOVolume::processUpdateMessage(LLMessageSystem *mesgsys,
                     }
                 }
                 mTexAnimMode = 0;
+                // <FS:Trish>
                 mTextureAnimPrepared = false;
+                // </FS:Trish>
 
                 mTextureAnimp->unpackTAMessage(mesgsys, block_num);
             }
@@ -658,7 +670,9 @@ U32 LLVOVolume::processUpdateMessage(LLMessageSystem *mesgsys,
                     }
                     mFaceMappingChanged = true;
                     mTexAnimMode = 0;
+                    // <FS:Trish>
                     mTextureAnimPrepared = false;
+                    // </FS:Trish>
                 }
             }
 
@@ -851,7 +865,9 @@ U32 LLVOVolume::processUpdateMessage(LLMessageSystem *mesgsys,
                     }
                 }
                 mTexAnimMode = 0;
+                // <FS:Trish>
                 mTextureAnimPrepared = false;
+                // </FS:Trish>
                 mTextureAnimp->unpackTAMessage(*dp);
             }
             else if (mTextureAnimp)
@@ -881,7 +897,9 @@ U32 LLVOVolume::processUpdateMessage(LLMessageSystem *mesgsys,
                 }
                 mFaceMappingChanged = true;
                 mTexAnimMode = 0;
+                // <FS:Trish>
                 mTextureAnimPrepared = false;
+                // </FS:Trish>
             }
 
             if (value & 0x400)
@@ -894,6 +912,11 @@ U32 LLVOVolume::processUpdateMessage(LLMessageSystem *mesgsys,
             S32 texture_length = mesgsys->getSizeFast(_PREHASH_ObjectData, block_num, _PREHASH_TextureEntry);
             if (texture_length)
             {
+                // <FS:Trish>
+                // U8                          tdpbuffer[1024];
+                // LLDataPackerBinaryBuffer    tdp(tdpbuffer, 1024);
+                // mesgsys->getBinaryDataFast(_PREHASH_ObjectData, _PREHASH_TextureEntry, tdpbuffer, 0, block_num, 1024);
+                // S32 result = unpackTEMessage(tdp);
                 // TE data in terse updates is serialized through LLDataPacker::packBinaryData(),
                 // which adds a 4-byte length prefix in front of the TE payload.
                 constexpr S32 max_texture_dp_size = (S32)LLTEContents::MAX_TE_BUFFER + (S32)sizeof(S32);
@@ -923,6 +946,7 @@ U32 LLVOVolume::processUpdateMessage(LLMessageSystem *mesgsys,
                 {
                     requestLargeLinksetResync(this);
                 }
+                // </FS:Trish>
 
                 if (result & teDirtyBits)
                 {
@@ -990,6 +1014,9 @@ void LLVOVolume::onDrawableUpdateFromServer()
 
 void LLVOVolume::animateTextures()
 {
+    // <FS:Trish>
+    // if (!mDead && mDrawable) // <FS:Beq/> FIRE-34601 - bugsplat accessing null drawable.
+    // {
     if (mDead || !mDrawable || !mTextureAnimp || mDrawable->getNumFaces() == 0)
     {
         mTextureAnimWasVisible = false;
@@ -1009,6 +1036,7 @@ void LLVOVolume::animateTextures()
             updateTextureVirtualSize();
         }
         mTextureAnimPrepared = true;
+    // </FS:Trish>
         shrinkWrap();
         F32 off_s = 0.f, off_t = 0.f, scale_s = 1.f, scale_t = 1.f, rot = 0.f;
         S32 result = mTextureAnimp->animateTextures(off_s, off_t, scale_s, scale_t, rot);
@@ -1305,8 +1333,13 @@ void LLVOVolume::updateTextureVirtualSize(bool forced)
             LLViewerFetchedTexture* img = LLViewerTextureManager::staticCastToFetchedTexture(imagep) ;
             if(img)
             {
+                // <FS:Trish>
+                // debug_text << img->getDiscardLevel() << ":" << img->getDesiredDiscardLevel() << ":" << img->getWidth() << ":" << (S32) sqrtf(vsize) << ":" << (S32) sqrtf(img->getMaxVirtualSize()) << "\n";
+                // </FS:Trish>
                 if (!debug_text) debug_text.emplace(); // <FS:Trish/>
+                // <FS:Trish>
                 *debug_text << img->getDiscardLevel() << ":" << img->getDesiredDiscardLevel() << ":" << img->getWidth() << ":" << (S32) sqrtf(vsize) << ":" << (S32) sqrtf(img->getMaxVirtualSize()) << "\n";
+                // </FS:Trish>
                 /*F32 pri = img->getDecodePriority();
                 pri = llmax(pri, 0.0f);
                 if (pri < min_vsize) min_vsize = pri;
@@ -1759,15 +1792,39 @@ void LLVOVolume::notifyMeshLoaded()
     mSculptChanged = true;
     gPipeline.markRebuild(mDrawable, LLDrawable::REBUILD_GEOMETRY);
 
-    if (!mSkinInfo && !mSkinInfoUnavaliable)
+    // <FS:Trish> Vulkanstorm 7aaa6d2e6f: a skin given up on (after a failed header that a later request got) is taken
+    // when the mesh turns out to have one, or this volume registers to be given it when it arrives
+    //if (!mSkinInfo && !mSkinInfoUnavaliable)
+    //{
+    //    // Header was loaded, update skin info state from header
+    //    LLUUID mesh_id = getVolume()->getParams().getSculptID();
+    //    if (!gMeshRepo.hasSkinInfo(mesh_id))
+    //    {
+    //        mSkinInfoUnavaliable = true;
+    //    }
+    //}
+    if (!mSkinInfo)
     {
-        // Header was loaded, update skin info state from header
         LLUUID mesh_id = getVolume()->getParams().getSculptID();
-        if (!gMeshRepo.hasSkinInfo(mesh_id))
+        if (mSkinInfoUnavaliable)
         {
+            if (gMeshRepo.hasSkinInfo(mesh_id))
+            {
+                mSkinInfoUnavaliable = false;
+                if (const LLMeshSkinInfo* skin = gMeshRepo.getSkinInfo(mesh_id, this))
+                {
+                    mSkinInfo = skin;
+                }
+            }
+        }
+        else if (!gMeshRepo.hasSkinInfo(mesh_id))
+        {
+            // Header was loaded, update skin info state from header
+        // if (!gMeshRepo.hasSkinInfo(mesh_id))
             mSkinInfoUnavaliable = true;
         }
     }
+    // </FS:Trish>
 
     LLVOAvatar *av = getAvatar();
     if (av && !isAnimatedObject())
@@ -1807,11 +1864,13 @@ void LLVOVolume::notifySkinInfoUnavailable()
 {
     mSkinInfoUnavaliable = true;
     mSkinInfo = nullptr;
+    // <FS:Trish>
     mSculptChanged = true;
     if (mDrawable.notNull())
     {
         gPipeline.markRebuild(mDrawable, LLDrawable::REBUILD_GEOMETRY);
     }
+    // </FS:Trish>
 }
 
 // sculpt replaces generate() for sculpted surfaces
@@ -2038,6 +2097,18 @@ bool LLVOVolume::calcLOD()
             LLVector3 diag = box[1] - box[0];
             radius = diag.magVec(); // preserve old BinRadius behavior - 2x off
             LL_DEBUGS("DynamicBox") << avatar->getDebugName() << " diag " << diag << " radius " << radius << LL_ENDL;
+            // <FS:Trish> FSRenderRiggedLODFactor: worn rigged meshes take the volume LOD factor, with the radius above
+            // being the avatar's whole box diagonal (twice the radius animesh use). At the Ultra factor of 3 that kept
+            // bodies, heads, hair and clothing at their highest detail to about 34 m. Capping the factor for them
+            // alone shortens that without touching other objects. The radius is left as it is: every viewer uses it
+            // and creators' lower levels are made for it, and halving it would be the same as halving the factor.
+            static LLCachedControl<F32> fs_rigged_lod_factor(gSavedSettings, "FSRenderRiggedLODFactor", 0.f);
+            const F32 fs_cap = fs_rigged_lod_factor();
+            if (fs_cap > 0.f && fs_cap < lod_factor)
+            {
+                lod_factor = llmax(fs_cap, 0.01f);
+            }
+            // </FS:Trish>
         }
         if (distance <= 0.f || radius <= 0.f)
         {
@@ -2091,9 +2162,16 @@ bool LLVOVolume::calcLOD()
         }
     }
 
-    distance *= sDistanceFactor;
+    // <FS:Trish> FSRenderRiggedLODFactor: the distance scale and close-up ramp follow the factor too, so a capped mesh
+    // switches exactly as it would with RenderVolumeLODFactor set to the cap. lod_factor is still sLODFactor here for
+    // everything else (the field of view correction comes after).
+    //distance *= sDistanceFactor;
+    //
+    //F32 rampDist = LLVOVolume::sLODFactor * 2;
+    distance *= (lod_factor < LLVOVolume::sLODFactor) ? 1.f - lod_factor * 0.1f : sDistanceFactor;
 
-    F32 rampDist = LLVOVolume::sLODFactor * 2;
+    F32 rampDist = lod_factor * 2;
+    // </FS:Trish>
 
     if (distance < rampDist)
     {
@@ -3981,7 +4059,10 @@ void LLVOVolume::updateSpotLightPriority()
     }
     LL_PROFILE_ZONE_SCOPED_CATEGORY_VOLUME;
 
+    // <FS:Trish>
+    // F32 r = getLightRadius();
     F32 r = getLightRadius()*0.5f;
+    // </FS:Trish>
     LLVector3 pos = mDrawable->getPositionAgent();
 
     LLVector3 at(0,0,-1);
@@ -4792,12 +4873,14 @@ U32 LLVOVolume::getRenderCost(texture_cost_t &textures) const
     U32 media_faces = 0;
 
     const LLDrawable* drawablep = mDrawable;
+    // <FS:Trish>
     if (!drawablep)
     {
         // With RenderDelayCreation, a linkset child can be parented before its
         // drawable exists; it contributes no render cost until then.
         return 0;
     }
+    // </FS:Trish>
     S32 num_faces = drawablep->getNumFaces();
 
     const LLVolumeParams& volume_params = getVolume()->getParams();
@@ -5132,7 +5215,11 @@ U32 LLVOVolume::getLODTriangleCount(S32 lod)
     else if (isMesh())
     {
         LLVolume* ref = LLPrimitive::getVolumeManager()->refVolume(volume->getParams(), lod);
-        if (!ref->isMeshAssetLoaded() || ref->getNumVolumeFaces() == 0)
+        // <FS:Trish> Vulkanstorm ce9e8e3778: this is polled; it doesn't restart header requests that were given up
+        //if (!ref->isMeshAssetLoaded() || ref->getNumVolumeFaces() == 0)
+        if ((!ref->isMeshAssetLoaded() || ref->getNumVolumeFaces() == 0)
+            && !gMeshRepo.fsHeaderGaveUp(volume->getParams().getSculptID()))
+        // </FS:Trish>
         {
             gMeshRepo.loadMesh(this, volume->getParams(), lod);
         }
@@ -5201,34 +5288,65 @@ void LLVOVolume::parameterChanged(U16 param_type, LLNetworkData* data, bool in_u
 
 void LLVOVolume::updateReflectionProbePtr()
 {
-    if (isReflectionProbe())
+    // <FS:Trish> LL #1173: the registration follows the current probe flags every time. It registered a
+    // mirror only when the object had no normal probe and wasn't flagged a hero probe yet, so a mirror
+    // turned off (flags 0 made it a normal probe; disabling left mIsHeroProbe set while the hero probe
+    // manager dropped it) and back on, by script, was never registered again until relog. This also
+    // covers the interim fix for LL-1719/1721 below.
+    //if (isReflectionProbe())
+    //{
+    //    if (mReflectionProbe.isNull() && !getReflectionProbeIsMirror())
+    //    {
+    //        mReflectionProbe = gPipeline.mReflectionMapManager.registerViewerObject(this);
+    //    }
+    //    else if (mReflectionProbe.isNull() && getReflectionProbeIsMirror())
+    //    {
+    //        // Geenz: This is a special case - what we want here is a hero probe.
+    //        // What we want to do here is instantiate a hero probe from the hero probe manager.
+    //
+    //        if (!mIsHeroProbe)
+    //            mIsHeroProbe = gPipeline.mHeroProbeManager.registerViewerObject(this);
+    //    }
+    //}
+    //else if (mReflectionProbe.notNull() || getReflectionProbeIsMirror())
+    //{
+    //    if (mReflectionProbe.notNull())
+    //    {
+    //        mReflectionProbe = nullptr;
+    //    }
+    //
+    //    if (getReflectionProbeIsMirror())
+    //    {
+    //        gPipeline.mHeroProbeManager.unregisterViewerObject(this);
+    //        mIsHeroProbe = false; // <FS:Beq> LL-1719/1721 Mirrors do not disable properly (interim fix)
+    //    }
+    //}
+    if (isReflectionProbe() && getReflectionProbeIsMirror())
     {
-        if (mReflectionProbe.isNull() && !getReflectionProbeIsMirror())
-        {
-            mReflectionProbe = gPipeline.mReflectionMapManager.registerViewerObject(this);
-        }
-        else if (mReflectionProbe.isNull() && getReflectionProbeIsMirror())
-        {
-            // Geenz: This is a special case - what we want here is a hero probe.
-            // What we want to do here is instantiate a hero probe from the hero probe manager.
-
-            if (!mIsHeroProbe)
-                mIsHeroProbe = gPipeline.mHeroProbeManager.registerViewerObject(this);
-        }
+        // Geenz: This is a special case - what we want here is a hero probe.
+        // What we want to do here is instantiate a hero probe from the hero probe manager.
+        mReflectionProbe = nullptr;
+        gPipeline.mHeroProbeManager.registerViewerObject(this); // no-op if already registered
+        mIsHeroProbe = true;
     }
-    else if (mReflectionProbe.notNull() || getReflectionProbeIsMirror())
+    else
     {
-        if (mReflectionProbe.notNull())
+        if (mIsHeroProbe)
+        {
+            gPipeline.mHeroProbeManager.unregisterViewerObject(this);
+            mIsHeroProbe = false;
+        }
+
+        if (!isReflectionProbe())
         {
             mReflectionProbe = nullptr;
         }
-
-        if (getReflectionProbeIsMirror())
+        else if (mReflectionProbe.isNull())
         {
-            gPipeline.mHeroProbeManager.unregisterViewerObject(this);
-            mIsHeroProbe = false; // <FS:Beq> LL-1719/1721 Mirrors do not disable properly (interim fix)
+            mReflectionProbe = gPipeline.mReflectionMapManager.registerViewerObject(this);
         }
     }
+    // </FS:Trish>
 }
 
 void LLVOVolume::setSelected(bool sel)
@@ -6307,7 +6425,10 @@ void LLVolumeGeometryManager::registerFace(LLSpatialGroup* group, LLFace* facep,
         info->mModelMatrix == model_mat &&
         info->mShaderMask == shader_mask &&
         info->mAvatar == facep->mAvatar &&
+        // <FS:Trish>
+        // info->getSkinHash() == facep->getSkinHash())
         info->getSkinHash() == facep->getSkinHash() &&
+        // </FS:Trish>
         info->mFSFadeStart == fade_start && // <FS:Trish/> fade-in
         info->mFSSkinBake == skin_bake) // <FS:Trish/> skin SSS: bake faces apart, whatever texture batching allows
     {
@@ -6341,6 +6462,8 @@ void LLVolumeGeometryManager::registerFace(LLSpatialGroup* group, LLFace* facep,
         draw_info->mTextureMatrix = std::move(tex_mat);
         // </FS:Beq>
         draw_info->mModelMatrix = model_mat;
+        draw_info->mFSOwner = facep->getViewerObject() ? facep->getViewerObject()->getID().getDigest64() : 0; // <FS:Trish/> FSRenderMotionVectorsObjects
+        draw_info->mFSFlexi = facep->getViewerObject() && facep->getViewerObject()->isFlexible(); // <FS:Trish/> FSRenderMotionVectorsObjects
 
         draw_info->mBump  = bump;
         draw_info->mShiny = shiny;
@@ -6777,18 +6900,29 @@ void LLVolumeGeometryManager::rebuildGeom(LLSpatialGroup* group)
                     bool force_simple = (facep->getPixelArea() < FORCE_SIMPLE_RENDER_AREA);
                     // <FS:Trish> FSRenderAvatarTintOpaqueAlpha: a nearly opaque tint on an opaque texture of an attachment is drawn opaque
                     //U32 type = gPipeline.getPoolTypeFromTE(te, tex);
+                    // U32 type = gPipeline.getPoolTypeFromTE(te, tex);
+                    // if (is_pbr && gltf_mat && gltf_mat->mAlphaMode != LLGLTFMaterial::ALPHA_MODE_BLEND)
+                    // {
+                    //     type = LLDrawPool::POOL_GLTF_PBR;
+                    // }
+                    // else
+                    // if (type != LLDrawPool::POOL_ALPHA && force_simple)
                     U32 type = gPipeline.getPoolTypeFromTE(te, tex, FSAvatarAlpha::tintOpaque(te, tex, vobj));
                     // </FS:Trish>
+                    // <FS:Trish>
                     if (is_pbr && gltf_mat)
                     {
+                    // </FS:Trish>
                         // <FS:Trish> Alpha masked PBR is alpha tested in the PBR pool, sending it to the alpha pool loses batching and glow
                         const bool gltf_alpha =
                             gltf_mat->mAlphaMode == LLGLTFMaterial::ALPHA_MODE_BLEND &&
                             gltf_blend_has_transparency(gltf_mat);
                         // </FS:Trish>
+                        // <FS:Trish>
                         type = gltf_alpha ? LLDrawPool::POOL_ALPHA : LLDrawPool::POOL_GLTF_PBR;
                     }
                     else if (type != LLDrawPool::POOL_ALPHA && force_simple)
+                        // </FS:Trish>
                     {
                         type = LLDrawPool::POOL_SIMPLE;
                     }
@@ -7160,8 +7294,10 @@ void LLVolumeGeometryManager::rebuildMesh(LLSpatialGroup* group)
                         drawablep->clearState(LLDrawable::REBUILD_ALL);
                     }
                     // </FS:Trish>
+                // <FS:Trish>
                 }
             }
+                // </FS:Trish>
 
             fs_geom_scope.end(); // <FS:Trish/> run the queued face fills (on worker threads when big enough)
 
@@ -7190,6 +7326,7 @@ struct CompareBatchBreaker
         const LLTextureEntry* lte = lhs->getTextureEntry();
         const LLTextureEntry* rte = rhs->getTextureEntry();
 
+        // <FS:Trish>
         // Group faces sharing a GLTF material so the PBR push loop can skip
         // redundant LLFetchedGLTFMaterial::bind calls (see LLRenderPass::pushGLTFBatch).
         // Non-PBR faces have a null render material, so this is a no-op for them.
@@ -7199,6 +7336,7 @@ struct CompareBatchBreaker
         {
             return lgltf < rgltf;
         }
+        // </FS:Trish>
 
         if (lte->getBumpmap() != rte->getBumpmap())
         {
@@ -7595,20 +7733,26 @@ U32 LLVolumeGeometryManager::genDrawInfo(LLSpatialGroup* group, U32 mask, LLFace
                 if (gltf_mat)
                 { // all other parameters ignored if gltf material is present
                     if (gltf_mat->mAlphaMode == LLGLTFMaterial::ALPHA_MODE_BLEND)
+                    // <FS:Trish>
                     {
                         if (gltf_blend_has_transparency(gltf_mat))
+                    // </FS:Trish>
                         {
                             registerFace(group, facep, LLRenderPass::PASS_ALPHA);
                             is_alpha = true;
                         }
+                        // <FS:Trish>
                         else
                         {
                             registerFace(group, facep, LLRenderPass::PASS_GLTF_PBR);
                         }
                     }
+                        // </FS:Trish>
                     else if (gltf_mat->mAlphaMode == LLGLTFMaterial::ALPHA_MODE_MASK)
+                    // <FS:Trish>
                     {
                         if (gltf_blend_has_transparency(gltf_mat))
+                    // </FS:Trish>
                         {
                             registerFace(group, facep, LLRenderPass::PASS_GLTF_PBR_ALPHA_MASK);
                         }
@@ -7618,11 +7762,13 @@ U32 LLVolumeGeometryManager::genDrawInfo(LLSpatialGroup* group, U32 mask, LLFace
                         }
                     }
                     else
+                    // <FS:Trish>
                     {
                         registerFace(group, facep, LLRenderPass::PASS_GLTF_PBR);
                     }
                 }
                 else
+                    // </FS:Trish>
                 // do NOT use 'fullbright' for this logic or you risk sending
                 // things without normals down the materials pipeline and will
                 // render poorly if not crash NORSPEC-240,314

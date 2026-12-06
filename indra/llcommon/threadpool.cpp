@@ -24,8 +24,14 @@
 #include "stringize.h"
 
 #include <boost/fiber/algo/round_robin.hpp>
+#include <algorithm> // <FS:Trish/>
 #include <condition_variable> // <FS:Perf>
 #include <mutex> // <FS:Perf>
+// <FS:Trish> ThreadPoolBase::close: a bounded join
+#if LL_WINDOWS
+#include "llwin32headers.h"
+#endif
+// </FS:Trish>
 
 /*****************************************************************************
 *   Custom fiber scheduler for worker threads
@@ -48,12 +54,30 @@
 // on Windows. Wait without a deadline in that case, and cap long waits.
 struct sleepy_robin: public boost::fibers::algo::round_robin
 {
+    //virtual void suspend_until( std::chrono::steady_clock::time_point const&) noexcept
     virtual void suspend_until( std::chrono::steady_clock::time_point const& abs_time) noexcept
     {
+//#if LL_WINDOWS
+        //// round_robin holds a std::condition_variable, and
+        //// round_robin::suspend_until() calls
+        //// std::condition_variable::wait_until(). On Windows, that call seems
+        //// busier than it ought to be. Try just sleeping.
+        //Sleep(1);
+//#else
+        //// currently unused other than windows, but might as well have something here
+        //// different units than Sleep(), but we actually just want to sleep for any de-minimis duration
+        //usleep(1);
+//#endif
         std::unique_lock<std::mutex> lock(mMutex);
         if (abs_time == (std::chrono::steady_clock::time_point::max)())
         {
-            mCondition.wait(lock, [this]() { return mNotified; });
+            // <FS:Trish> Bounded too: a wake-up that never arrives (a worker waiting for work when its queue was closed
+            // got none) left the thread asleep until the next post, and forever at shutdown, where the pool's join then
+            // hung the viewer (the LLImageGL thread at logout). Upstream polled every 1 ms; a missed wake-up now costs
+            // at most 20 ms.
+            //mCondition.wait(lock, [this]() { return mNotified; });
+            mCondition.wait_for(lock, std::chrono::milliseconds(20), [this]() { return mNotified; });
+            // </FS:Trish>
         }
         else
         {
@@ -66,6 +90,8 @@ struct sleepy_robin: public boost::fibers::algo::round_robin
 
     virtual void notify() noexcept
     {
+        //// Since our Sleep() call above will wake up on its own, we need not
+        //// take any special action to wake it.
         {
             std::lock_guard<std::mutex> lock(mMutex);
             mNotified = true;
@@ -143,15 +169,39 @@ LL::ThreadPoolBase::~ThreadPoolBase()
 
 void LL::ThreadPoolBase::close()
 {
-    if (! mQueue->isClosed())
+    // <FS:Trish> The threads are joined even when the queue was closed already (its own "quitting" listener can run
+    // first): they were then never joined, and destroying the pool with them joinable called std::terminate at exit
+    //if (! mQueue->isClosed())
+    if (! mQueue->isClosed() || std::any_of(mThreads.begin(), mThreads.end(), [](const auto& pair) { return pair.second.joinable(); }))
+    // </FS:Trish>
     {
         LL_DEBUGS("ThreadPool") << mName << " closing queue and joining threads" << LL_ENDL;
-        mQueue->close();
+        // <FS:Trish>
+        //mQueue->close();
+        if (! mQueue->isClosed())
+        {
+            mQueue->close();
+        }
+        // </FS:Trish>
         for (auto& pair: mThreads)
         {
             if (pair.second.joinable())
             {
                 LL_DEBUGS("ThreadPool") << mName << " waiting on thread " << pair.first << LL_ENDL;
+                // <FS:Trish> A worker that doesn't finish once its queue is closed (blocked in a task) hung the viewer at
+                // logout: this runs on the main thread from the "quitting" status, and the join waited forever. It is
+                // waited for 10 s, then named in the log and left to end with the process.
+#if LL_WINDOWS
+                const DWORD waited = WaitForSingleObject((HANDLE)pair.second.native_handle(), 10000);
+                if (waited == WAIT_TIMEOUT)
+                {
+                    LL_WARNS("ThreadPool") << mName << ": thread " << pair.first
+                                           << " didn't finish within 10 s of its queue closing; left running so shutdown can go on" << LL_ENDL;
+                    pair.second.detach();
+                    continue;
+                }
+#endif
+                // </FS:Trish>
                 pair.second.join();
             }
         }

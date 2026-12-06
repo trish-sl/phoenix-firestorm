@@ -127,7 +127,9 @@ private:
 
     bool                    mActive;
     bool                    mNoCopySettingsSelected;
+    // <FS:Trish> Settings picker Share button works
     bool                    mCheckFocusLost { false };
+    // </FS:Trish>
 
     LLSaveFolderState       mSavedFolderState;
 

@@ -268,6 +268,22 @@ void FSRegionObjectScanner::reconcileObjects()
     for (auto& entry : mObjects)
     {
         ObjectInfo& info = entry.second;
+        // A prim found gone earlier and back in the region now is pending again
+        if (info.property_request == PropertyRequestState::GONE)
+        {
+            LLViewerObject* object = gObjectList.findObject(info.id);
+            if (object && !object->isDead() && object->getRegion() && object->getRegion()->getRegionID() == mRegionID)
+            {
+                info.property_request = object->isSelected() ? PropertyRequestState::DEFERRED : PropertyRequestState::NEED;
+                ++mPendingProperties;
+                if (info.property_request == PropertyRequestState::NEED)
+                {
+                    mPropertyRequestIDs.push_back(info.id);
+                    ++discovered;
+                }
+            }
+            continue;
+        }
         if (info.property_request != PropertyRequestState::DEFERRED)
         {
             continue;
@@ -304,7 +320,8 @@ bool FSRegionObjectScanner::retryUnresolvedProperties()
     for (auto& entry : mObjects)
     {
         ObjectInfo& info = entry.second;
-        if (!info.received && info.property_request != PropertyRequestState::DEFERRED)
+        if (!info.received && info.property_request != PropertyRequestState::DEFERRED &&
+            info.property_request != PropertyRequestState::GONE)
         {
             info.property_request = PropertyRequestState::NEED;
             unresolved.push_back(info.id);
@@ -392,7 +409,10 @@ void FSRegionObjectScanner::processPropertyRequestQueue()
         if (!object || object->isDead() || object->getRegion() != region)
         {
             // Gone, or left the region: its old local ID may now name another object (perhaps one the user has
-            // selected). Not asked for; it stays unresolved until the retries run out.
+            // selected). Not asked for, and no longer pending: kept pending, with objects streaming in (each
+            // discovery restarts the retries) the scan never finished.
+            found->second.property_request = PropertyRequestState::GONE;
+            --mPendingProperties;
             continue;
         }
         if (object->isSelected())
@@ -451,6 +471,10 @@ void FSRegionObjectScanner::processObjectProperties(LLMessageSystem* msg)
         if (info.property_request == PropertyRequestState::SENT && mPropertyRequestsInFlight > 0)
         {
             --mPropertyRequestsInFlight;
+        }
+        if (info.property_request == PropertyRequestState::GONE)
+        {
+            ++mPendingProperties; // counted out when found gone; counted out again just below
         }
         info.property_request = PropertyRequestState::RECEIVED;
         info.received = true;
@@ -596,6 +620,13 @@ FSRegionObjectScanner::ContentsResult FSRegionObjectScanner::fetchContents(const
                 [mine, done_name, retry_ids, retry_pass, force_server, on_contents, on_progress, cancelled,
                     counters, total]()
                 {
+                    // Posts done however this ends: a callback that threw (the coroutine's top level swallows it)
+                    // left the caller waiting for this worker forever
+                    struct DonePoster
+                    {
+                        const std::string& mName;
+                        ~DonePoster() { LLEventPumps::instance().post(mName, LLSDMap("done", true)); }
+                    } done_poster{ done_name };
                     for (const LLUUID& id : mine)
                     {
                         if (cancelled && cancelled())
@@ -603,7 +634,16 @@ FSRegionObjectScanner::ContentsResult FSRegionObjectScanner::fetchContents(const
                             break;
                         }
                         LLInventoryObject::object_list_t inventory;
-                        if (fetchInventory(gObjectList.findObject(id), inventory, force_server || retry_pass))
+                        // <FS:Trish> The fetch waits: cancelled (the caller's window closed) is checked again before
+                        // the callbacks, which use the caller
+                        //if (fetchInventory(gObjectList.findObject(id), inventory, force_server || retry_pass))
+                        const bool fetched = fetchInventory(gObjectList.findObject(id), inventory, force_server || retry_pass);
+                        if (cancelled && cancelled())
+                        {
+                            break;
+                        }
+                        if (fetched)
+                        // </FS:Trish>
                         {
                             if (on_contents)
                             {
@@ -627,7 +667,7 @@ FSRegionObjectScanner::ContentsResult FSRegionObjectScanner::fetchContents(const
                             }
                         }
                     }
-                    LLEventPumps::instance().post(done_name, LLSDMap("done", true));
+                    //LLEventPumps::instance().post(done_name, LLSDMap("done", true)); // done_poster
                 });
         }
         for (S32 w = 0; w < worker_count; ++w)

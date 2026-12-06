@@ -35,7 +35,9 @@
 #include "llworkerthread.h"
 
 #include <atomic> // <FS:Trish/> Reads before writes
+// <FS:Trish>
 #include <unordered_map>
+// </FS:Trish>
 
 class LLImageFormatted;
 class LLTextureCacheWorker;
@@ -150,7 +152,10 @@ public:
     // debug
     S32 getNumReads() { return static_cast<S32>(mReaders.size()); }
     S32 getNumWrites() { return static_cast<S32>(mWriters.size()); }
+    // <FS:Trish>
+    // S64Bytes getUsage() { return S64Bytes(mTexturesSizeTotal); }
     S64Bytes getUsage() { return S64Bytes(getUsedSize()); }
+    // </FS:Trish>
     S64Bytes getMaxUsage() { return S64Bytes(sCacheMaxTexturesSize); }
     U32 getEntries() { return mHeaderEntriesInfo.mEntries; }
     U32 getMaxEntries() { return sCacheMaxEntries; };
@@ -168,17 +173,25 @@ protected:
 
 private:
     void setDirNames(ELLPath location);
+    // <FS:Trish>
+    // void readHeaderCache();
+    // void clearCorruptedCache();
+    // void purgeAllTextures(bool purge_directories);
     void readHeaderCache(std::vector<Entry>* entries_out = nullptr);
+    // </FS:Trish>
     void clearCorruptedCache();
     void purgeAllTextures(bool purge_directories);
     // <FS:Trish> The purge runs on the cache thread and deletes its files after letting go of the header lock
     //void purgeTexturesLazy(F32 time_limit_sec);
+    // void purgeTextures(bool validate);
 public:
     void purgeTexturesLazyIfDue();
 private:
     void purgeTexturesLazy(F32 time_limit_sec);
     // </FS:Trish>
+    // <FS:Trish>
     void purgeTextures(bool validate, std::vector<Entry>* loaded_entries = nullptr);
+    // </FS:Trish>
     LLAPRFile* openHeaderEntriesFile(bool readonly, S32 offset);
     void closeHeaderEntriesFile();
     void readEntriesHeader();
@@ -187,11 +200,13 @@ private:
     S32 openAndReadEntry(const LLUUID& id, Entry& entry, bool create);
     bool updateEntry(S32& idx, Entry& entry, S32 new_image_size, S32 new_body_size);
     void updateEntryTimeStamp(S32 idx, Entry& entry) ;
+    // <FS:Trish>
     void setEntryTime(S32 idx, U32 time);
     U32 getEntryTime(S32 idx) const;
     void setEntryInfo(S32 idx, const Entry& entry);
     bool getEntryInfo(const LLUUID& id, S32 idx, Entry& entry);
     S64 getUsedSize();
+    // </FS:Trish>
     U32 openAndReadEntries(std::vector<Entry>& entries);
     void writeEntriesAndClose(const std::vector<Entry>& entries);
     void readEntryFromHeaderImmediately(S32& idx, Entry& entry) ;
@@ -249,7 +264,10 @@ private:
     EntriesInfo mHeaderEntriesInfo;
     std::set<S32> mFreeList; // deleted entries
     std::set<LLUUID> mLRU;
+    // <FS:Trish>
+    // typedef std::map<LLUUID, S32> id_map_t;
     typedef std::unordered_map<LLUUID, S32> id_map_t;
+    // </FS:Trish>
     id_map_t mHeaderIDMap;
 
     LLAPRFile*   mFastCachep;
@@ -258,13 +276,17 @@ private:
 
     // BODIES (TEXTURES minus headers)
     std::string mTexturesDirName;
+    // <FS:Trish>
+    // typedef std::map<LLUUID,S32> size_map_t;
     typedef std::unordered_map<LLUUID, S32> size_map_t;
+    // </FS:Trish>
     size_map_t mTexturesSizeMap;
     S64 mTexturesSizeTotal;
     LLAtomicBool mDoPurge;
 
     typedef std::map<S32, Entry> idx_entry_map_t;
     idx_entry_map_t mUpdatedEntryMap;
+    // <FS:Trish>
     struct EntryInfo
     {
         U32 mTime = 0;
@@ -272,6 +294,7 @@ private:
     };
     std::vector<EntryInfo> mEntryInfos; // Entry::mTime and Entry::mImageSize by header index to avoid unnecessary file reads
     LLTimer mUpdatedEntriesTimer; // time since mUpdatedEntryMap was last written
+    // </FS:Trish>
     typedef std::vector<std::pair<S32, Entry> > idx_entry_vector_t;
     idx_entry_vector_t mPurgeEntryList;
 

@@ -90,8 +90,78 @@ extern LLTrace::BlockTimerStatHandle FTM_RENDER_UI_HUD;
 extern LLTrace::BlockTimerStatHandle FTM_RENDER_UI_3D;
 extern LLTrace::BlockTimerStatHandle FTM_RENDER_UI_2D;
 
+class LLViewerCamera; // <FS:Trish/> render-architecture: LLPipeline::FSLightingFrame
+
 class LLPipeline
+// <FS:Trish>
 {
+// </FS:Trish>
+    friend class FSPostChain; // <FS:Trish/> render-architecture: renderFinalize's stages (fsrender/post/fspostchain.h)
+    // <FS:Trish> render-architecture 1c: renderDeferredLighting's stages (fsrender/lighting/pipeline_deferredlighting.cpp).
+    // What they share, under the names the code had as locals.
+    struct FSLightingFrame
+    {
+        F32 light_scale = 1.f;
+        LLRenderTarget* screen_target = nullptr;
+        LLRenderTarget* deferred_light_target = nullptr;
+        bool fs_tiles_classified = false;
+        LLViewerCamera* camera = nullptr;
+        glm::mat4 mat{ 1.f };
+        bool fs_cl_collected = false;
+    };
+    void fsLightSunShadowAndAO(FSLightingFrame& f);
+    void fsLightBlurLightMap(FSLightingFrame& f);
+    void fsLightPhotoShadows(FSLightingFrame& f);
+    void fsLightSoften(FSLightingFrame& f);
+    void fsLightLocalLights(FSLightingFrame& f);
+    // render-architecture 1c: the local lights stage's parts and what they share
+    struct FSLocalLightsFrame
+    {
+        std::list<LLVector4> fullscreen_lights;             // point lights the camera is inside
+        LLDrawable::drawable_list_t spot_lights;            // spotlights the camera is outside
+        LLDrawable::drawable_list_t fullscreen_spot_lights; // and inside
+        std::shared_ptr<LLSettingsSky> psky;
+        std::list<LLVector4> light_colors;
+        std::list<S32> fs_light_slots;                      // FSRenderLocalLightShadows: each full screen light's slot
+        U64 fs_count = 0;                                   // FSRenderGPUTimings: 1 when this view's lights are counted
+        bool fs_fast_lights = false;                        // FSPerfProbeFastLights
+        bool fs_batch_spots = false;                        // FSPerfBatchedSpotLights
+        S32 local_light_count = 0;                          // RenderLocalLightCount
+    };
+    void fsLocalLightVolumes(FSLightingFrame& f, FSLocalLightsFrame& l);
+    void fsLocalQueueBatchedSpots(FSLightingFrame& f, FSLocalLightsFrame& l);
+    void fsLocalSpotVolumes(FSLightingFrame& f, FSLocalLightsFrame& l);
+    void fsLocalFullscreenLights(FSLightingFrame& f, FSLocalLightsFrame& l);
+    void fsLocalFlushBatchedSpots(FSLightingFrame& f, FSLocalLightsFrame& l);
+    void fsLightRlvSphereDepth(FSLightingFrame& f);
+    void fsLightForwardPass(FSLightingFrame& f);
+    // </FS:Trish>
+    // <FS:Trish> render-architecture 1c: generateSunShadow's stages (fsrender/shadows/pipeline_sunshadow.cpp).
+    // What they share, under the names the code had as locals.
+    struct FSSunShadowFrame
+    {
+        LLCamera* camera = nullptr;
+        glm::mat4 saved_proj;
+        glm::mat4 saved_view;
+        glm::mat4 inv_view;
+        glm::mat4 view[6];
+        glm::mat4 proj[6];
+        LLPlane shadow_near_clip;
+        LLVector3 lightDir;
+        LLVector3 at;
+        LLVector3 up;
+        bool texel_snap = false;
+        LLCullResult* fs_main_cull = nullptr;
+        F32 near_clip = 0.f;
+        bool skip_cascade[4] = { false, false, false, false };
+        F32 dist[5] = {};
+        bool have_union_cull = false;           // RenderShadowCullMode 1: one cull for every cascade, in union_result
+        LLCullResult* union_result = nullptr;
+    };
+    void fsShadowSunCascades(FSSunShadowFrame& f);
+    void fsShadowCascade(FSSunShadowFrame& f, S32 j);
+    void fsShadowProjectors(FSSunShadowFrame& f);
+    // </FS:Trish>
 public:
     LLPipeline();
     ~LLPipeline();
@@ -324,6 +394,14 @@ public:
         // FSRenderMovingShadowCache
         F32             mMinCasterSize = 0.f;       // casters smaller than this were left out of it
         bool            mLODDeferred = false;       // detail changes inside it wait (fsShadowCacheBeginFrame)
+        // FSPerfShadowCacheScroll: the window the target was stored with, and this update's shift from it in
+        // whole texels when that is all that changed (mScroll)
+        F64             mStoredWindowX = 0.0;
+        F64             mStoredWindowY = 0.0;
+        bool            mStoredWindowSet = false;
+        bool            mScroll = false;
+        S32             mScrollX = 0;
+        S32             mScrollY = 0;
     };
     FSShadowCache           mFSShadowCache[2];      // sun cascades 2 and 3
     std::vector<LLVector4a> mFSShadowDirty;         // agent space extents (min, max) of changed static geometry
@@ -335,6 +413,12 @@ public:
     bool                    mFSShadowCacheInUse = false;
     S32                     mFSShadowCacheCascade = -1; // sun cascade being rendered with the cache, or -1
     U32                     mFSShadowCasterFilter = FS_SHADOW_ALL;
+    // FSPerfShadowCacheScroll: while the static casters of a scrolled cache are drawn into one strip, only
+    // batches whose box reaches it (in the cascade's clip space, x0 y0 x1 y1 of the strip in NDC)
+    bool                    mFSShadowStripActive = false;
+    glm::mat4               mFSShadowStripClip = glm::mat4(1.f);
+    glm::vec4               mFSShadowStripNDC = glm::vec4(0.f);
+    bool fsShadowBatchInStrip(const LLDrawInfo* params) const;
     void fsShadowCacheBeginFrame(bool texel_snap);
     LLVector3 fsShadowCacheLightDir(S32 cascade, const LLVector3& light_dir);
     void fsShadowCacheSnapDepth(S32 cascade, F32 grid_z, F32& znear, F32& zfar);
@@ -458,12 +542,15 @@ public:
     void renderGeomDeferred(LLCamera& camera, bool do_occlusion = false);
     void renderGeomPostDeferred(LLCamera& camera);
     void renderGeomShadow(LLCamera& camera);
+    // <FS:Trish>
+    // void bindLightFunc(LLGLSLShader& shader);
     void bindBrdfLut(LLGLSLShader& shader);
+    // </FS:Trish>
 
     // bind shadow maps
     // if setup is true, wil lset texture compare mode function and filtering options
     void bindShadowMaps(LLGLSLShader& shader);
-    void bindShadowDepthFetch(LLGLSLShader& shader, bool bind); // <Vulkanstorm/> PCSS raw depth units
+    void bindShadowDepthFetch(LLGLSLShader& shader, bool bind); // <FS:Trish/> Vulkanstorm aeb07d7666a: PCSS raw depth units
     // <FS:Trish> fs_uniforms_set: this program already got the pass's probe and SSR uniforms
     // (they don't change within a pass); only its textures are bound again, other programs having
     // put theirs on the same units meanwhile
@@ -531,7 +618,10 @@ public:
 
     void renderHighlight(const LLViewerObject* obj, F32 fade);
 
+    // <FS:Trish>
+    // void renderShadow(const glm::mat4& view, const glm::mat4& proj, LLCamera& camera, LLCullResult& result, bool depth_clamp);
     void renderShadow(const glm::mat4& view, const glm::mat4& proj, LLCamera& camera, LLCullResult& result, bool depth_clamp, bool do_cull = true);
+    // </FS:Trish>
     void renderSelectedFaces(const LLColor4& color);
     void renderHighlights();
     bool renderVignette(LLRenderTarget* src, LLRenderTarget* dst);
@@ -946,7 +1036,7 @@ public:
 
     // <FS:Trish> Up to six projector shadows (FSRenderSpotShadowCount, 2 is stock)
     //LLRenderTarget          mSpotShadow[2];
-    static constexpr U32    FS_MAX_SPOT_SHADOWS = 6;
+    static constexpr U32    FS_MAX_SPOT_SHADOWS = 16;   // render-architecture: was 6, raised to measure how far shadowed projectors scale
     LLRenderTarget          mSpotShadow[FS_MAX_SPOT_SHADOWS];
     // </FS:Trish>
 
@@ -957,8 +1047,8 @@ public:
     // for use by SSR
     LLRenderTarget          mSceneMap;
     // <FS:Trish> The scene before the post-water alpha pass, colour and depth together, for the
-    // screen-space reflections. copyScreenSpaceReflections copies it into mSceneMap at the end of
-    // the frame, and only it: never the finished scene.
+    // screen-space reflections. copyScreenSpaceReflections swaps it with mSceneMap at the end of
+    // the frame (copies it when they don't match), and only it: never the finished scene.
     LLRenderTarget          mFSSSRStage;
     U32                     mFSSSRStageFrame = 0;
     void fsStageScreenSpaceReflections();
@@ -1324,8 +1414,10 @@ public:
     LLRenderTarget& getWaterDisTarget() { return mRT == &mAuxillaryRT ? mRT->waterDis : mWaterDis; }
     LLRenderTarget& getWaterExclusionTarget() { return mRT == &mAuxillaryRT ? mRT->waterExclusion : mWaterExclusionMask; }
     // </FS:Trish>
+    // <FS:Trish>
     // Optional pre-alpha depth snapshot for RLVa sphere post effect.
     LLRenderTarget              mRlvSphereDepth;
+    // </FS:Trish>
     // <FS:Trish> FSNameTagIgnoreAlpha: the main view's depth before alpha, given to the window for the UI
     // (name tags, floating text) so in-world alpha doesn't cut into them
     LLRenderTarget              mFSTagDepth;
@@ -1344,6 +1436,9 @@ public:
     //noise map
     U32                 mNoiseMap;
     U32                 mTrueNoiseMap;
+    // <FS:Trish>
+    // U32                 mLightFunc;
+    // </FS:Trish>
 
     //smaa
     U32                 mSMAAAreaMap = 0;
@@ -1648,8 +1743,8 @@ public:
     static F32 CameraFieldOfView;
     static F32 RenderShadowNoise;
     static F32 RenderShadowBlurSize;
-    static bool RenderShadowPCSS;          // <Vulkanstorm/> PCSS soft shadows
-    static F32 RenderShadowPCSSLightSize;  // <Vulkanstorm/> PCSS light size multiplier
+    static bool RenderShadowPCSS;          // <FS:Trish/> Vulkanstorm ec84e25cfb9: PCSS soft shadows
+    static F32 RenderShadowPCSSLightSize;  // <FS:Trish/> Vulkanstorm ec84e25cfb9: PCSS light size multiplier
     static F32 RenderSSAOScale;
     static U32 RenderSSAOMaxScale;
     static F32 RenderSSAOFactor;

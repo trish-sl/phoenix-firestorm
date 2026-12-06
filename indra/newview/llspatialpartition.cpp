@@ -59,11 +59,11 @@
 // <FS:Beq> improved normals debug
 #include "llformat.h"
 #include "llselectmgr.h"
-#include "fsgpuocclusion.h" // <FS:Trish/> FSRenderGPUOcclusionCulling
-#include "fslighterwhilemoving.h" // <FS:Trish/> FSRenderMovingShadowCache
-#include "fsshadowcacheoffenders.h" // <FS:Trish/> FSPerfShadowStaticCacheFilter, FSPerfShadowStaticCacheDemote
-#include "fslodfade.h" // <FS:Trish/> FSRenderFadeLOD
-#include "fsshadowcasterculling.h" // <FS:Trish/> FSPerfShadowCasterCulling
+#include "fsrender/geometry/fsgpuocclusion.h" // <FS:Trish/> FSRenderGPUOcclusionCulling
+#include "fsrender/budget/fslighterwhilemoving.h" // <FS:Trish/> FSRenderMovingShadowCache
+#include "fsrender/shadows/fsshadowcacheoffenders.h" // <FS:Trish/> FSPerfShadowStaticCacheFilter, FSPerfShadowStaticCacheDemote
+#include "fsrender/geometry/fslodfade.h" // <FS:Trish/> FSRenderFadeLOD
+#include "fsrender/shadows/fsshadowcasterculling.h" // <FS:Trish/> FSPerfShadowCasterCulling
 // </FS:Beq>
 #include "rlvactions.h"     // <FS:Zi> Optionally treat @touchthis exceptions as ignore touch
 
@@ -4313,10 +4313,13 @@ public:
     {
         LLDrawable* drawable = (LLDrawable*)entry->getDrawable();
 
+        // <FS:Trish> Terrain stays pickable while culled (SL #5980)
+        //if (!drawable || !gPipeline.hasRenderType(drawable->getRenderType()) || !drawable->isVisible())
         // #5980 Terrain under opaque water is occluded by the water clip plane,
         // but should still be pickable while culled
         if (!drawable || !gPipeline.hasRenderType(drawable->getRenderType())
             || (!drawable->isVisible() && drawable->getRenderType() != LLPipeline::RENDER_TYPE_TERRAIN))
+        // </FS:Trish>
         {
             return false;
         }

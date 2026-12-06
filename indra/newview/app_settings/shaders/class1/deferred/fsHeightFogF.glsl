@@ -268,6 +268,36 @@ bool fsVolumetricFogLookup(vec3 view_dir, float dist, float total, out vec3 near
     return true;
 }
 
+// FSRenderAlphaFroxelLighting: the cheap tier of the forward alpha (distant avatars' alpha, cheap particles) takes
+// the sun's shadow and the local lights from the froxel grid instead of a shadow tap and a light loop per pixel.
+// The inject writes, per froxel, the local lights' irradiance without a direction (rgb) and the sun's visibility
+// over the froxel (a, the most lit of its four shadow taps). Texture unit 52, bound by fsvolumetricfog.cpp; fs_alpha_froxel is 1 while this
+// frame's grid has it (the main view only: never HUDs, reflections, probes or impostors).
+#if __VERSION__ >= 420
+layout(binding = 52) uniform sampler3D fs_vfog_surface_volume;
+#else
+uniform sampler3D fs_vfog_surface_volume;
+#endif
+uniform float fs_alpha_froxel;
+
+// The surface light at pos (view space); false while there is none or past the grid's range, where the caller
+// lights as it would without the grid
+bool fsFroxelSurfaceLight(vec3 pos, out vec4 light)
+{
+    light = vec4(0.0, 0.0, 0.0, 1.0);
+    float depth = -pos.z;
+    if (fs_vfog.x < 0.5 || fs_alpha_froxel < 0.5 || depth <= 1e-3 || depth > fs_vfog.y)
+    {
+        return false;
+    }
+    vec2 uv = (fs_vfog_proj.xy * pos.xy / depth - fs_vfog_proj.zw) * 0.5 + 0.5;
+    float s = log(max(depth, fs_vfog.z) / fs_vfog.z) * fs_vfog.w;
+    // Texel z holds the froxel around the middle of slice z, at s = (z + 0.5) / slices
+    vec3 tc = vec3(clamp(uv, vec2(0.0), vec2(1.0)), clamp(s, 0.0, 1.0));
+    light = textureLod(fs_vfog_surface_volume, tc, 0.0);
+    return true;
+}
+
 // The fog's colour along view_dir: the grid's within its range, beyond it the analytic far_color for the rest.
 // grid, near_color and depth are what fsVolumetricFogLookup gave for the ray, which fsHeightFog takes once,
 // first to see whether the ray lies wholly within the grid and then here. start is where the fog starts (the

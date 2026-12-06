@@ -475,8 +475,10 @@ private:
     friend class LLFace;
     friend class LLViewerFetchedTexture;
 
+    // <FS:Trish>
     bool        mTextureAnimPrepared;
     bool        mTextureAnimWasVisible = false;
+    // </FS:Trish>
     bool        mFaceMappingChanged;
     LLFrameTimer mTextureUpdateTimer;
     S32         mLOD;

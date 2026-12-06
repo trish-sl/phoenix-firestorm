@@ -1,0 +1,212 @@
+/**
+ * @file fsVRSLightF.glsl
+ *
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * Phoenix Firestorm Viewer Source Code
+ * Copyright (C) 2026, The Phoenix Firestorm Project, Inc.
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation;
+ * version 2.1 of the License only.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ * $/LicenseInfo$
+ */
+
+/*[EXTRA_CODE_HERE]*/
+
+// Variable rate shading of the full screen lighting passes (FSRenderVRSLighting). One fragment
+// per shading rate image tile. Takes this frame's rate image (built from the previous frame's
+// colour, fsVRSClassifyF / fsVRSRateF) and lowers each tile's rate wherever a coarse block would
+// cover more than one surface in this frame's G-buffer.
+//
+// Why: a coarse lighting invocation reads the G-buffer once, at one pixel of its block, and
+// writes the result to every pixel of the block. Where the G-buffer pass was itself shaded
+// coarsely the albedo and normal are already the same across a block of one surface, so nothing
+// is lost; but coverage stays per pixel, so a block on a silhouette or a crease holds two
+// surfaces and one of them would be lit with the other's position and normal. The colour
+// classifier only sees luminance steps, and two surfaces of a similar colour have none.
+//
+// Per axis, a pair of neighbouring pixels that share a block is split when:
+//  - the depth is not continuous: 1/z (affine in screen space over a plane, so a flat surface
+//    at any angle has no second difference) jumps against the slope on both sides of the
+//    pair, by more than fs_vrs_depth_tol of its value;
+//  - or the normals differ by more than acos(fs_vrs_normal_cos).
+// A split pair inside a 2 pixel block drops that axis to full rate; one only inside a 4 pixel
+// block drops it to 2.
+
+out uvec4 frag_color;
+
+uniform usampler2D fs_vrs_rate;     // this frame's shading rate image, palette indices
+uniform sampler2D depthMap;         // this frame's depth
+uniform sampler2D normalMap;        // this frame's G-buffer normals
+
+uniform ivec2 fs_vrs_src_size;      // size of both, in pixels
+uniform ivec2 fs_vrs_tile;          // shading rate image texel size, in pixels
+uniform vec2 fs_vrs_proj;           // projection [2][2] and [3][2], as the depth was written
+uniform float fs_vrs_depth_tol;     // relative 1/z step that splits a pair
+uniform float fs_vrs_normal_cos;    // normals less alike than this split a pair
+
+vec4 decodeNormal(vec4 norm);
+
+ivec2 g_last;
+
+// x: 1/distance (0 for the sky with an infinite far plane), y: 1 for the sky
+vec2 inv_depth(ivec2 p)
+{
+    p = clamp(p, ivec2(0), g_last);
+    float d = texelFetch(depthMap, p, 0).r;
+#ifdef REVERSE_Z
+    float ndc_z = d;
+    float sky = d <= 0.0 ? 1.0 : 0.0;
+#else
+    float ndc_z = d * 2.0 - 1.0;
+    float sky = d >= 1.0 ? 1.0 : 0.0;
+#endif
+    // view z = proj.y / (-ndc_z - proj.x), so -1/z is affine in ndc_z
+    return vec2((ndc_z + fs_vrs_proj.x) / fs_vrs_proj.y, sky);
+}
+
+vec3 normal_at(ivec2 p)
+{
+    p = clamp(p, ivec2(0), g_last);
+    return decodeNormal(texelFetch(normalMap, p, 0)).xyz;
+}
+
+// p and q neighbours, a the pixel before p and b the one after q on the same axis
+bool split(vec2 a, vec2 p, vec2 q, vec2 b, vec3 np, vec3 nq)
+{
+    if (p.y != q.y)
+    {
+        return true; // sky against geometry
+    }
+    if (p.y > 0.0)
+    {
+        return false; // both sky: nothing to light differently
+    }
+    float s = q.x - p.x;
+    float tol = fs_vrs_depth_tol * max(p.x, q.x) + 1.0e-7;
+    // continuous with either side: one surface, sloped or not
+    bool depth_step = abs(s - (p.x - a.x)) > tol && abs(s - (b.x - q.x)) > tol;
+    return depth_step || dot(np, nq) < fs_vrs_normal_cos;
+}
+
+void main()
+{
+    ivec2 tile = ivec2(gl_FragCoord.xy);
+    uint index = texelFetch(fs_vrs_rate, tile, 0).r;
+
+    // palette (fsvrs.cpp): 0 1x1, 1 1x2, 2 2x1, 3 2x2, 4 2x4, 5 4x2, 6 4x4, as x / y levels
+    const ivec2 LEVELS[7] = ivec2[7](ivec2(0, 0), ivec2(0, 1), ivec2(1, 0), ivec2(1, 1),
+                                     ivec2(1, 2), ivec2(2, 1), ivec2(2, 2));
+    ivec2 level = LEVELS[min(index, 6u)];
+    if (level == ivec2(0))
+    {
+        frag_color = uvec4(0u);
+        return; // full rate already, nothing to read
+    }
+
+    g_last = fs_vrs_src_size - ivec2(1);
+    ivec2 origin = tile * fs_vrs_tile;
+
+    // Coarse blocks are aligned to multiples of their size from the tile's corner: the pair
+    // (i, i + 1) shares a 2 pixel block when i is even, a 4 pixel block unless i % 4 == 3.
+    bool split2 = false;
+    bool split4 = false;
+    if (level.x > 0)
+    {
+        for (int y = 0; y < fs_vrs_tile.y; ++y)
+        {
+            ivec2 row = origin + ivec2(0, y);
+            vec2 a = inv_depth(row - ivec2(1, 0));
+            vec2 p = inv_depth(row);
+            vec2 q = inv_depth(row + ivec2(1, 0));
+            vec3 np = normal_at(row);
+            for (int x = 0; x < fs_vrs_tile.x - 1; ++x)
+            {
+                ivec2 at = row + ivec2(x, 0);
+                vec2 b = inv_depth(at + ivec2(2, 0));
+                vec3 nq = normal_at(at + ivec2(1, 0));
+                bool in2 = (x & 1) == 0;
+                bool in4 = level.x >= 2 && (x & 3) != 3;
+                if (in2 || in4)
+                {
+                    bool s = split(a, p, q, b, np, nq);
+                    split2 = split2 || (in2 && s);
+                    split4 = split4 || (in4 && s);
+                }
+                a = p;
+                p = q;
+                q = b;
+                np = nq;
+            }
+        }
+        level.x = split2 ? 0 : ((level.x >= 2 && split4) ? 1 : level.x);
+    }
+
+    split2 = false;
+    split4 = false;
+    if (level.y > 0)
+    {
+        for (int x = 0; x < fs_vrs_tile.x; ++x)
+        {
+            ivec2 col = origin + ivec2(x, 0);
+            vec2 a = inv_depth(col - ivec2(0, 1));
+            vec2 p = inv_depth(col);
+            vec2 q = inv_depth(col + ivec2(0, 1));
+            vec3 np = normal_at(col);
+            for (int y = 0; y < fs_vrs_tile.y - 1; ++y)
+            {
+                ivec2 at = col + ivec2(0, y);
+                vec2 b = inv_depth(at + ivec2(0, 2));
+                vec3 nq = normal_at(at + ivec2(0, 1));
+                bool in2 = (y & 1) == 0;
+                bool in4 = level.y >= 2 && (y & 3) != 3;
+                if (in2 || in4)
+                {
+                    bool s = split(a, p, q, b, np, nq);
+                    split2 = split2 || (in2 && s);
+                    split4 = split4 || (in4 && s);
+                }
+                a = p;
+                p = q;
+                q = b;
+                np = nq;
+            }
+        }
+        level.y = split2 ? 0 : ((level.y >= 2 && split4) ? 1 : level.y);
+    }
+
+    // There are no 4x1 / 1x4 rates (as fsVRSRateF.glsl)
+    if (level.x == 2 && level.y == 0)
+    {
+        level.x = 1;
+    }
+    if (level.y == 2 && level.x == 0)
+    {
+        level.y = 1;
+    }
+
+    uint result = 0u;
+    if (level.x == 0)
+    {
+        result = level.y == 0 ? 0u : 1u;
+    }
+    else if (level.x == 1)
+    {
+        result = level.y == 0 ? 2u : (level.y == 1 ? 3u : 4u);
+    }
+    else
+    {
+        result = level.y == 1 ? 5u : 6u;
+    }
+    frag_color = uvec4(result, 0u, 0u, 0u);
+}

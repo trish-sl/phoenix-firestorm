@@ -137,7 +137,8 @@ private:
     };
     // FSRenderAlphaCorePrepass: the core's fully opaque fragments as depth first, so the layers they hide are
     // rejected before the core pass lights them
-    void renderCorePrepass();
+    void renderCorePrepass(bool vboit_only = false);
+    void renderGLTFAlpha();             // <FS:Trish/> FSRenderAlphaVBOIT on its own: the GLTF alpha the core pass drew
     bool renderRiggedAlphaTwoPass();
     void setHairUniforms(F32 threshold, bool reset);
     EHairPass mHairPass = HAIR_OFF;
@@ -145,6 +146,10 @@ private:
     // depth sorted, the soft rest accumulated by WBOIT. False when the stock or older paths apply.
     bool renderHybridOIT();
     bool mFSHybridOIT = false;          // inside renderHybridOIT
+    // FSRenderAlphaHybridOITDistance: which groups renderAlpha takes while the hybrid OIT splits them by distance
+    enum EFSDistanceSplit : U8 { FS_SPLIT_ALL, FS_SPLIT_NEAR, FS_SPLIT_FAR };
+    EFSDistanceSplit mFSDistanceSplit = FS_SPLIT_ALL;
+    F32 mFSSplitDistance = 0.f;         // metres from the camera to the group's box
     // </FS:Trish>
 
     // <FS:Trish> Whether the current forwardRender pass writes depth (FSPerfAlphaGlowSkip)

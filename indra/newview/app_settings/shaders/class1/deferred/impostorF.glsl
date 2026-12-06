@@ -40,6 +40,14 @@ in vec2 vary_texcoord0;
 // its avatar, now drawn in full (LLDrawPoolAvatar::renderAvatars); 0 shows it whole, as before
 uniform float fs_impostor_fade;
 // </FS:Trish>
+// <FS:Trish> FSRenderImpostorDepth: the impostor's own depth buffer puts each pixel back where the avatar's surface
+// was, in front of or behind the card (which stands at the avatar's centre), so impostors cut through railings,
+// furniture and each other where the avatars would, and SSAO, shadows and motion follow the body, not a flat card
+uniform sampler2D fs_impostor_depth;
+uniform vec4 fs_imp_depth;              // A and B of the capture's depth row (z = -B / (ndc + A)), its centre's distance, on
+uniform mat4 projection_matrix;
+in float vary_fs_eye_z;
+// </FS:Trish>
 
 vec3 linear_to_srgb(vec3 c);
 
@@ -62,6 +70,33 @@ void main()
         {
             discard;
         }
+    }
+    // </FS:Trish>
+
+    // <FS:Trish> FSRenderImpostorDepth
+    if (fs_imp_depth.w > 0.0)
+    {
+        float d = texture(fs_impostor_depth, vary_texcoord0.xy).r;
+#ifdef REVERSE_Z
+        float ndc = d;
+#else
+        float ndc = 2.0 * d - 1.0;
+#endif
+        float z_capture = -fs_imp_depth.y / (ndc + fs_imp_depth.x);    // eye z at the capture (negative ahead)
+        float offset = clamp(-z_capture - fs_imp_depth.z, -4.0, 4.0);  // metres behind the centre
+        float z = vary_fs_eye_z - offset;
+        float cz = projection_matrix[2][2] * z + projection_matrix[3][2];
+        float cw = projection_matrix[2][3] * z + projection_matrix[3][3];
+        float ndc_z = cz / cw;
+#ifdef REVERSE_Z
+        gl_FragDepth = clamp(ndc_z, 0.0, 1.0);
+#else
+        gl_FragDepth = clamp(ndc_z * 0.5 + 0.5, 0.0, 1.0);
+#endif
+    }
+    else
+    {
+        gl_FragDepth = gl_FragCoord.z;
     }
     // </FS:Trish>
 

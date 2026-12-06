@@ -32,7 +32,7 @@
 #include "v4math.h"
 #include "m4math.h"
 #include <queue>
-#include <unordered_map>
+#include <unordered_map> // <FS:Trish/> JointWeightCache
 
 #include "lljoint.h"
 
@@ -291,6 +291,7 @@ public:
     //get list of weight influences closest to given position
     weight_list& getJointInfluences(const LLVector3& pos);
 
+    // <FS:Trish> Spatial-hash lookup of skin weights (65adea3ba74)
     // Builds a spatial index over the model's finalized skin weights for
     // callers that need an influence lookup for every vertex. A miss falls
     // back to getJointInfluences(), preserving its closest-point behavior.
@@ -331,6 +332,7 @@ public:
         LLModel& mModel;
         std::unordered_map<CellKey, std::vector<const weight_map::value_type*>, CellHash> mCells;
     };
+    // </FS:Trish>
 
     LLMeshSkinInfo mSkinInfo;
 

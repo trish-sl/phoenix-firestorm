@@ -71,12 +71,18 @@ namespace
 // have verified that the header tag is present.  The 'buffer' argument
 // will be processed by strtok_r calls which will modify the buffer.
 //
+// <FS:Trish> Content-Range unsatisfied-range form (SL #4288)
+//// @return      -1 if invalid and response should be dropped, 0 if valid an
+////              correct, 1 if couldn't be parsed.  If 0, the first, last,
+////              and length arguments are also written.  'length' may be
+////              0 if the length wasn't available to the server.
 // @return      -1 if invalid and response should be dropped, 0 if valid an
 //              correct, 1 if couldn't be parsed, 2 if it is the
 //              unsatisfied-range form ("*/<length>").  If 0, the first,
 //              last, and length arguments are also written.  'length' may be
 //              0 if the length wasn't available to the server.  If 2, only
 //              'length' is written.
+// </FS:Trish>
 //
 int parse_content_range_header(char * buffer,
                                unsigned int * first,
@@ -1017,10 +1023,12 @@ size_t HttpOpRequest::headerCallback(void * data, size_t size, size_t nmemb, voi
             // Response is badly formed and shouldn't be accepted
             op->mStatus = HttpStatus(HttpStatus::LLCORE, HE_INV_CONTENT_RANGE_HDR);
         }
+        // <FS:Trish> Content-Range unsatisfied-range form (SL #4288)
         else if (2 == status)
         {
             // Unsatisfied-range form that comes with a 416
         }
+        // </FS:Trish>
         else
         {
             // Ignore the unparsable.
@@ -1256,6 +1264,7 @@ int parse_content_range_header(char * buffer,
             *length = 0;
             return 0;
         }
+        // <FS:Trish> Content-Range unsatisfied-range form (SL #4288)
 #if LL_WINDOWS
         if (1 == sscanf_s(tok, "*/%u", &lcl_len))
 #else
@@ -1266,6 +1275,7 @@ int parse_content_range_header(char * buffer,
             *length = lcl_len;
             return 2;
         }
+        // </FS:Trish>
     }
 
     // Header is there but badly/unexpectedly formed, try to ignore it.

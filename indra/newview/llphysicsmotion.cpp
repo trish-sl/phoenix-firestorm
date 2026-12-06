@@ -102,6 +102,16 @@ public:
                         const LLVector3 &motion_direction_vec,
                         const controller_map_t &controllers) :
                 mParamDriverName(param_driver_name),
+                // <FS:Trish> Stop avatar body physics kicking on outfit, skeleton and attachment changes
+                //mJointName(joint_name),
+                //mMotionDirectionVec(motion_direction_vec),
+                //mParamDriver(NULL),
+                //mParamControllers(controllers),
+                //mCharacter(character),
+                //mLastTime(0),
+                //mPosition_local(0),
+                //mVelocityJoint_local(0),
+                //mPositionLastUpdate_local(0)
                 mParamControllerName(),
                 mMotionDirectionVec(motion_direction_vec),
                 mJointName(joint_name),
@@ -117,6 +127,7 @@ public:
                 mLastTime(0),
                 mLastSkeletonSerialNum(0),
                 mLastAttachmentCount(-1)
+                // </FS:Trish>
         {
                 mJointState = new LLJointState;
 
@@ -216,8 +227,10 @@ private:
 
         LLVisualParam* mParamCache[NUM_PARAMS];
 
+        // <FS:Trish> Stop avatar body physics kicking on outfit, skeleton and attachment changes
         U32 mLastSkeletonSerialNum;
         S32 mLastAttachmentCount;
+        // </FS:Trish>
 
         static default_controller_map_t sDefaultController;
 };
@@ -523,6 +536,12 @@ bool LLPhysicsMotion::onUpdate(F32 time)
         if (!mParamDriver)
                 return false;
 
+        // <FS:Trish> Stop avatar body physics kicking on outfit, skeleton and attachment changes
+        //if (!mLastTime || mLastTime >= time)
+        //{
+                //mLastTime = time;
+                //return false;
+        //}
         const F32 param_weight_range = (mParamDriver->getMaxWeight() - mParamDriver->getMinWeight());
         const F32 position_user_local = (param_weight_range != 0.f)
             ? (mParamDriver->getWeight() - mParamDriver->getMinWeight()) / param_weight_range
@@ -571,6 +590,7 @@ bool LLPhysicsMotion::onUpdate(F32 time)
                 // from an unset/old last position, which can show up as a "bounce" when clothing/attachments change.
                 return reset_integrator_state();
         }
+        // </FS:Trish>
 
         ////////////////////////////////////////////////////////////////////////////////
         // Get all parameters and settings
@@ -592,6 +612,10 @@ bool LLPhysicsMotion::onUpdate(F32 time)
         {
                 return true;
         }
+        // <FS:Trish> Stop avatar body physics kicking on outfit, skeleton and attachment changes
+        //LLJoint *joint = mJointState->getJoint();
+        //
+        // </FS:Trish>
 
         const F32 behavior_mass = getParamValue(MASS);
         const F32 behavior_gravity = getParamValue(GRAVITY);
@@ -610,7 +634,10 @@ bool LLPhysicsMotion::onUpdate(F32 time)
     // We have to use normalized values because there may be more than one driven param,
     // and each of these driven params may have its own range.
     // This means we'll do all our calculations in normalized [0,1] local coordinates.
+    // <FS:Trish> Stop avatar body physics kicking on outfit, skeleton and attachment changes
+    //const F32 position_user_local = (mParamDriver->getWeight() - mParamDriver->getMinWeight()) / (mParamDriver->getMaxWeight() - mParamDriver->getMinWeight());
     // position_user_local calculated above
+    // </FS:Trish>
 
     //
     // End parameters and settings
@@ -625,6 +652,7 @@ bool LLPhysicsMotion::onUpdate(F32 time)
     const F32 velocity_joint_local = calculateVelocity_local(time_delta * joint_local_factor);
     const F32 acceleration_joint_local = calculateAcceleration_local(velocity_joint_local, time_delta * joint_local_factor);
 
+    // <FS:Trish> Stop avatar body physics kicking on outfit, skeleton and attachment changes
     // Filter out one-frame spikes that can happen when the avatar pose/skeleton is discontinuously updated
     // (e.g. outfit/attachment changes while sitting). These spikes are not "real" motion and can kick the
     // integrator into a visible bounce.
@@ -645,6 +673,7 @@ bool LLPhysicsMotion::onUpdate(F32 time)
             return false;
     }
 
+    // </FS:Trish>
     //
     // End velocity and acceleration
     ////////////////////////////////////////////////////////////////////////////////
@@ -751,10 +780,16 @@ bool LLPhysicsMotion::onUpdate(F32 time)
             llisnan(mVelocity_local) ||
             llisnan(position_new_local))
         {
+            // <FS:Trish> Stop avatar body physics kicking on outfit, skeleton and attachment changes
+            //position_new_local = 0.f;
             position_new_local = llclamp(position_user_local, 0.0f, 1.0f);
+            // </FS:Trish>
             mVelocity_local = 0.f;
             mVelocityJoint_local = 0.f;
             mAccelerationJoint_local = 0.f;
+            // <FS:Trish> Stop avatar body physics kicking on outfit, skeleton and attachment changes
+            //mPosition_local = 0.f;
+            //mPosition_world = LLVector3(0.f,0.f,0.f);
             mPosition_local = position_new_local;
             if (joint)
             {
@@ -764,6 +799,7 @@ bool LLPhysicsMotion::onUpdate(F32 time)
             {
                 mPosition_world = LLVector3(0.f,0.f,0.f);
             }
+            // </FS:Trish>
         }
 
         const F32 position_new_local_clamped = llclamp(position_new_local,

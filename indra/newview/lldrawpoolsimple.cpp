@@ -38,8 +38,8 @@
 #include "llviewershadermgr.h"
 #include "llrender.h"
 #include "gltfscenemanager.h"
-#include "fsgpudrivenlegacy.h" // <FS:Trish/> FSPerfGPUDrivenLegacy
-#include "fssoftparticles.h" // <FS:Trish/> FSRenderSoftParticles
+#include "fsrender/gpudriven/fsgpudrivenlegacy.h" // <FS:Trish/> FSPerfGPUDrivenLegacy
+#include "fsrender/transparency/fssoftparticles.h" // <FS:Trish/> FSRenderSoftParticles
 
 static LLTrace::BlockTimerStatHandle FTM_RENDER_SIMPLE_DEFERRED("Deferred Simple");
 static LLTrace::BlockTimerStatHandle FTM_RENDER_GRASS_DEFERRED("Deferred Grass");

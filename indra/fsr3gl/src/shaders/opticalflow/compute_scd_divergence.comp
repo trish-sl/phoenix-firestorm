@@ -1,0 +1,26 @@
+// fsr3-opengl: OpenGL compute entry point for an FSR 3.1 optical flow pass.
+// Derived from ffx_opticalflow_compute_scd_divergence_pass.glsl, AMD FidelityFX SDK v1.1.4
+// (sdk/src/backends/vk/shaders/opticalflow), Copyright (C) 2024 Advanced Micro Devices, Inc., MIT.
+// Changes: GL resource numbering (texture units, image units, UBO and SSBO bindings are numbered
+// separately per pass); #version, extensions and permutation defines are prepended by the library.
+
+#define FFX_OPTICALFLOW_BIND_UAV_OPTICAL_FLOW_SCD_HISTOGRAM 0
+#define FFX_OPTICALFLOW_BIND_UAV_OPTICAL_FLOW_SCD_PREVIOUS_HISTOGRAM 1
+#define FFX_OPTICALFLOW_BIND_UAV_OPTICAL_FLOW_SCD_TEMP 2
+#define FFX_OPTICALFLOW_BIND_UAV_OPTICAL_FLOW_SCD_OUTPUT 3
+#define FFX_OPTICALFLOW_BIND_CB_COMMON 0
+
+#define FFX_OPTICALFLOW_THREAD_GROUP_WIDTH 256
+#define FFX_OPTICALFLOW_THREAD_GROUP_HEIGHT 1
+#define FFX_OPTICALFLOW_THREAD_GROUP_DEPTH 1
+
+#include "fsr3gl_opticalflow_callbacks.glsl"
+#include "opticalflow/ffx_opticalflow_common.h"
+#include "opticalflow/ffx_opticalflow_compute_scd_divergence.h"
+
+layout (local_size_x = FFX_OPTICALFLOW_THREAD_GROUP_WIDTH, local_size_y = FFX_OPTICALFLOW_THREAD_GROUP_HEIGHT, local_size_z = FFX_OPTICALFLOW_THREAD_GROUP_DEPTH) in;
+void main()
+{
+    FfxInt32x2 iGroupSize = FfxInt32x2(FFX_OPTICALFLOW_THREAD_GROUP_WIDTH, FFX_OPTICALFLOW_THREAD_GROUP_HEIGHT);
+    ComputeSCDHistogramsDivergence(FfxInt32x3(gl_GlobalInvocationID.xyz), FfxInt32x2(gl_LocalInvocationID.xy), FfxInt32(gl_LocalInvocationIndex), FfxInt32x2(gl_WorkGroupID.xy), iGroupSize);
+}

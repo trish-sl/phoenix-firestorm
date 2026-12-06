@@ -87,8 +87,8 @@ void LLFolderViewModelInventory::sort( LLFolderViewFolder* folder )
     {
         // Recursive call to sort() on child (CHUI-849)
         LLFolderViewFolder* child_folderp = *it;
-        //sort(child_folderp);
         // <FS:Trish>
+        //sort(child_folderp);
         if (sort_closed || child_folderp->isOpen())
         {
             sort(child_folderp);

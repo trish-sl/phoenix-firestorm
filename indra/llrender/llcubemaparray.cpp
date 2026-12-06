@@ -167,7 +167,10 @@ void LLCubeMapArray::allocate(U32 resolution, U32 components, U32 count, bool us
 
     mHDR = hdr;
 
+    // <FS:Trish> OpenGL DSA: glCreateTextures needs the target
+    //LLImageGL::generateTextures(1, &texname);
     LLImageGL::generateTextures(1, &texname, GL_TEXTURE_CUBE_MAP_ARRAY);
+    // </FS:Trish>
 
     mImage = new LLImageGL(resolution, resolution, components, use_mips);
     mImage->setTexName(texname);

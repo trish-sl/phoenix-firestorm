@@ -11563,7 +11563,7 @@ Change of this parameter will affect the layout of buttons in notification toast
   <key>RenderCompressTextures</key>
   <map>
     <key>Comment</key>
-    <string>Enable texture compression on OpenGL 3.0 and later implementations (EXPERIMENTAL, requires restart)</string>
+    <string>Ignored in this viewer (always off, its checkboxes hidden): the driver compressed textures at upload, on the CPU, data maps too. FSRenderTextureCompress compresses on the GPU after upload, by what each texture is used as.</string>
     <key>Persist</key>
     <integer>1</integer>
     <key>Type</key>
@@ -12169,13 +12169,13 @@ Change of this parameter will affect the layout of buttons in notification toast
   <key>RenderTextureMemoryUsageBias</key>
   <map>
     <key>Comment</key>
-    <string>Multiplier applied to tracked texture+vertex MB when deciding low-memory discard behavior (0.25-4.0). Texture memory is tracked at what the driver allocates, mipmaps included, so 1.0 is the real figure.</string>
+    <string>Multiplier applied to tracked texture+vertex MB when deciding low-memory discard behavior (0.25-4.0), where the video memory can't be read live (FSTextureUseLiveVRAM off or unavailable). Texture memory is tracked at what the driver allocates, mipmaps included, so 1.0 is the real figure; the default 1.8 leaves room for the render targets, shadow and reflection maps and other GPU memory that isn't tracked.</string>
     <key>Persist</key>
     <integer>1</integer>
     <key>Type</key>
     <string>F32</string>
     <key>Value</key>
-    <real>1.0</real>
+    <real>1.8</real>
   </map>
   <key>RenderMinFreeMainMemoryThreshold</key>
   <map>
@@ -13798,13 +13798,13 @@ Change of this parameter will affect the layout of buttons in notification toast
   <key>RenderReflectionProbeRefreshFrameInterval</key>
   <map>
     <key>Comment</key>
-    <string>Render one cube face every this many frames while refreshing a reflection probe that is already complete (new probes, the default probe and dynamic probes always update every frame). 1 updates every frame.</string>
+    <string>Render one cube face every this many frames while refreshing a reflection probe that is already complete (new probes, the default probe and dynamic probes always update every frame). 1 updates every frame. Default 8, as the built-in presets set it: at 1 a probe face (a whole extra scene render) was drawn every frame.</string>
     <key>Persist</key>
     <integer>1</integer>
     <key>Type</key>
     <string>U32</string>
     <key>Value</key>
-    <integer>1</integer>
+    <integer>8</integer>
   </map>
   <key>RenderReflectionProbeSharedShadows</key>
   <map>
@@ -23609,7 +23609,7 @@ Change of this parameter will affect the layout of buttons in notification toast
     <key>Type</key>
     <string>U32</string>
     <key>Value</key>
-    <integer>1</integer>        
+    <integer>512</integer>
   </map>
   <key>ResetUIScaleOnFirstRun</key>
   <map>
@@ -27392,7 +27392,18 @@ Change of this parameter will affect the layout of buttons in notification toast
     <key>FSRenderSkinOnce</key>
     <map>
       <key>Comment</key>
-      <string>EXPERIMENTAL. Rigged mesh vertex buffers that the draws of the last frame skinned at least FSRenderSkinOnceMinPasses times over are skinned once at the start of the frame by one compute pass (fsskinonce.cpp, avatar/fsSkinOnceC.glsl), and every later stock draw of them (G-buffer, sun and projector shadows, alpha, probes, impostors) reads the skinned positions, normals and tangents instead of blending joints in its vertex shader. Buffers that just came into view, changed, or are drawn by the GPU-driven rigged multi-draws are skinned in the shader as before. Needs OpenGL 4.3. Nothing should look different. Rebuilds shaders.</string>
+      <string>EXPERIMENTAL. Rigged mesh vertex buffers that the draws of the last frame skinned at least FSRenderSkinOnceMinPasses times over are skinned once at the start of the frame by one compute pass (fsskinonce.cpp, avatar/fsSkinOnceC.glsl), and every later stock draw of them (G-buffer, sun and projector shadows, alpha, probes, impostors) reads the skinned positions, normals and tangents instead of blending joints in its vertex shader. Buffers that just came into view or changed are skinned in the shader as before; the GPU-driven rigged multi-draws read the copies too with FSRenderSkinOnceGPUDriven. Geometry store buffers (FSPerfGeometryStore) are read from their chunk buffers. Needs OpenGL 4.3. Nothing should look different. Rebuilds shaders. Off by default: on an RTX 5060 Ti in a crowd the pre-pass cost about 0.9 ms and the passes reading the copies saved under 0.1 ms (skinning in the vertex shader is cheap there); it may still pay on GPUs where vertex work is the bottleneck.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSRenderSkinOnceGPUDriven</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSRenderSkinOnce and FSPerfGPUDrivenRigged: the GPU-driven rigged draws (the G-buffer and rigged alpha multi-draws) read the vertices skinned ahead this frame instead of skinning them again, and count towards FSRenderSkinOnceMinPasses, so a mesh drawn in the G-buffer and one shadow cascade is skinned ahead too. Off: they skin in their vertex shader as before. Takes effect at once.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -27953,7 +27964,7 @@ Change of this parameter will affect the layout of buttons in notification toast
     <key>FSRenderAlphaVBOIT</key>
     <map>
       <key>Comment</key>
-      <string>EXPERIMENTAL. With FSRenderAlphaWBOIT (or FSRenderAlphaHybridOIT): weigh each transparent layer by how much light really reaches it through the layers in front, measured in a low resolution grid of depth slices (adaptive voxel-based order-independent transparency, Drobot 2025), instead of guessing from its distance. Layers more than a slice apart then hide each other as sorted blending would, in any order. Needs OpenGL 4.3. Changing it rebuilds the shaders.</string>
+      <string>EXPERIMENTAL. Order-independent transparency of its own, or weights for FSRenderAlphaHybridOIT. On its own (FSRenderAlphaHybridOIT off; FSRenderAlphaWBOIT then doesn't matter), all blended alpha, rigged alpha (hair, clothing layers) too, takes two passes: a low resolution splat and the accumulation. With FSRenderAlphaHybridOIT, its order-independent part. Either way it weighs each transparent layer by how much light really reaches it through the layers in front, measured in a low resolution grid of depth slices (adaptive voxel-based order-independent transparency, Drobot 2025), instead of guessing from its distance. Layers more than a slice apart then hide each other as sorted blending would, in any order. Needs OpenGL 4.3. Changing it rebuilds the shaders.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -28533,6 +28544,28 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>1</integer>
     </map>
+    <key>FSPerfShadowCachePartial</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSPerfShadowStaticCache, an object added, removed or rebuilt (a detail level switch) inside a far shadow map no longer makes the whole map draw again: only the area it covers is cleared and drawn again. Changes covering more than a quarter of the map still draw it in full. Shadows look the same. FSPerfShadowBatchStats logs how often.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSPerfShadowCacheScroll</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSPerfShadowStaticCache, when a far shadow map only slid across the world by whole texels (walking, flying, driving), its cached part is copied in shifted and only the strip it uncovered is drawn, instead of drawing the whole map again (Acton, CSM Scrolling, SIGGRAPH 2012 Advances). With FSPerfShadowStaticCacheStable the map then moves just far enough to keep fitting, so the strips stay thin. Shadows look the same. FSPerfShadowBatchStats logs how often it scrolled.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
     <key>FSPerfShadowStaticCacheStable</key>
     <map>
       <key>Comment</key>
@@ -28690,7 +28723,7 @@ Change of this parameter will affect the layout of buttons in notification toast
     <key>FSRenderSpotShadowCount</key>
     <map>
       <key>Comment</key>
-      <string>Number of projectors that cast shadows, 2 to 6. 2 is the stock viewer. Each extra one renders its own shadow map (the size of the stock ones, see RenderSpotShadowMaxResolution) and is sampled in that projector's own lighting draw. Needs shadows from sun/moon and projectors (RenderShadowDetail 2). Changing it rebuilds the projector shaders.</string>
+      <string>Number of projectors that cast shadows, 2 to 16. 2 is the stock viewer. Each extra one renders its own shadow map (the size of the stock ones, see RenderSpotShadowMaxResolution) and is sampled in that projector's own lighting draw. Needs shadows from sun/moon and projectors (RenderShadowDetail 2). Changing it rebuilds the projector shaders.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -28951,6 +28984,17 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>0</integer>
     </map>
+    <key>FSRenderAlphaHash</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSRenderAlphaCoverage and TAA or FSR: alpha masked surfaces (wire, fences, leaves, grilles) test their alpha against a cutoff that varies a little per pixel and per frame, so the frames average their soft edges into a steady, anti-aliased edge instead of one that flickers under the jitter. 0 is the hard test, 0.5 varies it by a quarter either way, 1 by half. Shadows always use the hard test.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>0.5</real>
+    </map>
     <key>FSRenderAlphaCoverageStrength</key>
     <map>
       <key>Comment</key>
@@ -28983,6 +29027,17 @@ Change of this parameter will affect the layout of buttons in notification toast
       <string>Boolean</string>
       <key>Value</key>
       <integer>0</integer>
+    </map>
+    <key>FSRenderAlphaFroxelLighting</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With the volumetric fog on (FSRenderVolumetricFog): the transparent things lit cheaply (the alpha of avatars FSRenderCheapAvatarAlpha makes cheap, and particles with FSRenderCheapParticles) take the sun's shadow and the local lights from the fog's low resolution grid instead of a shadow sample and up to four lights per pixel. The sun's direction and the sky's light stay per pixel. Within the fog's range only; farther away, and whenever the grid isn't built (fog off, HUDs, reflections), they are lit cheaply as before. Never your own avatar or nearby avatars. Shadows on distant hair and particles become softer and local lights lose their direction on them. Uses about 30 MB of graphics memory at the default fog settings. No shader rebuild.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
     </map>
     <key>FSRenderCheapAvatarAlphaDistance</key>
     <map>
@@ -29688,6 +29743,17 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>1.5</real>
     </map>
+    <key>FSRenderAlphaHybridOITDistance</key>
+    <map>
+      <key>Comment</key>
+      <string>With FSRenderAlphaHybridOIT, or FSRenderAlphaVBOIT on its own: alpha-blended objects and avatars farther than this many metres from the camera are drawn once, sorted, as without it, before the nearer ones take the order-independent passes (the hybrid's solid core, order independent fringe, voxel splat and depth pass: about five draws of every surface; the voxel transparency's splat, accumulation and depth pass on its own). Far away the layering those passes fix is a few pixels; in a crowd or a busy sim most of the alpha is far. 0 keeps every alpha object in the hybrid passes.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>32.0</real>
+    </map>
     <key>FSRenderAlphaHybridOIT</key>
     <map>
       <key>Comment</key>
@@ -29930,10 +29996,549 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>0</integer>
     </map>
+    <key>FSRenderMotionVectors</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. Makes the motion of every pixel since the last frame after the opaque pass (a compute pass, about 0.1 ms at 1440p), for temporal anti-aliasing. The camera's motion, then moving objects and avatars over it (FSRenderMotionVectorsObjects). This allows them rather than turning them on: they are made only while FSRenderTAA is on (walking avatars and moving objects then keep their anti-aliasing without trails) or FSRenderMotionVectorsDebug shows them. FSR (FSRenderFSR) makes them whatever this says. Shows nothing by itself.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSRenderJitterDebug</key>
+    <map>
+      <key>Comment</key>
+      <string>Debug aid: FSR and TAA run with no sub-pixel jitter at all (their output is then aliased). For telling what the jitter causes from what it doesn't. Takes effect at once.</string>
+      <key>Persist</key>
+      <integer>0</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSRenderImpostorDepth</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. Impostors put each pixel back at the depth the avatar's body had when the impostor was made (their own depth buffer), instead of a flat card through its centre, so they intersect the scene and each other as the avatar would and the screen-space effects follow the body.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSRenderLightCaustics</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. Sunlight reflected by smooth surfaces (polished metal, glossy floors, mirrors) onto the surfaces near them, focused where curved ones gather it: screen space, half resolution. Only what is on screen reflects or receives; glass and water refraction are not included. Rebuilds the sun light shaders.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSRenderLightCausticsStrength</key>
+    <map>
+      <key>Comment</key>
+      <string>FSRenderLightCaustics: how bright the reflected sunlight is (1: physically based).</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>1.0</real>
+    </map>
+    <key>FSRenderLightCausticsRoughness</key>
+    <map>
+      <key>Comment</key>
+      <string>FSRenderLightCaustics: surfaces rougher than this reflect nothing; smoother ones reflect more as they near a mirror.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>0.3</real>
+    </map>
+    <key>FSRenderLightCausticsDistance</key>
+    <map>
+      <key>Comment</key>
+      <string>FSRenderLightCaustics: how far (metres) the reflected sunlight is followed.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>8.0</real>
+    </map>
+    <key>FSRenderLightCausticsSteps</key>
+    <map>
+      <key>Comment</key>
+      <string>FSRenderLightCaustics: steps along each reflected ray. More find thin receivers further away, at more cost.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>U32</string>
+      <key>Value</key>
+      <integer>24</integer>
+    </map>
+    <key>FSRenderTemporalFilter</key>
+    <map>
+      <key>Comment</key>
+      <string>Screen-space effects traced fresh every frame (screen-space reflections, reflected sunlight caustics) are blended with their own history, found through the motion vectors where they are made (FSR, or TAA with FSRenderMotionVectors) or the camera's motion otherwise, kept within this frame's neighbourhood and dropped where another surface was. Steadier, less grainy; independent of TAA. Each effect's weight: FSRenderTemporalFilterSSR, FSRenderTemporalFilterCaustics.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSRenderTemporalFilterContactShadows</key>
+    <map>
+      <key>Comment</key>
+      <string>FSRenderTemporalFilter: how much of the screen-space (contact) shadows' history is kept each frame (0 off, 0.8 about five frames). Their rays are marched fresh every frame and at grazing light a ray's hit or miss can change from one frame to the next.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>0.8</real>
+    </map>
+    <key>FSRenderTemporalFilterSSR</key>
+    <map>
+      <key>Comment</key>
+      <string>FSRenderTemporalFilter: how much of the screen-space reflections' history is kept each frame (0 off, 0.85 about seven frames). Higher is steadier but trails more behind fast changes.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>0.85</real>
+    </map>
+    <key>FSRenderTemporalFilterCaustics</key>
+    <map>
+      <key>Comment</key>
+      <string>FSRenderTemporalFilter: how much of the reflected sunlight caustics' history is kept each frame (0 off, 0.9 about ten frames).</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>0.9</real>
+    </map>
+    <key>FSPerfPooledAllocator</key>
+    <map>
+      <key>Comment</key>
+      <string>Vertex and index buffers' CPU copies come from caches of reused blocks by size class (the freeing thread's own, then a shared one per class) instead of the process heap. While an area loads they are allocated and freed by the thousand on the main thread while the texture, mesh and HTTP threads use the heap too, and each large one waited on the heap's single lock: frames of a second on arrival. Off: straight from the heap as before. The FSBlockPool log line says how many allocations the caches served.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSPerfPooledAllocatorMB</key>
+    <map>
+      <key>Comment</key>
+      <string>FSPerfPooledAllocator: how much memory the shared caches may keep, all sizes together (each thread keeps up to 8 MB more of its own). A size class unused for 10 seconds gives its blocks back.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>U32</string>
+      <key>Value</key>
+      <integer>256</integer>
+    </map>
+    <key>FSRenderTextureCompress</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. Encodes colour textures (diffuse, base colour, emissive; not normal, specular or metallic-roughness maps) on the GPU as BC1 (no alpha, an eighth of the video memory) or BC3 (alpha, a quarter) a few frames after they load. More textures then fit the texture budget at full resolution. Some loss of quality in smooth gradients. Textures already compressed stay so until they reload when it is turned off.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSRenderTextureCompressNormals</key>
+    <map>
+      <key>Comment</key>
+      <string>With FSRenderTextureCompress: PBR (GLTF) normal maps are compressed too, as BC5 (x and y at full quality, a quarter of the memory; the shaders rebuild z). Legacy normal maps, which keep a value in their alpha, and specular maps stay as they are.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSRenderTextureCompressMetallicRoughness</key>
+    <map>
+      <key>Comment</key>
+      <string>With FSRenderTextureCompress: PBR (GLTF) metallic-roughness maps (occlusion, roughness, metallic) are compressed too, as BC7 without colour handling (a quarter of what the driver keeps for RGB8; each block either one 16-level line through all three channels, or one channel on a line of its own so metallic edges don't disturb a roughness gradient). Textures also used for anything else stay as they are.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSRenderTextureCompressPerFrame</key>
+    <map>
+      <key>Comment</key>
+      <string>FSRenderTextureCompress: at most this many textures encoded a frame (also at most 8 million texels).</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>U32</string>
+      <key>Value</key>
+      <integer>16</integer>
+    </map>
+    <key>FSRenderTextureCompressMinSize</key>
+    <map>
+      <key>Comment</key>
+      <string>FSRenderTextureCompress: textures smaller than this on either side stay uncompressed.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>U32</string>
+      <key>Value</key>
+      <integer>64</integer>
+    </map>
+    <key>FSRenderMotionVectorsMinPixels</key>
+    <map>
+      <key>Comment</key>
+      <string>FSRenderMotionVectorsObjects: avatars and their rigged meshes smaller on screen than about this many pixels across keep the camera's motion instead of being drawn again for their own (which is then under a pixel or two). In a crowd most avatars are small, and drawing them all again was most of the object motion pass. 0 draws every avatar.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>U32</string>
+      <key>Value</key>
+      <integer>24</integer>
+    </map>
+    <key>FSRenderMotionVectorsObjects</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSRenderMotionVectors on, draws the motion of moving objects, attachments and rigged meshes (avatars, animesh) over the camera's: only what moved since the last frame is drawn again. Off: everything moves with the camera only. The system avatar body and flexible prims are covered; trees and grass don't move. Not yet covered: the system skirt's wind, particles.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSRenderMotionVectorsDebug</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSRenderMotionVectors on, shows the motion vectors in place of the image: grey where nothing moves, red and green with the horizontal and vertical motion, bluer as it grows.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSRenderMotionVectorsDebugScale</key>
+    <map>
+      <key>Comment</key>
+      <string>How strong the colours of FSRenderMotionVectorsDebug are: a motion of 1 / this (in screen widths per frame) is full colour.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>50.0</real>
+    </map>
+    <key>FSRenderFSR</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. AMD FidelityFX Super Resolution 3.1 upscaling: the scene renders below the window by FSRenderFSRRatio, jittered, and FSR builds the full resolution image from this frame and the ones before it, following the motion vectors (turned on with it). Anti-aliases too: FXAA, SMAA, TAA's resolve and CAS are skipped while it runs. Windows, OpenGL 4.5. Switching it rebuilds the shaders.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSRenderFSRFrameGen</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSRenderFSR on: FSR 3.1 frame generation. Every rendered frame is shown after a frame interpolated halfway between it and the one before, so the window shows twice the frames rendered, at the cost of about half a frame of extra latency. The UI is put back over the interpolated frames sharp. Needs the render thread (FSRenderThread). Best from 40 to 60 rendered frames a second; with vsync, rendering at half the refresh rate shows the full refresh rate. The frame budget and dynamic resolution then aim at half the frame rate target.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSRenderFSRFrameGenHalveLimit</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. While FSR frame generation shows frames, the cap counts the frames shown: rendered frames are held to half of it and every one gets a generated frame in between (45 rendered frames no longer show as 90 under a 60 cap, but as 60, evenly spaced). The cap is the lowest of the frame budget's target (FSRenderDynamicResolutionTargetFPS, else the frame rate limit), the frame rate limit when on (FSLimitFramerate), and the display's refresh. The frame budget then aims at half the cap too. Off: frame generation doubles the rendered frames.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSRenderFSRFrameGenNativeFraction</key>
+    <map>
+      <key>Comment</key>
+      <string>With adaptive frame generation generating, the frame budget and dynamic resolution aim for this fraction of the frame rate target in rendered frames, since the generated ones make up the rest (0.75: 45 rendered and about 90 shown at a 60 target). Lower keeps more quality and leans more on generated frames; 1 aims for the full target in rendered frames, lowering quality as before. 0.5 to 1.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>0.75</real>
+    </map>
+    <key>FSRenderFSRFrameGenAdaptive</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSRenderFSRFrameGen on: generate frames only while a rendered frame costs more than one refresh of the display (the scene's GPU and CPU time, measured while the frame budget or dynamic resolution is on). A frame that fits a refresh is shown as rendered: with vsync, generating one would halve the rendered rate and add latency for nothing. Off: every frame gets one.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSRenderFSRReactive</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSRenderFSR on: a reactive mask for FSR 3.1, where blended alpha (particles, water, glass, blended hair) changed the scene this frame, so FSR relies on this frame there instead of a history that doesn't follow it (less ghosting). Costs a copy of the scene before alpha and one small compute pass.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSRenderFSRReactiveScale</key>
+    <map>
+      <key>Comment</key>
+      <string>How strongly a change made by blended alpha counts in FSR's reactive mask (FSRenderFSRReactive): higher, less ghosting of particles and glass and more of their aliasing.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>1.5</real>
+    </map>
+    <key>FSRenderFSRRatio</key>
+    <map>
+      <key>Comment</key>
+      <string>FSR 3.1: how many times smaller than the window the scene renders on each axis, in hundredths: 100 (native AA, anti-aliasing only), 120, 135, 150, 175, 200, 300. Any value from 100 to 300 works.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>S32</string>
+      <key>Value</key>
+      <integer>150</integer>
+    </map>
+    <key>FSRenderFSRAccumulationPerFrame</key>
+    <map>
+      <key>Comment</key>
+      <string>FSR 3.1: how much of each new frame goes into the history (its AccumulationAddedPerFrame, 0.01 to 1; FSR's own default is 0.333, 0.15 here). Lower averages more frames: steadier fine detail (thin bars, grilles whose moire changes with the jitter), slower to follow changes.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>0.15</real>
+    </map>
+    <key>FSRenderFSRShadingChangeScale</key>
+    <map>
+      <key>Comment</key>
+      <string>FSR 3.1: how strongly a change in a pixel's shading between frames makes FSR drop its history there (its ShadingChangeScale, 0 and up; FSR's own default is 1, 0.25 here). Detail finer than a pixel looks different at every jitter position and reads as a shading change; lower keeps its history.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>0.25</real>
+    </map>
+    <key>FSRenderFSRVelocityFactor</key>
+    <map>
+      <key>Comment</key>
+      <string>FSR 3.1: how much motion lowers the history's weight (its VelocityFactor, 0 to 1, FSR default 1). Lower is steadier in motion and trails more.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>1.0</real>
+    </map>
+    <key>FSRenderFSRSharpness</key>
+    <map>
+      <key>Comment</key>
+      <string>FSR 3.1 RCAS sharpening after the upscale, 0 (off) to 1 (strongest). Strong sharpening also sharpens what the upscaler leaves changing from frame to frame: fine detail at grazing angles then shimmers.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>0.5</real>
+    </map>
+    <key>FSRenderFSRDebug</key>
+    <map>
+      <key>Comment</key>
+      <string>FSR 3.1's debug view in place of the image (its inputs and internal buffers in quadrants).</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSRenderFrameBudget</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. Holds the frame rate target (FSRenderDynamicResolutionTargetFPS, else the frame rate limit) while the graphics card is the bottleneck by lowering what the costliest passes do, one step at a time, least visible first: probe refreshes, far cascade and projector shadow updates, point light shadow faces, volumetric, underwater and sun ray steps, glow passes, mirror updates, SSR samples and steps, variable rate shading quality (each down to 35% of its setting, or 3 times its interval), and raising them back when there is room. Each one can be excluded (FSRenderFrameBudget...). The steps are free: no reallocation, no shader rebuild. With FSRenderDynamicResolution also on, the resolution only goes down once every step is taken, and comes back first.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSRenderFrameBudgetProbeRefresh</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSRenderFrameBudget: the frame budget may lower this when the graphics card can't hold the frame rate target: reflection probes that are already complete refresh less often (RenderReflectionProbeRefreshFrameInterval, up to 3 times longer, at most every 6 frames per face). Off: it never touches it.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSRenderFrameBudgetFarCascades</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSRenderFrameBudget: the frame budget may lower this when the graphics card can't hold the frame rate target: the two far sun shadow maps re-render less often while the camera and sun are still (FSRenderShadowFarCascadeInterval, up to 3 times longer). Off: it never touches it.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSRenderFrameBudgetProjectorShadows</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSRenderFrameBudget: the frame budget may lower this when the graphics card can't hold the frame rate target: unchanged projector shadows re-render less often (FSRenderSpotShadowUpdateInterval, up to 3 times longer). Off: it never touches it.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSRenderFrameBudgetPointShadows</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSRenderFrameBudget: the frame budget may lower this when the graphics card can't hold the frame rate target: fewer local light shadow map faces are drawn per frame (FSRenderLocalLightShadowFacesPerFrame, down to 35%). Off: it never touches it.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSRenderFrameBudgetSpotVolumetrics</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSRenderFrameBudget: the frame budget may lower this when the graphics card can't hold the frame rate target: fewer march steps for projector light volumetrics (FSRenderSpotVolumetricSteps, down to 35%). Off: it never touches it.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSRenderFrameBudgetUnderwaterRays</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSRenderFrameBudget: the frame budget may lower this when the graphics card can't hold the frame rate target: fewer march steps for underwater light rays (FSRenderUnderwaterRaysSteps, down to 35%). Off: it never touches it.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSRenderFrameBudgetSunRays</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSRenderFrameBudget: the frame budget may lower this when the graphics card can't hold the frame rate target: fewer march steps for sun rays (FSRenderSunRaysSteps, down to 35%). Off: it never touches it.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSRenderFrameBudgetGlow</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSRenderFrameBudget: the frame budget may lower this when the graphics card can't hold the frame rate target: fewer glow blur passes (RenderGlowIterations, down to 1). Off: it never touches it.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSRenderFrameBudgetMirrors</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSRenderFrameBudget: the frame budget may lower this when the graphics card can't hold the frame rate target: mirrors update less often (RenderHeroProbeUpdateRate, up to every 6 frames). Off: it never touches it.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSRenderFrameBudgetSSRSamples</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSRenderFrameBudget: the frame budget may lower this when the graphics card can't hold the frame rate target: fewer glossy screen-space reflection samples (RenderScreenSpaceReflectionGlossySamples, down to 35%). Off: it never touches it.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSRenderFrameBudgetSSRIterations</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSRenderFrameBudget: the frame budget may lower this when the graphics card can't hold the frame rate target: fewer screen-space reflection trace steps (RenderScreenSpaceReflectionIterations, down to 35%). Off: it never touches it.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSRenderFrameBudgetVRS</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSRenderFrameBudget: the frame budget may lower this when the graphics card can't hold the frame rate target: variable rate shading shades more tiles coarsely (FSRenderVRSQuality, down to 35%; only with FSRenderVRS on). Off: it never touches it.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
     <key>FSRenderDynamicResolutionTargetFPS</key>
     <map>
       <key>Comment</key>
-      <string>Frame rate dynamic resolution aims for. 0 = the frame rate limit when FSLimitFramerate is on, else 60. Clamped to 15-240.</string>
+      <string>Frame rate to keep: dynamic resolution and the frame budget aim for it, and with FSR frame generation and FSRenderFSRFrameGenHalveLimit it caps the shown frame rate (rendered frames held to half). 0 = the frame rate limit when FSLimitFramerate is on, else 60 (frame generation then uses the limit or the refresh rate). Clamped to 15-2000.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -30381,6 +30986,17 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>0</integer>
     </map>
+    <key>FSRenderRiggedLODFactor</key>
+    <map>
+      <key>Comment</key>
+      <string>0 (the default) is off: rigged meshes worn by avatars (bodies, heads, hair, clothing) follow RenderVolumeLODFactor (Mesh detail) as in other viewers. Otherwise the most mesh detail factor they use: they take RenderVolumeLODFactor when it is lower and this when it is higher, and switch detail as they would with Mesh detail set to it. At Ultra's 3, a limit of 2 makes a standing avatar's meshes drop from their highest detail at about 20 m instead of 34 m, and to the lowest beyond about 160 m instead of 270 m, for fewer triangles. Other objects and animesh keep RenderVolumeLODFactor.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>0.0</real>
+    </map>
     <key>FSRenderTAA</key>
     <map>
       <key>Comment</key>
@@ -30425,6 +31041,17 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>0.5</real>
     </map>
+    <key>FSRenderTAAStillWeight</key>
+    <map>
+      <key>Comment</key>
+      <string>Temporal anti-aliasing while the camera is still: this frame's weight as a fraction of its usual one (1 - FSRenderTAAHistory). The jitter's 8 positions leave a ripple on hard, high-contrast edges (edges next to outlines and parcel lines, small bright reflections) of about this weight times the edge's contrast; lower shrinks it, but a change while still (a light switched on) then settles more slowly. 0.25 as before; try 0.1. 0.04 to 1.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>0.25</real>
+    </map>
     <key>FSRenderTAATextureBias</key>
     <map>
       <key>Comment</key>
@@ -30444,6 +31071,17 @@ Change of this parameter will affect the layout of buttons in notification toast
       <integer>0</integer>
       <key>Type</key>
       <string>U32</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSRenderPhysicalLights</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. Physically based local lights: point lights and spotlights fall off with the inverse square of the distance (bright and tight near the light, a natural fade) with a smooth cut-off at the light's radius, instead of Second Life's curve, scaled to match it at half the radius; and their highlights on shiny surfaces come from a small sphere instead of a point (Karis, Real Shading in Unreal Engine 4, SIGGRAPH 2013). Builds were lit with the stock curve, so rooms look brighter near lamps and darker at the edges. Changing it rebuilds the shaders.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
       <key>Value</key>
       <integer>0</integer>
     </map>
@@ -30578,6 +31216,17 @@ Change of this parameter will affect the layout of buttons in notification toast
       <string>F32</string>
       <key>Value</key>
       <real>1.0</real>
+    </map>
+    <key>FSRenderSSGIDisocclusionSlices</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSRenderSSGI: how many directions (slices) a pixel samples where it has no history to blend with (just uncovered behind a moving avatar or object, or brought in at the screen edge as the camera turns), instead of the usual 2, so the bounce light there settles in a frame or two instead of showing noise. 2 turns it off; up to 8. Costs only on those pixels.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>S32</string>
+      <key>Value</key>
+      <integer>6</integer>
     </map>
     <key>FSRenderSSGIRadius</key>
     <map>
@@ -30872,13 +31521,24 @@ Change of this parameter will affect the layout of buttons in notification toast
     <key>FSRenderVRS</key>
     <map>
       <key>Comment</key>
-      <string>Variable rate shading of the main view's opaque G-buffer pass through GL_NV_shading_rate_image (NVIDIA RTX / GTX 16xx, Turing or newer, only). Tiles of 16x16 pixels that were low in contrast last frame, the sky, and areas blurred by depth of field run the pixel shaders once per 2x1, 1x2, 2x2 (up to 4x4 for the sky and strong blur) pixels; tiles with edges stay at full rate. Lighting and post effects still run at full resolution. Never used for snapshots, reflection probes, mirrors, shadows, transparency or the UI. Does nothing on other graphics cards. No shader rebuild.</string>
+      <string>Variable rate shading of the main view's opaque G-buffer pass through GL_NV_shading_rate_image (NVIDIA RTX / GTX 16xx, Turing or newer, only). Tiles of 16x16 pixels that were low in contrast last frame, the sky, and areas blurred by depth of field run the pixel shaders once per 2x1, 1x2, 2x2 (up to 4x4 for the sky and strong blur) pixels; tiles with edges stay at full rate. The full screen lighting passes follow FSRenderVRSLighting; post effects still run at full resolution. Never used for snapshots, reflection probes, mirrors, shadows, transparency or the UI. Does nothing on other graphics cards. No shader rebuild.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
       <string>Boolean</string>
       <key>Value</key>
       <integer>0</integer>
+    </map>
+    <key>FSRenderVRSLighting</key>
+    <map>
+      <key>Comment</key>
+      <string>Variable rate shading: with FSRenderVRS on, the main view's full screen lighting passes (the sun's shadow and ambient occlusion, the sun and sky lighting, the haze and the batched spotlights) are shaded with the same tiles as the opaque pass. Before they run, every coarse tile is checked against this frame's depth and normals: a 2x1, 1x2 or larger block that would span two surfaces or a crease is shaded at full rate along that axis, so no pixel takes its lighting from a different surface. Lighting detail the previous frame did not show (a shadow edge moving into a flat area) can look blocky by up to 2 pixels for a frame. Does nothing while FSRenderVRS is off or on other graphics cards. No shader rebuild.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
     </map>
     <key>FSRenderVRSRiggedAlpha</key>
     <map>
@@ -33461,13 +34121,13 @@ Change of this parameter will affect the layout of buttons in notification toast
     <key>FSTextureUseLiveVRAM</key>
     <map>
       <key>Comment</key>
-      <string>Decide when texture memory is low from the free video memory the driver reports (NVIDIA and AMD), counting everything on the GPU. RenderTextureVRAMDivisor and RenderTextureMemoryUsageBias then only apply where the driver can't report it. Ignored while FSLimitTextureVRAMUsage is on.</string>
+      <string>Decide when texture memory is low from the video memory read live (on Windows this process's use against its budget through DXGI, otherwise the free memory the NVIDIA or AMD driver reports), counting everything on the GPU. RenderTextureVRAMDivisor and RenderTextureMemoryUsageBias then only apply where it can't be read. Ignored while FSLimitTextureVRAMUsage is on.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
       <string>Boolean</string>
       <key>Value</key>
-      <integer>0</integer>
+      <integer>1</integer>
     </map>
     <key>FSTextureVRAMReserveMB</key>
     <map>

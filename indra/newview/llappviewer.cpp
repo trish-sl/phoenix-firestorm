@@ -27,19 +27,22 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "llappviewer.h"
-#include "fsrenderthread.h" // <FS:Trish/> FSRenderThread
+#include "fsrender/core/fsrenderthread.h" // <FS:Trish/> FSRenderThread
+#include "fsrender/post/fsfsr.h" // <FS:Trish/> FSRenderFSRFrameGenHalveLimit
 #include "fsdiskthread.h" // <FS:Trish/> FSPerfDiskThread
 #include "llkeyframemotion.h" // <FS:Trish/> FSPerfDiskThread
 #include "llvolume.h" // <FS:Trish/> FSPerfBackgroundVolumeFree
 #include "fsgputimers.h" // <FS:Trish/> FSRenderGPUTimings
-#include "fssettingstuner.h" // <FS:Trish/> Suggest settings
-#include "fslighterwhilemoving.h" // <FS:Trish/> FSRenderMovingRebuildBudget
-#include "fsavatarcostlog.h" // <FS:Trish/> FSRenderGPUTimings
-#include "fsparticlerender.h" // <FS:Trish/> FSRenderGPUTimings: the particle line
-#include "fsavataralpha.h" // <FS:Trish/> FSRenderGPUTimings: the avatar alpha line
-#include "fsavatartribudget.h" // <FS:Trish/> FSRenderAvatarTriangleBudget
-#include "fsgpuworkdiag.h" // <FS:Trish/> FSDiagnosticsGPUWork
+#include "fsrender/debug/fssettingstuner.h" // <FS:Trish/> Suggest settings
+#include "fsrender/budget/fslighterwhilemoving.h" // <FS:Trish/> FSRenderMovingRebuildBudget
+#include "fsrender/avatars/fsavatarcostlog.h" // <FS:Trish/> FSRenderGPUTimings
+#include "fsrender/transparency/fsparticlerender.h" // <FS:Trish/> FSRenderGPUTimings: the particle line
+#include "fsrender/transparency/fsavataralpha.h" // <FS:Trish/> FSRenderGPUTimings: the avatar alpha line
+#include "fsrender/avatars/fsavatartribudget.h" // <FS:Trish/> FSRenderAvatarTriangleBudget
+#include "fsrender/debug/fsgpuworkdiag.h" // <FS:Trish/> FSDiagnosticsGPUWork
+// <FS:Trish> Native desktop pop-out windows for floaters
 #include "fsnativepopout.h"
+// </FS:Trish>
 
 // Viewer includes
 #include "llversioninfo.h"
@@ -121,7 +124,9 @@
 #if LL_VELOPACK
 #include "llvelopack.h"
 #endif
+// <FS:Trish> Region recovery after a teleport or crossing failure
 #include "llinstantmessage.h"
+// </FS:Trish>
 #include "llprogressview.h"
 #include "llvocache.h"
 #include "lldiskcache.h"
@@ -208,11 +213,11 @@
 #include "lltexturecache.h"
 #include "lltexturefetch.h"
 #include "fsdecodedtexturecache.h" // <FS:Trish/>
-#include "fsvolumeprebuild.h" // <FS:Trish/> FSPerfThreadedGeometry
-#include "fsmeshlodrebuild.h" // <FS:Trish/> FSMeshLODRebuild
-#include "fsstallwatch.h" // <FS:Trish/>
+#include "fsrender/geometry/fsvolumeprebuild.h" // <FS:Trish/> FSPerfThreadedGeometry
+#include "fsrender/geometry/fsmeshlodrebuild.h" // <FS:Trish/> FSMeshLODRebuild
+#include "fsrender/debug/fsstallwatch.h" // <FS:Trish/>
 #include "fsasyncfilewriter.h" // <FS:Trish/>
-#include "fswindfield.h" // <FS:Trish/> FSRenderWindEffects
+#include "fsrender/environment/fswindfield.h" // <FS:Trish/> FSRenderWindEffects
 #include "llimageworker.h"
 #include "llevents.h"
 
@@ -654,7 +659,12 @@ static void settings_to_globals()
 #endif
     LLRender::sNsightDebugSupport = gSavedSettings.getBOOL("RenderNsightDebugSupport");
     LLRender::sAnisotropicFilteringLevel = static_cast<F32>(gSavedSettings.getU32("RenderAnisotropicLevel"));
-    LLImageGL::sCompressTextures        = gSavedSettings.getBOOL("RenderCompressTextures");
+    // <FS:Trish> RenderCompressTextures off for good: the driver's compression at upload (CPU, inside the upload call,
+    // format and quality up to the driver, data maps and normal-map alpha too) is replaced by FSRenderTextureCompress,
+    // which encodes on the GPU after upload, by role; with both, ours found nothing left to encode
+    //LLImageGL::sCompressTextures        = gSavedSettings.getBOOL("RenderCompressTextures");
+    LLImageGL::sCompressTextures        = false;
+    // </FS:Trish>
     LLVOVolume::sLODFactor              = llclamp(gSavedSettings.getF32("RenderVolumeLODFactor"), 0.01f, MAX_LOD_FACTOR);
     LLVOVolume::sDistanceFactor         = 1.f-LLVOVolume::sLODFactor * 0.1f;
     LLVolumeImplFlexible::sUpdateFactor = gSavedSettings.getF32("RenderFlexTimeFactor");
@@ -1621,9 +1631,11 @@ void LLAppViewer::initMaxHeapSize()
 LLTrace::BlockTimerStatHandle FTM_FRAME("Frame");
 static LLTrace::BlockTimerStatHandle FTM_FS_RENDER_PROBES("FS Render Reflection Probes"); // <FS:Trish/> FSPerfProfileLogInterval
 
+// <FS:Trish> FSPerfProfileLogInterval
 #if LL_WINDOWS
 #include <tlhelp32.h> // <FS:Trish/> FSPerfProfileLogInterval
 #endif
+// </FS:Trish>
 
 // <FS:Trish> FSHitchLogThresholdMs: a frame longer than this (wall clock, in world) logs the timers
 // that took the most time in it, by their own time, so a hitch can be traced from the log. The
@@ -1644,7 +1656,10 @@ static void fs_log_hitch()
     static LLCachedControl<F32> stack_ms(gSavedSettings, "FSHitchStackMs", 1000.f);
     const bool in_world = LLStartUp::getStartupState() >= STATE_STARTED && !gTeleportDisplay &&
                           !LLAppViewer::instance()->logoutRequestSent() && !LLApp::isExiting();
-    FSStallWatch::frameMark(in_world, stack_ms);
+    // Logging out and quitting are watched too, at twice the threshold: a hang there (the final snapshot, the
+    // teardown) was never sampled, the watch being for in-world frames only
+    const bool shutting_down = LLAppViewer::instance()->logoutRequestSent() || LLApp::isExiting();
+    FSStallWatch::frameMark(in_world || shutting_down, shutting_down && !in_world ? stack_ms * 2.f : (F32)stack_ms);
     if (threshold <= 0.f || frame_ms < (F64)threshold || !in_world)
     {
         return;
@@ -2216,7 +2231,9 @@ bool LLAppViewer::doFrame()
                 gGLActive = true;
 
                 display();
+                // <FS:Trish> Native desktop pop-out windows for floaters
                 FSNativePopout::draw();
+                // </FS:Trish>
                 drain_network_after_long_frame(); // <FS:Trish/> don't let a long render overrun the UDP buffer
 
                 if (LLStartUp::getStartupState() == STATE_STARTED) // <FS:Beq/> FIRE-34590 - Bugsplat caused by updating maps before world is loaded.
@@ -2355,11 +2372,20 @@ bool LLAppViewer::doFrame()
             // <FS:Ansariel> FIRE-22297: FPS limiter not working properly on Mac/Linux
             static LLCachedControl<U32> max_fps(gSavedSettings, "FramePerSecondLimit");
             static LLCachedControl<bool> fsLimitFramerate(gSavedSettings, "FSLimitFramerate");
-            if (fsLimitFramerate && LLStartUp::getStartupState() == STATE_STARTED && !gTeleportDisplay && !logoutRequestSent() && max_fps > F_APPROXIMATELY_ZERO)
+            // <FS:Trish> FSRenderFSRFrameGenHalveLimit: with frame generation showing frames, rendered frames are held to
+            // half the cap (FSFSR::frameGenRenderedCap), with or without the frame rate limit
+            //if (fsLimitFramerate && LLStartUp::getStartupState() == STATE_STARTED && !gTeleportDisplay && !logoutRequestSent() && max_fps > F_APPROXIMATELY_ZERO)
+            const F32 fs_fg_cap = FSFSR::frameGenRenderedCap();
+            if ((fs_fg_cap > 0.f || (fsLimitFramerate && max_fps > F_APPROXIMATELY_ZERO)) && LLStartUp::getStartupState() == STATE_STARTED &&
+                !gTeleportDisplay && !logoutRequestSent())
+            // </FS:Trish>
             {
                 // Sleep a while to limit frame rate.
                 LLPerfStats::RecordSceneTime T ( LLPerfStats::StatType_t::RENDER_FPSLIMIT );
-                F32 min_frame_time = 1.f / (F32)max_fps;
+                // <FS:Trish> FSRenderFSRFrameGenHalveLimit
+                //F32 min_frame_time = 1.f / (F32)max_fps;
+                F32 min_frame_time = fs_fg_cap > 0.f ? 1.f / fs_fg_cap : 1.f / (F32)max_fps;
+                // </FS:Trish>
                 S32 milliseconds_to_sleep = llclamp((S32)((min_frame_time - frameTimer.getElapsedTimeF64()) * 1000.f), 0, 1000);
                 FSMoving::noteLimiterSleep(milliseconds_to_sleep); // <FS:Trish/> FSRenderMovingRebuildBudget: the sleep is no work
                 if (milliseconds_to_sleep > 0)
@@ -2482,8 +2508,9 @@ static LL::ThreadPool* sFSMeshLODPool = nullptr;
 bool LLAppViewer::cleanup()
 {
     FSRenderThread::shutdown(); // <FS:Trish/> FSRenderThread: GL back to the main thread before any teardown
-    // <FS> Return experimental pop-outs before saving floater/tab settings.
+    // <FS:Trish> Return experimental pop-outs before saving floater/tab settings.
     FSNativePopout::shutdown();
+    // </FS:Trish>
 
 #if LL_VELOPACK
     // Apply any pending Velopack update before shutdown
@@ -3698,8 +3725,8 @@ bool tempSetControl(const std::string& name, const std::string& value)
 
 // <FS:Trish> The first run's experimental preset depends on the graphics card the viewer renders
 // on. That is known once GL is up (gGLManager.mIsAMD, from the GL vendor string), as the preset bar
-// knows it, but most settings are read before then: the first run applies Mid-Nvidia early, and once
-// the window is made, on AMD, Mid-AMD over it. The two differ in GL and render settings only.
+// knows it, but most settings are read before then: the first run applies Balanced early, and once
+// the window is made, on AMD, Balanced-AMD over it. The two differ in GL and render settings only.
 namespace
 {
     bool sFSFirstRunPresetPending = false;
@@ -3731,7 +3758,17 @@ namespace
         {
             if (LLControlVariable* control = gSavedSettings.getControl(it->first))
             {
-                control->setValue(it->second);
+                // as the preset panel loads them: the value in the setting's own type
+                const LLSD& value = it->second;
+                switch (control->type())
+                {
+                    case TYPE_BOOLEAN: control->setValue(value.isString() ? value : LLSD(value.asBoolean())); break;
+                    case TYPE_U32:
+                    case TYPE_S32:     control->setValue(value.asInteger()); break;
+                    case TYPE_F32:     control->setValue(value.asReal()); break;
+                    case TYPE_STRING:  control->setValue(value.asString()); break;
+                    default:           control->setValue(value); break;
+                }
             }
         }
         if (replaced.isMap())
@@ -3926,10 +3963,10 @@ bool LLAppViewer::initConfiguration()
         }
         // </FS>
 
-        // <FS:Trish> A fresh install starts on the built-in Mid-Nvidia experimental preset, or Mid-AMD on an AMD card
+        // <FS:Trish> A fresh install starts on the built-in Balanced experimental preset, or Balanced-AMD on an AMD card
         // (applied in initWindow, once GL tells which card renders). Settings it doesn't list keep their defaults;
         // Stock Firestorm in the preset bar goes back to stock.
-        sFSFirstRunPresetPending = fs_apply_builtin_preset("Mid-Nvidia.xml");
+        sFSFirstRunPresetPending = fs_apply_builtin_preset("Balanced.xml");
         // </FS:Trish>
 
 
@@ -4591,7 +4628,7 @@ bool LLAppViewer::initWindow()
 
     LL_INFOS("AppInit") << "gViewerwindow created." << LL_ENDL;
 
-    // <FS:Trish> First run on an AMD card: Mid-AMD over the Mid-Nvidia applied in initConfiguration. GL is up
+    // <FS:Trish> First run on an AMD card: Balanced-AMD over the Balanced applied in initConfiguration. GL is up
     // (gGLManager.mIsAMD, which the preset bar's default also follows) and the pipeline and its shaders are not
     // made yet, so its GL and render settings take effect from the start.
     if (sFSFirstRunPresetPending)
@@ -4599,7 +4636,7 @@ bool LLAppViewer::initWindow()
         sFSFirstRunPresetPending = false;
         if (gGLManager.mIsAMD)
         {
-            fs_apply_builtin_preset("Mid-AMD.xml", fs_read_builtin_preset("Mid-Nvidia.xml"));
+            fs_apply_builtin_preset("Balanced-AMD.xml", fs_read_builtin_preset("Balanced.xml"));
         }
     }
     // </FS:Trish>
@@ -5939,8 +5976,10 @@ void LLAppViewer::fastQuit(S32 error_code)
 
 void LLAppViewer::requestQuit()
 {
+    // <FS:Trish> Native desktop pop-out windows for floaters
     // Include detached document editors in the normal unsaved-change checks.
     FSNativePopout::reset();
+    // </FS:Trish>
     LL_INFOS() << "requestQuit" << LL_ENDL;
 
     LLViewerRegion* region = gAgent.getRegion();
@@ -6790,6 +6829,7 @@ public:
         }
 };
 
+// <FS:Trish> Region recovery after a teleport or crossing failure
 static bool tryRecoverAgentRegion(LLViewerRegion* dead_region)
 {
     if (!dead_region || !isAgentAvatarValid())
@@ -6882,6 +6922,7 @@ static bool tryRecoverAgentRegion(LLViewerRegion* dead_region)
 
     return true;
 }
+// </FS:Trish>
 
 static LLTrace::BlockTimerStatHandle FTM_AUDIO_UPDATE("Update Audio");
 static LLTrace::BlockTimerStatHandle FTM_CLEANUP("Cleanup");
@@ -7191,10 +7232,12 @@ void LLAppViewer::idle()
         gEventNotifier.update();
 
         gIdleCallbacks.callFunctions();
+        // <FS:Trish> Native desktop pop-out windows for floaters
         if (gViewerWindow)
         {
             FSNativePopout::update(gViewerWindow->getWindow()->getFullscreen(), gViewerWindow->getDisplayScale());
         }
+        // </FS:Trish>
         gInventory.idleNotifyObservers();
         LLAvatarTracker::instance().idleNotifyObservers();
     }
@@ -7824,6 +7867,7 @@ void LLAppViewer::idleNameCache()
 
     LLAvatarNameCache::getInstance()->idle();
 
+    // <FS:Trish> Periodically refresh friends' display names
     // Periodically refresh friend display names so we don't miss updates
     // when the DisplayNameUpdate message isn't delivered.
     static LLFrameTimer sFriendNameRefreshTimer;
@@ -7839,6 +7883,7 @@ void LLAppViewer::idleNameCache()
         }
         sFriendNameRefreshTimer.reset();
     }
+    // </FS:Trish>
 }
 
 //
@@ -7988,6 +8033,8 @@ void LLAppViewer::idleNetwork()
         if ((mAgentRegionLastAlive && !this_region_alive) // newly dead
             && (mAgentRegionLastID == this_region_id)) // same region
         {
+            // <FS:Trish> Region recovery after a teleport or crossing failure
+            // forceDisconnect(LLTrans::getString("AgentLostConnection"));
             if (tryRecoverAgentRegion(agent_region))
             {
                 agent_region = gAgent.getRegion();
@@ -8001,6 +8048,7 @@ void LLAppViewer::idleNetwork()
             {
                 forceDisconnect(LLTrans::getString("AgentLostConnection"));
             }
+            // </FS:Trish>
         }
         mAgentRegionLastID = this_region_id;
         mAgentRegionLastAlive = this_region_alive;

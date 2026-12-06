@@ -303,19 +303,27 @@ void LLHUDEffectLookAt::packData(LLMessageSystem *mesgsys)
     bool is_self = source_avatar && source_avatar->isSelf();
     static LLCachedControl<bool> is_private(gSavedSettings, "PrivateLookAtTarget", false);
     static LLCachedControl<bool> isLocalPrivate(gSavedSettings, "PrivateLocalLookAtTarget", false);
+    // <FS:Trish> RLVa @sendlookat forces the real LookAt
     const bool force_send = gRlvHandler.hasBehaviour(RLV_BHVR_SENDLOOKAT);
+    // </FS:Trish>
     if (!is_self) //AW: TODO: find out why this happens at all and fix there
     {
         LL_DEBUGS("HUDEffect") << "Non-self Avatar HUDEffectLookAt message for ID: " << source_avatar->getID().asString() << LL_ENDL;
         markDead();
         return;
     }
+    // <FS:Trish> RLVa @sendlookat
+    //else if (isLocalPrivate && is_private) // AO: send nothing if we're not showing anything ourselves
     else if (isLocalPrivate && is_private && !force_send) // AO: send nothing if we're not showing anything ourselves
+    // </FS:Trish>
     {
         markDead();
         return;
     }
+    // <FS:Trish> RLVa @sendlookat
+    //else if (is_private && target_type != LOOKAT_TARGET_AUTO_LISTEN) // AW: spoof boring lookat target to others if we still want real local effects.
     else if (is_private && !force_send && target_type != LOOKAT_TARGET_AUTO_LISTEN) // AW: spoof boring lookat target to others if we still want real local effects.
+    // </FS:Trish>
     {
         //this mimicks "do nothing"
         target_type = LOOKAT_TARGET_AUTO_LISTEN;
@@ -611,8 +619,11 @@ bool LLHUDEffectLookAt::setLookAt(ELookAtType target_type, LLViewerObject *objec
                 }
                 else
                 {
+                    // <FS:Trish> Look-at follows grabbed objects
+                    //mTargetOffsetGlobal.setVec(object->getPositionGlobal() + (LLVector3d)(position * object->getRotationRegion()));
                     // position is relative to the render position/rotation, the same as calcTargetPosition() uses
                     mTargetOffsetGlobal.setVec(gAgent.getPosGlobalFromAgent(object->getRenderPosition() + position * object->getRenderRotation()));
+                    // </FS:Trish>
                     mTargetObject = nullptr;
                 }
             }

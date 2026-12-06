@@ -889,7 +889,13 @@ bool readFolder(const std::string& dir, std::vector<std::pair<std::string, std::
         const bool hidden = !name.empty() && name[0] == '.';
 
         // A link could lead anywhere on the disk: never followed, whether to a file or a folder (a junction too)
-        if (entry.is_symlink(ec))
+        bool is_link = entry.is_symlink(ec);
+#if defined(_MSC_VER)
+        // MSVC reports a junction as file_type::junction, for which is_symlink is false (it was walked into)
+        std::error_code link_ec;
+        is_link = is_link || entry.symlink_status(link_ec).type() == fs::file_type::junction;
+#endif
+        if (is_link)
         {
             it.disable_recursion_pending();
             it.increment(ec);

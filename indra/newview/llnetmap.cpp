@@ -728,6 +728,138 @@ void LLNetMap::draw()
 
         LLWorld::getInstance()->getAvatars(&avatar_ids, &positions, gAgentCamera.getCameraPositionGlobal());
 
+        // <FS:Trish> Draw friends above contact-set members above others
+        //std::vector<std::pair<U32, bool>> indexed_avatars;
+        //indexed_avatars.reserve(avatar_ids.size());
+        //for (U32 i = 0; i < avatar_ids.size(); i++)
+        //{
+            //indexed_avatars.emplace_back(i, LLAvatarActions::isFriend(avatar_ids[i]));
+        //}
+//
+        //// Sort avatars so non-friends are drawn first and friend dots will appear on top
+        //std::sort(indexed_avatars.begin(), indexed_avatars.end(),
+                    //[](const auto& a, const auto& b) { return a.second < b.second; });
+//
+        //uuid_vec_t sorted_avatar_ids;
+        //std::vector<LLVector3d> sorted_positions;
+        //sorted_avatar_ids.reserve(avatar_ids.size());
+        //sorted_positions.reserve(positions.size());
+//
+        //// Reorder avatar_ids and positions based on sorted indices
+        //for (const auto& indexed_avatar : indexed_avatars)
+        //{
+            //sorted_avatar_ids.push_back(avatar_ids[indexed_avatar.first]);
+            //sorted_positions.push_back(positions[indexed_avatar.first]);
+        //}
+//
+        //// Draw avatars
+        //for (U32 i = 0; i < sorted_avatar_ids.size(); i++)
+        //{
+            //// <FS:Ansariel> Performance improvement
+            ////LLUUID uuid = sorted_avatar_ids[i];
+            //const LLUUID& uuid = sorted_avatar_ids.at(i);
+//
+            //// Skip self, we'll draw it later
+            //if (uuid == gAgent.getID()) continue;
+//
+            //pos_map = globalPosToView(sorted_positions[i]);
+//
+            //// <FS:CR>
+            ////LLColor4 color = LLAvatarActions::isFriend(uuid) ? map_avatar_friend_color : map_avatar_color;
+            //LLColor4 color = getAvatarColor(uuid);
+            //// </FS:CR>
+//
+            //// <FS:Ansariel> Check for unknown Z-offset => AVATAR_UNKNOWN_Z_OFFSET
+            ////unknown_relative_z = sorted_positions[i].mdV[VZ] >= COARSEUPDATE_MAX_Z &&
+            ////      camera_position.mV[VZ] >= COARSEUPDATE_MAX_Z;
+            //unknown_relative_z = false;
+            //if (sorted_positions[i].mdV[VZ] == AVATAR_UNKNOWN_Z_OFFSET)
+            //{
+                //if (camera_position.mV[VZ] >= COARSEUPDATE_MAX_Z)
+                //{
+                    //// No exact data and cam >=1020 => we don't know if
+                    //// other avatar is above or below us => unknown
+                    //unknown_relative_z = true;
+                //}
+                //else
+                //{
+                    //// No exact data but cam is below 1020 => other avatar
+                    //// is definitely above us => bump Z-offset to F32_MAX
+                    //// so we get the up chevron
+                    //pos_map.mV[VZ] = F32_MAX;
+                //}
+            //}
+            //// </FS:Ansariel>
+//
+//// [RLVa:KB] - Checked: 2010-04-19 (RLVa-1.2.0f) | Modified: RLVa-1.2.0f | FS-Specific
+            //LLWorldMapView::drawAvatar(
+                //pos_map.mV[VX], pos_map.mV[VY],
+                //(RlvActions::canShowName(RlvActions::SNC_DEFAULT, uuid)) ? color : map_avatar_color.get(),
+                //pos_map.mV[VZ], mDotRadius,
+                //unknown_relative_z);
+//// [/RLVa:KB]
+////          LLWorldMapView::drawAvatar(
+////              pos_map.mV[VX], pos_map.mV[VY],
+////              color,
+////              pos_map.mV[VZ], mDotRadius,
+////              unknown_relative_z);
+//
+            //if(uuid.notNull())
+            //{
+                //bool selected = false;
+                //uuid_vec_t::iterator sel_iter = gmSelected.begin();
+                //for (; sel_iter != gmSelected.end(); sel_iter++)
+                //{
+                    //if(*sel_iter == uuid)
+                    //{
+                        //selected = true;
+                        //break;
+                    //}
+                //}
+                //if(selected)
+                //{
+                    //if( (pos_map.mV[VX] < 0) ||
+                        //(pos_map.mV[VY] < 0) ||
+                        //(pos_map.mV[VX] >= getRect().getWidth()) ||
+                        //(pos_map.mV[VY] >= getRect().getHeight()) )
+                    //{
+                        //S32 x = ll_round( pos_map.mV[VX] );
+                        //S32 y = ll_round( pos_map.mV[VY] );
+                        //LLWorldMapView::drawTrackingCircle( getRect(), x, y, color, 1, 10);
+                    //} else
+                    //{
+                        //LLWorldMapView::drawTrackingDot(pos_map.mV[VX],pos_map.mV[VY],color,0.f);
+                    //}
+                //}
+            //}
+//
+//// [SL:KB] - Patch: World-MiniMap | Checked: 2012-07-08 (Catznip-3.3)
+            //if (local_mouse)
+            //{
+//// [/SL:KB]
+                //F32 dist_to_cursor_squared = dist_vec_squared(LLVector2(pos_map.mV[VX], pos_map.mV[VY]),
+                                                //LLVector2((F32)local_mouse_x, (F32)local_mouse_y));
+                //if (dist_to_cursor_squared < min_pick_dist_squared)
+                //{
+                    //if (dist_to_cursor_squared < closest_dist_squared)
+                    //{
+                        //closest_dist_squared = dist_to_cursor_squared;
+                        //mClosestAgentToCursor = uuid;
+                        //mClosestAgentPosition = sorted_positions[i];
+                    //}
+                    //mClosestAgentsToCursor.push_back(uuid);
+                //}
+//// [SL:KB] - Patch: World-MiniMap | Checked: 2012-07-08 (Catznip-3.3)
+            //}
+//// [/SL:KB]
+////          F32 dist_to_cursor_squared = dist_vec_squared(LLVector2(pos_map.mV[VX], pos_map.mV[VY]),
+////                                          LLVector2(local_mouse_x,local_mouse_y));
+////          if(dist_to_cursor_squared < min_pick_dist_squared && dist_to_cursor_squared < closest_dist_squared)
+////          {
+////              closest_dist_squared = dist_to_cursor_squared;
+////              mClosestAgentToCursor = uuid;
+////          }
+        //}
         struct AvatarDrawData
         {
             LLUUID id;
@@ -889,6 +1021,7 @@ void LLNetMap::draw()
         {
             draw_avatar_entry(draw_data[idx]);
         }
+        // </FS:Trish>
 
         // Draw dot for autopilot target
         if (gAgent.getAutoPilot())

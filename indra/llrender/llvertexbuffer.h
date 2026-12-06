@@ -453,7 +453,7 @@ protected:
     // </FS:Trish>
     U32     mFSContentSerial;   // <FS:Trish/> see getFSContentSerial()
     mutable void* mFSArenaEntry[FS_ARENA_SLOTS] = {};   // <FS:Trish/> see getFSArenaEntry()
-    mutable U32   mFSArenaEpoch[FS_ARENA_SLOTS] = {};
+    mutable U32   mFSArenaEpoch[FS_ARENA_SLOTS] = {}; // <FS:Trish/> see getFSArenaEntry()
 
     // <FS:Trish> FSPerfVertexArrayObjects
     // six, replaced least recently used first: a buffer drawn with more attribute masks than it

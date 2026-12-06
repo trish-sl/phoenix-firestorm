@@ -72,10 +72,21 @@ const float MARGIN = 0.1;       // a mote stays this far (in cells) from its cel
 
 float calcLegacyDistanceAttenuation(float distance, float falloff)
 {
+    // FSRenderPhysicalLights: the windowed inverse square of fsPhysicalDistanceAttenuation
+    // (deferredUtil.glsl, which this shader does not link; keep the two in step), so these
+    // lights fall off as they do on the surfaces they light
+#ifdef FS_PHYSICAL_LIGHTS
+    float legacy_half = 0.5 / ((1.0 + falloff) * (1.0 + falloff));
+    float x2 = distance * distance;
+    float window = clamp(1.0 - x2 * x2, 0.0, 1.0);
+    window *= window;
+    return legacy_half * (window / 0.87890625) * 0.25 / max(x2, 0.01);
+#else
     float dist_atten = 1.0 - clamp((distance + falloff) / (1.0 + falloff), 0.0, 1.0);
     dist_atten *= dist_atten;
     dist_atten *= 2.0;
     return dist_atten;
+#endif
 }
 
 // Integer hash (pcg3d, Jarzynski and Olano 2020): three independent 32 bit values

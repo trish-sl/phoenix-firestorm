@@ -827,6 +827,14 @@ public:
     F32SecondsImplicit mLastImpostorUpdateFrameTime;
     const LLVector3*  getLastAnimExtents() const { return mLastAnimExtents; }
     void        setNeedsExtentUpdate(bool val) { mNeedsExtentUpdate = val; }
+    // <FS:Trish> FSRenderImpostorDepth: how the impostor's depth buffer maps back to eye space (the depth row of the
+    // projection it was drawn with: z = -B / (ndc + A)) and the distance of its centre then; 0: no capture yet
+    LLVector2   mFSImpostorDepthAB;
+    F32         mFSImpostorDistance = 0.f;
+    // The render position when the extents last moved: an impostor's extents follow it between its (throttled)
+    // skeleton updates, as the pelvis they otherwise follow only moves on those
+    LLVector3   mFSExtentRenderPos;
+    // </FS:Trish>
 
 private:
     LLVector3   mImpostorOffset;
@@ -1013,11 +1021,15 @@ public:
         // Float array ready to be sent to GL
         std::vector<F32> mGLMp;
 
+        // <FS:Trish>
+        // MatrixPaletteCache() :
+        //     mFrame(gFrameCount - 1)
         // Agent-space origin used to rebase rigged-mesh joint translations before
         // uploading them.  Keeping this separate from the palette avoids feeding
         // kilometre-scale coordinates through per-vertex fp32 skinning math.
         LLVector3 mSkinOrigin;
         bool mUsesLocalOrigin;
+        // </FS:Trish>
 
         // <FS:Trish> LLJoint::mWorldMatrixSerial of each joint when the palette was built
         std::vector<U64> mJointSerials;
@@ -1035,9 +1047,11 @@ public:
         // </FS:Trish>
 
         MatrixPaletteCache() :
+            // <FS:Trish>
             mFrame(gFrameCount - 1),
             mSkinOrigin(LLVector3::zero),
             mUsesLocalOrigin(false)
+            // </FS:Trish>
         {
         }
     };
@@ -1348,8 +1362,10 @@ private:
     bool            mIsSitting;
     // position backup in case of missing data
     LLVector3       mLastRootPos;
+    // <FS:Trish>
     // Follow-cam sources belonging to the current seat, retained for missing-parent recovery.
     std::vector<LLUUID> mSitFollowCamSources;
+    // </FS:Trish>
 
 /**                    Hierarchy
  **                                                                            **

@@ -36,6 +36,7 @@
 // the sky branches read none of these: they only add 0 or change values those branches don't read
 #undef FS_FOLIAGE
 #undef FS_WATER_CAUSTICS
+#undef FS_LIGHT_CAUSTICS
 #undef FS_WET_SHORE
 #undef FS_INDIRECT
 #undef FS_AVATAR_OCCLUSION
@@ -120,6 +121,13 @@ uniform vec4 waterPlane;
 #ifdef FS_WATER_CAUSTICS
 float fsWaterCaustics(vec3 pos, vec3 norm, vec3 light_dir, vec4 water_plane);
 #endif
+// <FS:Trish> FSRenderLightCaustics: sunlight reflected onto surfaces by smooth ones near them, as irradiance in units
+// of the sun's (fslightcaustics.cpp), half size
+#ifdef FS_LIGHT_CAUSTICS
+uniform sampler2D fs_light_caustics;
+uniform float fs_lc_strength;           // 0: nothing this frame
+#endif
+// </FS:Trish>
 #ifdef FS_FOLIAGE
 uniform float fs_foliage; // strength of the sunlight seen through backlit leaves, 0 off
 #endif
@@ -446,6 +454,22 @@ void main()
         // </FS:Trish>
         fs_leaf_light = sunlit_linear * (scol * through * mix(0.35, 1.0, toward_sun) * fs_foliage);
     }
+#endif
+
+#ifdef FS_LIGHT_CAUSTICS
+    // <FS:Trish> Sunlight reflected onto this surface by smooth surfaces near it, on its diffuse albedo. Not under its
+    // own sun shadow: the light comes from the reflector, whose shadow the splat already took.
+    vec3 fs_light_caustic = vec3(0);
+    if (needs_atmos && fs_lc_strength > 0.0)
+    {
+        vec3 fs_lc = texture(fs_light_caustics, tc).rgb;
+        if (fs_lc.r + fs_lc.g + fs_lc.b > 0.0)
+        {
+            vec3 fs_albedo = is_pbr ? baseColor.rgb * (1.0 - spec.b) : srgb_to_linear(baseColor.rgb) * (1.0 - baseColor.a);
+            fs_light_caustic = fs_lc * fs_lc_strength * sunlit_linear * fs_albedo;
+        }
+    }
+    // </FS:Trish>
 #endif
 
 #ifdef FS_WATER_CAUSTICS
@@ -822,6 +846,9 @@ void main()
 
 #ifdef FS_WATER_CAUSTICS
     color.rgb += fs_caustics;
+#endif
+#ifdef FS_LIGHT_CAUSTICS
+    color.rgb += fs_light_caustic; // <FS:Trish/> FSRenderLightCaustics
 #endif
 
     //color.r = classic_mode > 0 ? 1.0 : 0.0;

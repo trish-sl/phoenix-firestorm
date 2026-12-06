@@ -33,7 +33,9 @@
 #include "llviewertexture.h"
 #include "llui.h"
 #include <list>
+// <FS:Trish> mFSUUIDIndex
 #include <unordered_map>
+// </FS:Trish>
 #include <unordered_set>
 #include "lluiimage.h"
 
@@ -235,7 +237,9 @@ public:
     typedef std::unordered_set<LLPointer<LLViewerFetchedTexture> > image_list_t;
     typedef std::queue<LLPointer<LLViewerFetchedTexture> > image_queue_t;
 
+    // <FS:Trish> Textures waiting for the main thread: uploads and ready fetch results carried over
     size_t getMainThreadBacklog() const { return mCreateTextureList.size() + mReadyRequestBacklog.size(); }
+    // </FS:Trish>
 
     // images that have been loaded but are waiting to be uploaded to GL
     image_queue_t mCreateTextureList;
@@ -278,7 +282,9 @@ private:
     std::unordered_map<LLTextureKey, LLViewerFetchedTexture*, FSTextureKeyHash, FSTextureKeyEqual> mFSUUIDIndex;
     // </FS:Trish>
     LLTextureKey mLastUpdateKey;
+    // <FS:Trish> Round-robin position of the urgent lane's scan for visible textures
     LLTextureKey mLastUrgentUpdateKey;
+    // </FS:Trish>
     // <FS:Trish> FSTextureVisibleFirstMax: textures last seen on screen, re-evaluated every frame ahead of
     // the round-robin (the urgent lane walks this instead of scanning the map for visible ones)
     std::vector<LLPointer<LLViewerFetchedTexture> > mFSVisibleFirstList;
@@ -298,10 +304,12 @@ public:
     void onTextureFetchingChanged(LLViewerFetchedTexture* imagep, bool fetching);
 private:
     // </FS:Trish>
+    // <FS:Trish> Ready-request lane (updateImagesFetchTextures)
     // Ready requests left over from the last frame: carried for time, or seen before the fetcher
     // had published the result (the notification can land just ahead of it).
     std::vector<LLUUID> mReadyRequestBacklog;
     std::vector<LLUUID> mReadyRequestRecheck;
+    // </FS:Trish>
 
     image_list_t mImageList;
 

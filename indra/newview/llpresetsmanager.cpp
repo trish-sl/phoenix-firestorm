@@ -41,7 +41,9 @@
 #include "llfile.h"
 #include "quickprefs.h"
 #include "llperfstats.h"
+// <FS:Trish> Reload shaders once when loading a graphics preset (hoofstorm, PonSky)
 #include "llviewershadermgr.h"
+// </FS:Trish>
 
 LLPresetsManager::LLPresetsManager()
     // <FS:Ansariel> Graphic preset controls independent from XUI
@@ -535,9 +537,11 @@ void LLPresetsManager::loadPreset(const std::string& subdirectory, std::string n
 
     mIsLoadingPreset = true; // <FS:Ansariel> Graphic preset controls independent from XUI
     mIgnoreChangedSignal = true;
+    // <FS:Trish> Reload shaders once when loading a graphics preset (hoofstorm, PonSky)
     // Each shader-affecting setting in the preset would reload every shader; reload once afterwards.
     const bool reload_shaders_once = (PRESETS_GRAPHIC == subdirectory);
     if (reload_shaders_once) LLViewerShaderMgr::sSkipReload = true;
+    // </FS:Trish>
     if(gSavedSettings.loadFromFile(full_path, false, true) > 0)
     {
         mIgnoreChangedSignal = false;
@@ -585,11 +589,13 @@ void LLPresetsManager::loadPreset(const std::string& subdirectory, std::string n
         mIgnoreChangedSignal = false;
         LL_WARNS("Presets") << "failed to load preset '"<<name<<"' from '"<<full_path<<"'" << LL_ENDL;
     }
+    // <FS:Trish> Reload shaders once when loading a graphics preset (hoofstorm, PonSky)
     if (reload_shaders_once)
     {
         LLViewerShaderMgr::sSkipReload = false;
         LLViewerShaderMgr::instance()->setShaders();
     }
+    // </FS:Trish>
     mIsLoadingPreset = false; // <FS:Ansariel> Graphic preset controls independent from XUI
 }
 

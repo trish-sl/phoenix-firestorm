@@ -54,16 +54,16 @@
 #include "gltfscenemanager.h"
 
 #include "llenvironment.h"
-#include "fsfoginterior.h" // <FS:Trish/> height fog kept out of interiors
-#include "fsaerialperspective.h" // <FS:Trish/> FSRenderAerialPerspectiveLUT
-#include "fsgpudrivenalpha.h" // <FS:Trish/> FSPerfGPUDrivenAlpha
-#include "fsparticlerender.h" // <FS:Trish/> particle draws: cheap lighting, early-out, GPU timings
-#include "fsavataralpha.h" // <FS:Trish/> FSRenderCheapAvatarAlpha
-#include "fsvrs.h" // <FS:Trish/> FSRenderVRSRiggedAlpha
-#include "fssoftparticles.h" // <FS:Trish/> FSRenderSoftParticles
-#include "fstaa.h" // <FS:Trish/> FSRenderTAA: "Highlight Transparent" after the resolve
-#include "fsvboit.h" // <FS:Trish/> FSRenderAlphaVBOIT
-#include "fslowresparticles.h" // <FS:Trish/> FSRenderLowResParticles
+#include "fsrender/environment/fsfoginterior.h" // <FS:Trish/> height fog kept out of interiors
+#include "fsrender/environment/fsaerialperspective.h" // <FS:Trish/> FSRenderAerialPerspectiveLUT
+#include "fsrender/gpudriven/fsgpudrivenalpha.h" // <FS:Trish/> FSPerfGPUDrivenAlpha
+#include "fsrender/transparency/fsparticlerender.h" // <FS:Trish/> particle draws: cheap lighting, early-out, GPU timings
+#include "fsrender/transparency/fsavataralpha.h" // <FS:Trish/> FSRenderCheapAvatarAlpha
+#include "fsrender/gbuffer/fsvrs.h" // <FS:Trish/> FSRenderVRSRiggedAlpha
+#include "fsrender/transparency/fssoftparticles.h" // <FS:Trish/> FSRenderSoftParticles
+#include "fsrender/post/fstaa.h" // <FS:Trish/> FSRenderTAA: "Highlight Transparent" after the resolve
+#include "fsrender/transparency/fsvboit.h" // <FS:Trish/> FSRenderAlphaVBOIT
+#include "fsrender/transparency/fslowresparticles.h" // <FS:Trish/> FSRenderLowResParticles
 #include "fsreversez.h" // <FS:Trish/> FSRenderAlphaCorePrepass: its depth offset
 #include <optional> // <FS:Trish/>
 
@@ -296,35 +296,45 @@ void LLDrawPoolAlpha::renderPostDeferred(S32 pass)
     // </FS:Trish>
 
     emissive_shader = &gDeferredEmissiveProgram;
+    // <FS:Trish> Lazy preparation: marked here, prepared at their first bind in the pass
     //prepare_alpha_shader(emissive_shader, false, water_sign);
     fs_mark_for_prepare(emissive_shader); // <FS:Trish/>
+    // </FS:Trish>
 
     pbr_emissive_shader = &gPBRGlowProgram;
+    // <FS:Trish>
     //prepare_alpha_shader(pbr_emissive_shader, false, water_sign);
     fs_mark_for_prepare(pbr_emissive_shader); // <FS:Trish/>
+    // </FS:Trish>
 
 
     fullbright_shader   =
         (LLPipeline::sImpostorRender) ? &gDeferredFullbrightAlphaMaskProgram :
         (LLPipeline::sRenderingHUDs) ? &gHUDFullbrightAlphaMaskAlphaProgram :
         &gDeferredFullbrightAlphaMaskAlphaProgram;
+    // <FS:Trish>
     //prepare_alpha_shader(fullbright_shader, true, water_sign);
     fs_mark_for_prepare(fullbright_shader); // <FS:Trish/>
+    // </FS:Trish>
 
     simple_shader   =
         (LLPipeline::sImpostorRender) ? &gDeferredAlphaImpostorProgram :
         (LLPipeline::sRenderingHUDs) ? &gHUDAlphaProgram :
         &gDeferredAlphaProgram;
 
+    // <FS:Trish>
     //prepare_alpha_shader(simple_shader, true, water_sign); //prime simple shader (loads shadow relevant uniforms)
     fs_mark_for_prepare(simple_shader); // <FS:Trish/>
     fs_mark_for_prepare(&gFSDeferredSkinnedAlphaNoDiscardProgram); // <FS:Trish/> FSRenderAlphaRiggedNoDiscard, prepared as the rigged variant is
+    // </FS:Trish>
 
     LLGLSLShader* materialShader = gDeferredMaterialProgram;
     for (int i = 0; i < LLMaterial::SHADER_COUNT*2; ++i)
     {
+        // <FS:Trish>
         //prepare_alpha_shader(&materialShader[i], true, water_sign);
         fs_mark_for_prepare(&materialShader[i]); // <FS:Trish/>
+        // </FS:Trish>
     }
 
     pbr_shader =
@@ -375,7 +385,16 @@ void LLDrawPoolAlpha::renderPostDeferred(S32 pass)
 
     // <FS:Trish> Hybrid order-independent transparency, when FSRenderAlphaHybridOIT is on; otherwise
     // the passes below, as without it
-    if (!renderHybridOIT())
+    // The pre-water pool always takes the sorted passes, without the hybrid OIT or the WBOIT accumulation. What it
+    // draws is cut at the water plane (waterSign) and seen through the water fog, where the layering those fix
+    // barely shows, yet they cost it a voxel splat and integration, the WBOIT clears, a second glass copy with mips
+    // and a composite. The sorted passes still write the depth the water fog needs (forwardRender), and nothing
+    // after reads what the OIT passes leave: beginWBOIT clears its targets and takes the glass copy again for the
+    // post-water pool, and the voxel grid's warp is built at the frame's first splat and its integration leaves the
+    // grid cleared.
+    const bool fs_sorted_only = getType() == LLDrawPool::POOL_ALPHA_PRE_WATER;
+    //if (!renderHybridOIT())
+    if (fs_sorted_only || !renderHybridOIT())
     {
     // </FS:Trish>
     if (!LLPipeline::sRenderingHUDs)
@@ -401,7 +420,7 @@ void LLDrawPoolAlpha::renderPostDeferred(S32 pass)
     //forwardRender();
     // FSRenderAlphaVBOIT: the accumulation weighed by the voxel transmittance (renderOITAccumulation)
     //if (gPipeline.canUseWBOIT() && gPipeline.beginWBOIT())
-    if (gPipeline.canUseWBOIT() && renderOITAccumulation(false))
+    if (!fs_sorted_only && gPipeline.canUseWBOIT() && renderOITAccumulation(false))
     {
         //setWBOITOutput(true);
         //forwardRender(false, WBOIT_ACCUMULATE);
@@ -536,7 +555,7 @@ void LLDrawPoolAlpha::forwardRender(bool rigged, EWBOITPhase wboit_phase)
     // <FS:Trish> Two-pass rigged alpha: once, before the first pass
     //if (rigged && mType == LLDrawPool::POOL_ALPHA_POST_WATER)
     if (rigged && mType == LLDrawPool::POOL_ALPHA_POST_WATER &&
-        (mHairPass == HAIR_CORE || (mHairPass == HAIR_OFF && !mFSHybridOIT))) // the hybrid's first rigged pass is its core
+        (mHairPass == HAIR_CORE || (mHairPass == HAIR_OFF && !mFSHybridOIT && mFSDistanceSplit != FS_SPLIT_FAR))) // the hybrid's first rigged pass is its core
     // </FS:Trish>
     { // draw GLTF scene to depth buffer before rigged alpha
         LL::GLTFSceneManager::instance().render(false, false);
@@ -558,6 +577,7 @@ void LLDrawPoolAlpha::forwardRender(bool rigged, EWBOITPhase wboit_phase)
     // <FS:Trish> WBOIT: highlights go on the scene once, with the residual pass
     //if (!rigged && (LLPipeline::sRenderingHUDs || getType() == LLDrawPoolAlpha::POOL_ALPHA_POST_WATER))
     if (!rigged && (wboit_phase == WBOIT_OFF || wboit_phase == WBOIT_RESIDUAL) && mHairPass == HAIR_OFF &&
+        mFSDistanceSplit != FS_SPLIT_FAR && // FSRenderAlphaHybridOITDistance: drawn once, with the residual pass
         (LLPipeline::sRenderingHUDs || getType() == LLDrawPoolAlpha::POOL_ALPHA_POST_WATER))
     // </FS:Trish>
     { //render "highlight alpha" on final non-rigged pass for non-HUDs (HUDs only run pre-water alpha pass)
@@ -792,6 +812,59 @@ void LLDrawPoolAlpha::setGlassUniforms(S32 mode)
 //    1) above 0.02, or glossiness above 0.35 (specular AA only lowers it). The uniforms the draw gets are these;
 //  - everything else (no material, fullbright, rigged, particles) never.
 // The GPU-driven alpha multi-draws (FSPerfGPUDrivenAlpha) take their records from the same draw infos.
+// Only draws this pool will draw on screen count, since the answer costs a full screen copy with mips: inside the
+// hybrid OIT the near groups only (the far ones were drawn sorted already, without the copy), and for a region cell
+// a face that could be glass in the view (fs_glass_face_in_view).
+
+// Whether a face of this region cell that could be one of its glass-like draws is in the view. The cell was culled as
+// a whole and can span much of a region while its only glass is one small window out of sight. The draws don't name
+// their faces (alpha batches are distance sorted, which clears LLFace::mDrawInfo), so every face with a material of
+// its own counts, by its extents: every glass-like draw has one (GLTF or legacy), so a glass face in the view is
+// always found. A cell's drawables are static, their face extents in agent space like the camera. A face without
+// usable extents counts as in the view.
+static bool fs_glass_face_in_view(LLSpatialGroup* group, LLCamera& camera)
+{
+    for (LLSpatialGroup::element_iter it = group->getDataBegin(); it != group->getDataEnd(); ++it)
+    {
+        LLDrawable* drawable = (LLDrawable*)(*it)->getDrawable();
+        if (!drawable || drawable->isDead() || drawable->isState(LLDrawable::FORCE_INVISIBLE))
+        {
+            continue;
+        }
+        const S32 faces = drawable->getNumFaces();
+        for (S32 f = 0; f < faces; ++f)
+        {
+            const LLFace* face = drawable->getFace(f);
+            const LLTextureEntry* te = face ? face->getTextureEntry() : nullptr;
+            if (!te || (!te->getGLTFRenderMaterial() && !te->getMaterialParamsPtr()))
+            {
+                continue;
+            }
+            const LLVector4a* ext = face->mExtents;
+            for (S32 k = 0; k < 3; ++k)
+            {
+                const F32 lo = ext[0][k];
+                const F32 hi = ext[1][k];
+                if (!llfinite(lo) || !llfinite(hi) || lo > hi)
+                {
+                    return true;
+                }
+            }
+            LLVector4a center;
+            center.setAdd(ext[0], ext[1]);
+            center.mul(0.5f);
+            LLVector4a radius;
+            radius.setSub(ext[1], ext[0]);
+            radius.mul(0.5f);
+            if (camera.AABBInFrustumNoFarClip(center, radius) > 0)
+            {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 bool LLDrawPoolAlpha::fsPoolHasGlass()
 {
     if (!gPipeline.fsGlassScatterWanted())
@@ -807,6 +880,34 @@ bool LLDrawPoolAlpha::fsPoolHasGlass()
         above_water = !above_water;
     }
     const F32 water_height = LLEnvironment::instance().getWaterHeight();
+
+    // FSRenderAlphaHybridOITDistance: the same distance test renderAlpha applies to the near groups
+    LLViewerCamera* camera = LLViewerCamera::getInstance();
+    const bool near_only = mFSHybridOIT && mFSDistanceSplit == FS_SPLIT_NEAR;
+    LLVector4a cam;
+    cam.load3(camera->getOrigin().mV);
+
+    auto glass_like = [](const LLDrawInfo& params)
+    {
+        if (params.mAvatar.notNull() ||
+            params.mBlendFuncSrc != LLRender::BF_SOURCE_ALPHA || params.mBlendFuncDst != LLRender::BF_ONE_MINUS_SOURCE_ALPHA)
+        {
+            return false;
+        }
+        const LLFetchedGLTFMaterial* gltf = params.mGLTFMaterial.get();
+        if (gltf && gltf->mAlphaMode == LLGLTFMaterial::ALPHA_MODE_BLEND)
+        {
+            const S32 orm = LLGLTFMaterial::GLTF_TEXTURE_INFO_METALLIC_ROUGHNESS;
+            const bool orm_tex = gltf->mMetallicRoughnessTexture.notNull() || gltf->mLocalBakeTextures[orm].notNull() ||
+                gltf->mTextureId[orm].notNull();
+            return (orm_tex || gltf->mRoughnessFactor < 0.85f) && (orm_tex || gltf->mMetallicFactor < 0.5f);
+        }
+        if (params.mMaterial.notNull() && (params.mShaderMask & 0x3) == LLMaterial::DIFFUSE_ALPHA_MODE_BLEND)
+        {
+            return params.mEnvIntensity > 0.02f || params.mSpecColor.mV[VALPHA] > 0.35f;
+        }
+        return false;
+    };
 
     for (LLCullResult::sg_iterator i = gPipeline.beginAlphaGroups(); i != gPipeline.endAlphaGroups(); ++i)
     {
@@ -826,38 +927,37 @@ bool LLDrawPoolAlpha::fsPoolHasGlass()
         {
             continue;
         }
+        if (near_only)
+        {
+            LLVector4a closest;
+            closest.setMax(ext[0], cam);
+            closest.setMin(closest, ext[1]);
+            LLVector4a delta;
+            delta.setSub(closest, cam);
+            if (delta.getLength3().getF32() > mFSSplitDistance)
+            {
+                continue;
+            }
+        }
 
         const auto draws = group->mDrawMap.find(LLRenderPass::PASS_ALPHA);
         if (draws == group->mDrawMap.end())
         {
             continue;
         }
+        bool group_glass = false;
         for (const LLPointer<LLDrawInfo>& info : draws->second)
         {
-            const LLDrawInfo& params = *info;
-            if (params.mAvatar.notNull() ||
-                params.mBlendFuncSrc != LLRender::BF_SOURCE_ALPHA || params.mBlendFuncDst != LLRender::BF_ONE_MINUS_SOURCE_ALPHA)
+            if (info.notNull() && glass_like(*info))
             {
-                continue;
+                group_glass = true;
+                break;
             }
-            const LLFetchedGLTFMaterial* gltf = params.mGLTFMaterial.get();
-            if (gltf && gltf->mAlphaMode == LLGLTFMaterial::ALPHA_MODE_BLEND)
-            {
-                const S32 orm = LLGLTFMaterial::GLTF_TEXTURE_INFO_METALLIC_ROUGHNESS;
-                const bool orm_tex = gltf->mMetallicRoughnessTexture.notNull() || gltf->mLocalBakeTextures[orm].notNull() ||
-                    gltf->mTextureId[orm].notNull();
-                if ((orm_tex || gltf->mRoughnessFactor < 0.85f) && (orm_tex || gltf->mMetallicFactor < 0.5f))
-                {
-                    return true;
-                }
-            }
-            else if (params.mMaterial.notNull() && (params.mShaderMask & 0x3) == LLMaterial::DIFFUSE_ALPHA_MODE_BLEND)
-            {
-                if (params.mEnvIntensity > 0.02f || params.mSpecColor.mV[VALPHA] > 0.35f)
-                {
-                    return true;
-                }
-            }
+        }
+        // a bridge (an attachment, a moving linkset) is one object, culled by its own box already
+        if (group_glass && (bridge || fs_glass_face_in_view(group, *camera)))
+        {
+            return true;
         }
     }
     return false;
@@ -888,12 +988,33 @@ bool LLDrawPoolAlpha::fsPoolHasGlass()
 // The depth goes down a little behind the surface (a polygon offset away from the camera): should a draw's vertices
 // come out a rounding step apart between the two passes (skin-once serving one and not the other), the core still
 // passes over its own prepass depth; it then writes its exact depth.
-void LLDrawPoolAlpha::renderCorePrepass()
+// FSRenderAlphaVBOIT on its own: the GLTF scene's alpha, as forwardRender draws it before the first rigged pass
+void LLDrawPoolAlpha::renderGLTFAlpha()
+{
+    gPipeline.enableLightsDynamic();
+    LLGLSPipelineAlpha gls_pipeline_alpha;
+    gGL.setColorMask(true, true);
+    LLGLDepthTest depth(GL_TRUE, GL_TRUE);
+    gGL.blendFunc(LLRender::BF_SOURCE_ALPHA, LLRender::BF_ONE_MINUS_SOURCE_ALPHA, LLRender::BF_ZERO, LLRender::BF_ONE_MINUS_SOURCE_ALPHA);
+    LL::GLTFSceneManager::instance().render(false, false);
+    LL::GLTFSceneManager::instance().render(false, true);
+    LL::GLTFSceneManager::instance().render(false, false, true);
+    LL::GLTFSceneManager::instance().render(false, true, true);
+    gGL.setColorMask(true, false);
+}
+
+// FSRenderAlphaVBOIT on its own (vboit_only): whatever the setting, and the non-rigged alpha too. Without the hybrid's
+// cores, a nearly opaque layer (animesh ears, a solid hair cap) and the layers just behind it in the same voxel slice
+// blended evenly, and it looked half see-through; its fully opaque fragments as depth first reject those behind them.
+void LLDrawPoolAlpha::renderCorePrepass(bool vboit_only)
 {
     static LLCachedControl<bool> prepass(gSavedSettings, "FSRenderAlphaCorePrepass", true);
     static LLCachedControl<bool> vrs_rigged(gSavedSettings, "FSRenderVRSRiggedAlpha", false);
-    if (!prepass || vrs_rigged || LLPipeline::sImpostorRender || gCubeSnapshot || LLPipeline::sRenderingHUDs ||
-        gPipeline.beginRiggedAlphaGroups() == gPipeline.endRiggedAlphaGroups())
+    const bool no_rigged = gPipeline.beginRiggedAlphaGroups() == gPipeline.endRiggedAlphaGroups();
+    // FSRenderVRSRiggedAlpha only drops the rigged half: voxel OIT on its own still needs the non-rigged prepass
+    const bool rigged = !no_rigged && !vrs_rigged;
+    if ((!prepass && !vboit_only) || LLPipeline::sImpostorRender || gCubeSnapshot || LLPipeline::sRenderingHUDs ||
+        (!rigged && !vboit_only))
     {
         return;
     }
@@ -903,7 +1024,14 @@ void LLDrawPoolAlpha::renderCorePrepass()
     FSReverseZ::polygonOffset(1.f, 2.f); // away from the camera under either depth convention
     const EHairPass pass = mHairPass;
     mHairPass = HAIR_OPAQUE;
-    forwardRender(true);
+    if (rigged)
+    {
+        forwardRender(true);
+    }
+    if (vboit_only)
+    {
+        forwardRender(false);
+    }
     mHairPass = pass;
 }
 
@@ -1013,14 +1141,34 @@ bool LLDrawPoolAlpha::renderHybridOIT()
     static LLCachedControl<bool> hybrid(gSavedSettings, "FSRenderAlphaHybridOIT", false);
     static LLCachedControl<F32> threshold_setting(gSavedSettings, "FSRenderHairAlphaThreshold", 0.9f);
 
-    if (!hybrid || !gFSAlphaHybridOITShaders || LLPipeline::sRenderingHUDs || !gPipeline.canUseWBOIT())
+    // FSRenderAlphaVBOIT on its own: these passes without the solid cores. The transmittance orders the layers, so the
+    // fringe takes every fragment (a cut no alpha reaches): a splat and an accumulation of all alpha, rigged too,
+    // instead of about five draws of it. Without the voxel shaders (OpenGL under 4.3) the plain paths below.
+    const bool vboit_only = !hybrid && FSVBOIT::standalone() && gFSAlphaVBOITShaders;
+    if (!(hybrid || vboit_only) || !gFSAlphaHybridOITShaders || LLPipeline::sRenderingHUDs || !gPipeline.canUseWBOIT())
     {
         return false;
     }
 
     LL_PROFILE_ZONE_SCOPED_CATEGORY_DRAWPOOL;
 
-    const F32 threshold = llclamp((F32)threshold_setting, 0.05f, 1.f);
+    const F32 threshold = vboit_only ? 2.f : llclamp((F32)threshold_setting, 0.05f, 1.f);
+
+    // FSRenderAlphaHybridOITDistance: alpha groups farther than this are drawn first, once, as sorted alpha (the stock
+    // path), and only the nearer ones take the passes below (about five draws of every surface). They lie behind the
+    // near ones, so first is their place in the order; far away the layering the passes fix is a few pixels at most.
+    static LLCachedControl<F32> split_distance(gSavedSettings, "FSRenderAlphaHybridOITDistance", 32.f);
+    mFSSplitDistance = llmax((F32)split_distance, 0.f);
+    if (mFSSplitDistance > 0.f)
+    {
+        LL_PROFILE_GPU_ZONE("alpha oit far");
+        mFSDistanceSplit = FS_SPLIT_FAR;
+        mHairPass = HAIR_OFF;
+        forwardRender(true);
+        forwardRender(false);
+        mFSDistanceSplit = FS_SPLIT_NEAR;
+    }
+
     mFSHybridOIT = true;
     setHairUniforms(threshold, false);
 
@@ -1037,6 +1185,21 @@ bool LLDrawPoolAlpha::renderHybridOIT()
     // FSRenderGPUTimings: the two pools apart, the passes below are inside
     LL_PROFILE_GPU_ZONE(getType() == LLDrawPool::POOL_ALPHA_PRE_WATER ? "alpha oit pre water" : "alpha oit post water");
 
+    if (vboit_only)
+    {
+        // the core pass drew the GLTF scene's alpha before rigged alpha (forwardRender); without it, here
+        if (getType() == LLDrawPool::POOL_ALPHA_POST_WATER)
+        {
+            renderGLTFAlpha();
+        }
+        // the fully opaque fragments as depth (the core prepass's own cut, 0.998: the shaders take the larger of it and
+        // fs_hair_cut, which goes back to the no-core cut after)
+        setHairUniforms(0.f, false);
+        renderCorePrepass(true);
+        setHairUniforms(threshold, false);
+    }
+    else
+    {
     // FSRenderAlphaCorePrepass
     renderCorePrepass();
 
@@ -1046,6 +1209,7 @@ bool LLDrawPoolAlpha::renderHybridOIT()
         mHairPass = HAIR_CORE;
         forwardRender(true);
         forwardRender(false);
+    }
     }
 
     // 2. the soft rest, order independent. Without the targets it is blended in sorted order
@@ -1099,6 +1263,7 @@ bool LLDrawPoolAlpha::renderHybridOIT()
         setGlassUniforms(FS_GLASS_OFF);
     }
     mFSHybridOIT = false;
+    mFSDistanceSplit = FS_SPLIT_ALL;    // FSRenderAlphaHybridOITDistance
     return true;
 }
 // </FS:Trish>
@@ -1781,6 +1946,25 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                 }
             }
 
+            // <FS:Trish> FSRenderAlphaHybridOITDistance: the near groups or the far ones, by the distance from the camera
+            // to the group's box
+            if (mFSDistanceSplit != FS_SPLIT_ALL)
+            {
+                LLVector4a cam;
+                cam.load3(LLViewerCamera::getInstance()->getOrigin().mV);
+                LLVector4a closest;
+                closest.setMax(ext[0], cam);
+                closest.setMin(closest, ext[1]);
+                LLVector4a delta;
+                delta.setSub(closest, cam);
+                const bool is_far = delta.getLength3().getF32() > mFSSplitDistance;
+                if (is_far != (mFSDistanceSplit == FS_SPLIT_FAR))
+                {
+                    continue;
+                }
+            }
+            // </FS:Trish>
+
             static std::vector<LLDrawInfo*> emissives;
             static std::vector<LLDrawInfo*> rigged_emissives;
             static std::vector<LLDrawInfo*> pbr_emissives;
@@ -2013,15 +2197,21 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                     // shader must be bound before LLGLTFMaterial::bind
                     if (current_shader != target_shader)
                     {
+                        // <FS:Trish>
                         //gPipeline.bindDeferredShaderFast(*target_shader);
                         fs_bind_program(*target_shader); // <FS:Trish/>
+                        // </FS:Trish>
                     }
 
                     params.mGLTFMaterial->bind(params.mTexture);
                 }
                 else
                 {
-                    mat = LLPipeline::sRenderingHUDs ? nullptr : params.mMaterial;
+                    // <FS:Trish> Second Life viewer PR #6868 (secondlife/viewer#5237, legacy hair black on impostors): impostors need unlit colour (they're lit later), so they skip
+                    // the lit material shaders
+                    //mat = LLPipeline::sRenderingHUDs ? nullptr : params.mMaterial;
+                    mat = (LLPipeline::sRenderingHUDs || LLPipeline::sImpostorRender) ? nullptr : params.mMaterial;
+                    // </FS:Trish>
 
                     if (params.mFullbright)
                     {
@@ -2093,8 +2283,10 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                     if (current_shader != target_shader)
                     {// If we need shaders, and we're not ALREADY using the proper shader, then bind it
                     // (this way we won't rebind shaders unnecessarily).
+                        // <FS:Trish>
                         //gPipeline.bindDeferredShaderFast(*target_shader);
                         fs_bind_program(*target_shader); // <FS:Trish/>
+                        // </FS:Trish>
 
                         if (params.mFullbright)
                         { // make sure the bind the exposure map for fullbright shaders so they can cancel out exposure

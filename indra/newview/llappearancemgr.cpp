@@ -921,6 +921,7 @@ void LLWearableHoldingPattern::onAllComplete()
                            << mResolved << " wearable items " << LL_ENDL;
         LLAppearanceMgr::instance().updateAgentWearables(this);
 
+        // <FS:Trish> BOM bake and outfit synchronization: fix the clothing ordering once the wearables are in
         if (!LLAppearanceMgr::instance().validateClothingOrderingInfo())
         {
             LLPointer<LLInventoryCallback> cb =
@@ -964,6 +965,7 @@ void LLWearableHoldingPattern::onAllComplete()
 //        // Add new attachments to match those requested.
 //        LL_DEBUGS("Avatar") << self_av_string() << "Adding " << items_to_add.size() << " attachments" << LL_ENDL;
 //        LLAgentWearables::userAttachMultipleAttachments(items_to_add);
+        // </FS:Trish>
     }
 
     if (isFetchCompleted() && isMissingCompleted())
@@ -2791,6 +2793,7 @@ void LLAppearanceMgr::updateAppearanceFromCOF(bool enforce_item_restrictions,
     {
         //checking integrity of the COF in terms of ordering of wearables,
         //checking and updating links' descriptions of wearables in the COF (before analyzed for "dirty" state)
+        // <FS:Trish> Catznip ordering pre-applied locally (BOM bake and outfit synchronization)
 // [SL:KB] - Patch: Appearance-AISFilter | Checked: 2015-03-01 (Catznip-3.7)
         // Ordering information is pre-applied locally so no reason to reason to wait on the inventory backend
         LLPointer<LLInventoryCallback> cb =
@@ -2825,6 +2828,7 @@ void LLAppearanceMgr::updateAppearanceFromCOF(bool enforce_item_restrictions,
 //          new LLUpdateAppearanceOnDestroy(false, false, post_update_func));
 //      updateClothingOrderingInfo(LLUUID::null, cb);
 //      return;
+        // </FS:Trish>
     }
 
     if (!validateClothingOrderingInfo())
@@ -4226,12 +4230,14 @@ void LLAppearanceMgr::requestServerAppearanceUpdate()
 {
     // Workaround: we shouldn't request update from server prior to uploading all attachments, but it is
     // complicated to check for pending attachment uploads, so we are just waiting for uploads to complete
+    // <FS:Trish> BOM bake: deferred while editing appearance
     if (isAgentAvatarValid() && gAgentAvatarp->isEditingAppearance())
     {
         // Defer server bake until the user exits edit appearance mode.
         mRerequestAppearanceBake = true;
         return;
     }
+    // </FS:Trish>
     if (!mOutstandingAppearanceBakeRequest && gAssetStorage->getNumPendingUploads() == 0)
     {
         mRerequestAppearanceBake = false;
@@ -4889,7 +4895,9 @@ void LLAppearanceMgr::persistWearableOrder(LLWearableType::EType type)
 
     setOutfitDirty(true);
     gInventory.notifyObservers();
+    // <FS:Trish> Outfit synchronization
     LLOutfitObserver::instance().notifyCOFChanged();
+    // </FS:Trish>
 }
 
 //static

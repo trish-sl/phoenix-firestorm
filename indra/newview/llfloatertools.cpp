@@ -654,6 +654,27 @@ void LLFloaterTools::refresh()
         LLViewerObject* objectp = LLSelectMgr::getInstance()->getSelection()->getFirstObject();
         // <FS:Trish> Shared with the face display above, and shows the link count.
         // Says whether the region confirmed the number through the LSL bridge (FIRE-4292).
+        // if (objectp && objectp->getRootEdit())
+        // {
+        //     LLViewerObject::child_list_t children = objectp->getRootEdit()->getChildren();
+        //     if (children.empty())
+        //         num_string = "0"; //a childless prim is always link zero, and unhappy
+        //     else if (objectp->getRootEdit()->isSelected())
+        //         num_string = "1"; //root prim is always link one
+        //     else
+        //     {
+        //         S32 index = 1;
+        //         for (LLViewerObject::child_list_t::iterator iter = children.begin(); iter != children.end(); ++iter)
+        //         {
+        //             index++;
+        //             if ((*iter)->isSelected())
+        //             {
+        //                 LLResMgr::getInstance()->getIntegerString(num_string, index);
+        //                 break;
+        //             }
+        //         }
+        //     }
+        // }
         S32 link_num = 0;
         S32 link_count = 0;
         FSLinkNumbers::EState link_state = FSLinkNumbers::GUESSED;
@@ -801,7 +822,10 @@ void LLFloaterTools::refresh()
         else
 #endif // OPENSIM
 // </FS:CR>
+        // <FS:Trish> Amalthea Skydancer: fractional land impact in the selection count
+        // selection_args["LAND_IMPACT"] = llformat("%.1d", (S32)link_cost);
         selection_args["LAND_IMPACT"] = llformat("%.1f", link_cost);
+        // </FS:Trish>
         selection_args["PRIM_COUNT"] = llformat("%d", prim_count); // <FS:Ansariel> FIRE-36994: Always display prim count too
 
         mTextSelectionCount->setText(getString("status_selectcount", selection_args));

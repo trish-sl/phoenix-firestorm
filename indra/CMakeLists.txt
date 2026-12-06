@@ -237,6 +237,15 @@ else (USE_BUGSPLAT)
     message(STATUS "Not building with BugSplat")
 endif (USE_BUGSPLAT)
 
+# <FS:Trish> FSR 3.1 for OpenGL (FSRenderFSR): fsr3gl, vendored in indra/fsr3gl (MIT; AMD FidelityFX SDK shaders, MIT).
+# Windows only for now: it reaches GL through the viewer's function pointers (FSGLStream proxies).
+if (WINDOWS)
+  set(FSR3GL_BUILD_TESTS OFF CACHE BOOL "Build the fsr3gl test harness" FORCE)
+  add_subdirectory(${LIBS_OPEN_PREFIX}fsr3gl)
+  target_compile_options(fsr3gl PRIVATE /WX-)
+endif (WINDOWS)
+# </FS:Trish>
+
 add_subdirectory(${VIEWER_PREFIX}newview)
 add_dependencies(viewer firestorm-bin)
 

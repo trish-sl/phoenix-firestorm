@@ -309,6 +309,7 @@ public:
     // Whether or not the collision border around the parcel is there because
     // the agent is banned or not in the allowed group
     bool isCollisionBanned();
+    bool fsRenderingCollision() const { return mRenderCollision; } // <FS:Trish/> FSRenderTAA: ban lines will be drawn
 
     boost::signals2::connection setTeleportFinishedCallback(teleport_finished_callback_t cb);
     boost::signals2::connection setTeleportFailedCallback(teleport_failed_callback_t cb);

@@ -103,8 +103,15 @@ namespace
 
     classic_locale_t llsd_thread_classic_locale()
     {
-        static thread_local ClassicLocaleHolder sLocale;
-        return sLocale.handle;
+        // <FS:Trish> One "C" locale for the process, never freed: the per-thread holder was destroyed with the
+        // thread's other thread_locals, and LLSD formatted by a thread_local destroyed after it (or by a thread
+        // that keeps running into static destruction) used the freed locale. A locale is read only once made, so
+        // the threads can share it.
+        //static thread_local ClassicLocaleHolder sLocale;
+        //return sLocale.handle;
+        static const classic_locale_t sLocale = make_classic_locale();
+        return sLocale;
+        // </FS:Trish>
     }
 
 #if LL_LINUX
@@ -203,7 +210,16 @@ LLSDParser::LLSDClassicLocaleGuard::LLSDClassicLocaleGuard(std::ios_base& stream
         tLLSDPrevLocale = uselocale(llsd_thread_classic_locale());
     }
 #endif
+    // <FS:Trish> Most streams already use the classic locale: imbuing it (and back again) on every parse and format
+    // went through the stream's callbacks and its buffer's pubimbue for nothing
+    //mStream->imbue(std::locale::classic());
+    if (mPrevStreamLocale == std::locale::classic())
+    {
+        mStream = nullptr;
+        return;
+    }
     mStream->imbue(std::locale::classic());
+    // </FS:Trish>
 }
 
 LLSDParser::LLSDClassicLocaleGuard::~LLSDClassicLocaleGuard()

@@ -147,7 +147,13 @@ void LLSkinningUtil::initSkinningMatrixPalette(
         return;
     }
 
-    LLMatrix4a world[LL_CHARACTER_MAX_ANIMATED_JOINTS];
+    // <FS:Trish> One pass. With two, a joint the avatar lacks had its palette entry set to the inverse bind matrix
+    // here and then overwritten below by the inverse bind times world[j], which nothing had set: garbage that could
+    // fling the mesh's vertices across the scene. Found in the Prism viewer
+    // (https://github.com/bella-by-design/Prism, a Firestorm fork), which merged the two loops.
+    //LLMatrix4a world[LL_CHARACTER_MAX_ANIMATED_JOINTS];
+    const LLMatrix4a* inv_bind = &(skin->mInvBindMatrix[0]);
+    // </FS:Trish>
 
     for (S32 j = 0; j < count; ++j)
     {
@@ -156,7 +162,10 @@ void LLSkinningUtil::initSkinningMatrixPalette(
 
         if (joint)
         {
-            world[j] = joint->getWorldMatrix4a();
+            // <FS:Trish>
+            //world[j] = joint->getWorldMatrix4a();
+            matMulUnsafe(inv_bind[j], joint->getWorldMatrix4a(), mat[j]);
+            // </FS:Trish>
         }
         else
         {
@@ -177,16 +186,18 @@ void LLSkinningUtil::initSkinningMatrixPalette(
         }
     }
 
-    //NOTE: pointer striders used here as a micro-optimization over vector/array lookups
-    const LLMatrix4a* invBind = &(skin->mInvBindMatrix[0]);
-    const LLMatrix4a* w = world;
-    LLMatrix4a* m = mat;
-    LLMatrix4a* end = m + count;
-
-    while (m < end)
-    {
-        matMulUnsafe(*(invBind++), *(w++), *(m++));
-    }
+    // <FS:Trish> in the loop above
+    ////NOTE: pointer striders used here as a micro-optimization over vector/array lookups
+    //const LLMatrix4a* invBind = &(skin->mInvBindMatrix[0]);
+    //const LLMatrix4a* w = world;
+    //LLMatrix4a* m = mat;
+    //LLMatrix4a* end = m + count;
+    //
+    //while (m < end)
+    //{
+    //    matMulUnsafe(*(invBind++), *(w++), *(m++));
+    //}
+    // </FS:Trish>
 }
 
 void LLSkinningUtil::checkSkinWeights(LLVector4a* weights, U32 num_vertices, const LLMeshSkinInfo* skin)

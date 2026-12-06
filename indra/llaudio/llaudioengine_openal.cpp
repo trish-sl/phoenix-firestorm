@@ -46,6 +46,7 @@
 #include "llwin32headers.h"
 #endif
 #include <thread>
+#include <future> // <FS:Trish/>
 #include <vector>
 
 bool LLAudioEngine_OpenAL::sFSUseAudioThread = false;
@@ -78,6 +79,9 @@ namespace
             }
             mCv.notify_all();
             mThread.join();
+            // The channels destroyed from now on take the unthreaded path and don't remove themselves: a thread started
+            // again would refresh freed ones
+            mChannels.clear();
         }
 
         bool running() const { return mRunning.load(); }
@@ -96,6 +100,14 @@ namespace
         void removeChannel(LLAudioChannelOpenAL* channel)
         {
             mChannels.erase(std::remove(mChannels.begin(), mChannels.end(), channel), mChannels.end());
+        }
+        // Audio thread: every channel's state read now (see changeDeviceAL)
+        void refreshChannels()
+        {
+            for (LLAudioChannelOpenAL* channel : mChannels)
+            {
+                channel->fsRefreshState();
+            }
         }
 
     private:
@@ -134,6 +146,7 @@ namespace
 
         std::thread mThread;
         std::mutex mMutex;
+
         std::condition_variable mCv;
         std::deque<std::function<void()>> mQueue;
         bool mStop = false;
@@ -141,7 +154,10 @@ namespace
         std::vector<LLAudioChannelOpenAL*> mChannels; // audio thread
     };
 
-    FSAudioThread sFSAudioThread;
+    // Deliberately leaked: an exit that skipped the engine's shutdown destroyed the thread joinable (std::terminate),
+    // and the running thread would have used its destroyed queue
+    //FSAudioThread sFSAudioThread;
+    FSAudioThread& sFSAudioThread = *new FSAudioThread;
 }
 
 bool fs_audio_threaded()
@@ -421,7 +437,10 @@ void LLAudioEngine_OpenAL::pollDeviceChanges()
 
     const std::string current_default = ll_safe_string(alcGetString(nullptr,
         mHasEnumerateAllExt ? ALC_DEFAULT_ALL_DEVICES_SPECIFIER : ALC_DEFAULT_DEVICE_SPECIFIER));
-    const bool default_changed = mSelectedDeviceUUID.isNull() && !current_default.empty()
+    // <FS:Trish> The poll runs on the audio thread: the UUID itself is written on the main thread
+    //const bool default_changed = mSelectedDeviceUUID.isNull() && !current_default.empty()
+    const bool default_changed = mFSFollowsDefault.load() && !current_default.empty()
+    // </FS:Trish>
         && current_default != mDefaultDeviceSpecifier;
 
     if (device_lost || default_changed)
@@ -613,19 +632,19 @@ LLAudioChannelOpenAL::~LLAudioChannelOpenAL()
     if (fs_audio_threaded())
     {
         mCurrentBufferp = NULL;
-        std::shared_ptr<std::atomic<bool>> done = std::make_shared<std::atomic<bool>>(false);
+        // Blocks on the result rather than spinning a core until the audio thread gets to it (it may first run a
+        // queue of buffer uploads). stop() runs everything queued before it ends, so the wait always finishes.
+        std::shared_ptr<std::promise<void>> done = std::make_shared<std::promise<void>>();
+        std::future<void> finished = done->get_future();
         fs_audio_run([this, done]()
             {
                 sFSAudioThread.removeChannel(this);
                 alSourceStop(mALSource);
                 alSourcei(mALSource, AL_BUFFER, AL_NONE);
                 alDeleteSources(1, &mALSource);
-                done->store(true);
+                done->set_value();
             });
-        while (!done->load() && fs_audio_threaded())
-        {
-            std::this_thread::yield();
-        }
+        finished.wait();
         return;
     }
     // </FS:Trish>
@@ -1469,7 +1488,10 @@ void LLAudioEngine_OpenAL::changeDeviceAL(std::optional<std::string> device_name
     {
         alcMakeContextCurrent(mALContext);
 
-        // <FS:Trish> Output device recovery fallback: restart sounds stopped by a disconnect
+        // <FS:Trish> Output device recovery fallback: restart sounds stopped by a disconnect. The channels' states
+        // are read first: the main thread resumes those not playing, and seeing a playing state from before the
+        // reopen (refreshed only after this batch) it skipped them, looped sounds staying silent.
+        sFSAudioThread.refreshChannels();
         mFSResumeChannels.store(true); // FSPerfAudioThread: done by changeDevice() or idle()
         // </FS:Trish>
     }
@@ -1503,5 +1525,6 @@ LLAudioEngine_OpenAL::output_device_map_t LLAudioEngine_OpenAL::getDevices()
 void LLAudioEngine_OpenAL::setDevice(const LLUUID& device_uuid)
 {
     mSelectedDeviceUUID = device_uuid;
+    mFSFollowsDefault.store(device_uuid.isNull()); // <FS:Trish/>
     changeDevice();
 }

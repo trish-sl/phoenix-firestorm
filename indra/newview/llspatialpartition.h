@@ -169,6 +169,11 @@ public:
     // which never puts bake and other faces in one batch
     bool mFSSkinBake = false;
     // </FS:Trish>
+    // <FS:Trish> FSRenderMotionVectorsObjects: the id of the object whose face started this batch (LLUUID::getDigest64),
+    // with mModelMatrix the key of its motion history (an address alone can be reused by another object)
+    U64 mFSOwner = 0;
+    bool mFSFlexi = false;  // a flexible prim's: its vertices are rebuilt on the CPU as it sways
+    // </FS:Trish>
     // <FS:Trish> FSPerfShadowSinglePass: the sun shadow update that last recorded this batch, the list and
     // the index it went to there, so later cascades add their bit to that entry instead of a duplicate
     U32 mFSShadowSPStamp = 0;

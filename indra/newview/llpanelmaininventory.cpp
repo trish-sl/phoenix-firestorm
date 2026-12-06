@@ -913,6 +913,8 @@ void LLPanelMainInventory::setSortBy(const LLSD& userdata)
     //{
     //    gSavedSettings.setU32("InventorySortOrder", sort_order_mask);
     //}
+    // <FS:Trish> Panels without their own sort setting keep the last sort
+    //gSavedSettings.setU32(getActivePanel()->mSortOrderSetting, sort_order_mask);
     const std::string& sort_setting = getActivePanel()->mSortOrderSetting;
     if (sort_setting != LLInventoryPanel::INHERIT_SORT_ORDER)
     {
@@ -927,6 +929,7 @@ void LLPanelMainInventory::setSortBy(const LLSD& userdata)
             mAllItemsPanel->setSortOrder(sort_order_mask);
         }
     }
+    // </FS:Trish>
     // </FS:Zi>
 }
 
@@ -2896,6 +2899,8 @@ bool LLPanelMainInventory::isActionEnabled(const LLSD& userdata)
     // </FS:Ansariel>
     if (command_name == "delete")
     {
+        // <FS:Trish> Trash button allows deleting worn items, like the context menu
+        //return getActivePanel()->isSelectionRemovable();
         LLInventoryPanel* panel = getActivePanel();
         if (!panel)
         {
@@ -2931,6 +2936,7 @@ bool LLPanelMainInventory::isActionEnabled(const LLSD& userdata)
         }
 
         return true;
+        // </FS:Trish>
     }
     if (command_name == "save_texture")
     {

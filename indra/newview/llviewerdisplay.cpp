@@ -27,10 +27,12 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "llviewerdisplay.h"
-#include "fsmirrorplanar.h" // <FS:Trish/>
+#include "fsrender/lighting/fsmirrorplanar.h" // <FS:Trish/>
 #include "fsreversez.h" // <FS:Trish/> FSRenderReverseZ
-#include "fstaa.h" // <FS:Trish/> FSRenderTAA
-#include "fsphotoshadows.h" // <FS:Trish/> FSRenderPhotoShadows
+#include "fsrender/post/fstaa.h" // <FS:Trish/> FSRenderTAA
+#include "fsrender/core/fsframedata.h" // <FS:Trish/> render-architecture
+#include "fsrender/core/fsframehooks.h" // <FS:Trish/> render-architecture
+#include "fsrender/shadows/fsphotoshadows.h" // <FS:Trish/> FSRenderPhotoShadows
 
 #include "fsyspath.h"
 #include "hexdump.h"
@@ -102,12 +104,13 @@
 // [/RLVa:KB]
 #include "llpresetsmanager.h"
 #include "fsdata.h"
-#include "fsdynamicresolution.h" // <FS:Trish/> Dynamic resolution
-#include "fsvrs.h" // <FS:Trish/> Variable rate shading
-#include "fsgpuocclusion.h" // <FS:Trish/> FSRenderGPUOcclusionCulling
+#include "fsrender/budget/fsdynamicresolution.h" // <FS:Trish/> Dynamic resolution
+#include "fsrender/post/fsfsr.h" // <FS:Trish/> FSRenderFSR
+#include "fsrender/gbuffer/fsvrs.h" // <FS:Trish/> Variable rate shading
+#include "fsrender/geometry/fsgpuocclusion.h" // <FS:Trish/> FSRenderGPUOcclusionCulling
 #include "fsblocktimer.h" // <FS:Trish/> FSPerfProfileLogInterval render breakdown
-#include "fsskinonce.h" // <FS:Trish/>
-#include "fsproberelight.h" // <FS:Trish/> FSPerfProbeRelight
+#include "fsrender/geometry/fsskinonce.h" // <FS:Trish/>
+#include "fsrender/lighting/fsproberelight.h" // <FS:Trish/> FSPerfProbeRelight
 
 // <FS:PP> Render chat range spheres in 3D world
 #include "lfsimfeaturehandler.h"
@@ -536,6 +539,21 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
 
     LLViewerCamera& camera = LLViewerCamera::instance(); // <FS:Ansariel> Factor out calls to getInstance
 
+    // <FS:Trish> FSRenderFSRFrameGen: a frame that draws into the back buffer without the frame points (teleport and
+    // login screens) presents a real frame still held on the render thread first, before anything of it replays;
+    // held on, it could fire between this frame's drawing and its swap. (No-op with nothing held.)
+    if (gTeleportDisplay || LLStartUp::getStartupState() < STATE_STARTED || gDisconnected)
+    {
+        FSGLStream::flushScheduledOnRender();
+    }
+    // FSRenderFSR: its context (every FSR program, the frame generation ones too: about a second of shader builds)
+    // made behind the loading screen, not in the first frames in world
+    if (LLStartUp::getStartupState() >= STATE_WORLD_INIT && LLStartUp::getStartupState() < STATE_STARTED)
+    {
+        FSFSR::prewarm();
+    }
+    // </FS:Trish>
+
     if (gWindowResized)
     { //skip render on frames where window has been resized
         LL_DEBUGS("Window") << "Resizing window" << LL_ENDL;
@@ -950,7 +968,9 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
             gPipeline.updateGeom(max_geom_update_time);
             stop_glerror();
             gPipeline.updateGL(); // <FS:Trish/> FSPerfProfileLogInterval: moved into this block for its timer
+        // <FS:Trish>
         }
+        // </FS:Trish>
 
         //gPipeline.updateGL(); // <FS:Trish/> moved into the block above
 
@@ -993,6 +1013,7 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
         {
             LL_PROFILE_ZONE_NAMED_CATEGORY_DISPLAY("display - 2")
             FSDynamicResolution::beginScene(for_snapshot); // <FS:Trish/> Dynamic resolution: may resize the screen targets, starts the GPU timing
+            FSFSR::beginFrame(for_snapshot); // <FS:Trish/> FSRenderFSR: its render scale, a resize when that changed
             if (gResizeScreenTexture)
             {
                 gPipeline.resizeScreenTexture();
@@ -1006,8 +1027,10 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
             // each frame (a restored context starts from GL's defaults)
             FSReverseZ::applyState();
             // </FS:Trish>
+            FSFrameData::beginFrame(gPipeline.mRT->screen, for_snapshot); // <FS:Trish/> render-architecture: the main view's camera history, resolutions
             FSTAA::beginFrame(gPipeline.mRT->screen); // <FS:Trish/> FSRenderTAA: whether it runs this frame, and its jitter
             FSPhotoShadows::beginFrame(gPipeline.mRT->screen); // <FS:Trish/> FSRenderPhotoShadows: whether this frame blends, its sun disc point
+            FSFrameHooks::run(FSFramePoint::BeforeShadows, gPipeline, FSFrameData::get().mActive); // <FS:Trish/> render-architecture
 
             LLGLState::checkStates();
 
@@ -1018,7 +1041,10 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
                   //try to generate a shadow before the first frame is through
                     FS_RECORD_BLOCK_TIME(FTM_FS_RENDER_SUN_SHADOW); // <FS:Trish/>
                     gPipeline.generateSunShadow(*LLViewerCamera::getInstance());
+                // <FS:Trish>
                 }
+                // </FS:Trish>
+                FSFrameHooks::run(FSFramePoint::AfterShadows, gPipeline, FSFrameData::get().mActive); // <FS:Trish/> render-architecture
 
                 LLVertexBuffer::unbind();
 
@@ -1076,6 +1102,7 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
                 LL_PROFILE_ZONE_NAMED_CATEGORY_DISPLAY("List");
                 F32 max_image_decode_time = 0.050f*gFrameIntervalSeconds.value(); // 50 ms/second decode time
                 max_image_decode_time = llclamp(max_image_decode_time, 0.002f, 0.005f ); // min 2ms/frame, max 5ms/frame)
+                // <FS:Trish>
                 static constexpr size_t TEXTURE_BACKLOG_THRESHOLD = 64;
                 if (gTextureList.getMainThreadBacklog() > TEXTURE_BACKLOG_THRESHOLD)
                 {
@@ -1088,6 +1115,7 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
                     // anyone is looking at, so spend it there.
                     max_image_decode_time = 0.015f;
                 }
+                // </FS:Trish>
                 gTextureList.updateImages(max_image_decode_time);
             }
 
@@ -1226,6 +1254,7 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
             static LLCachedControl<bool> render_depth_pre_pass(gSavedSettings, "RenderDepthPrePass", false);
             if (render_depth_pre_pass)
             {
+                FSFrameData::captureCamera(); // <FS:Trish/> render-architecture: the camera as culling saw it
                 FSTAA::JitterScope fs_taa_jitter(true); // <FS:Trish/> FSRenderTAA: the same jitter as the G-buffer it lays depth for
                 gGL.setColorMask(false, false);
 
@@ -1252,6 +1281,7 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
             gPipeline.renderGeomDeferred(*LLViewerCamera::getInstance(), true);
             FSGPUOcclusion::endFrame(); // <FS:Trish/> FSRenderGPUOcclusionCulling
             FSVRS::endGBuffer(); // <FS:Trish/> Variable rate shading
+            FSFrameHooks::run(FSFramePoint::AfterGBuffer, gPipeline, FSFrameData::get().mActive); // <FS:Trish/> render-architecture
         }
 
         {
@@ -1274,6 +1304,12 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
         if (LLPipeline::sRenderDeferred)
         {
             FS_RECORD_BLOCK_TIME(FTM_FS_RENDER_LIGHTING); // <FS:Trish/>
+            // <FS:Trish> FSRenderTAA, FSRenderFSR: the screen-space and lighting passes rebuild positions from the
+            // G-buffer's jittered depth, so they get its jittered projection (inv_proj). With the plain one, a
+            // surface lying on a reflection probe's box face moved in and out of the box with the jitter, and the
+            // probe's light strobed on it at grazing angles.
+            FSTAA::JitterScope fs_taa_lighting_jitter(FSFrameData::get().mActive);
+            // </FS:Trish>
             // <FS:Trish> GCP: the screen-space reflections, traced into the SSR buffer before the
             // lighting pass reads them; the scene they trace is copied at the end of the frame
             // (LLPipeline::renderFinalize)
@@ -1287,6 +1323,7 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
             gPipeline.renderSSRWater();
             gPipeline.filterSSRBuffer();
             // </FS:Trish>
+            FSFrameHooks::run(FSFramePoint::BeforeLighting, gPipeline, FSFrameData::get().mActive); // <FS:Trish/> render-architecture
             gPipeline.renderDeferredLighting();
         }
 
@@ -1312,7 +1349,9 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
                 swap();
             }
             // </FS:Trish>
+        // <FS:Trish>
         }
+        // </FS:Trish>
 
 
         LLSpatialGroup::sNoDelete = false;
@@ -1761,7 +1800,9 @@ void render_ui(F32 zoom_factor, int subfield)
 {
     LLPerfStats::RecordSceneTime T ( LLPerfStats::StatType_t::RENDER_UI ); // render time capture - Primary UI stat can have HUD time overlap (TODO)
     LL_PROFILE_ZONE_SCOPED_CATEGORY_UI; //LL_RECORD_BLOCK_TIME(FTM_RENDER_UI);
-    LL_PROFILE_GPU_ZONE("ui");
+    // <FS:Trish> FSRenderGPUTimings: "ui" from after renderFinalize (its own zone), so the post chain isn't counted as UI
+    //LL_PROFILE_GPU_ZONE("ui");
+    // </FS:Trish>
     LLGLState::checkStates();
 
     glm::mat4 saved_view = get_current_modelview();
@@ -1792,7 +1833,10 @@ void render_ui(F32 zoom_factor, int subfield)
     // </FS:Trish>
     FSDynamicResolution::endScene(); // <FS:Trish/> Dynamic resolution: ends the GPU timing
 
+    // <FS:Trish>
     {
+    // </FS:Trish>
+        LL_PROFILE_GPU_ZONE("ui"); // <FS:Trish/> FSRenderGPUTimings: the HUD and UI only (see above)
         LLGLState::checkStates();
 
 
@@ -1803,6 +1847,9 @@ void render_ui(F32 zoom_factor, int subfield)
         FS_RECORD_BLOCK_TIME(FTM_FS_RENDER_HUD);
         render_hud_elements();
     }
+    // FSRenderFSRFrameGen: the world view with its outlines and parcel lines, without the UI: these move with the
+    // world, so they are interpolated with it instead of pasted unmoved over the generated frame
+    FSFSR::afterWorldOverlays();
     // </FS:Trish>
 // [RLVa:KB] - Checked: RLVa-2.2 (@setoverlay)
         if (RlvActions::hasBehaviour(RLV_BHVR_SETOVERLAY))
@@ -2060,7 +2107,7 @@ void render_ui_3d()
         // <FS:Trish> FSRenderTAA: tested against the conservative depth, not the jittered one
         //gObjectList.renderObjectBeacons();
         {
-            FSTAA::PresentedDepthScope fs_taa_depth;
+            FSTAA::PresentedDepthScope fs_taa_depth(false, FSTAA::beaconsPending()); // built only when there are beacons
             gObjectList.renderObjectBeacons();
         }
         FSTAA::beaconsDrawn();

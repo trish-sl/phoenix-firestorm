@@ -70,16 +70,17 @@ class LLAudioEngine_OpenAL : public LLAudioEngine
         /*virtual*/ bool initWind();
         /*virtual*/ void cleanupWind();
         /*virtual*/ void updateWind(LLVector3 direction, F32 camera_altitude);
-    private:
         // <FS:Trish> FSPerfAudioThread: the OpenAL parts, on the audio thread when it runs
+    private:
         bool fsInitWind();
         void fsDestroyWind();
         void fsUpdateWindAL(bool set_params);
         void changeDeviceAL(std::optional<std::string> device_name);
         bool mFSWindReady{ false };                     // main thread
         std::atomic<bool> mFSResumeChannels{ false };   // a reopen on the audio thread finished
-        // </FS:Trish>
+        std::atomic<bool> mFSFollowsDefault{ true };    // mSelectedDeviceUUID is null, for the audio thread's device poll
     public:
+        // </FS:Trish>
 
         // <FS:Trish> FSPerfAudioThread: set before init(), from the setting; takes effect at the next start
         static bool sFSUseAudioThread;

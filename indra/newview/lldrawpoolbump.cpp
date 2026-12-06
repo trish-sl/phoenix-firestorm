@@ -554,6 +554,7 @@ void LLDrawPoolBump::renderDeferred(S32 pass)
     {
         bool rigged = i == 1;
 
+        // <FS:Trish> No bump geometry in this pass: skip the shader bind and texture setup
         U32 type = rigged ? LLRenderPass::PASS_BUMP_RIGGED : LLRenderPass::PASS_BUMP;
         LLCullResult::drawinfo_iterator begin = gPipeline.beginRenderMap(type);
         LLCullResult::drawinfo_iterator end = gPipeline.endRenderMap(type);
@@ -561,6 +562,7 @@ void LLDrawPoolBump::renderDeferred(S32 pass)
         {   // no bump geometry in this pass -- skip the shader bind and texture setup
             continue;
         }
+        // </FS:Trish>
 
         gDeferredBumpProgram.bind(rigged);
         diffuse_channel = LLGLSLShader::sCurBoundShaderPtr->enableTexture(LLViewerShaderMgr::DIFFUSE_MAP);
@@ -568,10 +570,16 @@ void LLDrawPoolBump::renderDeferred(S32 pass)
         gGL.getTexUnit(diffuse_channel)->unbind(LLTexUnit::TT_TEXTURE);
         gGL.getTexUnit(bump_channel)->unbind(LLTexUnit::TT_TEXTURE);
 
+        // <FS:Trish> Moved above, to skip empty passes
+        // U32 type = rigged ? LLRenderPass::PASS_BUMP_RIGGED : LLRenderPass::PASS_BUMP;
+        // LLCullResult::drawinfo_iterator begin = gPipeline.beginRenderMap(type);
+        // LLCullResult::drawinfo_iterator end = gPipeline.endRenderMap(type);
+        // </FS:Trish>
         const LLVOAvatar* lastAvatar = nullptr;
         U64 lastMeshId = 0;
         bool skipLastSkin = false;
 
+        // <FS:Trish> Skip repeated alpha cutoff and bump binds
         // Faces are sorted by bumpmap then texture, so the alpha-mask cutoff and the
         // bump-image bind (an image lookup + texture bind) repeat across runs of faces.
         // Skip them when unchanged. (bindBumpMap's only side effect, addTextureStats, is
@@ -579,6 +587,7 @@ void LLDrawPoolBump::renderDeferred(S32 pass)
         U8 lastBump = 255;
         LLViewerTexture* lastBumpTex = nullptr;
         F32 lastAlpha = -1.f;
+        // </FS:Trish>
 
         for (LLCullResult::drawinfo_iterator i = begin; i != end; )
         {
@@ -586,6 +595,9 @@ void LLDrawPoolBump::renderDeferred(S32 pass)
 
             LLCullResult::increment_iterator(i, end);
 
+            // <FS:Trish> Skip repeated alpha cutoff and bump binds
+            // LLGLSLShader::sCurBoundShaderPtr->setMinimumAlpha(params.mAlphaMaskCutoff);
+            // LLDrawPoolBump::bindBumpMap(params, bump_channel);
             if (params.mAlphaMaskCutoff != lastAlpha)
             {
                 lastAlpha = params.mAlphaMaskCutoff;
@@ -598,6 +610,7 @@ void LLDrawPoolBump::renderDeferred(S32 pass)
                 lastBumpTex = params.mTexture.get();
                 LLDrawPoolBump::bindBumpMap(params, bump_channel);
             }
+            // </FS:Trish>
 
             if (rigged)
             {

@@ -472,7 +472,10 @@ void LLAudioEngine::idle()
     {
         if (mBuffers[i])
         {
+            // <FS:Trish> Pinned buffers are never flushed (from Roger Luedecke)
+            //if (!mBuffers[i]->mInUse && mBuffers[i]->mLastUseTimer.getElapsedTimeF32() > 30.f)
             if (!mBuffers[i]->mInUse && !mBuffers[i]->isPinned() && mBuffers[i]->mLastUseTimer.getElapsedTimeF32() > 30.f)
+            // </FS:Trish>
             {
                 //LL_INFOS() << "Flushing unused buffer!" << LL_ENDL;
                 mBuffers[i]->mAudioDatap->mBufferp = NULL;
@@ -531,7 +534,11 @@ bool LLAudioEngine::updateBufferForData(LLAudioData *adp, const LLUUID &audio_uu
         }
         else if (adp->hasLocalData())
         {
-            if (audio_uuid.notNull())
+            // <FS:Trish> Vulkanstorm c8f31a587a/7a96289526/6168b1ddc0
+            //if (audio_uuid.notNull())
+            // a decode that already failed is not retried (it was marked corrupt)
+            if (audio_uuid.notNull() && !adp->hasDecodeFailed())
+            // </FS:Trish>
             {
                 LLAudioDecodeMgr::getInstance()->addDecodeRequest(audio_uuid);
             }
@@ -579,7 +586,10 @@ LLAudioBuffer * LLAudioEngine::getFreeBuffer()
     {
         if (mBuffers[i])
         {
+            // <FS:Trish> Pinned buffers are never reused (from Roger Luedecke)
+            //if (!mBuffers[i]->mInUse)
             if (!mBuffers[i]->mInUse && !mBuffers[i]->isPinned())
+            // </FS:Trish>
             {
                 if (mBuffers[i]->mLastUseTimer.getElapsedTimeF32() > max_age)
                 {
@@ -672,7 +682,10 @@ void LLAudioEngine::cleanupBuffer(LLAudioBuffer *bufferp)
 }
 
 
+// <FS:Trish> Pin preloaded UI sounds in memory (from Roger Luedecke)
+//bool LLAudioEngine::preloadSound(const LLUUID &uuid)
 bool LLAudioEngine::preloadSound(const LLUUID &uuid, bool pin_buffer)
+// </FS:Trish>
 {
     LL_DEBUGS("AudioEngine")<<"( "<<uuid<<" )"<<LL_ENDL;
 
@@ -681,6 +694,9 @@ bool LLAudioEngine::preloadSound(const LLUUID &uuid, bool pin_buffer)
         return false;
     // </FS:ND>
 
+    // <FS:Trish> Pin preloaded UI sounds in memory (from Roger Luedecke)
+    //getAudioData(uuid); // We don't care about the return value, this is just to make sure
+    //                                // that we have an entry, which will mean that the audio engine knows about this
     LLAudioData *adp = getAudioData(uuid);
     if (!adp)
         return false;
@@ -699,6 +715,7 @@ bool LLAudioEngine::preloadSound(const LLUUID &uuid, bool pin_buffer)
         }
         return true;
     }
+    // </FS:Trish>
 
     if (LLAudioDecodeMgr::getInstance()->addDecodeRequest(uuid))
     {
@@ -1603,24 +1620,73 @@ void LLAudioSource::logSoundStop(const LLUUID& id)
 // static
 void LLAudioSource::pruneSoundLog()
 {
+    // <FS:Trish> Tursilion f6f2dd4b58
+    // Keep more history than before so short-lived one-shot sounds (e.g.
+    // llTriggerSound) survive long enough to be seen in the Sound Explorer,
+    // even in a busy region.
+    constexpr size_t SOUND_HISTORY_MAX = 512;
+    // Never prune an entry that is still playing or that stopped within the
+    // last few seconds, so a sound can't vanish from the log before anyone has
+    // a chance to notice it.
+    constexpr F64 SOUND_HISTORY_MIN_RETENTION = 10.0; // seconds
+
+    // </FS:Trish>
     if (++sSoundHistoryPruneCounter >= 64)
     {
         sSoundHistoryPruneCounter = 0;
-        while (gSoundHistory.size() > 256)
+        // <FS:Trish> Tursilion f6f2dd4b58
+        //while (gSoundHistory.size() > 256)
+
+        const F64 now = LLTimer::getElapsedSeconds();
+        while (gSoundHistory.size() > SOUND_HISTORY_MAX)
+        // </FS:Trish>
         {
-            std::map<LLUUID, LLSoundHistoryItem>::iterator iter = gSoundHistory.begin();
-            std::map<LLUUID, LLSoundHistoryItem>::iterator end = gSoundHistory.end();
-            U64 lowest_time = (U64)(*iter).second.mTimeStopped;
-            LLUUID lowest_id = (*iter).first;
-            for ( ; iter != end; ++iter)
+            // <FS:Trish> Tursilion f6f2dd4b58
+            //std::map<LLUUID, LLSoundHistoryItem>::iterator iter = gSoundHistory.begin();
+            //std::map<LLUUID, LLSoundHistoryItem>::iterator end = gSoundHistory.end();
+            //U64 lowest_time = (U64)(*iter).second.mTimeStopped;
+            //LLUUID lowest_id = (*iter).first;
+            //for ( ; iter != end; ++iter)
+            std::map<LLUUID, LLSoundHistoryItem>::iterator oldest = gSoundHistory.end();
+            F64 lowest_time = F64_MAX;
+            for (std::map<LLUUID, LLSoundHistoryItem>::iterator iter = gSoundHistory.begin(); iter != gSoundHistory.end(); ++iter)
+            // </FS:Trish>
             {
-                if ((*iter).second.mTimeStopped < lowest_time)
+                // <FS:Trish> Tursilion f6f2dd4b58
+                //if ((*iter).second.mTimeStopped < lowest_time)
+                // Still-playing entries have mTimeStopped == F64_MAX; never prune them.
+                if (iter->second.mPlaying)
                 {
-                    lowest_time = (U64)(*iter).second.mTimeStopped;
-                    lowest_id = (*iter).first;
+                    continue;
+                }
+                // Protect recently-stopped entries from being pruned.
+                if ((now - iter->second.mTimeStopped) < SOUND_HISTORY_MIN_RETENTION)
+                {
+                    continue;
+                }
+                if (iter->second.mTimeStopped < lowest_time)
+                // </FS:Trish>
+                {
+                    // <FS:Trish> Tursilion f6f2dd4b58
+                    //lowest_time = (U64)(*iter).second.mTimeStopped;
+                    //lowest_id = (*iter).first;
+                    lowest_time = iter->second.mTimeStopped;
+                    oldest = iter;
+                    // </FS:Trish>
                 }
             }
-            gSoundHistory.erase(lowest_id);
+            // <FS:Trish> Tursilion f6f2dd4b58
+            //gSoundHistory.erase(lowest_id);
+
+            // Nothing is eligible for pruning yet (everything is either playing
+            // or too recent); stop here and let the log grow until entries age out.
+            if (oldest == gSoundHistory.end())
+            {
+                break;
+            }
+
+            gSoundHistory.erase(oldest);
+            // </FS:Trish>
         }
     }
 }
@@ -2262,15 +2328,34 @@ bool LLAudioData::load()
     //    // Hrm.  Right now, let's unset the buffer, since it's empty.
     //    gAudiop->cleanupBuffer(mBufferp);
     //    mBufferp = nullptr;
-    //    ... (moved to onWAVLoadFailed)
+    //
+    //    if (!gDirUtilp->fileExists(wav_path))
+    //    {
+    //        mHasLocalData = false;
+    //        mHasDecodedData = false;
+    //        mHasCompletedDecode = false;
+    //        mHasDecodeFailed = false;
+    //        mHasWAVLoadFailed = false;
+    //        gAudiop->preloadSound(mID);
+    //    }
+    //
+    //    // <FS:Ansariel> FIRE-480: Opening multiple instances causes sound failures
+    //    if (!gDirUtilp->fileExists(wav_path))
+    //    {
+    //        mHasLocalData = false;
+    //        mHasDecodedData = false;
+    //        mHasCompletedDecode = false;
+    //        mHasDecodeFailed = false;
+    //        mHasWAVLoadFailed = false;
+    //        gAudiop->preloadSound(mID);
+    //    }
+    //    // </FS:Ansariel>
+    //
     //    return false;
     //}
     //mBufferp->mAudioDatap = this;
-    //if (mPinned)
-    //{
-    //    mBufferp->setPinned(true);
-    //}
     //return true;
+    // (the failure handling above now runs in onWAVLoadFailed())
     mHasWAVLoadFailed = !bufferp->loadWAV(wav_path);
     if (mHasWAVLoadFailed)
     {

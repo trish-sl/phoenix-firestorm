@@ -177,6 +177,18 @@ vec4 fsAntiTileColor(sampler2D tex, FSAntiTile at, out vec3 hex_w)
     return mix(plain, hex, at.hex);
 }
 
+// xyz * 2 - 1, z rebuilt from xy where blue reads 0 (FSRenderTextureCompress's BC5 normal maps hold x and y only;
+// a terrain material can share an object's)
+vec3 fsATUnpackNormal(vec3 t)
+{
+    vec3 n = t * 2.0 - 1.0;
+    if (t.z == 0.0)
+    {
+        n.z = sqrt(max(1.0 - dot(n.xy, n.xy), 0.0));
+    }
+    return n;
+}
+
 // The unpacked tangent space normal (xyz * 2 - 1) of one layer, its xy turned back with each cell's
 // rotation so the lighting keeps its direction. hex_w: from fsAntiTileColor for the same layer.
 vec3 fsAntiTileNormal(sampler2D tex, FSAntiTile at, vec3 hex_w)
@@ -185,14 +197,14 @@ vec3 fsAntiTileNormal(sampler2D tex, FSAntiTile at, vec3 hex_w)
     vec3 hex = vec3(0.0);
     if (at.hex < 1.0)
     {
-        plain = textureGrad(tex, at.uv, at.ddx, at.ddy).xyz * 2.0 - 1.0;
+        plain = fsATUnpackNormal(textureGrad(tex, at.uv, at.ddx, at.ddy).xyz);
     }
 #if FS_TERRAIN_ANTI_TILING == 2
     if (at.hex > 0.0)
     {
-        vec3 n0 = textureGrad(tex, at.cell_uv[0], at.cell_rot[0] * at.ddx, at.cell_rot[0] * at.ddy).xyz * 2.0 - 1.0;
-        vec3 n1 = textureGrad(tex, at.cell_uv[1], at.cell_rot[1] * at.ddx, at.cell_rot[1] * at.ddy).xyz * 2.0 - 1.0;
-        vec3 n2 = textureGrad(tex, at.cell_uv[2], at.cell_rot[2] * at.ddx, at.cell_rot[2] * at.ddy).xyz * 2.0 - 1.0;
+        vec3 n0 = fsATUnpackNormal(textureGrad(tex, at.cell_uv[0], at.cell_rot[0] * at.ddx, at.cell_rot[0] * at.ddy).xyz);
+        vec3 n1 = fsATUnpackNormal(textureGrad(tex, at.cell_uv[1], at.cell_rot[1] * at.ddx, at.cell_rot[1] * at.ddy).xyz);
+        vec3 n2 = fsATUnpackNormal(textureGrad(tex, at.cell_uv[2], at.cell_rot[2] * at.ddx, at.cell_rot[2] * at.ddy).xyz);
         // texture space to surface space: the inverse (transpose) of the cell's rotation
         n0.xy = n0.xy * at.cell_rot[0];
         n1.xy = n1.xy * at.cell_rot[1];

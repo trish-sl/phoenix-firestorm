@@ -77,6 +77,9 @@ public:
 
     void updateVerticalStats();
     void updateCompositionStats();
+    // <FS:Trish>
+    // template<bool PBR>
+    // </FS:Trish>
     void updateNormals();
 
     void updateEastEdge();
@@ -102,15 +105,27 @@ public:
     LLVector3 getPointAgent(const U32 x, const U32 y) const; // get the point at the offset.
     LLVector2 getTexCoords(const U32 x, const U32 y) const;
 
+    // <FS:Trish>
+    // // Per-vertex normals
+    // // *TODO: PBR=true is a test implementation solely for proof-of-concept.
+    // // Final implementation would likely be very different and may not even use
+    // // this function. If we decide to keep calcNormalFlat, remove index as it
+    // // is a debug parameter for testing.
+    // template<bool PBR>
     // Per-vertex normals, averaged across the quad the vertex sits in.
     //
     // Smooth is the only thing this array can express. Its entries are per VERTEX and terrain
     // vertices are shared by up to six triangles, so there is no per-triangle value to store
     // here; faceted shading is a fragment-stage choice and lives in pbrterrainF.glsl, which
     // derives the true face normal from position derivatives.
+    // </FS:Trish>
     void calcNormal(const U32 x, const U32 y, const U32 stride);
     const LLVector3 &getNormal(const U32 x, const U32 y) const;
 
+    // <FS:Trish>
+    // // Per-triangle normals for flat edges
+    // void calcNormalFlat(LLVector3& normal_out, const U32 x, const U32 y, const U32 index /* 0 or 1 */);
+    // </FS:Trish>
     void eval(const U32 x, const U32 y, const U32 stride,
                 LLVector3 *vertex, LLVector3 *normal, LLVector2* tex0, LLVector2 *tex1) const;
 
@@ -189,6 +204,10 @@ protected:
     LLSurface *mSurfacep; // Pointer to "parent" surface
 };
 
+// <FS:Trish>
+// extern template void LLSurfacePatch::updateNormals</*PBR=*/false>();
+// extern template void LLSurfacePatch::updateNormals</*PBR=*/true>();
+// </FS:Trish>
 
 
 #endif // LL_LLSURFACEPATCH_H

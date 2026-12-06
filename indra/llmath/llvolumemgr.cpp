@@ -149,6 +149,27 @@ void LLVolumeMgr::unrefVolume(LLVolume *volumep)
     // <FS:Trish> The volume knows its group, and the group its map entry. Looking the parameters up
     // compared whole volume parameters a dozen times or more per volume: leaving a region released
     // thousands of prims in one frame (265 ms in Cleanup Region Objects, most of it here).
+    //volume_lod_group_map_t::iterator iter = mVolumeLODGroups.find(params);
+    //if( iter == mVolumeLODGroups.end() )
+    //{
+        //LL_ERRS() << "Warning! Tried to cleanup unknown volume type! " << *params << LL_ENDL;
+        //if (mDataMutex)
+        //{
+            //mDataMutex->unlock();
+        //}
+        //return;
+    //}
+    //else
+    //{
+        //LLVolumeLODGroup* volgroupp = iter->second;
+//
+        //volgroupp->derefLOD(volumep);
+        //if (volgroupp->getNumRefs() == 0)
+        //{
+            //mVolumeLODGroups.erase(params);
+            //delete volgroupp;
+        //}
+    //}
     LLVolumeLODGroup* volgroupp = volumep->fsLODGroup();
     if (!volgroupp || !volgroupp->mFSInMap)
     {

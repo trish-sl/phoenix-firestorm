@@ -817,6 +817,7 @@ void LLMotionController::updateLoadingMotions()
             if (!motionp->isStopped())
             {
                 // <FS:Trish> FSExperimentalSyncAnimationClock
+                //activateMotionInstance(motionp, mAnimTime);
                 activateMotionInstance(motionp, sSyncAnimationClock ? llmin(motionp->mRequestedActivationTime, mAnimTime) : mAnimTime);
                 // </FS:Trish>
             }

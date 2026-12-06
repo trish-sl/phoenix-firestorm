@@ -139,3 +139,9 @@ firestorm.code-workspace
 .github/release.yaml
 
 checks.json
+
+# <FS:Trish> render-architecture working notes: kept local, never pushed
+/RENDER-REWORK.md
+/RENDERING.md
+/indra/fsr3gl/NOTES.md
+/indra/fsr3gl/DESIGN_FRAME_PACING.md

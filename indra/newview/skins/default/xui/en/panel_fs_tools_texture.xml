@@ -82,12 +82,6 @@
    tool_tip="Click to choose a pbr material"
    caption_text.font="DejaVu"
    caption_text.font.size="LSmall">
-   <texture_picker.mouseenter_callback
-      function="BuildTool.ShowFindAllButton"
-      parameter="btn_select_same_gltf"/>
-   <texture_picker.mouseleave_callback
-      function="BuildTool.HideFindAllButton"
-      parameter="btn_select_same_gltf"/>
 </texture_picker>
 
 <texture_picker
@@ -1776,12 +1770,6 @@
    fallback_image="materials_ui_x_24.png"
    tool_tip="Click to choose a picture"
 >
-   <texture_picker.mouseenter_callback
-      function="BuildTool.ShowFindAllButton"
-      parameter="btn_select_same_diff"/>
-   <texture_picker.mouseleave_callback
-      function="BuildTool.HideFindAllButton"
-      parameter="btn_select_same_diff"/>
 </texture_picker>
 
 <color_swatch
@@ -1834,12 +1822,6 @@
    name="bumpytexture control"
    tool_tip="Click to choose a picture"
 >
-   <texture_picker.mouseenter_callback
-      function="BuildTool.ShowFindAllButton"
-      parameter="btn_select_same_norm"/>
-   <texture_picker.mouseleave_callback
-      function="BuildTool.HideFindAllButton"
-      parameter="btn_select_same_norm"/>
 </texture_picker>
 
 <button
@@ -1878,12 +1860,6 @@
    name="shinytexture control"
    tool_tip="Click to choose a picture"
 >
-   <texture_picker.mouseenter_callback
-      function="BuildTool.ShowFindAllButton"
-      parameter="btn_select_same_spec"/>
-   <texture_picker.mouseleave_callback
-      function="BuildTool.HideFindAllButton"
-      parameter="btn_select_same_spec"/>
 </texture_picker>
 
 <color_swatch

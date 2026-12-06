@@ -905,9 +905,11 @@ LLSD LLModel::writeModel(
 
             LLVector3 pos_range = max_pos - min_pos;
 
+            // <FS:Trish> Spatial-hash lookup of skin weights (65adea3ba74)
             // getJointInfluences() scans the complete weight map. Build one
             // spatial index for this model before looking up every vertex.
             JointWeightCache weight_cache(*model[idx]);
+            // </FS:Trish>
 
             for (S32 i = 0; i < model[idx]->getNumVolumeFaces(); ++i)
             { //for each face
@@ -1067,10 +1069,16 @@ LLSD LLModel::writeModel(
                         {
                             LLVector3 pos(face.mPositions[j].getF32ptr());
 
+                            // <FS:Trish> Spatial-hash lookup of skin weights (65adea3ba74)
+                            //weight_list& weights = model[idx]->getJointInfluences(pos);
+//
+                            //S32 count = 0;
+                            //for (weight_list::iterator iter = weights.begin(); iter != weights.end(); ++iter)
                             const weight_list& weights = weight_cache.influences(pos);
 
                             S32 count = 0;
                             for (weight_list::const_iterator iter = weights.begin(); iter != weights.end(); ++iter)
+                            // </FS:Trish>
                             {
                                 // Note joint index cannot exceed 255.
                                 if (iter->mJointIdx < 255 && iter->mJointIdx >= 0)
@@ -1317,6 +1325,7 @@ LLModel::weight_list& LLModel::getJointInfluences(const LLVector3& pos)
     }
 }
 
+// <FS:Trish> Spatial-hash lookup of skin weights (65adea3ba74)
 LLModel::JointWeightCache::JointWeightCache(LLModel& model)
     : mModel(model)
 {
@@ -1371,6 +1380,7 @@ const LLModel::weight_list& LLModel::JointWeightCache::influences(const LLVector
 
     return best ? *best : mModel.getJointInfluences(pos);
 }
+// </FS:Trish>
 
 void LLModel::setConvexHullDecomposition(
     const LLModel::convex_hull_decomposition& decomp, const std::vector<LLModel::PhysicsMesh>& decomp_mesh)

@@ -68,6 +68,8 @@
     <integer>6</integer>
     <key>FSRenderMultiscatter</key>
     <boolean>1</boolean>
+    <key>FSRenderPhysicalLights</key>
+    <boolean>0</boolean>
     <key>FSRenderProbeBlendSmooth</key>
     <real>1.0</real>
     <key>FSRenderShadowBiasMetric</key>

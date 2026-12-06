@@ -231,6 +231,7 @@ bool GLWorkQueue::isClosed()
 
 #include "llwindow.h"
 
+
 class LLGLWorkerThread : public LLThread
 {
 public:
@@ -262,6 +263,17 @@ static LLGLWorkerThread* sVBOThread[THREAD_COUNT];
 static GLWorkQueue* sQueue = nullptr;
 
 #endif
+
+// <FS:Trish> FSPerfPooledAllocator (llcommon/fsblockpool.h): every CPU copy of a vertex or index buffer, the VBO pool's
+// and the geometry store's, is allocated and freed in this file, below this point only. While an area loads they come
+// and go by the thousand, and each large one waited on the process heap's lock, which the texture, mesh and HTTP
+// threads were taking at the same time (stalls of a second on arrival). Here they come from the block pool's caches.
+// The pairs stay matched: both names are redirected for the whole rest of the file. (Outside ENABLE_GL_WORK_QUEUE, which
+// is off: inside it, the redirect was compiled out and the pool never ran.)
+#include "fsblockpool.h"
+#define ll_aligned_malloc_16(size) FSBlockPool::allocate(size)
+#define ll_aligned_free_16(ptr) FSBlockPool::release(ptr)
+// </FS:Trish>
 
 //============================================================================
 // Pool of reusable VertexBuffer state
@@ -301,6 +313,8 @@ static GLuint gen_buffer()
 #if !LL_DARWIN
         if (!gGLManager.mIsAMD)
         {
+            // <FS:Trish> OpenGL DSA (fe85b9f7a70)
+            //glGenBuffers(pool_size, sNamePool);
             if (gGLManager.mHasDSA)
             {
                 glCreateBuffers(pool_size, sNamePool);
@@ -309,12 +323,15 @@ static GLuint gen_buffer()
             {
                 glGenBuffers(pool_size, sNamePool);
             }
+            // </FS:Trish>
         }
         else
 #endif
         { // work around for AMD driver bug
             for (U32 i = 0; i < pool_size; ++i)
             {
+                // <FS:Trish> OpenGL DSA (fe85b9f7a70)
+                //glGenBuffers(1, sNamePool + i);
                 if (gGLManager.mHasDSA)
                 {
                     glCreateBuffers(1, sNamePool + i);
@@ -323,6 +340,7 @@ static GLuint gen_buffer()
                 {
                     glGenBuffers(1, sNamePool + i);
                 }
+                // </FS:Trish>
             }
         }
     }
@@ -624,6 +642,17 @@ public:
 
             mMisses++;
             name = gen_buffer();
+            // <FS:Trish> OpenGL DSA (fe85b9f7a70)
+            //glBindBuffer(type, name);
+            //glBufferData(type, size, nullptr, GL_DYNAMIC_DRAW);
+            //if (type == GL_ELEMENT_ARRAY_BUFFER)
+            //{
+                //LLVertexBuffer::sGLRenderIndices = name;
+            //}
+            //else
+            //{
+                //LLVertexBuffer::sGLRenderBuffer = name;
+            //}
             if (gGLManager.mHasDSA)
             {
                 glNamedBufferData(name, size, nullptr, GL_DYNAMIC_DRAW);
@@ -642,6 +671,7 @@ public:
                     LLVertexBuffer::sGLRenderBuffer = name;
                 }
             }
+            // </FS:Trish>
 
             data = (U8*)ll_aligned_malloc_16(size);
         }
@@ -672,7 +702,9 @@ public:
         llassert(type == GL_ARRAY_BUFFER || type == GL_ELEMENT_ARRAY_BUFFER);
         llassert(size >= 2);
         llassert(name != 0);
-        llassert(data != nullptr);
+        // <FS:Trish> Vulkanstorm e0caa7a737: a buffer without a CPU copy is released below
+        //llassert(data != nullptr);
+        // </FS:Trish>
 
         clean();
 
@@ -681,6 +713,20 @@ public:
         adjustSize(size);
         llassert(mAllocated >= size);
         mAllocated -= size;
+
+        // <FS:Trish> Vulkanstorm e0caa7a737: a buffer whose CPU copy could not be allocated (ll_aligned_malloc_16 failed in allocate())
+        // has a GL name and no data. Pooled, it went to the next allocation of its size class, which then failed too
+        // even once memory was back, and an owner retrying every frame pooled it again so it never aged out. Its name
+        // is released instead.
+        if (!data)
+        {
+            if (name)
+            {
+                delete_buffers(1, &name);
+            }
+            return;
+        }
+        // </FS:Trish>
         mReserved += size;
 
         auto& pool = type == GL_ELEMENT_ARRAY_BUFFER ? mIBOPool : mVBOPool;
@@ -2310,6 +2356,7 @@ U8* LLVertexBuffer::mapVertexBuffer(LLVertexBuffer::AttributeType type, U32 inde
     // macOS OpenGL behavior workaround. LL_ARM64 check might be not needed
     if (!gGLManager.mIsApple)
 #endif
+    if (count > 0) // <FS:Trish/> Vulkanstorm 9cceecd222: an empty range would wrap the end to 0xFFFFFFFF
     {
         U32 start = mOffsets[type] + sTypeSize[type] * index;
         U32 end = start + sTypeSize[type] * count-1;
@@ -2358,6 +2405,7 @@ U8* LLVertexBuffer::mapIndexBuffer(U32 index, S32 count)
 #if LL_DARWIN || LL_ARM64
     if (!gGLManager.mIsApple)
 #endif
+    if (count > 0) // <FS:Trish/> Vulkanstorm 9cceecd222: an empty range would wrap the end to 0xFFFFFFFF
     {
         U32 start = sizeof(U16) * index;
         U32 end = start + sizeof(U16) * count-1;
@@ -2392,6 +2440,13 @@ U8* LLVertexBuffer::mapIndexBuffer(U32 index, S32 count)
 //  dst -- mMappedData or mMappedIndexData
 void LLVertexBuffer::flush_vbo(GLenum target, U32 start, U32 end, void* data, U8* dst)
 {
+    // <FS:Trish> Vulkanstorm 9cceecd222: an empty range (end == start - 1, which wraps to 0xFFFFFFFF for start 0) made the block loop
+    // below never end; the geometry store path is guarded too
+    if (end == start - 1)
+    {
+        return;
+    }
+    // </FS:Trish>
     // <FS:Trish> FSPerfGeometryStore: into the slice, attribute by attribute; nothing below applies to it
     if (mFSStore.mChunk)
     {
@@ -2459,6 +2514,8 @@ void LLVertexBuffer::flush_vbo(GLenum target, U32 start, U32 end, void* data, U8
                 //LL_PROFILE_GPU_ZONE("glBufferSubData");
                 U32 tend = llmin(i + block_size, end);
                 U32 size = tend - i + 1;
+                // <FS:Trish> OpenGL DSA (fe85b9f7a70)
+                //glBufferSubData(target, i, size, (U8*) data + (i-start));
                 if (gGLManager.mHasDSA)
                 {
                     GLuint buffer_name = (target == GL_ARRAY_BUFFER) ? mGLBuffer : mGLIndices;
@@ -2468,6 +2525,7 @@ void LLVertexBuffer::flush_vbo(GLenum target, U32 start, U32 end, void* data, U8
                 {
                     glBufferSubData(target, i, size, (U8*) data + (i-start));
                 }
+                // </FS:Trish>
             }
         }
     }
@@ -2517,6 +2575,11 @@ void LLVertexBuffer::_unmapBuffer()
                 delete_buffers(1, &mGLBuffer);
             }
             mGLBuffer = gen_buffer();
+            // <FS:Trish> OpenGL DSA (fe85b9f7a70)
+            //mAttributeLayoutID = nextAttributeLayoutID(); // </FS:Beq> Apple uploads replace the GL object.
+            //glBindBuffer(GL_ARRAY_BUFFER, mGLBuffer);
+            //sGLRenderBuffer = mGLBuffer;
+            //glBufferData(GL_ARRAY_BUFFER, mSize, mMappedData, GL_STATIC_DRAW);
             if (gGLManager.mHasDSA)
             {
                 glNamedBufferData(mGLBuffer, mSize, mMappedData, GL_STATIC_DRAW);
@@ -2528,6 +2591,7 @@ void LLVertexBuffer::_unmapBuffer()
                 sGLRenderBuffer = mGLBuffer;
                 glBufferData(GL_ARRAY_BUFFER, mSize, mMappedData, GL_STATIC_DRAW);
             }
+            // </FS:Trish>
         }
         else if (mGLBuffer != sGLRenderBuffer)
         {
@@ -2544,6 +2608,11 @@ void LLVertexBuffer::_unmapBuffer()
             }
 
             mGLIndices = gen_buffer();
+            // <FS:Trish> OpenGL DSA (fe85b9f7a70)
+            //glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mGLIndices);
+            //sGLRenderIndices = mGLIndices;
+//
+            //glBufferData(GL_ELEMENT_ARRAY_BUFFER, mIndicesSize, mMappedIndexData, GL_STATIC_DRAW);
             if (gGLManager.mHasDSA)
             {
                 glNamedBufferData(mGLIndices, mIndicesSize, mMappedIndexData, GL_STATIC_DRAW);
@@ -2555,6 +2624,7 @@ void LLVertexBuffer::_unmapBuffer()
 
                 glBufferData(GL_ELEMENT_ARRAY_BUFFER, mIndicesSize, mMappedIndexData, GL_STATIC_DRAW);
             }
+            // </FS:Trish>
         }
         else if (mGLIndices != sGLRenderIndices)
         {
@@ -3067,7 +3137,10 @@ void LLVertexBuffer::fsSetupStoreAttributes(U32 data_mask)
     U32 bound = sGLRenderBuffer;
     auto at = [&](AttributeType type) -> void*
     {
-        const U32 buffer = chunk->mVB[type];
+        // An attribute the chunk lacks (a shader wanting more than the buffer's mask; only asserted in setBuffer) reads
+        // the positions instead: buffer 0 made the offset a client pointer to a small address in a compatibility context
+        //const U32 buffer = chunk->mVB[type];
+        const U32 buffer = FSGeometryStore::attributeBuffer(chunk, type);
         if (buffer != bound)
         {
             glBindBuffer(GL_ARRAY_BUFFER, buffer);

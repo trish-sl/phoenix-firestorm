@@ -65,7 +65,14 @@ namespace
 {
     constexpr U32 FILTER_CACHE_VALID = 0x100;
     constexpr U32 FILTER_CACHE_MIPS = 0x200;
-    thread_local std::unordered_map<U32, U32> sFilterCacheState;
+    // Never destroyed: a thread's thread_local objects go before the static ones, and gPipeline's render targets,
+    // released by its destructor after main returned, unregistered their textures from a map already gone (an
+    // access violation on every exit). One small map per GL thread, left to the process's exit.
+    std::unordered_map<U32, U32>& filter_cache_state()
+    {
+        thread_local std::unordered_map<U32, U32>* state = new std::unordered_map<U32, U32>();
+        return *state;
+    }
 }
 // </FS:Trish>
 
@@ -91,7 +98,7 @@ bool LLRender::sGLCoreProfile = false;
 bool LLRender::sNsightDebugSupport = false;
 LLVector2 LLRender::sUIGLScaleFactor = LLVector2(1.f, 1.f);
 bool LLRender::sClassicMode = false;
-bool LLRender::sGBufferNormHDR = true;
+bool LLRender::sGBufferNormHDR = true; // <FS:Trish/> Alchemy PBR port (af229ee18e3)
 
 static const GLenum sGLTextureType[] =
 {
@@ -163,12 +170,12 @@ void LLTexUnit::refreshState(void)
         glBindTexture(GL_TEXTURE_2D, 0);
     }
 
-    // <Vulkanstorm> sampler objects
+    // <FS:Trish> Vulkanstorm 0df59c8a39: sampler objects
     if (mCurrSampler)
     {
         glBindSampler(mIndex, mCurrSampler);
     }
-    // </Vulkanstorm>
+    // </FS:Trish>
 }
 
 void LLTexUnit::activate(void)
@@ -646,14 +653,14 @@ void LLTexUnit::setTextureFilteringOptionFast(LLTexUnit::eTextureFilterOptions o
     }
 
     // <FS:Trish> Record what was just applied for the texture bound to the active unit
-    if (!sFilterCacheState.empty())
+    if (!filter_cache_state().empty())
     {
         // glTexParameter acts on the active unit, which is not necessarily this one
         const LLTexUnit* active = gGL.getTexUnit(gGL.getCurrentTexUnitIndex());
         if (active && active->mCurrTexType == tex_type && active->mCurrTexture != 0)
         {
-            auto it = sFilterCacheState.find(active->mCurrTexture);
-            if (it != sFilterCacheState.end())
+            auto it = filter_cache_state().find(active->mCurrTexture);
+            if (it != filter_cache_state().end())
             {
                 // anisotropic level is a global that can change, never cache it
                 it->second = (option == TFO_ANISOTROPIC) ? 0 : (FILTER_CACHE_VALID | (mHasMipMaps ? FILTER_CACHE_MIPS : 0) | (U32)option);
@@ -661,7 +668,7 @@ void LLTexUnit::setTextureFilteringOptionFast(LLTexUnit::eTextureFilterOptions o
         }
         else
         { // can't tell which texture was affected, forget everything
-            for (auto& entry : sFilterCacheState)
+            for (auto& entry : filter_cache_state())
             {
                 entry.second = 0;
             }
@@ -676,14 +683,14 @@ void LLTexUnit::registerFilterCacheTexture(U32 tex)
 {
     if (tex)
     {
-        sFilterCacheState[tex] = 0;
+        filter_cache_state()[tex] = 0;
     }
 }
 
 //static
 void LLTexUnit::unregisterFilterCacheTexture(U32 tex)
 {
-    sFilterCacheState.erase(tex);
+    filter_cache_state().erase(tex);
 }
 
 bool LLTexUnit::isFilteringOptionCached(eTextureFilterOptions option) const
@@ -696,8 +703,8 @@ bool LLTexUnit::isFilteringOptionCached(eTextureFilterOptions option) const
         return false;
     }
 
-    auto it = sFilterCacheState.find(mCurrTexture);
-    return it != sFilterCacheState.end()
+    auto it = filter_cache_state().find(mCurrTexture);
+    return it != filter_cache_state().end()
         && it->second == (FILTER_CACHE_VALID | (mHasMipMaps ? FILTER_CACHE_MIPS : 0) | (U32)option);
 }
 // </FS:Trish>
@@ -1014,16 +1021,16 @@ void LLRender::shutdown()
 {
     resetVertexBuffer();
 
-    // <Vulkanstorm> sampler objects
+    // <FS:Trish> Vulkanstorm 0df59c8a39: sampler objects
     if (mDepthFetchSampler)
     {
         glDeleteSamplers(1, &mDepthFetchSampler);
         mDepthFetchSampler = 0;
     }
-    // </Vulkanstorm>
+    // </FS:Trish>
 }
 
-// <Vulkanstorm> sampler objects
+// <FS:Trish> Vulkanstorm 0df59c8a39: sampler objects
 U32 LLRender::getDepthFetchSampler()
 {
     if (!mDepthFetchSampler && gGLManager.mGLVersion >= 3.29f)
@@ -1048,7 +1055,7 @@ void LLTexUnit::bindSampler(U32 sampler)
     glBindSampler(mIndex, sampler);
     mCurrSampler = sampler;
 }
-// </Vulkanstorm>
+// </FS:Trish>
 
 void LLRender::refreshState(void)
 {
@@ -1246,6 +1253,18 @@ void LLRender::syncMatrices()
             {
                 static LLStaticHashedString s_taa_lod_bias("fs_taa_lod_bias");
                 shader->uniform1f(s_taa_lod_bias, FSTAAJitter::lodBias());
+            }
+            // </FS:Trish>
+            // <FS:Trish> FSRenderAlphaHash: the same way (no-op for programs without it)
+            {
+                static LLStaticHashedString s_alpha_hash("fs_alpha_hash");
+                if (shader->getUniformLocation(s_alpha_hash) >= 0)
+                {
+                    F32 strength = 0.f;
+                    F32 offset = 0.f;
+                    FSTAAJitter::alphaHash(strength, offset);
+                    shader->uniform3f(s_alpha_hash, strength, offset, offset);
+                }
             }
             // </FS:Trish>
 
@@ -1807,6 +1826,14 @@ void LLRender::flush()
         }
 
         mCount = 0;
+
+        // <FS:Trish> Vulkanstorm 9cceecd222: only an incomplete primitive was pending, nothing to draw (an empty buffer upload never returned)
+        if (count == 0)
+        {
+            resetStriders(0);
+            return;
+        }
+        // </FS:Trish>
 
         if (mBuffer)
         {

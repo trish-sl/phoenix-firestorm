@@ -61,11 +61,11 @@
 #include "llimageworker.h" // <FS:Trish/> FSPerfTextureUploadFullRoomMB: decodes in flight
 #include "llagentcamera.h" // <FS:Trish/> camera mode changes logged with the video memory state
 #include "fsdiskthread.h" // <FS:Trish/> FSPerfDiskThread
-#include "fslighterwhilemoving.h" // <FS:Trish/> FSRenderMovingTextureBiasHold
-#include "fstexturerelease.h" // <FS:Trish/> FSTextureReleaseFaceless
+#include "fsrender/budget/fslighterwhilemoving.h" // <FS:Trish/> FSRenderMovingTextureBiasHold
+#include "fsrender/textures/fstexturerelease.h" // <FS:Trish/> FSTextureReleaseFaceless
 #include <atomic> // <FS:Trish/>
 #include <thread> // <FS:Trish/>
-#include "fsgddarena.h" // <FS:Trish/> fsVertexMemoryTick
+#include "fsrender/gpudriven/fsgddarena.h" // <FS:Trish/> fsVertexMemoryTick
 #include "llface.h"
 #include "llviewercamera.h"
 #include "lltextureentry.h"
@@ -76,12 +76,15 @@
 #include "lltexturecache.h"
 #include "llviewerwindow.h"
 #include "llwindow.h"
+#include "fsassetblacklist.h" // <FS:Trish/> Vulkanstorm 507dfde3de: a blacklisted texture is missing at once
+#include "llhttpconstants.h" // <FS:Trish/> Vulkanstorm 507dfde3de: HTTP_NOT_FOUND
 ///////////////////////////////////////////////////////////////////////////////
 
 // statics
 LLPointer<LLViewerTexture>        LLViewerTexture::sNullImagep = nullptr;
 LLPointer<LLViewerTexture>        LLViewerTexture::sBlackImagep = nullptr;
 LLPointer<LLViewerTexture>        LLViewerTexture::sCheckerBoardImagep = nullptr;
+LLPointer<LLViewerTexture>        LLViewerTexture::sNeutralORMImagep = nullptr; // <FS:Trish/> LL #5701
 LLPointer<LLViewerFetchedTexture> LLViewerFetchedTexture::sMissingAssetImagep = nullptr;
 LLPointer<LLViewerFetchedTexture> LLViewerFetchedTexture::sWhiteImagep = nullptr;
 LLPointer<LLViewerFetchedTexture> LLViewerFetchedTexture::sDefaultParticleImagep = nullptr;
@@ -468,6 +471,15 @@ void LLViewerTextureManager::init()
         LLViewerTexture::sNullImagep = LLViewerTextureManager::getLocalTexture(raw.get(), true);
     }
 
+    // <FS:Trish> LL #5701: PBR linear packed occlusion (R), roughness (G), metallic (B): unoccluded, fully
+    // rough, not metallic. Neither shiny nor darkened, close to a Blinn-Phong surface without a specular map.
+    {
+        LLPointer<LLImageRaw> raw = new LLImageRaw(1,1,3);
+        raw->clear(0xFF, 0xFF, 0x00, 0xFF);
+        LLViewerTexture::sNeutralORMImagep = LLViewerTextureManager::getLocalTexture(raw.get(), true);
+    }
+    // </FS:Trish>
+
     const S32 dim = 128;
     LLPointer<LLImageRaw> image_raw = new LLImageRaw(dim,dim,3);
     U8* data = image_raw->getData();
@@ -551,6 +563,7 @@ void LLViewerTextureManager::cleanup()
     LLViewerTexture::sNullImagep = NULL;
     LLViewerTexture::sBlackImagep = NULL;
     LLViewerTexture::sCheckerBoardImagep = NULL;
+    LLViewerTexture::sNeutralORMImagep = NULL; // <FS:Trish/> LL #5701
     LLViewerFetchedTexture::sDefaultImagep = NULL;
     LLViewerFetchedTexture::sSmokeImagep = NULL;
     LLViewerFetchedTexture::sMissingAssetImagep = NULL;
@@ -722,16 +735,24 @@ void LLViewerTexture::updateClass()
     static LLCachedControl<U32> max_vram_budget(gSavedSettings, "RenderMaxVRAMBudget", 0);
     static LLCachedControl<bool> max_vram_budget_enabled(gSavedSettings, "FSLimitTextureVRAMUsage"); // <FS:Ansariel> Expose max texture VRAM setting
 
-    static LLCachedControl<F32> tex_mem_usage_bias(gSavedSettings, "RenderTextureMemoryUsageBias", 1.0f);
+    // <FS:Trish> RenderTextureMemoryUsageBias: the tracked bytes counted once, in MB, times a tunable bias
+    // (the stock estimate counted them twice)
+    //F64 texture_bytes_alloc = LLImageGL::getTextureBytesAllocated() / 1024.0 / 512.0;
+    //F64 vertex_bytes_alloc = LLVertexBuffer::getBytesAllocated() / 1024.0 / 512.0;
+    static LLCachedControl<F32> tex_mem_usage_bias(gSavedSettings, "RenderTextureMemoryUsageBias", 1.8f);
 
     // Scale the tracked MB estimate used for low-memory heuristics.
     // 1.0 = tracked MB as-is, values >1 are more conservative.
     const F32 usage_bias = llclamp(tex_mem_usage_bias(), 0.25f, 4.0f);
     F64 texture_bytes_alloc = (LLImageGL::getTextureBytesAllocated() / 1024.0 / 1024.0) * usage_bias;
     F64 vertex_bytes_alloc = (LLVertexBuffer::getBytesAllocated() / 1024.0 / 1024.0) * usage_bias;
+    // </FS:Trish>
 
     // get an estimate of how much video memory we're using
+    // <FS:Trish> RenderTextureMemoryUsageBias
+    // // NOTE: our metrics miss about half the vram we use, so this biases high but turns out to typically be within 5% of the real number
     // NOTE: this estimate can be tuned via RenderTextureMemoryUsageBias.
+    // </FS:Trish>
     F32 used = (F32)ll_round(texture_bytes_alloc + vertex_bytes_alloc);
 
     // <FS:Ansariel> Expose max texture VRAM setting
@@ -763,7 +784,7 @@ void LLViewerTexture::updateClass()
     // and under pressure take the last measurement as what is still taken. That part mostly
     // doesn't grow with our textures, so it is kept as an amount rather than a ratio, which
     // would shrink the target by the same factor and leave too little room after a teleport.
-    static LLCachedControl<bool> use_live_vram(gSavedSettings, "FSTextureUseLiveVRAM", false);
+    static LLCachedControl<bool> use_live_vram(gSavedSettings, "FSTextureUseLiveVRAM", true);
     // <FS:Trish> FSAutoSizeResources: 0 (the default) sizes the reserve from the card, see below
     static LLCachedControl<U32> live_vram_reserve(gSavedSettings, "FSTextureVRAMReserveMB", 0);
     static LLCachedControl<bool> fs_auto_size(gSavedSettings, "FSAutoSizeResources", true);
@@ -1111,8 +1132,10 @@ void LLViewerTexture::updateClass()
         sFSBiasHoldSecondsLeft = 0.f; // texture console: the hold starts once usage is back under
         // </FS:Trish>
         // ramp up discard bias over time to free memory
+        // <FS:Trish> Paging: no wait
         //if (sEvaluationTimer.getElapsedTimeF32() > MEMORY_CHECK_WAIT_TIME)
         if (sEvaluationTimer.getElapsedTimeF32() > MEMORY_CHECK_WAIT_TIME || fs_paging) // <FS:Trish/> paging: no wait
+        // </FS:Trish>
         {
             static LLCachedControl<F32> low_mem_min_discard_increment(gSavedSettings, "RenderLowMemMinDiscardIncrement", .1f);
 
@@ -1733,11 +1756,13 @@ LLViewerTexture::~LLViewerTexture()
 void LLViewerTexture::init(bool firstinit)
 {
     mMaxVirtualSize = 0.f;
+    // <FS:Trish> Scene (face) demand and explicit demand tracked apart, see updateSceneTextureStats
     mAdditionalVirtualSize = 0.f;
     mAdditionalStatsTime = sCurrentTime;
     mSceneVirtualSize = 0.f;
     mSceneStatsTime = sCurrentTime;
     mHadSceneFaces = false;
+    // </FS:Trish>
     mMaxVirtualSizeResetInterval = 1;
     mMaxVirtualSizeResetCounter = mMaxVirtualSizeResetInterval;
     mParcelMedia = NULL;
@@ -1882,12 +1907,14 @@ void LLViewerTexture::addTextureStats(F32 virtual_size, bool needs_gltexture) co
 
     virtual_size = llmin(virtual_size, LLViewerFetchedTexture::sMaxVirtualSize);
 
+    // <FS:Trish> Explicit demand (UI, projectors, etc.), a 2 s peak kept apart from the faces' demand
     if (sCurrentTime - mAdditionalStatsTime > 2.f)
     {
         mAdditionalVirtualSize = 0.f;
         mAdditionalStatsTime = sCurrentTime;
     }
     mAdditionalVirtualSize = llmax(mAdditionalVirtualSize, virtual_size);
+    // </FS:Trish>
 
     if (virtual_size > mMaxVirtualSize)
     {
@@ -1898,8 +1925,10 @@ void LLViewerTexture::addTextureStats(F32 virtual_size, bool needs_gltexture) co
 void LLViewerTexture::resetTextureStats()
 {
     mMaxVirtualSize = 0.0f;
+    // <FS:Trish> Scene and explicit demand
     mAdditionalVirtualSize = 0.f;
     mSceneVirtualSize = 0.f;
+    // </FS:Trish>
     mMaxVirtualSizeResetCounter = 0;
 }
 
@@ -1928,9 +1957,34 @@ void LLViewerTexture::addFace(U32 ch, LLFace* facep)
     mFaceList[ch][mNumFaces[ch]] = facep;
     facep->setIndexInTex(ch, mNumFaces[ch]);
     mNumFaces[ch]++;
+    // <FS:Trish> See updateSceneTextureStats
     mHadSceneFaces = true;
+    // </FS:Trish>
     mFSFacelessSince = -1.f; // <FS:Trish/> FSTextureReleaseFaceless
     mLastFaceListUpdateTimer.reset();
+    // <FS:Trish> FSRenderTextureCompress: what it is used as
+    if (mGLTexturep.notNull())
+    {
+        // PBR faces bind their material's maps here too: base colour and emissive are colour, the GLTF normal a normal map,
+        // the metallic-roughness map an ORM map.
+        // Channel 1 is the legacy normal map on faces (ALTERNATE_DIFFUSE_MAP shares it, only for the sky's sun and moon):
+        // data, as its alpha holds the environment intensity
+        U8 role = LLImageGL::FS_ROLE_DATA;
+        if (ch == LLRender::DIFFUSE_MAP || ch == LLRender::BASECOLOR_MAP || ch == LLRender::EMISSIVE_MAP)
+        {
+            role = LLImageGL::FS_ROLE_COLOR;
+        }
+        else if (ch == LLRender::GLTF_NORMAL_MAP)
+        {
+            role = LLImageGL::FS_ROLE_NORMAL;
+        }
+        else if (ch == LLRender::METALLIC_ROUGHNESS_MAP)
+        {
+            role = LLImageGL::FS_ROLE_ORM;
+        }
+        mGLTexturep->fsAddRole(role);
+    }
+    // </FS:Trish>
 }
 
 //virtual
@@ -2172,7 +2226,9 @@ void LLViewerFetchedTexture::init(bool firstinit)
     mNeedsAux = false;
     mLastWorkerDiscardLevel = -1;
     mRequestedDiscardLevel = -1;
+    // <FS:Trish> The desired discard last sent with a request, so a lower demand reaches the worker
     mLastRequestedDesiredDiscard = -1;
+    // </FS:Trish>
     mRequestedDownloadPriority = 0.f;
     mFullyLoaded = false;
     mCanUseHTTP = true;
@@ -2898,7 +2954,10 @@ void LLViewerFetchedTexture::scheduleCreateTexture()
                     mImageQueue,
                     // work to be done on LLImageGL worker thread
 #if LL_IMAGEGL_THREAD_CHECK
+                    // <FS:Trish> FSRenderThread: the staged upload is shared with the main thread half
+                    //[this, data, data_copy, size]()
                     [this, data, data_copy, size, prepared]()
+                    // </FS:Trish>
                     {
                         mGLTexturep->mActiveThread = LLThread::currentID();
                         //verify data is unmodified
@@ -2906,7 +2965,10 @@ void LLViewerFetchedTexture::scheduleCreateTexture()
                         llassert(mRawImage->getDataSize() == size);
                         llassert(memcmp(data, data_copy, size) == 0);
 #else
+                    // <FS:Trish> FSRenderThread: the staged upload is shared with the main thread half
+                    //[this]()
                     [this, prepared]()
+                    // </FS:Trish>
                     {
 #endif
                         // <FS:Trish> FSPerfTextureThreadUploadRate
@@ -2937,7 +2999,10 @@ void LLViewerFetchedTexture::scheduleCreateTexture()
                     },
                     // callback to be run on main thread
 #if LL_IMAGEGL_THREAD_CHECK
+                        // <FS:Trish> FSRenderThread: the upload the texture thread half staged
+                        //[this, data, data_copy, size]()
                         [this, data, data_copy, size, prepared]()
+                        // </FS:Trish>
                     {
                         mGLTexturep->mActiveThread = LLThread::currentID();
                         llassert(data == mRawImage->getData());
@@ -2945,7 +3010,10 @@ void LLViewerFetchedTexture::scheduleCreateTexture()
                         llassert(memcmp(data, data_copy, size) == 0);
                         delete[] data_copy;
 #else
+                        // <FS:Trish> FSRenderThread: the upload the texture thread half staged
+                        //[this]()
                         [this, prepared]()
+                        // </FS:Trish>
                         {
 #endif
                         // <FS:Trish> FSRenderThread: record the upload this job's texture thread half staged
@@ -3193,6 +3261,8 @@ void LLViewerFetchedTexture::processTextureStats()
 
 //============================================================================
 
+// <FS:Trish> Scene demand measured from faces: a 2 s peak hold, so faces crossing mip boundaries don't
+// cause downscale and refetch cycles, with explicit demand (addTextureStats) kept separately
 void LLViewerFetchedTexture::updateSceneTextureStats(F32 virtual_size)
 {
     mNeedsGLTexture = true;
@@ -3219,6 +3289,7 @@ void LLViewerFetchedTexture::updateSceneTextureStats(F32 virtual_size)
     const F32 additional = sCurrentTime - mAdditionalStatsTime <= 2.f ? mAdditionalVirtualSize : 0.f;
     mMaxVirtualSize = llmax(mSceneVirtualSize, additional);
 }
+// </FS:Trish>
 
 void LLViewerFetchedTexture::updateVirtualSize()
 {
@@ -3307,6 +3378,11 @@ bool LLViewerFetchedTexture::processFetchResults(S32& desired_discard, S32 curre
                 return false;
             }
 
+            // <FS:Trish> Vulkanstorm 95c781b500: good data starts the failure count over and lifts a hold at a level
+            mFSFetchRetry.clear();
+            mMinDiscardLevel = 0;
+            // </FS:Trish>
+
             mIsRawImageValid = true;
 
             if (mBoostLevel == LLGLTexture::BOOST_ICON)
@@ -3363,6 +3439,10 @@ bool LLViewerFetchedTexture::processFetchResults(S32& desired_discard, S32 curre
 
     if (!mIsFetching)
     {
+        // <FS:Trish> A transient fetch failure leaves the texture as it was instead of greying or capping it
+        //if ((decode_priority > 0)
+        //    && (mRawDiscardLevel < 0 || mRawDiscardLevel == INVALID_DISCARD_LEVEL)
+        //    && mFetchState > 1) // 1 - initial, make sure fetcher did at least something
         if ((decode_priority > 0)
             && (mRawDiscardLevel < 0 || mRawDiscardLevel == INVALID_DISCARD_LEVEL)
             && mFetchState > 1 // 1 - initial, make sure fetcher did at least something
@@ -3375,6 +3455,7 @@ bool LLViewerFetchedTexture::processFetchResults(S32& desired_discard, S32 curre
             // level it has now -- so leave the texture as it was. The next updateFetch() visit
             // makes a fresh request at the current desired discard.
             destroyRawImage();
+            // </FS:Trish>
             // <FS:Trish> Map tiles stay referenced by the world map and minimap, so a tile whose
             // HTTP request failed (e.g. no DNS) was re-requested forever. Back off 30 s, doubling
             // up to 10 min; a successful fetch resets it. Aborted workers (no HTTP status) don't count.
@@ -3387,14 +3468,66 @@ bool LLViewerFetchedTexture::processFetchResults(S32& desired_discard, S32 curre
                 LL_INFOS("Texture") << "Map tile " << mUrl << " failed (" << mLastHttpGetStatus.toString()
                                     << "), retrying in " << mMapTileRetryDelay << " s" << LL_ENDL;
             }
+            // Any other texture refused by the server (5xx, 429) was asked again at every visit, a 429 making the
+            // throttling worse: 2 s, doubling up to a minute. An aborted request (no HTTP status) still goes again at once.
+            else if (!mLastHttpGetStatus)
+            {
+                constexpr F32 HTTP_RETRY_MIN = 2.f;
+                constexpr F32 HTTP_RETRY_MAX = 60.f;
+                mMapTileRetryDelay = mMapTileRetryDelay > 0.f ? llmin(mMapTileRetryDelay * 2.f, HTTP_RETRY_MAX) : HTTP_RETRY_MIN;
+                mMapTileRetryTime = LLFrameTimer::getElapsedSeconds() + mMapTileRetryDelay;
+            }
             // </FS:Trish>
+        // <FS:Trish> The stock test, after the transient failure one above
         }
         else if ((decode_priority > 0)
+        // </FS:Trish>
             && (mRawDiscardLevel < 0 || mRawDiscardLevel == INVALID_DISCARD_LEVEL)
             && mFetchState > 1) // 1 - initial, make sure fetcher did at least something
         {
             // We finished but received no data
+            // <FS:Trish> Vulkanstorm 95c781b500, 507dfde3de: both branches below are for good (a texture with
+            // nothing yet is greyed out as missing until Refresh Textures; one with a level is held there),
+            // and they used to run at the first failure: a 403, an empty or broken reply, an aborted request.
+            // Ask again after 1, 2 and 4 s first (transient HTTP failures never get here, see above).
+            // With no data yet the asset is still missing at once when the server says so (404), when it
+            // can't arrive (a local file, a blacklisted asset), when it arrived and did not decode (the
+            // fetcher has retried that already), and for server bakes (their own retry rules) and map tiles
+            // (an empty region answers with an HTTP error).
+            bool fs_give_up = true;
             if (getDiscardLevel() < 0)
+            {
+                static const LLCore::HttpStatus http_not_found(HTTP_NOT_FOUND);
+                bool missing_now = mLastHttpGetStatus == http_not_found
+                                   || getFTType() == FTT_LOCAL_FILE
+                                   || getFTType() == FTT_SERVER_BAKE
+                                   || getFTType() == FTT_MAP_TILE
+                                   || FSAssetBlacklist::getInstance()->isBlacklisted(getID(), LLAssetType::AT_TEXTURE);
+                if (!missing_now)
+                {
+                    S32 requested_discard = -1;
+                    S32 decoded_discard = -1;
+                    bool decoded = false;
+                    LLAppViewer::getTextureFetch()->getLastFetchState(getID(), requested_discard, decoded_discard, decoded);
+                    missing_now = decoded && decoded_discard < 0;
+                }
+                fs_give_up = missing_now || !mFSFetchRetry.failed(sCurrentTime);
+            }
+            else
+            {
+                fs_give_up = !mFSFetchRetry.failed(sCurrentTime);
+            }
+            if (!fs_give_up)
+            {
+                LL_DEBUGS("Texture") << mID << " fetch finished without data, attempt " << mFSFetchRetry.attempts()
+                                     << " at " << mFSFetchRetry.notBefore() << ", stats " << mLastHttpGetStatus.toHex()
+                                     << " worker state " << mFetchState << LL_ENDL;
+            }
+            // </FS:Trish>
+            // <FS:Trish> Vulkanstorm 95c781b500 (Anne Skydancer)
+            //if (getDiscardLevel() < 0)
+            if (fs_give_up && getDiscardLevel() < 0) // <FS:Trish/> Vulkanstorm 95c781b500
+            // </FS:Trish>
             {
                 if (getFTType() != FTT_MAP_TILE)
                 {
@@ -3409,7 +3542,10 @@ bool LLViewerFetchedTexture::processFetchResults(S32& desired_discard, S32 curre
                 setIsMissingAsset();
                 desired_discard = -1;
             }
-            else
+            // <FS:Trish> Vulkanstorm 95c781b500 (Anne Skydancer)
+            //else
+            else if (fs_give_up) // <FS:Trish/> Vulkanstorm 95c781b500
+            // </FS:Trish>
             {
                 //LL_WARNS() << mID << ": Setting min discard to " << current_discard << LL_ENDL;
                 if (current_discard >= 0)
@@ -3423,8 +3559,22 @@ bool LLViewerFetchedTexture::processFetchResults(S32& desired_discard, S32 curre
                     mMinDiscardLevel = dis_level;
                     //desired_discard = dis_level;
                 }
+                // <FS:Trish> Vulkanstorm 95c781b500
+                LL_INFOS("Texture") << mID << " held at discard level " << mMinDiscardLevel << " after "
+                                    << FSTextureFetchRetry::ATTEMPTS << " retries without data, stats "
+                                    << mLastHttpGetStatus.toHex() << " worker state " << mFetchState << LL_ENDL;
+                // </FS:Trish>
             }
             destroyRawImage();
+
+            // <FS:Trish> Vulkanstorm 95c781b500: the worker has finished, delete it now so that the retry
+            // makes a fresh request when it is due (setIsMissingAsset has already deleted it if it gave up)
+            if (mHasFetcher)
+            {
+                LLAppViewer::getTextureFetch()->deleteRequest(getID(), true);
+                mHasFetcher = false;
+            }
+            // </FS:Trish>
         }
         else if (mRawImage.notNull())
         {
@@ -3534,7 +3684,10 @@ bool LLViewerFetchedTexture::updateFetch()
 
     S32 current_discard = getCurrentDiscardLevelForFetching();
     S32 desired_discard = getDesiredDiscardLevel();
+    // <FS:Trish> No fetch priority while the desired discard is beyond the max discard
+    //F32 decode_priority = mMaxVirtualSize;
     F32 decode_priority = desired_discard <= getMaxDiscardLevel() ? mMaxVirtualSize : 0.f;
+    // </FS:Trish>
     // <FS:Trish> Textures with nothing on screen yet go ahead of sharpening ones that already show something
     if (decode_priority > 0.f && getDiscardLevel() < 0)
     {
@@ -3589,7 +3742,10 @@ bool LLViewerFetchedTexture::updateFetch()
 
         if (mIsFetching)
         {
+            // <FS:Trish> Stop zero-priority fetches sooner
+            //static const F32 MAX_HOLD_TIME = 5.0f; //seconds to wait before canceling fecthing if decode_priority is 0.f.
              static const F32 MAX_HOLD_TIME = 1.5f;
+            // </FS:Trish>
             if (decode_priority > 0.0f || mStopFetchingTimer.getElapsedTimeF32() > MAX_HOLD_TIME)
             {
                 mStopFetchingTimer.reset();
@@ -3613,6 +3769,7 @@ bool LLViewerFetchedTexture::updateFetch()
 
     desired_discard = llmin(desired_discard, getMaxDiscardLevel());
 
+    // <FS:Trish> The TextureDiscardLevel override, moved here from the request below so the comparisons use it
     // Compare against the same target that will be sent to the worker.
     static LLCachedControl<U32> sTextureDiscardLevel(gSavedSettings, "TextureDiscardLevel");
     const U32 override_tex_discard_level = sTextureDiscardLevel();
@@ -3620,6 +3777,7 @@ bool LLViewerFetchedTexture::updateFetch()
     {
         desired_discard = override_tex_discard_level;
     }
+    // </FS:Trish>
 
     bool make_request = true;
     if (decode_priority <= 0)
@@ -3642,6 +3800,13 @@ bool LLViewerFetchedTexture::updateFetch()
         LL_PROFILE_ZONE_NAMED_CATEGORY_TEXTURE("vftuf - current < min");
         make_request = false;
     }
+    // <FS:Trish> Vulkanstorm 95c781b500: waiting to ask again after a fetch that finished without data
+    else if (!mIsFetching && !mFSFetchRetry.ready(sCurrentTime))
+    {
+        LL_PROFILE_ZONE_NAMED_CATEGORY_TEXTURE("vftuf - retry wait");
+        make_request = false;
+    }
+    // </FS:Trish>
     // <FS:Trish> Failed map tile still backing off
     else if (!mIsFetching && mMapTileRetryTime > 0.0 && LLFrameTimer::getElapsedSeconds() < mMapTileRetryTime)
     {
@@ -3654,10 +3819,14 @@ bool LLViewerFetchedTexture::updateFetch()
     {
         if (mIsFetching)
         {
+            // <FS:Trish> A lower desired resolution reaches the in-flight fetch too
+            // // already requested a higher resolution mip
+            //if (mRequestedDiscardLevel <= desired_discard)
             // Propagate both increases and decreases in resolution demand.
             // A lower-quality target can avoid another range fetch or decode.
             if (mRequestedDiscardLevel == desired_discard ||
                 (mRequestedDiscardLevel < desired_discard && mLastRequestedDesiredDiscard == desired_discard))
+            // </FS:Trish>
             {
                 LL_PROFILE_ZONE_NAMED_CATEGORY_TEXTURE("vftuf - requested < desired");
                 make_request = false;
@@ -3696,6 +3865,17 @@ bool LLViewerFetchedTexture::updateFetch()
             c = mComponents;
         }
 
+        // <FS:Trish> The TextureDiscardLevel override moved up, ahead of the comparisons (see above)
+        // // <FS:Ansariel> Replace frequently called gSavedSettings
+        // //const U32 override_tex_discard_level = gSavedSettings.getU32("TextureDiscardLevel");
+        // static LLCachedControl<U32> sTextureDiscardLevel(gSavedSettings, "TextureDiscardLevel");
+        // const U32 override_tex_discard_level = sTextureDiscardLevel();
+        // // </FS:Ansariel>
+        // if (override_tex_discard_level != 0 && override_tex_discard_level <= MAX_DISCARD_LEVEL)
+        // {
+        //     desired_discard = override_tex_discard_level;
+        // }
+        // </FS:Trish>
         // <FS:Trish> FSDecodedTextureCacheSkipAvatars: avatar textures stay out of the decoded texture cache
         {
             static LLCachedControl<bool> skip_avatars(gSavedSettings, "FSDecodedTextureCacheSkipAvatars", true);
@@ -3721,7 +3901,9 @@ bool LLViewerFetchedTexture::updateFetch()
             // in some cases createRequest can modify discard, as an example
             // bake textures are always at discard 0
             mRequestedDiscardLevel = llmin(desired_discard, fetch_request_response);
+            // <FS:Trish> See the requested/desired comparison above
             mLastRequestedDesiredDiscard = desired_discard;
+            // </FS:Trish>
             mFSSentPriority = decode_priority; // <FS:Trish/> createRequest set it
             // <FS:Trish> Without waiting for a busy worker (an existing request's worker can be mid-work)
             //mFetchState = LLAppViewer::getTextureFetch()->getFetchState(mID, mDownloadProgress, mRequestedDownloadPriority,
@@ -3761,11 +3943,13 @@ bool LLViewerFetchedTexture::updateFetch()
                 processFetchResults(desired_discard, current_discard, decoded_discard, decode_priority);
             }
 
+            // <FS:Trish> Delete a finished worker instead of letting it linger
             if (LLAppViewer::getTextureFetch()->deleteRequestIfFinished(getID()))
             {
                 mHasFetcher = false;
                 mLastFetchState = -1;
             }
+            // </FS:Trish>
         }
 
         // If createRequest() failed, that means one of two things:
@@ -3795,6 +3979,10 @@ void LLViewerFetchedTexture::clearFetchedResults()
 {
     // <FS:Ansariel> For texture refresh
     mIsMissingAsset = false;
+    // <FS:Trish> Vulkanstorm 95c781b500: and the level failed fetches held it at, with any retry wait
+    mMinDiscardLevel = 0;
+    mFSFetchRetry.clear();
+    // </FS:Trish>
 
     if(mNeedsCreateTexture || mIsFetching)
     {
@@ -4498,6 +4686,17 @@ namespace
 }
 
 //static
+void LLViewerFetchedTexture::fsClearReadbacks()
+{
+    if (sFSReadbackPollAdded)
+    {
+        gIdleCallbacks.deleteFunction(&LLViewerFetchedTexture::fsPollReadbacks, nullptr);
+        sFSReadbackPollAdded = false;
+    }
+    sFSPendingReadbacks.clear(); // left for static destruction, they were released after GL and the fetcher were gone
+}
+
+//static
 void LLViewerFetchedTexture::fsPollReadbacks(void*)
 {
     if (sFSPendingReadbacks.empty())
@@ -4527,8 +4726,10 @@ void LLViewerFetchedTexture::fsPollReadbacks(void*)
 }
 // </FS:Trish>
 
+// <FS:Trish> Asynchronous readback with the render thread: false while it is in flight
 //void LLViewerFetchedTexture::readbackRawImage() // <FS:Trish/>
 bool LLViewerFetchedTexture::readbackRawImage()
+// </FS:Trish>
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_TEXTURE;
 
@@ -4862,6 +5063,9 @@ void LLViewerLODTexture::processTextureStats()
     }
 }
 
+// <FS:Trish> No longer used here
+//extern LLGLSLShader gCopyProgram;
+// </FS:Trish>
 // <FS:Trish> FSTextureReleaseFaceless
 bool LLViewerFetchedTexture::fsFacelessReleaseDue()
 {

@@ -67,6 +67,10 @@
 #include "fslslpreproc.h"
 #include "llfilesystem.h"
 #include "llsdutil.h"
+
+#include <algorithm> // <FS:Trish/> sPendingRetrievals
+#include <memory>
+#include <vector>
 // </FS:KC>
 
 namespace
@@ -135,6 +139,28 @@ namespace
         LLScriptQueueData* mData;
     };
 
+    // <FS:Trish> Vulkanstorm 3570c14f3b/3c3c5a878b: owner of the user data handed to the asset request. The asset callback can
+    // fire after the coroutine's timeout returned (a local there dangled), so it lives here until the callback
+    // releases it, or until static destruction if shutdown drops the request without a callback. Main thread only,
+    // like the coroutine that adds to it and the callback that releases from it.
+    std::vector<std::unique_ptr<HandleScriptUserData>> sPendingRetrievals;
+
+    HandleScriptUserData* addPendingRetrieval(HandleScriptUserData* data)
+    {
+        sPendingRetrievals.emplace_back(data);
+        return data;
+    }
+
+    void releasePendingRetrieval(HandleScriptUserData* data)
+    {
+        auto it = std::find_if(sPendingRetrievals.begin(), sPendingRetrievals.end(),
+            [data](const std::unique_ptr<HandleScriptUserData>& p) { return p.get() == data; });
+        if (it != sPendingRetrievals.end())
+        {
+            sPendingRetrievals.erase(it);
+        }
+    }
+    // </FS:Trish>
 
 }
 
@@ -289,8 +315,10 @@ bool LLFloaterScriptQueue::onScriptModifyConfirmation(const LLSD& notification, 
         return true;
     }
 
+    // <FS:Trish> Region Lua Scripts tool
     return startQueueConfirmed(); // <FS:Trish/> Region Lua Scripts tool
 }
+// </FS:Trish>
 
 // <FS:Trish> Region Lua Scripts tool
 bool LLFloaterScriptQueue::startQueueConfirmed()
@@ -474,6 +502,7 @@ void LLFloaterCompileQueue::handleScriptRetrieval(const LLUUID& assetId,
 
     LLEventPumps::instance().post(((HandleScriptUserData *)userData)->getPumpName(), result);
 
+    releasePendingRetrieval((HandleScriptUserData *)userData); // <FS:Trish/> Vulkanstorm 3570c14f3b/3c3c5a878b: the requesting coroutine may be gone (timeout)
 }
 
 /*static*/
@@ -639,7 +668,10 @@ bool LLFloaterCompileQueue::processScript(LLHandle<LLFloaterCompileQueue> hfloat
     {
         // <FS:Ansariel> [LSL PreProc]
         //HandleScriptUserData    userData(pump.getName());
-        HandleScriptUserData userData;
+        // <FS:Trish> Vulkanstorm 3570c14f3b/3c3c5a878b: not a local, the asset callback can fire after the timeout below returned
+        //HandleScriptUserData userData;
+        HandleScriptUserData* userData = nullptr;
+        // </FS:Trish>
         // <FS:Trish> The LSL preprocessor is for LSL only 
         //if (gSavedSettings.getBOOL("_NACL_LSLPreprocessor"))
         if (!script_is_lua && !floater->mLuaFallback && floater->mLSLProc && gSavedSettings.getBOOL("_NACL_LSLPreprocessor"))
@@ -648,11 +680,13 @@ bool LLFloaterCompileQueue::processScript(LLHandle<LLFloaterCompileQueue> hfloat
             // Need to dump some stuff into an LLScriptQueueData struct for the LSL PreProc.
             LLScriptQueueData* datap = new LLScriptQueueData(hfloater.get()->getKey().asUUID(), object->getID(), experienceId, item);
             datap->mCompileTarget = compile_target; // <FS:Trish/>
-            userData = HandleScriptUserData(pump.getName(), datap);
+            //userData = HandleScriptUserData(pump.getName(), datap);
+            userData = addPendingRetrieval(new HandleScriptUserData(pump.getName(), datap)); // <FS:Trish/> Vulkanstorm 3570c14f3b/3c3c5a878b
         }
         else
         {
-            userData = HandleScriptUserData(pump.getName(), NULL);
+            //userData = HandleScriptUserData(pump.getName(), NULL);
+            userData = addPendingRetrieval(new HandleScriptUserData(pump.getName(), NULL)); // <FS:Trish/> Vulkanstorm 3570c14f3b/3c3c5a878b
         }
         // </FS:Ansariel>
 
@@ -666,7 +700,10 @@ bool LLFloaterCompileQueue::processScript(LLHandle<LLFloaterCompileQueue> hfloat
             item->getAssetUUID(),
             item->getType(),
             &LLFloaterCompileQueue::handleScriptRetrieval,
-            &userData);
+            // <FS:Trish> Vulkanstorm 3570c14f3b/3c3c5a878b
+            //&userData);
+            userData);
+            // </FS:Trish>
 
         result = llcoro::suspendUntilEventOnWithTimeout(pump, QUEUE_INVENTORY_FETCH_TIMEOUT,
             LLSDMap("timeout", LLSD::Boolean(true)));
@@ -706,10 +743,91 @@ bool LLFloaterCompileQueue::processScript(LLHandle<LLFloaterCompileQueue> hfloat
 
     LLUUID assetId = result["asset_id"];
 
+    // <FS:Trish> Region Lua Scripts tool: the per-script language check was dropped
+    // const bool script_is_lua = item->getInventorySubType() == SST_LUA;
+    // const bool target_is_lua = compile_target == "luau";
+    // const bool incompatible_language = target_is_lua != script_is_lua;
+    //
+    // // Lua and LSL use different source languages, so do not send an incompatible
+    // // script to the compiler. The inventory subtype identifies the source language.
+    // if (incompatible_language)
+    // {
+    //     LLStringUtil::format_map_t args;
+    //     args["[SCRIPT_NAME]"] = inventory->getName();
+    //     args["[TARGET]"] = compile_target;
+    //     std::string buffer = floater->getString("SkippingIncompatibleScript", args);
+    //     floater->addStringMessage(buffer);
+    //     LL_INFOS("SCRIPTQ") << "Skipping incompatible script: " << inventory->getName()
+    //         << " (target " << compile_target << ")" << LL_ENDL;
+    //     return true;
+    // }
+    //
+    // </FS:Trish>
     std::string url = object->getRegion()->getCapability("UpdateScriptTask");
 
     // <FS:Trish> Region Lua Scripts tool: optionally retry a failed lsl-luau compile as luau,
     // and report failures to nearby chat
+    // Original compile and result handling:
+    // {
+    //     LLResourceUploadInfo::ptr_t uploadInfo = std::make_shared<LLQueuedScriptAssetUpload>(object->getID(),
+    //         inventory->getUUID(),
+    //         assetId,
+    //         compile_target,
+    //         true,
+    //         inventory->getName(),
+    //         LLUUID(),
+    //         experienceId,
+    //         boost::bind(&LLFloaterCompileQueue::handleHTTPResponse, pump.getName(), _4));
+    //
+    //     LLViewerAssetUpload::EnqueueInventoryUpload(url, uploadInfo);
+    // }
+    //
+    // result = llcoro::suspendUntilEventOnWithTimeout(pump, QUEUE_INVENTORY_FETCH_TIMEOUT, LLSDMap("timeout", LLSD::Boolean(true)));
+    //
+    // floater.check();
+    //
+    // if (result.has("timeout"))
+    // { // A timeout filed in the result will always be true if present.
+    //     LLStringUtil::format_map_t args;
+    //     args["[OBJECT_NAME]"] = inventory->getName();
+    //     std::string buffer = floater->getString("Timeout", args);
+    //     floater->addStringMessage(buffer);
+    //     return true;
+    // }
+    //
+    // // Bytecode save completed
+    // if (result["compiled"])
+    // {
+    //     std::string buffer = std::string("Compilation of \"") + inventory->getName() + std::string("\" succeeded");
+    //
+    //     //floater->addStringMessage(buffer);
+    //     LL_INFOS() << buffer << LL_ENDL;
+    //     // <FS:Ansariel> Translation fixes
+    //     LLStringUtil::format_map_t args;
+    //     args["OBJECT_NAME"] = inventory->getName();
+    //     floater->addStringMessage(floater->getString("CompileSuccess", args));
+    //     // </FS:Ansariel>
+    // }
+    // else
+    // {
+    //     LLSD compile_errors = result["errors"];
+    //     // <FS:Ansariel> Translation fixes
+    //     //std::string buffer = std::string("Compilation of \"") + inventory->getName() + std::string("\" failed:");
+    //     LLStringUtil::format_map_t args;
+    //     args["OBJECT_NAME"] = inventory->getName();
+    //     std::string buffer = floater->getString( "CompileFailure", args );
+    //     // </FS:Ansariel>
+    //     floater->addStringMessage(buffer);
+    //     for (LLSD::array_const_iterator line = compile_errors.beginArray();
+    //         line < compile_errors.endArray(); line++)
+    //     {
+    //         std::string str = line->asString();
+    //         str.erase(std::remove(str.begin(), str.end(), '\n'), str.end());
+    //
+    //         floater->addStringMessage(str);
+    //     }
+    //     LL_INFOS() << result["errors"] << LL_ENDL;
+    // }
     const bool try_lua_fallback = floater->mLuaFallback && compile_target == "lsl-luau";
     const S32 compile_attempts = try_lua_fallback ? 2 : 1;
 

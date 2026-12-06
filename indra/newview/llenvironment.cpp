@@ -68,8 +68,8 @@
 // [/RLVa:KB]
 #include "fscommon.h"
 #include "llviewernetwork.h"
-#include "fsgpudrivenalpha.h" // <FS:Trish/> fsGDDAlphaMarkUniformsDirty
-#include "fstiledsoften.h" // <FS:Trish/> FSTiledSoften::markUniformsDirty
+#include "fsrender/gpudriven/fsgpudrivenalpha.h" // <FS:Trish/> fsGDDAlphaMarkUniformsDirty
+#include "fsrender/lighting/fstiledsoften.h" // <FS:Trish/> FSTiledSoften::markUniformsDirty
 
 //=========================================================================
 namespace
@@ -502,7 +502,10 @@ namespace
                 }
                 else if (specials.find(key_name) != specials.end())
                 {
+                    // <FS:Trish> Cloud coverage override: special injections write into the caller's settings
+                    // updateSpecial(*it, mix);
                     updateSpecial(*it, mix, settings);
+                    // </FS:Trish>
                 }
                 else if (skips.find(key_name) == skips.end())
                 {
@@ -593,7 +596,10 @@ namespace
 
         LLSettingsBase::stringset_t getSpecialKeys() const;
         void                        resetSpecial();
+        // <FS:Trish> Cloud coverage override: special injections write into the caller's settings
+        // void                        updateSpecial(const typename Injection::ptr_t &injection, typename LLSettingsBase::BlendFactor mix);
         void                        updateSpecial(const typename Injection::ptr_t &injection, typename LLSettingsBase::BlendFactor mix, LLSD &settings);
+        // </FS:Trish>
 
     private:
         typedef std::map<std::string, LLUUID>   key_to_expid_t;
@@ -659,7 +665,10 @@ namespace
     }
 
     template<>
+    // <FS:Trish> Cloud coverage override: special injections write into the caller's settings
+    // void LLSettingsInjected<LLSettingsVOSky>::updateSpecial(const typename LLSettingsInjected<LLSettingsVOSky>::Injection::ptr_t &injection, typename LLSettingsBase::BlendFactor mix)
     void LLSettingsInjected<LLSettingsVOSky>::updateSpecial(const typename LLSettingsInjected<LLSettingsVOSky>::Injection::ptr_t &injection, typename LLSettingsBase::BlendFactor mix, LLSD &settings)
+    // </FS:Trish>
     {
         bool is_texture = true;
         if (injection->mKeyName == SETTING_SUN_TEXTUREID)
@@ -692,7 +701,11 @@ namespace
             is_texture = false;
             if (!injection->mBlendIn)
                 mix = 1.0 - mix;
+            // <FS:Trish> Cloud coverage override: special injections write into the caller's settings
+            // stringset_t dummy;
+            // LLSD settings = this->cloneSettings();
             // Write into the caller's settings
+            // </FS:Trish>
             F64 value = settings[injection->mKeyName].asReal();
             if (this->getCloudNoiseTextureId().isNull())
             {
@@ -704,6 +717,9 @@ namespace
             F64 result = lerp((F32)value, (F32)injection->mValue.asReal(), (F32)mix);
             injection->mLastValue = LLSD::Real(result);
             settings[injection->mKeyName] = injection->mLastValue;
+            // <FS:Trish> Cloud coverage override: special injections write into the caller's settings
+            // this->setSettings(settings);
+            // </FS:Trish>
         }
 
         // Unfortunately I don't have a per texture blend factor.  We'll just pick the one that is furthest along.
@@ -714,7 +730,10 @@ namespace
     }
 
     template<>
+    // <FS:Trish> Cloud coverage override: special injections write into the caller's settings
+    // void LLSettingsInjected<LLSettingsVOWater>::updateSpecial(const typename LLSettingsInjected<LLSettingsVOWater>::Injection::ptr_t &injection, typename LLSettingsBase::BlendFactor mix)
     void LLSettingsInjected<LLSettingsVOWater>::updateSpecial(const typename LLSettingsInjected<LLSettingsVOWater>::Injection::ptr_t &injection, typename LLSettingsBase::BlendFactor mix, LLSD & /*settings*/)
+    // </FS:Trish>
     {
         if (injection->mKeyName == SETTING_NORMAL_MAP)
         {

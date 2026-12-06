@@ -28,7 +28,9 @@
 #include "llviewerprecompiledheaders.h"
 #include "llfollowcam.h"
 #include "llagent.h"
+// <FS:Trish> Follow-cam subject rotation setting
 #include "llviewercontrol.h"
+// </FS:Trish>
 
 #include "permissionstracker.h"
 
@@ -296,7 +298,9 @@ void LLFollowCam::update()
 
     LLVector3 simulated_pos_agent = gAgent.getPosAgentFromGlobal(mSimulatedPositionGlobal);
     LLVector3 vectorFromCameraToSubject = offsetSubjectPosition - simulated_pos_agent;
+    // <FS:Trish> Follow-cam subject rotation
     static LLCachedControl<bool> follow_subject_rotation(gSavedSettings, "FollowCamFollowSubjectRotation", false);
+    // </FS:Trish>
     // F32 distanceFromCameraToSubject = vectorFromCameraToSubject.magVec();
 
     LLVector3 whereFocusWantsToBe = mFocus;
@@ -347,12 +351,14 @@ void LLFollowCam::update()
         // I determine the horizontal vector from the camera to the subject
         //-------------------------------------------------------------------------
         LLVector3 horizontalVectorFromCameraToSubject = vectorFromCameraToSubject;
+        // <FS:Trish> Follow-cam subject rotation
         if (follow_subject_rotation)
         {
             // Build the follow-camera offset in subject space so the subject's
             // pitch and roll can be carried into the camera's world position.
             horizontalVectorFromCameraToSubject *= ~mSubjectRotation;
         }
+        // </FS:Trish>
         horizontalVectorFromCameraToSubject.mV[VZ] = 0.0f;
 
         //---------------------------------------------------------
@@ -393,10 +399,12 @@ void LLFollowCam::update()
                 -mPitchSin
             );
 
+        // <FS:Trish> Follow-cam subject rotation
         if (follow_subject_rotation)
         {
             positionOffsetFromSubject *= mSubjectRotation;
         }
+        // </FS:Trish>
 
         positionOffsetFromSubject *= mSimulatedDistance;
 
@@ -589,11 +597,13 @@ void LLFollowCam::reset( const LLVector3 p, const LLVector3 f , const LLVector3 
     mUpVector   = u;
 }
 
+// <FS:Trish> Reset the simulated zoom distance
 void LLFollowCam::resetZoom()
 {
     mSimulatedDistance = mDistance;
     mZoomedToMinimumDistance = false;
 }
+// </FS:Trish>
 
 //---------------------------------------------------------
 void LLFollowCam::setMaxCameraDistantFromSubject( F32 m )
@@ -610,12 +620,19 @@ void LLFollowCam::setPitch( F32 p )
 
 void LLFollowCam::setDistance( F32 d )
 {
+    // <FS:Trish> Clamp the distance and keep the user's zoom offset
+    //if (d != mDistance)
     const F32 clamped_distance = llclamp(d, FOLLOW_CAM_MIN_DISTANCE, mMaxCameraDistantFromSubject);
     if (clamped_distance != mDistance)
+    // </FS:Trish>
     {
+        // <FS:Trish>
+        //LLFollowCamParams::setDistance(d);
+        //mSimulatedDistance = d;
         const F32 user_delta = mSimulatedDistance - mDistance;
         LLFollowCamParams::setDistance(clamped_distance);
         mSimulatedDistance = llclamp(mDistance + user_delta, FOLLOW_CAM_MIN_DISTANCE, mMaxCameraDistantFromSubject);
+        // </FS:Trish>
         mZoomedToMinimumDistance = false;
     }
 }

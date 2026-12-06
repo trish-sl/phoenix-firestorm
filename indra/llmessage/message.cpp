@@ -190,10 +190,12 @@ void LLMessageSystem::init()
 
     mActualBytesIn          = 0;
     mActualBytesOut         = 0;
+    // <FS:Trish> 64-bit UDP byte counters; stats and dumps take deltas instead of resetting them
     mStatsBytesIn           = 0;
     mStatsBytesOut          = 0;
     mDumpBytesIn            = 0;
     mDumpBytesOut           = 0;
+    // </FS:Trish>
     mDropPercentage         = 0.0f;
     mPacketsToDrop          = 0;
     mNumDroppedPackets      = 0;
@@ -1266,6 +1268,14 @@ bool LLMessageSystem::sendPacketToSocket(const char* datap, S32 data_size, LLHos
 void LLMessageSystem::dumpPacketRingStats()
 {
     mNumDroppedPacketsTotal += mNumDroppedPackets;
+    // <FS:Trish> 64-bit UDP byte counters; stats and dumps take deltas instead of resetting them
+    //LL_INFOS("Messaging") << "buffered_packets=" << getNumBufferedPackets()
+    //                      << "buffered_bytes=" << (mHighPriorityInbound.getNumBufferedBytes() + mLowPriorityInbound.getNumBufferedBytes())
+    //                      << "recently_dropped=" << mNumDroppedPackets
+    //                      << "total_dropped=" << mNumDroppedPacketsTotal
+    //                      << "dropped_percentage=" << mDropPercentage << "%"
+    //                      << "bytes_IN=" << mActualBytesIn
+    //                      << "bytes_OUT=" << mActualBytesOut << LL_ENDL;
     LL_INFOS("Messaging") << "buffered_packets=" << getNumBufferedPackets()
                           << " buffered_bytes=" << (mHighPriorityInbound.getNumBufferedBytes() + mLowPriorityInbound.getNumBufferedBytes())
                           << " recently_dropped=" << mNumDroppedPackets
@@ -1275,9 +1285,12 @@ void LLMessageSystem::dumpPacketRingStats()
                           << " bytes_OUT=" << (mActualBytesOut - mDumpBytesOut)
                           << " total_bytes_IN=" << mActualBytesIn
                           << " total_bytes_OUT=" << mActualBytesOut << LL_ENDL;
+    // </FS:Trish>
     mNumDroppedPackets = 0;
+    // <FS:Trish>
     mDumpBytesIn = mActualBytesIn;
     mDumpBytesOut = mActualBytesOut;
+    // </FS:Trish>
 }
 
 void LLMessageSystem::copyMessageReceivedToSend()

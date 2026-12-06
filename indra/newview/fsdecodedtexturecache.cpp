@@ -89,8 +89,15 @@ std::atomic<bool> FSDecodedTextureCache::sUncompressed{ false };
 // static
 FSDecodedTextureCache& FSDecodedTextureCache::instance()
 {
-    static FSDecodedTextureCache sInstance;
-    return sInstance;
+    // <FS:Trish> Never destroyed: as a static its writer pool was destroyed after main returned, when the fiber
+    // machinery its queue locks is gone; the lock threw (boost lock_error) out of a destructor and every exit
+    // ended in std::terminate, with Windows then holding the process for minutes over its crash report.
+    // shutdown() closes the pool in LLAppViewer::cleanup; the process's exit ends its thread.
+    //static FSDecodedTextureCache sInstance;
+    //return sInstance;
+    static FSDecodedTextureCache* sInstance = new FSDecodedTextureCache();
+    return *sInstance;
+    // </FS:Trish>
 }
 
 // static
@@ -1185,10 +1192,13 @@ private:
         {
             return "Not available on this graphics card or driver: needs GL_KHR_parallel_shader_compile.";
         }
+        // DXGI reads it on any Windows card (FSTextureUseDXGIVRAM); elsewhere only the NVIDIA and AMD extensions do
+#if !LL_WINDOWS
         if (setting == "FSTextureUseLiveVRAM" && !gGLManager.mHasNVXGpuMemoryInfo && !gGLManager.mHasATIMemInfo)
         {
             return "Not available on this graphics card or driver: it doesn't report its free video memory.";
         }
+#endif
 #if !LL_WINDOWS
         if (setting == "FSRenderThread" || setting == "FSRenderThreadCheck" || setting == "FSRenderThreadFilter" ||
             setting == "FSRenderThreadTextureThread")
@@ -1374,8 +1384,8 @@ private:
     static constexpr const char* PRESET_STOCK = "stock";
     static constexpr const char* PRESET_BUILTIN_PREFIX = "builtin:";
     static constexpr const char* PRESET_USER_PREFIX = "user:";
-    static constexpr const char* PRESET_DEFAULT_BUILTIN = "Mid-Nvidia";
-    static constexpr const char* PRESET_DEFAULT_BUILTIN_AMD = "Mid-AMD";
+    static constexpr const char* PRESET_DEFAULT_BUILTIN = "Balanced";
+    static constexpr const char* PRESET_DEFAULT_BUILTIN_AMD = "Balanced-AMD";
     static constexpr S32 PRESET_VERSION = 1;
     static constexpr size_t PRESET_NAME_MAX_LENGTH = 64;
 

@@ -164,7 +164,10 @@ extern LLGLSLShader         gReflectionMipProgram;
 extern LLGLSLShader         gGaussianProgram;
 extern LLGLSLShader         gRadianceGenProgram;
 extern LLGLSLShader         gHeroRadianceGenProgram;
+// <FS:Trish>
+// extern LLGLSLShader         gIrradianceGenProgram;
 extern LLGLSLShader         gSHProjectionProgram;
+// </FS:Trish>
 extern LLGLSLShader         gGlowCombineFXAAProgram;
 extern LLGLSLShader         gDebugProgram;
 enum NormalDebugShaderVariant : S32
@@ -179,6 +182,9 @@ extern LLGLSLShader         gClipProgram;
 extern LLGLSLShader         gBenchmarkProgram;
 extern LLGLSLShader         gReflectionProbeDisplayProgram;
 extern LLGLSLShader         gCopyProgram;
+// <FS:Trish>
+// extern LLGLSLShader         gCopyDepthProgram;
+// </FS:Trish>
 extern LLGLSLShader         gPBRTerrainBakeProgram;
 extern LLGLSLShader         gDrawColorProgram;
 

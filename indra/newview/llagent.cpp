@@ -68,7 +68,9 @@
 // </FS:Ansariel> [FS Communication UI]
 #include "llspeakers.h"
 #include "llnotificationsutil.h"
+// <FS:Trish> Region recovery after a teleport or crossing failure
 #include "llviewerdisplay.h"
+// </FS:Trish>
 // <FS:Zi> We don't use the mini location panel in Firestorm
 // #include "llpaneltopinfobar.h"
 #include "llparcel.h"
@@ -98,7 +100,9 @@
 #include "llviewerparcelmgr.h"
 #include "llviewerregion.h"
 #include "llviewerstats.h"
+// <FS:Trish> Region recovery after a teleport or crossing failure
 #include "llviewerthrottle.h"
+// </FS:Trish>
 #include "llviewerwindow.h"
 #include "llvoavatarself.h"
 #include "llwindow.h"
@@ -3298,7 +3302,17 @@ void LLAgent::fsUnstickTransitions()
 {
     if (!isAgentAvatarValid() || gAgentAvatarp->isSitting())
     {
+        mFSPrejumpFinishPending = false;
         return;
+    }
+    // the pre-jump that ended with jump held: finished as soon as jump is let go, if the region still holds it
+    if (mFSPrejumpFinishPending && !(mControlFlags & AGENT_CONTROL_UP_POS))
+    {
+        mFSPrejumpFinishPending = false;
+        if (gAgentAvatarp->mSignaledAnimations.find(ANIM_AGENT_PRE_JUMP) != gAgentAvatarp->mSignaledAnimations.end())
+        {
+            setControlFlags(AGENT_CONTROL_FINISH_ANIM);
+        }
     }
     struct Watch
     {
@@ -3308,6 +3322,7 @@ void LLAgent::fsUnstickTransitions()
     static const Watch WATCHES[] = { { &ANIM_AGENT_PRE_JUMP, 3.0 }, { &ANIM_AGENT_LAND, 3.0 },
                                      { &ANIM_AGENT_MEDIUM_LAND, 3.0 }, { &ANIM_AGENT_STANDUP, 6.0 } };
     static F64 s_since[LL_ARRAY_SIZE(WATCHES)] = {};
+    static F64 s_inactive_since[LL_ARRAY_SIZE(WATCHES)] = {};
     const F64 now = LLTimer::getTotalSeconds();
     for (size_t i = 0; i < LL_ARRAY_SIZE(WATCHES); ++i)
     {
@@ -3315,6 +3330,7 @@ void LLAgent::fsUnstickTransitions()
         if (gAgentAvatarp->mSignaledAnimations.find(id) == gAgentAvatarp->mSignaledAnimations.end())
         {
             s_since[i] = 0.0;
+            s_inactive_since[i] = 0.0;
             continue;
         }
         if (s_since[i] == 0.0)
@@ -3322,9 +3338,32 @@ void LLAgent::fsUnstickTransitions()
             s_since[i] = now;
             continue;
         }
-        if (now - s_since[i] < WATCHES[i].mLimit || (mControlFlags & AGENT_CONTROL_UP_POS))
+        // The viewer's own copy of the motion not playing (it ended without its stop crossing being seen, or never
+        // started: still loading at login) while the region holds it: nothing will send the finish. Every logged stuck
+        // jump or landing said so. Half a second of that, jump not held, is enough to finish it; the full limit stays
+        // for a motion still playing.
+        const bool local_active = gAgentAvatarp->isMotionActive(id);
+        if (local_active)
+        {
+            s_inactive_since[i] = 0.0;
+        }
+        else if (s_inactive_since[i] == 0.0)
+        {
+            s_inactive_since[i] = now;
+        }
+        const bool orphaned = !local_active && now - s_inactive_since[i] >= 0.5;
+        if ((now - s_since[i] < WATCHES[i].mLimit && !orphaned) || (mControlFlags & AGENT_CONTROL_UP_POS))
         {
             continue; // still within its time, or jump is held, which the region waits for on purpose
+        }
+        if (orphaned && now - s_since[i] < WATCHES[i].mLimit)
+        {
+            LL_INFOS("Agent") << "Finishing " << gAnimLibrary.animationName(id) << ": the region still held it "
+                              << llformat("%.1f", now - s_since[i]) << " s and its motion here had stopped" << LL_ENDL;
+            setControlFlags(AGENT_CONTROL_FINISH_ANIM);
+            s_since[i] = now;
+            s_inactive_since[i] = now;
+            continue;
         }
         LL_WARNS("Agent") << "The region kept " << gAnimLibrary.animationName(id) << " for "
                           << llformat("%.1f", now - s_since[i])
@@ -3383,6 +3422,15 @@ void LLAgent::onAnimStop(const LLUUID& id)
         {
             setControlFlags(AGENT_CONTROL_FINISH_ANIM);
         }
+        // <FS:Trish> A pre-jump that ended with jump still held was never finished: the region waits for the finish,
+        // and nothing sent it once jump was let go, so the avatar stood stuck until fsUnstickTransitions stepped in
+        // 3 s later (most often just after login, while the animation was still loading and so ended late). It is
+        // sent on release instead (fsUnstickTransitions, every frame).
+        else if (up_pos && id == ANIM_AGENT_PRE_JUMP)
+        {
+            mFSPrejumpFinishPending = true;
+        }
+        // </FS:Trish>
     }
 }
 
@@ -4227,6 +4275,7 @@ bool LLAgent::leftButtonGrabbed() const
         || (camera_mouse_look && mControlsTakenPassedOnCount[CONTROL_ML_LBUTTON_DOWN_INDEX] > 0);
 }
 
+// <FS:Trish> Passed-on mouselook controls for HUD touch and picking
 bool LLAgent::leftButtonBlocked() const
 {
     static LLCachedControl<bool> mouselook_passon_fix(gSavedSettings, "FSMouseLookPassonFix");
@@ -4243,6 +4292,7 @@ bool LLAgent::leftButtonBlocked() const
 
     return button_taken;
 }
+// </FS:Trish>
 
 bool LLAgent::rotateGrabbed() const
 {
@@ -4667,7 +4717,10 @@ void LLAgent::processScriptControlChange(LLMessageSystem *msg, void **)
             msg->getBOOL("Data", "PassToAgent", passon, block_index );
             for (i = 0; i < TOTAL_CONTROLS; i++)
             {
+                // <FS:Trish> UB shift in script control flag processing
+                // if (controls & ( 1 << i))
                 if (controls & (U32(1) << i))
+                // </FS:Trish>
                 {
                     if (passon)
                     {
@@ -4687,7 +4740,10 @@ void LLAgent::processScriptControlChange(LLMessageSystem *msg, void **)
             msg->getBOOL("Data", "PassToAgent", passon, block_index );
             for (i = 0; i < TOTAL_CONTROLS; i++)
             {
+                // <FS:Trish> UB shift in script control flag processing
+                // if (controls & ( 1 << i))
                 if (controls & (U32(1) << i))
+                // </FS:Trish>
                 {
                     if (passon)
                     {
@@ -5126,6 +5182,7 @@ void LLAgent::handleTeleportFinished()
     LLPerfStats::tunables.autoTuneTimeout = true;
 }
 
+// <FS:Trish> Region recovery after a teleport or crossing failure
 static bool tryRecoverTeleportFailure()
 {
     if (!isAgentAvatarValid())
@@ -5185,16 +5242,19 @@ static bool tryRecoverTeleportFailure()
 
     return true;
 }
+// </FS:Trish>
 
 void LLAgent::handleTeleportFailed()
 {
     LL_WARNS("Teleport") << "Agent handling teleport failure!" << LL_ENDL;
+    // <FS:Trish> Region recovery after a teleport or crossing failure
     if (tryRecoverTeleportFailure())
     {
         setTeleportState(LLAgent::TELEPORT_NONE);
         handleTeleportFinished();
         return;
     }
+    // </FS:Trish>
     if(LLVoiceClient::instanceExists())
     {
         LLVoiceClient::getInstance()->setHidden(false);
@@ -6502,9 +6562,10 @@ void LLAgent::applyExternalActions(const LLGameControl::AgentActions& actions)
     // every frame even though the player is moving with the keyboard instead.
     constexpr U32 CONTROLLER_MOVEMENT_FLAGS = AGENT_CONTROL_AT_POS | AGENT_CONTROL_AT_NEG
                                              | AGENT_CONTROL_LEFT_POS | AGENT_CONTROL_LEFT_NEG;
+    // <FS:Trish> Game control: analog avatar movement
 //    if ((actions.mControlFlags & CONTROLLER_MOVEMENT_FLAGS)
 //        && actions.mIsRunning != getRunning())
-    // <FS:Trish> Game control: analog avatar movement. With the option on the
+    // Game control: analog avatar movement. With the option on the
     // stick never starts a run by itself: the speed tiers below only ever run
     // when always-run is toggled on, so the full-deflection temp run stays off.
     if (!fs_analog_movement
@@ -6573,8 +6634,9 @@ void LLAgent::applyExternalActions(const LLGameControl::AgentActions& actions)
         - (S32)((mExternalActionFlags & AGENT_CONTROL_AT_NEG) >> 1);
     if (direction != 0)
     {
-//        moveAt(direction);
         // <FS:Trish> Game control: analog avatar movement
+//        moveAt(direction);
+        // Game control: analog avatar movement
         if (fs_nudge)
         {
             moveAtNudge(direction);
@@ -6630,8 +6692,9 @@ void LLAgent::applyExternalActions(const LLGameControl::AgentActions& actions)
         - (S32)((mExternalActionFlags & AGENT_CONTROL_LEFT_NEG) >> 1);
     if (direction != 0)
     {
-//        moveLeft(direction);
         // <FS:Trish> Game control: analog avatar movement
+//        moveLeft(direction);
+        // Game control: analog avatar movement
         if (fs_nudge)
         {
             moveLeftNudge(direction);

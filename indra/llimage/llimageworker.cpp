@@ -199,21 +199,49 @@ bool LLImageDecodeThread::enqueue(std::function<void()> task, F32 priority)
         mPending.push_back({ priority, mPendingSeq++, std::move(task) });
         std::push_heap(mPending.begin(), mPending.end(), less_important);
     }
+    resumeParked(); // the limit may have been raised since they were parked
     return mThreadPool->getQueue().post([this]() { runNext(); });
+}
+
+// Posts parked runNext()s again while there is room under the limit (all of them with no limit)
+void LLImageDecodeThread::resumeParked()
+{
+    while (true)
+    {
+        U32 parked = mParked.load(std::memory_order_seq_cst);
+        if (parked == 0)
+        {
+            return;
+        }
+        const U32 max_running = sMaxRunning.load(std::memory_order_relaxed);
+        if (max_running > 0 && mRunning.load(std::memory_order_seq_cst) >= max_running)
+        {
+            return;
+        }
+        if (mParked.compare_exchange_weak(parked, parked - 1, std::memory_order_acq_rel))
+        {
+            if (!mThreadPool->getQueue().post([this]() { runNext(); }))
+            {
+                return; // closed: shutting down
+            }
+        }
+    }
 }
 
 void LLImageDecodeThread::runNext()
 {
     applyDecodeThreadPriority();
 
-    // setMaxRunning: over the limit, this thread goes back to the pool and the item is tried again
-    // shortly; the pending heap keeps its order
+    // setMaxRunning: over the limit, this post is parked and the thread goes back to the pool; a decode
+    // finishing posts it again. (It slept 5 ms on the pool thread and posted itself again, so every
+    // thread over the limit woke 200 times a second while decodes ran.) The pending heap keeps its order.
     const U32 max_running = sMaxRunning.load(std::memory_order_relaxed);
     if (max_running > 0 && mRunning.fetch_add(1, std::memory_order_acq_rel) >= max_running)
     {
         mRunning.fetch_sub(1, std::memory_order_acq_rel);
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        mThreadPool->getQueue().post([this]() { runNext(); });
+        mParked.fetch_add(1, std::memory_order_seq_cst); // seq_cst: a store then a load on the other atomic, as the finisher does (see resumeParked)
+        // A decode that finished between the check above and the park found nothing to resume
+        resumeParked();
         return;
     }
 
@@ -237,8 +265,9 @@ void LLImageDecodeThread::runNext()
     }
     if (max_running > 0)
     {
-        mRunning.fetch_sub(1, std::memory_order_acq_rel);
+        mRunning.fetch_sub(1, std::memory_order_seq_cst);
     }
+    resumeParked();
 }
 // </FS:Trish>
 

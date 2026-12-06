@@ -38,6 +38,7 @@
 #include "httpcommon.h"
 #include "workqueue.h"
 #include "gltf/common.h"
+#include "fstexturefetchretry.h" // <FS:Trish/> Vulkanstorm 95c781b500: back-off for fetches without data
 
 #include <map>
 #include <list>
@@ -219,12 +220,14 @@ protected:
     S32 mTextureListType; // along with mID identifies where to search for this texture in TextureList
 
     mutable F32 mMaxVirtualSize = 0.f;  // The largest virtual size of the image, in pixels - how much data to we need?
+    // <FS:Trish> Scene demand with a 2 s peak hold (LLViewerFetchedTexture::updateSceneTextureStats)
     // Explicit demand (UI, projectors, etc.) is separate from measured faces.
     mutable F32 mAdditionalVirtualSize = 0.f;
     mutable F32 mAdditionalStatsTime = 0.f;
     F32 mSceneVirtualSize = 0.f;
     F32 mSceneStatsTime = 0.f;
     bool mHadSceneFaces = false;
+    // </FS:Trish>
     mutable S32  mMaxVirtualSizeResetCounter;
     mutable S32  mMaxVirtualSizeResetInterval;
     LLFrameTimer mLastReferencedTimer;
@@ -320,6 +323,7 @@ public:
     static LLPointer<LLViewerTexture> sNullImagep; // Null texture for non-textured objects.
     static LLPointer<LLViewerTexture> sBlackImagep; // Texture to show NOTHING (pure black)
     static LLPointer<LLViewerTexture> sCheckerBoardImagep;  // Texture to show NOTHING (pure black)
+    static LLPointer<LLViewerTexture> sNeutralORMImagep; // <FS:Trish/> LL #5701: PBR packed occlusion 1, roughness 1, metallic 0, for a metallic-roughness map still loading
 };
 
 
@@ -414,7 +418,9 @@ public:
     void destroyTexture() ;
 
     virtual void processTextureStats() ;
+    // <FS:Trish> Scene demand measured from faces, see the members above
     void updateSceneTextureStats(F32 virtual_size);
+    // </FS:Trish>
 
     bool needsAux() const { return mNeedsAux; }
 
@@ -489,6 +495,7 @@ public:
     bool        readbackRawImage();
     // idle callback: takes the readbacks that landed
     static void fsPollReadbacks(void*);
+    static void fsClearReadbacks(); // shutdown: the textures still waiting are let go while GL and the texture list exist
     // </FS:Trish>
 
     void        destroySavedRawImage() ;
@@ -571,7 +578,9 @@ protected:
 
     S32 mLastWorkerDiscardLevel;
     S32 mRequestedDiscardLevel;
+    // <FS:Trish> The desired discard last sent with a request, so a lower demand reaches the worker
     S32 mLastRequestedDesiredDiscard = -1;
+    // </FS:Trish>
     F32 mRequestedDownloadPriority;
     S32 mFetchState;
     S32 mLastFetchState = -1; // DEBUG
@@ -580,6 +589,7 @@ protected:
     F32 mFetchDeltaTime;
     F32 mRequestDeltaTime;
     S32 mMinDiscardLevel;
+    FSTextureFetchRetry mFSFetchRetry; // <FS:Trish/> Vulkanstorm 95c781b500: fetches in a row that finished without data, and when to ask again
     S8  mDesiredDiscardLevel;           // The discard level we'd LIKE to have - if we have it and there's space
     S8  mMinDesiredDiscardLevel;    // The minimum discard level we'd like to have
 

@@ -35,7 +35,11 @@ const U32 MAX_DATA_BITS = 8;
 class LLBitPack
 {
 public:
-    LLBitPack(U8 *buffer, U32 max_size) : mBuffer(buffer), mBufferSize(0), mLoad(0), mLoadSize(0), mTotalBits(0), mMaxSize(max_size)
+    // <FS:Trish> Vulkanstorm fd9aafe4f1
+    //LLBitPack(U8 *buffer, U32 max_size) : mBuffer(buffer), mBufferSize(0), mLoad(0), mLoadSize(0), mTotalBits(0), mMaxSize(max_size)
+    // max_size is the size of buffer in bytes
+    LLBitPack(U8 *buffer, U32 max_size) : mBuffer(buffer), mBufferSize(0), mLoad(0), mLoadSize(0), mTotalBits(0), mMaxSize(max_size), mOverrun(false)
+    // </FS:Trish>
     {
     }
 
@@ -49,6 +53,9 @@ public:
         mLoadSize = 0;
         mTotalBits = 0;
         mBufferSize = 0;
+        // <FS:Trish> Vulkanstorm fd9aafe4f1
+        mOverrun = false; // Vulkanstorm
+        // </FS:Trish>
     }
 
     U32 bitPack(U8 *total_data, U32 total_dsize)
@@ -162,14 +169,30 @@ public:
             {
                 if (mLoadSize == 0)
                 {
-#ifdef _DEBUG
-                    if (mBufferSize > mMaxSize)
+// <FS:Trish> Vulkanstorm fd9aafe4f1
+//#ifdef _DEBUG
+//                    if (mBufferSize > mMaxSize)
+                    // Vulkanstorm: bounds-checked in every build. Past the end the reader
+                    // feeds zeros and sets the overrun flag; callers that loop on the
+                    // data must check isOverrun() (zeros can decode as a valid header).
+                    if (mBufferSize >= mMaxSize)
+// </FS:Trish>
                     {
-                        LL_ERRS() << "mBufferSize exceeding mMaxSize" << LL_ENDL;
-                        LL_ERRS() << mBufferSize << " > " << mMaxSize << LL_ENDL;
+                        // <FS:Trish> Vulkanstorm fd9aafe4f1
+                        //LL_ERRS() << "mBufferSize exceeding mMaxSize" << LL_ENDL;
+                        //LL_ERRS() << mBufferSize << " > " << mMaxSize << LL_ENDL;
+                        mOverrun = true;
+                        mLoad = 0;
                     }
-#endif
-                    mLoad = *(mBuffer + mBufferSize++);
+                    else
+                    {
+                        mLoad = *(mBuffer + mBufferSize++);
+                    }
+                    // </FS:Trish>
+// <FS:Trish> Vulkanstorm fd9aafe4f1
+//#endif
+//                    mLoad = *(mBuffer + mBufferSize++);
+// </FS:Trish>
                     mLoadSize = MAX_DATA_BITS;
                 }
                 *retval <<= 1;
@@ -182,6 +205,11 @@ public:
         return mBufferSize;
     }
 
+    // <FS:Trish> Vulkanstorm fd9aafe4f1
+    // Vulkanstorm: true once bitUnpack() was asked for bits past the end of the buffer
+    bool isOverrun() const { return mOverrun; }
+
+    // </FS:Trish>
     U32 flushBitPack()
     {
         if (mLoadSize)
@@ -203,6 +231,9 @@ public:
     U32     mLoadSize;
     U32     mTotalBits;
     U32     mMaxSize;
+    // <FS:Trish> Vulkanstorm fd9aafe4f1
+    bool    mOverrun;
+    // </FS:Trish>
 };
 
 #endif

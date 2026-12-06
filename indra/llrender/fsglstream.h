@@ -103,6 +103,18 @@ namespace FSGLStream
     // recording). For GL calls made outside the proxies that return nothing.
     void recordCall(void (*fn)(U64), U64 value);
 
+    // Render thread only, from a call it replays (recordCall, present): runs fn(value) on the render thread once
+    // delay_ns have passed, between replayed chunks or from its idle wait, so it keeps replaying in the meantime.
+    // One at a time: scheduling another runs the one held first (at its time). fn must leave every piece of GL state
+    // it changes as it found it: the recorder's tracked state must stay true. FSRenderFSRFrameGen's real frame
+    // present, half a frame after the generated one.
+    void scheduleOnRender(void (*fn)(U64), U64 value, U64 delay_ns);
+    // Main thread: records a call that runs what scheduleOnRender holds (waiting for its time), so nothing recorded
+    // after it can run before it. Does nothing without the render thread (nothing is ever scheduled then).
+    void flushScheduledOnRender();
+    // Render thread only: drops what scheduleOnRender holds without running it. Returns whether something was held.
+    bool discardScheduledOnRender();
+
     // Whether count textures of target can be made with glCreateTextures now without waiting
     // for the render thread. When not, more are requested without waiting, so they can be
     // shortly after. Always true when not recording. Main thread.

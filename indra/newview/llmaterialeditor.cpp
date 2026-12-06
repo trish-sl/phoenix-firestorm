@@ -2011,8 +2011,11 @@ static void pack_textures(
     LLPointer<LLImageJ2C>& base_color_j2c,
     LLPointer<LLImageJ2C>& normal_j2c,
     LLPointer<LLImageJ2C>& mr_j2c,
+    // <FS:Trish> FSPerfParallelTextureEncode
+    //LLPointer<LLImageJ2C>& emissive_j2c)
     LLPointer<LLImageJ2C>& emissive_j2c,
     bool parallel_encode) // <FS:Trish/> read on the main thread, this runs on a worker for bulk uploads
+    // </FS:Trish>
 {
     // NOTE : remove log spam and lossless vs lossy comparisons when the logs are no longer useful
 
@@ -2635,6 +2638,34 @@ void LLMaterialEditor::loadMaterial(const tinygltf::Model &model_in, const std::
     }
     // <FS:Trish> In two parts, the first one also runs on a worker for bulk uploads. Here the J2C are
     // made after the textures, as before, so the floater sees the unscaled ones.
+    //std::string folder = gDirUtilp->getDirName(filename);
+//
+    //tinygltf::Material material_in = model_in.materials[index];
+//
+    //tinygltf::Model  model_out;
+    //model_out.asset.version = "2.0";
+    //model_out.materials.resize(1);
+//
+    //// get base color texture
+    //LLPointer<LLImageRaw> base_color_img = LLTinyGLTFHelper::getTexture(folder, model_in, material_in.pbrMetallicRoughness.baseColorTexture.index, mBaseColorName);
+    //// get normal map
+    //LLPointer<LLImageRaw> normal_img = LLTinyGLTFHelper::getTexture(folder, model_in, material_in.normalTexture.index, mNormalName);
+    //// get metallic-roughness texture
+    //LLPointer<LLImageRaw> mr_img = LLTinyGLTFHelper::getTexture(folder, model_in, material_in.pbrMetallicRoughness.metallicRoughnessTexture.index, mMetallicRoughnessName);
+    //// get emissive texture
+    //LLPointer<LLImageRaw> emissive_img = LLTinyGLTFHelper::getTexture(folder, model_in, material_in.emissiveTexture.index, mEmissiveName);
+    //// get occlusion map if needed
+    //LLPointer<LLImageRaw> occlusion_img;
+    //if (material_in.occlusionTexture.index != material_in.pbrMetallicRoughness.metallicRoughnessTexture.index)
+    //{
+        //std::string tmp;
+        //occlusion_img = LLTinyGLTFHelper::getTexture(folder, model_in, material_in.occlusionTexture.index, tmp);
+    //}
+//
+    //LLTinyGLTFHelper::initFetchedTextures(material_in, base_color_img, normal_img, mr_img, emissive_img, occlusion_img,
+        //mBaseColorFetched, mNormalFetched, mMetallicRoughnessFetched, mEmissiveFetched);
+    //pack_textures(base_color_img, normal_img, mr_img, emissive_img, occlusion_img,
+        //mBaseColorJ2C, mNormalJ2C, mMetallicRoughnessJ2C, mEmissiveJ2C);
     FSPreparedMaterial prepared;
     fsPrepareMaterial(model_in, filename, index, false, fsParallelEncode(), prepared);
     fsApplyPreparedMaterial(model_in, filename, index, prepared, open_floater);

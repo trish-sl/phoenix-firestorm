@@ -65,6 +65,12 @@ namespace FSTAAJitter
     F32 lodBias();  // what fs_taa_lod_bias gets now
     void setLodBiasCompiled(bool compiled);
     bool lodBiasCompiled();
+
+    // FSRenderAlphaHash: the alpha masked G-buffer shaders' hashed alpha test (FS_ALPHA_HASH, LLShaderMgr::loadShaderFile)
+    // takes its strength and this frame's noise offset the same way, from LLRender::syncMatrices: while a jitter is
+    // set, so shadow maps, impostors, reflection probes and HUDs keep the hard test.
+    void setAlphaHash(F32 strength, F32 offset);
+    void alphaHash(F32& strength, F32& offset);  // what fs_alpha_hash gets now
 }
 
 #endif // FS_TAAJITTER_H

@@ -575,7 +575,9 @@ private:
     //--------------------------------------------------------------------
 public:
     bool            leftButtonGrabbed() const;
+    // <FS:Trish> Passed-on mouselook controls for HUD touch and picking
     bool            leftButtonBlocked() const;
+    // </FS:Trish>
     bool            rotateGrabbed() const;
     bool            forwardGrabbed() const;
     bool            backwardGrabbed() const;
@@ -624,6 +626,7 @@ private:
     // the consequences of it, which will sometimes depend on "state".
     U32             mControlFlags;
     F64             mLastJumpInputTime;             // Time of last jump input (key-down) in seconds from LLTimer::getTotalSeconds()
+    bool            mFSPrejumpFinishPending = false; // <FS:Trish/> the pre-jump ended with jump held: finish it on release
 
     // <FS> Ignore prejump and always fly
     bool            mIgnorePrejump;

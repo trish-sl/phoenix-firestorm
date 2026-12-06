@@ -192,6 +192,7 @@ F32 LLImageGL::sLastFrameTime           = 0.f;
 LLImageGL* LLImageGL::sDefaultGLTexture = NULL ;
 bool LLImageGL::sCompressTextures = false;
 LLImageGL::fs_texture_unlock_t LLImageGL::sFSTextureUnlock = nullptr; // <FS:Trish/> FSPerfGPUDrivenPBRBindless
+LLImageGL::fs_new_texture_t LLImageGL::sFSNewTexture = nullptr; // <FS:Trish/> FSRenderTextureCompress
 
 // <FS:Trish> FSPerfGPUDrivenPBRBindless: locked (immutable) GL textures, with the image holding each (null
 // once the image let go of it, until the name is actually deleted)
@@ -339,6 +340,19 @@ bool LLImageGL::fsMakeWritable(bool copy_contents, S32 bind_unit)
     {
         return false;
     }
+    // <FS:Trish> Only moved when its levels can come along (below: GPU-compressed, or an uncompressed 2D texture). Any
+    // other (natively compressed, a cube map) got a fresh name with no storage in its place and drew as incomplete;
+    // refused, the change it was moved for doesn't apply but the image stays.
+    if (copy_contents)
+    {
+        const bool copyable = mCurrentDiscardLevel >= 0 && mTarget == GL_TEXTURE_2D &&
+            ((mFSCompressedFormat && mFSCompressedLevels > 0) || !isCompressed());
+        if (!copyable)
+        {
+            return false;
+        }
+    }
+    // </FS:Trish>
     LL_PROFILE_ZONE_SCOPED_CATEGORY_TEXTURE;
     const GLuint old_name = mTexName;
     GLuint fresh = 0;
@@ -358,6 +372,32 @@ bool LLImageGL::fsMakeWritable(bool copy_contents, S32 bind_unit)
         glTexParameteriv(mTarget, GL_TEXTURE_SWIZZLE_RGBA, swizzle);
     }
 
+    // <FS:Trish> FSRenderTextureCompress: a texture encoded on the GPU moves with its blocks
+    if (copy_contents && mCurrentDiscardLevel >= 0 && mTarget == GL_TEXTURE_2D && mFSCompressedFormat && mFSCompressedLevels > 0)
+    {
+        const S32 width = getWidth(mCurrentDiscardLevel);
+        const S32 height = getHeight(mCurrentDiscardLevel);
+        glTexParameteri(mTarget, GL_TEXTURE_MAX_LEVEL, mFSCompressedLevels - 1);
+        for (S32 level = 0; level < mFSCompressedLevels; ++level)
+        {
+            const S32 w = llmax(width >> level, 1);
+            const S32 h = llmax(height >> level, 1);
+            glCompressedTexImage2D(mTarget, level, mFSCompressedFormat, w, h, 0, (GLsizei)dataFormatBytes(mFSCompressedFormat, w, h), nullptr);
+        }
+        for (S32 level = 0; level < mFSCompressedLevels; ++level)
+        {
+            const S32 w = llmax(width >> level, 1);
+            const S32 h = llmax(height >> level, 1);
+            glCopyImageSubData(old_name, mTarget, level, 0, 0, 0, fresh, mTarget, level, 0, 0, 0, w, h, 1);
+        }
+        alloc_tex_image(width, height, mFSCompressedFormat, 1);
+        if (mFSCompressedLevels > 1)
+        {
+            alloc_tex_mips();
+        }
+    }
+    else
+    // </FS:Trish>
     if (copy_contents && mCurrentDiscardLevel >= 0 && mTarget == GL_TEXTURE_2D && !isCompressed())
     {
         // Same storage, then the levels copied on the GPU (in stream order, so after anything that used the
@@ -392,6 +432,11 @@ bool LLImageGL::fsMakeWritable(bool copy_contents, S32 bind_unit)
     // respecified whole next: scaleDown, setImage) is only a new name, like a fresh upload, which may have a
     // handle right away; holding it back left textures the texture bias rescales without handles for 5 seconds
     // to 5 minutes.
+    if (!copy_contents)
+    {
+        mFSCompressedFormat = 0;    // <FS:Trish/> FSRenderTextureCompress: respecified next, uncompressed
+        mFSCompressedLevels = 0;
+    }
     if (copy_contents)
     {
         constexpr F32 NO_BINDLESS_FIRST = 5.f;
@@ -585,6 +630,7 @@ bool LLImageGL::fsCommitPreparedUpload(FSPreparedUpload& prepared)
     }
     mTexName = new_texname;
     mFSNoBindlessUntil = 0.f; // a fresh texture can have a handle again
+    fsNoteNewTexture();       // FSRenderTextureCompress
 
     // the pick mask that goes with the new pixels
     if (prepared.mPick == FSPreparedUpload::PICK_FREE)
@@ -839,7 +885,10 @@ S32 LLImageGL::dataFormatBits(S32 dataformat)
     case GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT3_EXT:    return 8;
     case GL_COMPRESSED_RGBA_S3TC_DXT5_EXT:          return 8;
     case GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT:    return 8;
-    case GL_LUMINANCE:                              return 8;
+    case GL_COMPRESSED_RG_RGTC2:                    return 8; // <FS:Trish/> FSRenderTextureCompress: BC5 normal maps
+    case GL_COMPRESSED_RGBA_BPTC_UNORM:             return 8; // <FS:Trish/> FSRenderTextureCompress: BC7 metallic-roughness maps
+    case GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM:       return 8; // <FS:Trish/>
+    case GL_LUMINANCE:                            return 8;
     case GL_LUMINANCE8:                             return 8;
     case GL_ALPHA:                                  return 8;
     case GL_ALPHA8:                                 return 8;
@@ -888,6 +937,9 @@ S64 LLImageGL::dataFormatBytes(S32 dataformat, S32 width, S32 height)
     case GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT3_EXT:
     case GL_COMPRESSED_RGBA_S3TC_DXT5_EXT:
     case GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT:
+    case GL_COMPRESSED_RG_RGTC2: // <FS:Trish/> FSRenderTextureCompress: BC5 normal maps
+    case GL_COMPRESSED_RGBA_BPTC_UNORM: // <FS:Trish/> FSRenderTextureCompress: BC7 metallic-roughness maps
+    case GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM: // <FS:Trish/>
         if (width < 4) width = 4;
         if (height < 4) height = 4;
         break;
@@ -1280,6 +1332,8 @@ bool LLImageGL::setImage(const U8* data_in, bool data_hasmips /* = false */, S32
     if (!usename)
     {
         fsMakeWritable(false);
+        mFSCompressedFormat = 0;    // FSRenderTextureCompress: respecified below, uncompressed
+        mFSCompressedLevels = 0;
     }
     // </FS:Trish>
     FSTextureUpload::UploadScope pbo_upload_scope; // <FS:Trish/> FSPerfTextureUploadPBO: levels below may stream through the upload ring
@@ -1594,13 +1648,19 @@ bool should_stagger_image_set(bool compressed)
 #else
     // glTexSubImage2D doesn't work with compressed textures on select tested Nvidia GPUs on Windows 10 -Cosmic,2023-03-08
     // Setting media textures off-thread seems faster when not using sub_image_lines (Nvidia/Windows 10) -Cosmic,2023-03-31
+    // <FS:Trish> OpenGL DSA (fe85b9f7a70): AMD uploads whole images
+    //return !compressed && on_main_thread() && !gGLManager.mIsIntel;
     return !compressed && on_main_thread() && !gGLManager.mIsIntel && !gGLManager.mIsAMD;
+    // </FS:Trish>
 #endif
 }
 
 // Equivalent to calling glSetSubImage2D(target, miplevel, x_offset, y_offset, width, height, pixformat, pixtype, src), assuming the total width of the image is data_width
 // However, instead there are multiple calls to glSetSubImage2D on smaller slices of the image
+// <FS:Trish> OpenGL DSA (fe85b9f7a70): the texture name for glTextureSubImage2D
+//void sub_image_lines(U32 target, S32 miplevel, S32 x_offset, S32 y_offset, S32 width, S32 height, U32 pixformat, U32 pixtype, const U8* src, S32 data_width)
 void sub_image_lines(U32 target, LLGLuint texname, S32 miplevel, S32 x_offset, S32 y_offset, S32 width, S32 height, U32 pixformat, U32 pixtype, const U8* src, S32 data_width)
+// </FS:Trish>
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_TEXTURE;
 
@@ -1635,6 +1695,8 @@ void sub_image_lines(U32 target, LLGLuint texname, S32 miplevel, S32 x_offset, S
         {
             // If this keeps crashing, pass down data_size, looks like it is using
             // imageraw->getData(); for data, but goes way over allocated size limit
+            // <FS:Trish> OpenGL DSA (fe85b9f7a70)
+            //glTexSubImage2D(target, miplevel, x_offset, y_pos, width, batch_size, pixformat, pixtype, src);
             if (gGLManager.mHasDSA && texname != 0)
             {
                 glTextureSubImage2D(texname, miplevel, x_offset, y_pos, width, batch_size, pixformat, pixtype, src);
@@ -1643,6 +1705,7 @@ void sub_image_lines(U32 target, LLGLuint texname, S32 miplevel, S32 x_offset, S
             {
                 glTexSubImage2D(target, miplevel, x_offset, y_pos, width, batch_size, pixformat, pixtype, src);
             }
+            // </FS:Trish>
             src += line_width * batch_size;
         }
     }
@@ -1653,6 +1716,8 @@ void sub_image_lines(U32 target, LLGLuint texname, S32 miplevel, S32 x_offset, S
         {
             // If this keeps crashing, pass down data_size, looks like it is using
             // imageraw->getData(); for data, but goes way over allocated size limit
+            // <FS:Trish> OpenGL DSA (fe85b9f7a70)
+            //glTexSubImage2D(target, miplevel, x_offset, y_pos, width, 1, pixformat, pixtype, src);
             if (gGLManager.mHasDSA && texname != 0)
             {
                 glTextureSubImage2D(texname, miplevel, x_offset, y_pos, width, 1, pixformat, pixtype, src);
@@ -1661,6 +1726,7 @@ void sub_image_lines(U32 target, LLGLuint texname, S32 miplevel, S32 x_offset, S
             {
                 glTexSubImage2D(target, miplevel, x_offset, y_pos, width, 1, pixformat, pixtype, src);
             }
+            // </FS:Trish>
             src += line_width;
         }
     }
@@ -1756,6 +1822,12 @@ bool LLImageGL::setSubImage(const U8* datap, S32 data_width, S32 data_height, S3
         const bool use_sub_image = should_stagger_image_set(isCompressed());
         if (!use_sub_image)
         {
+            // <FS:Trish> OpenGL DSA (fe85b9f7a70)
+            //// *TODO: Why does this work here, in setSubImage, but not in
+            //// setManualImage? Maybe because it only gets called with the
+            //// dimensions of the full image?  Or because the image is never
+            //// compressed?
+            //glTexSubImage2D(mTarget, 0, x_pos, y_pos, width, height, mFormatPrimary, mFormatType, sub_datap);
             if (gGLManager.mHasDSA)
             {
                 glTextureSubImage2D(tex_name, 0, x_pos, y_pos, width, height, mFormatPrimary, mFormatType, sub_datap);
@@ -1764,10 +1836,14 @@ bool LLImageGL::setSubImage(const U8* datap, S32 data_width, S32 data_height, S3
             {
                 glTexSubImage2D(mTarget, 0, x_pos, y_pos, width, height, mFormatPrimary, mFormatType, sub_datap);
             }
+            // </FS:Trish>
         }
         else
         {
+            // <FS:Trish> OpenGL DSA (fe85b9f7a70)
+            //sub_image_lines(mTarget, 0, x_pos, y_pos, width, height, mFormatPrimary, mFormatType, sub_datap, data_width);
             sub_image_lines(mTarget, tex_name, 0, x_pos, y_pos, width, height, mFormatPrimary, mFormatType, sub_datap, data_width);
+            // </FS:Trish>
         }
         gGL.getTexUnit(0)->disable();
         stop_glerror();
@@ -1808,10 +1884,14 @@ bool LLImageGL::setSubImageFromFrameBuffer(S32 fb_x, S32 fb_y, S32 x_pos, S32 y_
 }
 
 // static
+// <FS:Trish> OpenGL DSA (fe85b9f7a70): glCreateTextures needs the target
+//void LLImageGL::generateTextures(S32 numTextures, U32 *textures)
 void LLImageGL::generateTextures(S32 numTextures, U32 *textures, LLGLenum target)
+// </FS:Trish>
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_TEXTURE;
 
+    // <FS:Trish> OpenGL DSA (fe85b9f7a70)
     // Do not pool glCreateTextures. Unlike glGenTextures which just reserves names,
     // glCreateTextures fully instantiates the texture objects in the driver. Creating
     // 1024 objects at once can cause severe driver instability and heap corruption.
@@ -1820,6 +1900,7 @@ void LLImageGL::generateTextures(S32 numTextures, U32 *textures, LLGLenum target
         glCreateTextures(target, numTextures, textures);
         return;
     }
+    // </FS:Trish>
 
     static constexpr U32 pool_size = 1024;
     static thread_local U32 name_pool[pool_size]; // pool of texture names
@@ -2119,7 +2200,10 @@ void LLImageGL::setManualImage(U32 target, S32 miplevel, S32 intformat, S32 widt
             if (src)
             {
                 LL_PROFILE_ZONE_NAMED("glTexImage2D copy");
+                // <FS:Trish> OpenGL DSA (fe85b9f7a70)
+                //sub_image_lines(target, miplevel, 0, 0, width, height, pixformat, pixtype, src, width);
                 sub_image_lines(target, 0, miplevel, 0, 0, width, height, pixformat, pixtype, src, width);
+                // </FS:Trish>
             }
         }
         //alloc_tex_image(width, height, intformat, 1);
@@ -2153,7 +2237,10 @@ bool LLImageGL::createGLTexture()
     }
 
 
+    // <FS:Trish> OpenGL DSA (fe85b9f7a70): glCreateTextures needs the target
+    //LLImageGL::generateTextures(1, &mTexName);
     LLImageGL::generateTextures(1, &mTexName, mTarget);
+    // </FS:Trish>
     stop_glerror();
     if (!mTexName)
     {
@@ -2321,7 +2408,15 @@ bool LLImageGL::createGLTexture(S32 discard_level, const U8* data_in, bool data_
         {
             *tex_name = mTexName;
         }
-        return setImage(data_in, data_hasmips);
+        // <FS:Trish> FSRenderTextureCompress: new pixels
+        //return setImage(data_in, data_hasmips);
+        const bool set = setImage(data_in, data_hasmips);
+        if (set)
+        {
+            fsNoteNewTexture();
+        }
+        return set;
+        // </FS:Trish>
     }
 
     GLuint old_texname = mTexName;
@@ -2333,7 +2428,10 @@ bool LLImageGL::createGLTexture(S32 discard_level, const U8* data_in, bool data_
     }
     else
     {
+        // <FS:Trish> OpenGL DSA (fe85b9f7a70): glCreateTextures needs the target
+        //LLImageGL::generateTextures(1, &new_texname);
         LLImageGL::generateTextures(1, &new_texname, mTarget);
+        // </FS:Trish>
         {
             gGL.getTexUnit(0)->bind(this, false, false, new_texname);
             glTexParameteri(LLTexUnit::getInternalType(mBindTarget), GL_TEXTURE_BASE_LEVEL, 0);
@@ -2389,6 +2487,7 @@ bool LLImageGL::createGLTexture(S32 discard_level, const U8* data_in, bool data_
             {
                 mFSNoBindlessUntil = 0.f;
             }
+            fsNoteNewTexture();     // FSRenderTextureCompress
             // </FS:Trish>
         }
     }
@@ -2468,6 +2567,7 @@ void LLImageGL::syncTexName(LLGLuint texname)
             mFSNoBindlessUntil = 0.f; // <FS:Trish/> FSPerfGPUDrivenPBRBindless: a fresh texture can have a handle again
         }
         mTexName = texname;
+        fsNoteNewTexture(); // <FS:Trish/> FSRenderTextureCompress
     }
 }
 
@@ -2582,6 +2682,7 @@ bool LLImageGL::readBackRaw(S32 discard_level, LLImageRaw* imageraw, bool compre
 
         glGetTexImage(GL_TEXTURE_2D, gl_discard, mFormatPrimary, mFormatType, (GLvoid*)(imageraw->getData()));
         //stop_glerror();
+        fsRestoreNormalZ(imageraw); // <FS:Trish/> FSRenderTextureCompress
     }
 
     //-----------------------------------------------------------------------------------------------
@@ -2832,6 +2933,7 @@ LLImageGL::EFSReadback LLImageGL::fsReadBackRawAsync(S32 discard_level, LLImageR
                 return FS_READBACK_FAILED;
             }
             memcpy(imageraw->getData(), rb->mData.data(), rb->mBytes);
+            fsRestoreNormalZ(imageraw);
             return FS_READBACK_DONE;
         }
         // for another level or too old: ask again
@@ -3139,6 +3241,104 @@ bool LLImageGL::analyzeAlphaData(
     S8 alpha_offset,
     S8 alpha_stride)
 {
+    //if (!data_in)
+    //{
+        //return false;
+    //}
+//
+    //LL_PROFILE_ZONE_SCOPED_CATEGORY_TEXTURE;
+//
+    //U32 length = w * h;
+    //U32 alphatotal = 0;
+//
+    //U32 sample[16];
+    //memset(sample, 0, sizeof(U32) * 16);
+//
+    //// generate histogram of quantized alpha.
+    //// also add-in the histogram of a 2x2 box-sampled version.  The idea is
+    //// this will mid-skew the data (and thus increase the chances of not
+    //// being used as a mask) from high-frequency alpha maps which
+    //// suffer the worst from aliasing when used as alpha masks.
+    //if (w >= 2 && h >= 2)
+    //{
+        //llassert(w % 2 == 0);
+        //llassert(h % 2 == 0);
+        //const GLubyte* rowstart = ((const GLubyte*)data_in) + alpha_offset;
+        //for (U32 y = 0; y < h; y += 2)
+        //{
+            //const unsigned char* current = rowstart;
+            //for (U32 x = 0; x < w; x += 2)
+            //{
+                //const U32 s1 = current[0];
+                //alphatotal += s1;
+                //const U32 s2 = current[w * alpha_stride];
+                //alphatotal += s2;
+                //current += alpha_stride;
+                //const U32 s3 = current[0];
+                //alphatotal += s3;
+                //const U32 s4 = current[w * alpha_stride];
+                //alphatotal += s4;
+                //current += alpha_stride;
+//
+                //++sample[s1 / 16];
+                //++sample[s2 / 16];
+                //++sample[s3 / 16];
+                //++sample[s4 / 16];
+//
+                //const U32 asum = (s1 + s2 + s3 + s4);
+                //alphatotal += asum;
+                //sample[asum / (16 * 4)] += 4;
+            //}
+//
+            //rowstart += 2 * w * alpha_stride;
+        //}
+        //length *= 2; // we sampled everything twice, essentially
+    //}
+    //else
+    //{
+        //const unsigned char* current = ((const unsigned char*)data_in) + alpha_offset;
+        //for (U32 i = 0; i < length; i++)
+        //{
+            //const U32 s1 = *current;
+            //alphatotal += s1;
+            //++sample[s1 / 16];
+            //current += alpha_stride;
+        //}
+    //}
+//
+    //// if more than 1/16th of alpha samples are mid-range, this
+    //// shouldn't be treated as a 1-bit mask
+//
+    //// also, if all of the alpha samples are clumped on one half
+    //// of the range (but not at an absolute extreme), then consider
+    //// this to be an intentional effect and don't treat as a mask.
+//
+    //U32 midrangetotal = 0;
+    //for (U32 i = 2; i < 13; i++)
+    //{
+        //midrangetotal += sample[i];
+    //}
+    //U32 lowerhalftotal = 0;
+    //for (U32 i = 0; i < 8; i++)
+    //{
+        //lowerhalftotal += sample[i];
+    //}
+    //U32 upperhalftotal = 0;
+    //for (U32 i = 8; i < 16; i++)
+    //{
+        //upperhalftotal += sample[i];
+    //}
+//
+    //if (midrangetotal > length / 48 ||
+        //(lowerhalftotal == length && alphatotal != 0) ||
+        //(upperhalftotal == length && alphatotal != 255 * length))
+    //{
+        //return false; // not suitable for masking
+    //}
+    //else
+    //{
+        //return true; // is a mask
+    //}
     return LLImageBase::analyzeAlphaMask(static_cast<const U8*>(data_in), w, h, alpha_offset, alpha_stride);
 }
 // </FS:Trish>
@@ -3535,9 +3735,141 @@ bool LLImageGL::scaleDown(S32 desired_discard)
     // at its old size by everything that reports texture memory per texture
     mTextureMemory = (S64Bytes)getMipBytes(mCurrentDiscardLevel);
     // </FS:Trish>
+    fsNoteNewTexture(); // <FS:Trish/> FSRenderTextureCompress: respecified uncompressed above
 
     return true;
 }
+
+// <FS:Trish> FSRenderTextureCompress
+void LLImageGL::fsRestoreNormalZ(LLImageRaw* imageraw) const
+{
+    if (mFSCompressedFormat != GL_COMPRESSED_RG_RGTC2 || !imageraw || !imageraw->getData() || imageraw->getComponents() < 3 ||
+        mFormatType != GL_UNSIGNED_BYTE)
+    {
+        return;
+    }
+    const S32 nc = imageraw->getComponents();
+    const S32 count = imageraw->getWidth() * imageraw->getHeight();
+    U8* px = imageraw->getData();
+    for (S32 i = 0; i < count; ++i, px += nc)
+    {
+        if (px[2] == 0)
+        {
+            const F32 x = px[0] / 127.5f - 1.f;
+            const F32 y = px[1] / 127.5f - 1.f;
+            const F32 z = sqrtf(llmax(1.f - x * x - y * y, 0.f));
+            px[2] = (U8)llclamp(ll_round((z * 0.5f + 0.5f) * 255.f), 0, 255);
+        }
+    }
+}
+
+void LLImageGL::fsDecompress()
+{
+    if (!mFSCompressedFormat || !mTexName || !on_main_thread() || mCurrentDiscardLevel < 0)
+    {
+        return;
+    }
+    const S32 levels = llmax(mFSCompressedLevels, 1);
+    const S32 width = getWidth(mCurrentDiscardLevel);
+    const S32 height = getHeight(mCurrentDiscardLevel);
+    const U64 bytes = (U64)width * height * 4;  // level 0 as RGBA8, the largest
+    const GLuint old_name = mTexName;
+    GLuint fresh = 0;
+    generateTextures(1, &fresh, mTarget);
+    if (!fresh)
+    {
+        return;
+    }
+    gGL.flush();
+    if (sScratchPBO == 0)
+    {
+        glGenBuffers(1, &sScratchPBO);
+        sScratchPBOSize = 0;
+    }
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, sScratchPBO);
+    if (bytes > sScratchPBOSize)
+    {
+        glBufferData(GL_PIXEL_PACK_BUFFER, bytes, nullptr, GL_STREAM_COPY);
+        sScratchPBOSize = (U32)bytes;
+    }
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    LLTexUnit* unit0 = gGL.getTexUnit(0);
+    for (S32 level = 0; level < levels; ++level)
+    {
+        const S32 w = llmax(width >> level, 1);
+        const S32 h = llmax(height >> level, 1);
+        // decoded by the driver into the buffer, then uploaded from it: nothing comes back to the CPU
+        unit0->bindManual(mBindTarget, old_name);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, sScratchPBO);
+        glGetTexImage(mTarget, level, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        if (mFSCompressedFormat == GL_COMPRESSED_RG_RGTC2)
+        {
+            // BC5 held x and y only and decodes blue as 0: z rebuilt here, as the source normal map had it (rare:
+            // a PBR normal map also taken as colour, so one wait for the read is fine)
+            U8* px = (U8*)glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, (GLsizeiptr)w * h * 4, GL_MAP_READ_BIT | GL_MAP_WRITE_BIT);
+            if (px)
+            {
+                for (S32 i = 0; i < w * h; ++i)
+                {
+                    const F32 x = px[i * 4] / 127.5f - 1.f;
+                    const F32 y = px[i * 4 + 1] / 127.5f - 1.f;
+                    const F32 z = sqrtf(llmax(1.f - x * x - y * y, 0.f));
+                    px[i * 4 + 2] = (U8)llclamp(ll_round((z * 0.5f + 0.5f) * 255.f), 0, 255);
+                }
+                glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
+            }
+        }
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+        unit0->bindManual(mBindTarget, fresh);
+        if (level == 0)
+        {
+            glTexParameteri(mTarget, GL_TEXTURE_BASE_LEVEL, 0);
+            glTexParameteri(mTarget, GL_TEXTURE_MAX_LEVEL, levels - 1);
+        }
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, sScratchPBO);
+        glTexImage2D(mTarget, level, mFormatInternal, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+    }
+    alloc_tex_image(width, height, mFormatInternal, 1);
+    if (levels > 1)
+    {
+        alloc_tex_mips();
+    }
+    unit0->unbind(mBindTarget);
+    mTexName = fresh;
+    mTexOptionsDirty = true;
+    mFSCompressedFormat = 0;
+    mFSCompressedLevels = 0;
+    mFSNoBindlessUntil = 0.f;
+    deleteTextures(1, &old_name);
+}
+
+void LLImageGL::fsAdoptCompressed(U32 fresh, U32 bc_format, S32 levels)
+{
+    if (!fresh || !on_main_thread())
+    {
+        return;
+    }
+    const GLuint old_name = mTexName;
+    gGL.getTexUnit(0)->bindManual(mBindTarget, fresh);
+    alloc_tex_image(getWidth(mCurrentDiscardLevel), getHeight(mCurrentDiscardLevel), bc_format, 1);
+    if (levels > 1)
+    {
+        alloc_tex_mips();
+    }
+    gGL.getTexUnit(0)->unbind(mBindTarget);
+    mTexName = fresh;
+    mTexOptionsDirty = true;    // filtering and wrapping go onto it at its next bind
+    mFSCompressedFormat = bc_format;
+    mFSCompressedLevels = levels;
+    mFSCompressedRole = mFSRoles;   // FSTextureCompress encodes only a texture of one role
+    mFSNoBindlessUntil = 0.f;   // complete and respecified whole: it may have a handle
+    if (old_name)
+    {
+        deleteTextures(1, &old_name);
+    }
+}
+// </FS:Trish>
 
 
 //----------------------------------------------------------------------------

@@ -26,9 +26,11 @@
 
 #include "llviewerprecompiledheaders.h"
 #include "llviewerwindow.h"
-#include "fsmirrorplanar.h" // <FS:Trish/>
+#include "fsrender/lighting/fsmirrorplanar.h" // <FS:Trish/>
 #include "fsreversez.h" // <FS:Trish/> FSRenderReverseZ
+// <FS:Trish>
 #include "fsnativepopout.h"
+// </FS:Trish>
 
 
 // system library includes
@@ -238,8 +240,8 @@
 #include "llnetmap.h"
 #include "lggcontactsets.h"
 #include "fspanellogin.h"
-#include "fsdynamicresolution.h" // <FS:Trish/> Dynamic resolution
-#include "fsphotoshadows.h" // <FS:Trish/> FSRenderPhotoShadows
+#include "fsrender/budget/fsdynamicresolution.h" // <FS:Trish/> Dynamic resolution
+#include "fsrender/shadows/fsphotoshadows.h" // <FS:Trish/> FSRenderPhotoShadows
 #include "fsgamecontrolhold.h" // <FS:Trish/> Game control: hold to perform action
 
 #include "lltracerecording.h"
@@ -2345,8 +2347,11 @@ LLViewerWindow::LLViewerWindow(const Params& p)
 
     // Init the image list.  Must happen after GL is initialized and before the images that
     // LLViewerWindow needs are requested, as well as before LLViewerMedia starts updating images.
+    // <FS:Trish>
+    // LLImageGL::initClass(mWindow, LLViewerTexture::MAX_GL_IMAGE_CATEGORY, false, gSavedSettings.getBOOL("RenderGLMultiThreadedTextures"), gSavedSettings.getBOOL("RenderGLMultiThreadedMedia"));
     bool threaded_texture_uploads = gSavedSettings.getBOOL("RenderGLMultiThreadedTextures");
     bool threaded_media_uploads = gSavedSettings.getBOOL("RenderGLMultiThreadedMedia");
+    // </FS:Trish>
     // <FS:Trish> Texture creation (upload + mip generation) on the GL thread by default on NVIDIA, it keeps
     // the main thread out of glTexImage2D/glGenerateMipmap while scenes load. NVIDIA syncs uploads with a
     // client side fence (see LLImageGL::syncToMainThread). RenderGLMultiThreadedTexturesNVIDIA off restores
@@ -2358,6 +2363,7 @@ LLViewerWindow::LLViewerWindow(const Params& p)
     }
 #endif
     // </FS:Trish>
+    // <FS:Trish>
     // Force these settings off on Windows, they're buggy.
 #if LL_WINDOWS
     if (gGLManager.mIsAMD && gSavedSettings.getBOOL("RenderAMDDisableTextureThreading"))
@@ -2371,6 +2377,7 @@ LLViewerWindow::LLViewerWindow(const Params& p)
     LL_INFOS("RenderInit") << "Threaded media uploads enabled: " << threaded_media_uploads
         << " (saved setting: " << gSavedSettings.getBOOL("RenderGLMultiThreadedMedia") << ")" << LL_ENDL;
     LLImageGL::initClass(mWindow, LLViewerTexture::MAX_GL_IMAGE_CATEGORY, false, threaded_texture_uploads, threaded_media_uploads);
+    // </FS:Trish>
     gTextureList.init();
     LLViewerTextureManager::init() ;
     gBumpImageList.init();
@@ -2795,7 +2802,9 @@ void LLViewerWindow::initWorldUI()
 // Destroy the UI
 void LLViewerWindow::shutdownViews()
 {
+    // <FS:Trish>
     FSNativePopout::shutdown();
+    // </FS:Trish>
 
     // clean up warning logger
     RecordToChatConsole::getInstance()->stopRecorder();
@@ -3514,10 +3523,12 @@ bool LLViewerWindow::handleKey(KEY key, MASK mask)
         return true;
     }
 
+    // <FS:Trish>
     if (FSNativePopout::handleKey(key, mask, gKeyboard->getKeyRepeated(key)))
     {
         return true;
     }
+    // </FS:Trish>
 
     LLFocusableElement* keyboard_focus = gFocusMgr.getKeyboardFocus();
 
@@ -6632,6 +6643,12 @@ bool LLViewerWindow::rawSnapshot(LLImageRaw *raw, S32 image_width, S32 image_hei
         if ((image_width <= gGLManager.mGLMaxTextureSize && image_height <= gGLManager.mGLMaxTextureSize) &&
             (image_width > window_width || image_height > window_height) && LLPipeline::sRenderDeferred && !show_ui)
         {
+            // <FS:Trish>
+            // // <FS:Ansariel> FIRE-15667: 24bit depth maps
+            // //U32 color_fmt = type == LLSnapshotModel::SNAPSHOT_TYPE_DEPTH ? GL_DEPTH_COMPONENT : GL_RGBA;
+            // U32 color_fmt = (type == LLSnapshotModel::SNAPSHOT_TYPE_DEPTH || type == LLSnapshotModel::SNAPSHOT_TYPE_DEPTH24) ? GL_DEPTH_COMPONENT : GL_RGBA;
+            // // </FS:Ansariel>
+            // if (scratch_space.allocate(image_width, image_height, color_fmt, true))
             // GL_RGBA8, not GL_RGBA, and not GL_DEPTH_COMPONENT for the depth layers.
             //
             // Storage is immutable, so this format reaches glTexStorage2D, which only accepts
@@ -6647,6 +6664,7 @@ bool LLViewerWindow::rawSnapshot(LLImageRaw *raw, S32 image_width, S32 image_hei
             // (sized) depth attachment that the GL_DEPTH_COMPONENT readback further down reads.
             // This is the colour attachment, and it needs a colour format whatever the layer is.
             if (scratch_space.allocate(image_width, image_height, GL_RGBA8, true))
+            // </FS:Trish>
             {
                 original_width = (S32)gPipeline.mRT->width;
                 original_height = (S32)gPipeline.mRT->height;
@@ -6691,6 +6709,7 @@ bool LLViewerWindow::rawSnapshot(LLImageRaw *raw, S32 image_width, S32 image_hei
             snapshot_height = (S32)(ratio * image_height) ;
             scale_factor = llmax(1.0f, 1.0f / ratio) ;
 
+            // <FS:Trish>
             // Above 1 the capture is tiled, and display() -- with the whole post chain behind
             // it -- runs once per window-sized tile. Every screen-space effect is then computed
             // against a tile rather than the frame and restarts at the seams, which looks like a
@@ -6705,6 +6724,7 @@ bool LLViewerWindow::rawSnapshot(LLImageRaw *raw, S32 image_width, S32 image_hei
                 LL_WARNS("Snapshot") << "Single-pass snapshot at " << image_width << "x" << image_height
                                      << " is unavailable; using tiled mode." << LL_ENDL;
             }
+            // </FS:Trish>
         }
     }
 
@@ -7127,11 +7147,15 @@ bool LLViewerWindow::simpleSnapshot(LLImageRaw* raw, S32 image_width, S32 image_
     S32 original_height = LLPipeline::sRenderDeferred ? (S32)gPipeline.mRT->height : gViewerWindow->getWorldViewHeightRaw();
 
     LLRenderTarget scratch_space;
+    // <FS:Trish>
+    // U32 color_fmt = GL_RGBA;
+    // if (scratch_space.allocate(image_width, image_height, color_fmt, true))
     // Sized format, for the reason spelled out in rawSnapshot: immutable storage means
     // glTexStorage2D sees this, and it rejects unsized formats. There is no tiled fallback on
     // this path -- a failure here means the screen buffers are never resized and the readback
     // below pulls image_width x image_height out of window-sized ones.
     if (scratch_space.allocate(image_width, image_height, GL_RGBA8, true))
+    // </FS:Trish>
     {
         if (gPipeline.allocateScreenBuffer(image_width, image_height))
         {
@@ -7667,7 +7691,9 @@ void LLViewerWindow::dumpState()
 
 void LLViewerWindow::stopGL()
 {
+    // <FS:Trish>
     FSNativePopout::reset();
+    // </FS:Trish>
 
     //Note: --bao
     //if not necessary, do not change the order of the function calls in this function.

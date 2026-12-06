@@ -4868,6 +4868,7 @@ bool init_benefits(LLSD& response)
 //bool process_login_success_response()
 bool process_login_success_response(U32 &first_sim_size_x, U32 &first_sim_size_y)
 // </FS:CR> Aurora Sim
+// <FS:Trish>
 // HTTP LOGIN RESPONSE PROCESSING
 // Called after successful HTTP XMLRPC authentication. Extracts critical data
 // from LoginServer response needed to establish the UDP connection:
@@ -4876,6 +4877,7 @@ bool process_login_success_response(U32 &first_sim_size_x, U32 &first_sim_size_y
 //   - sim_ip, sim_port (simulator address for UDP circuit)
 //   - seed_capability (URL for fetching HTTP capability endpoints)
 //
+// </FS:Trish>
 {
     LLSD response = LLLoginInstance::getInstance()->getResponse();
 

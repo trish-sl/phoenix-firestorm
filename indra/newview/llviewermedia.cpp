@@ -2342,8 +2342,10 @@ void LLViewerMediaImpl::updateVolume()
             }
         }
         // </FS:Trish>
+    // <FS:Trish>
     }
 }
+    // </FS:Trish>
 
 // <FS:Trish> Distance from the ear position (MediaSoundsEarLocation: the camera or the avatar) to this
 // media's first object, as calculateInterest measures it. 0 for HUD attachments and media without an object.
@@ -3274,7 +3276,9 @@ void LLViewerMediaImpl::update()
                     //doMediaTexUpdate(media_tex, data, data_width, data_height, x_pos, y_pos, width, height, true);
                     doMediaTexUpdate(media_tex, data, data_width, data_height, x_pos, y_pos, width, height, true, fs_copy_from);
                     // </FS:Trish>
+                // <FS:Trish>
                 },
+                // </FS:Trish>
                 // <FS:Trish> keep the media source alive until the update is done
                 //[=, this]() // callback to main thread
                 [=, this, media_source = std::move(media_source)]() // callback to main thread

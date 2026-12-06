@@ -49,15 +49,20 @@
 
 //note: there is no good to define 1024 for TEXTURE_CACHE_ENTRY_SIZE while FIRST_PACKET_SIZE is 600 on sim side.
 const S32 TEXTURE_CACHE_ENTRY_SIZE = FIRST_PACKET_SIZE;//1024;
+// <FS:Trish>
+// const F32 TEXTURE_CACHE_PURGE_AMOUNT = .20f; // % amount to reduce the cache by when it exceeds its limit
 const F32 TEXTURE_CACHE_PURGE_AMOUNT = .10f; // % amount to reduce the cache by when it exceeds its limit
 const F32 TEXTURE_CACHE_ENTRIES_PURGE_THRESHOLD = .95f; // % of header entries in use that also triggers a purge
+// </FS:Trish>
 const F32 TEXTURE_CACHE_LRU_SIZE = .10f; // % amount for LRU list (low overhead to regenerate)
 const S32 TEXTURE_FAST_CACHE_ENTRY_OVERHEAD = sizeof(S32) * 4; //w, h, c, level
 const S32 TEXTURE_FAST_CACHE_DATA_SIZE = 16 * 16 * 4;
 const S32 TEXTURE_FAST_CACHE_ENTRY_SIZE = TEXTURE_FAST_CACHE_DATA_SIZE + TEXTURE_FAST_CACHE_ENTRY_OVERHEAD;
+// <FS:Trish>
 const S64 TEXTURE_CACHE_ENTRY_COST = TEXTURE_CACHE_ENTRY_SIZE + TEXTURE_FAST_CACHE_ENTRY_SIZE; // budget used by each entry on top of its body
 const size_t TEXTURE_CACHE_MAX_PENDING_TIME_STAMPS = 4096; // time stamps kept in memory before they are written to the entries file
 const F32 TEXTURE_CACHE_TIME_STAMPS_MAX_AGE = 300.f; // seconds before pending time stamps are written, even under load
+// </FS:Trish>
 const F32 TEXTURE_LAZY_PURGE_TIME_LIMIT = .004f; // 4ms. Would be better to autoadjust, but there is a major cache rework in progress.
 const F32 TEXTURE_PRUNING_MAX_TIME = 15.f;
 
@@ -296,7 +301,9 @@ private:
     e_state mState;
     LLPointer<LLImageRaw> mRawImage;
     S32 mRawDiscardLevel;
+    // <FS:Trish>
     S32 mBodySize = 0; // from the entry, so the body file size doesn't need to be queried
+    // </FS:Trish>
 };
 
 
@@ -420,7 +427,9 @@ bool LLTextureCacheRemoteWorker::doRead()
         else
         {
             mImageSize = entry.mImageSize ;
+            // <FS:Trish>
             mBodySize = entry.mBodySize;
+            // </FS:Trish>
             // If the read offset is bigger than the header cache, we read directly from the body
             // Note that currently, we *never* read with offset from the cache, so the result is *always* HEADER
             mState = mOffset < TEXTURE_CACHE_ENTRY_SIZE ? HEADER : BODY;
@@ -475,8 +484,11 @@ bool LLTextureCacheRemoteWorker::doRead()
     if (!done && (mState == BODY))
     {
         std::filesystem::path file_path = fsyspath(mCache->getTextureFileName(mID));
+        // <FS:Trish>
+        // S32 filesize = (S32)LLFile::size(file_path);
         // The entry knows the body size, a missing or short body file fails the read below
         S32 filesize = mBodySize;
+        // </FS:Trish>
 
         if (filesize > 0 && (filesize + TEXTURE_CACHE_ENTRY_SIZE) > mOffset)
         {
@@ -782,10 +794,12 @@ bool LLTextureCacheWorker::doWork(S32 param)
 void LLTextureCacheWorker::finishWork(S32 param, bool completed)
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_TEXTURE;
+    // <FS:Trish>
     if (param == 0)
     {
         uncountPendingRead(); // <FS:Trish/> Reads before writes
     }
+    // </FS:Trish>
     if (mResponder.notNull())
     {
         bool success = (completed && mDataSize > 0);
@@ -794,7 +808,9 @@ void LLTextureCacheWorker::finishWork(S32 param, bool completed)
             LL_PROFILE_ZONE_NAMED_CATEGORY_TEXTURE("tcwfw - read");
             // read
             if (success)
+            // <FS:Trish>
             {
+            // </FS:Trish>
                 // <FS:Trish> Usually handed over in doWork already
                 //mResponder->setData(mReadData, mDataSize, mImageSize, mImageFormat, mImageLocal);
                 if (!mFSDataHandedOver)
@@ -920,7 +936,9 @@ size_t LLTextureCache::update(F32 max_time_ms)
             writeUpdatedEntries();
         }
         // </FS:Trish>
+    // <FS:Trish>
     }
+    // </FS:Trish>
 
     return res;
 }
@@ -997,7 +1015,10 @@ bool LLTextureCache::isInLocal(const LLUUID& id)
 //static
 F32 LLTextureCache::sHeaderCacheVersion = 1.71f;
 U32 LLTextureCache::sCacheMaxEntries = 1024 * 1024; //~1 million textures.
+// <FS:Trish>
+// S64 LLTextureCache::sCacheMaxTexturesSize = 0; // no limit
 S64 LLTextureCache::sCacheMaxTexturesSize = 0; // whole texture cache budget, bodies plus header and fast cache records, see getUsedSize(). 0 = no limit
+// </FS:Trish>
 std::string LLTextureCache::sHeaderCacheEncoderVersion = LLImageJ2C::getEngineInfo();
 
 #if defined(ADDRESS_SIZE)
@@ -1067,8 +1088,15 @@ S64 LLTextureCache::initCache(ELLPath location, S64 max_size, bool texture_cache
 
     llassert_always(getPending() == 0) ; //should not start accessing the texture cache before initialized.
 
+    // <FS:Trish>
+    // S64 entries_size = (max_size * 36) / 100; //0.36 * max_size
+    // S64 max_entries = entries_size / (TEXTURE_CACHE_ENTRY_SIZE + TEXTURE_FAST_CACHE_ENTRY_SIZE);
+    // sCacheMaxEntries = (S32)(llmin((S64)sCacheMaxEntries, max_entries));
+    // entries_size = sCacheMaxEntries * (TEXTURE_CACHE_ENTRY_SIZE + TEXTURE_FAST_CACHE_ENTRY_SIZE);
+    // max_size -= entries_size;
     // Headers and bodies share one budget, see getUsedSize(), so the split adapts to the textures cached.
     S64 max_entries = max_size / TEXTURE_CACHE_ENTRY_COST;
+    // </FS:Trish>
     sCacheMaxEntries = (S32)(llmin((S64)sCacheMaxEntries, max_entries));
     if (sCacheMaxTexturesSize > 0)
         sCacheMaxTexturesSize = llmin(sCacheMaxTexturesSize, max_size);
@@ -1076,8 +1104,12 @@ S64 LLTextureCache::initCache(ELLPath location, S64 max_size, bool texture_cache
         sCacheMaxTexturesSize = max_size;
     max_size -= sCacheMaxTexturesSize;
 
+    // <FS:Trish>
+    // LL_INFOS("TextureCache") << "Headers: " << sCacheMaxEntries
+    //         << " Textures size: " << sCacheMaxTexturesSize / (1024 * 1024) << " MB" << LL_ENDL;
     LL_INFOS("TextureCache") << "Max headers: " << sCacheMaxEntries
             << " Cache size: " << sCacheMaxTexturesSize / (1024 * 1024) << " MB" << LL_ENDL;
+    // </FS:Trish>
 
     setDirNames(location);
 
@@ -1108,9 +1140,13 @@ S64 LLTextureCache::initCache(ELLPath location, S64 max_size, bool texture_cache
             LLFile::mkdir(dirname);
         }
     }
+    // <FS:Trish>
+    // readHeaderCache();
+    // purgeTextures(true); // calc mTexturesSize and make some room in the texture cache if we need it
     std::vector<Entry> entries;
     readHeaderCache(&entries);
     purgeTextures(true, &entries); // calc mTexturesSize and make some room in the texture cache if we need it
+    // </FS:Trish>
 
     llassert_always(getPending() == 0) ; //should not start accessing the texture cache before initialized.
     openFastCache(true);
@@ -1203,17 +1239,31 @@ S32 LLTextureCache::openAndReadEntry(const LLUUID& id, Entry& entry, bool create
     {
         if (create && !mReadOnly)
         {
+            // <FS:Trish>
+            // if (mHeaderEntriesInfo.mEntries < sCacheMaxEntries)
+            // {
+            //     // Add an entry to the end of the list
+            //     idx = mHeaderEntriesInfo.mEntries++;
+            //
+            // }
+            // else if (!mFreeList.empty())
+            // {
             if (!mFreeList.empty())
             {
                 // Reuse a purged entry before growing the header files
+            // </FS:Trish>
                 idx = *(mFreeList.begin());
                 mFreeList.erase(mFreeList.begin());
             }
+            // <FS:Trish>
             else if (mHeaderEntriesInfo.mEntries < sCacheMaxEntries)
             {
                 // No free slot, add the entry to the end of the list
+            // </FS:Trish>
                 idx = mHeaderEntriesInfo.mEntries++;
+            // <FS:Trish>
             }
+            // </FS:Trish>
             else
             {
                 // Look for a still valid entry in the LRU
@@ -1263,7 +1313,9 @@ S32 LLTextureCache::openAndReadEntry(const LLUUID& id, Entry& entry, bool create
         {
             entry = iter->second ;
         }
+        // <FS:Trish>
         else if (!getEntryInfo(id, idx, entry))
+        // </FS:Trish>
         {
             readEntryFromHeaderImmediately(idx, entry) ;
         }
@@ -1335,12 +1387,21 @@ void LLTextureCache::readEntryFromHeaderImmediately(S32& idx, Entry& entry)
 //update an existing entry time stamp, delay writing.
 void LLTextureCache::updateEntryTimeStamp(S32 idx, Entry& entry)
 {
+    // <FS:Trish>
+    // static const U32 MAX_ENTRIES_WITHOUT_TIME_STAMP = (U32)(LLTextureCache::sCacheMaxEntries * 0.75f) ;
+    //
+    // if(mHeaderEntriesInfo.mEntries < MAX_ENTRIES_WITHOUT_TIME_STAMP)
+    // {
+    //     return ; //there are enough empty entry index space, no need to stamp time.
+    // }
+    // </FS:Trish>
     if (idx >= 0)
     {
         if (!mReadOnly)
         {
             entry.mTime = (U32)time(NULL);
             mUpdatedEntryMap[idx] = entry ;
+            // <FS:Trish>
             setEntryTime(idx, entry.mTime);
 
             // Write pending timestamps regularly, update() only does it when the cache is idle (which is rare)
@@ -1350,9 +1411,11 @@ void LLTextureCache::updateEntryTimeStamp(S32 idx, Entry& entry)
                 openHeaderEntriesFile(false, 0);
                 updatedHeaderEntriesFile();
                 closeHeaderEntriesFile();
+            // </FS:Trish>
             }
         }
     }
+// <FS:Trish>
 }
 
 // mHeaderMutex is locked before calling setEntryTime.
@@ -1413,6 +1476,7 @@ S64 LLTextureCache::getUsedSize()
     LLMutexLock lock(&mHeaderIDMapMutex);
     return mTexturesSizeTotal + (S64)mHeaderIDMap.size() * TEXTURE_CACHE_ENTRY_COST;
 }
+// </FS:Trish>
 
 //update an existing entry, write to header file immediately.
 bool LLTextureCache::updateEntry(S32& idx, Entry& entry, S32 new_image_size, S32 new_data_size)
@@ -1436,12 +1500,14 @@ bool LLTextureCache::updateEntry(S32& idx, Entry& entry, S32 new_image_size, S32
             {
                 LLMutexLock lock(&mHeaderIDMapMutex);
                 mHeaderIDMap[entry.mID] = idx;
+                // <FS:Trish>
                 // Header-only entries have no body to count toward the size limit
                 // They should still be purged if unused and we are past the purge threshold
                 if (mHeaderIDMap.size() > (size_t)(sCacheMaxEntries * TEXTURE_CACHE_ENTRIES_PURGE_THRESHOLD))
                 {
                     purge = true;
                 }
+                // </FS:Trish>
             }
             mTexturesSizeMap[entry.mID] = new_body_size ;
             mTexturesSizeTotal += new_body_size ;
@@ -1459,11 +1525,16 @@ bool LLTextureCache::updateEntry(S32& idx, Entry& entry, S32 new_image_size, S32
         entry.mTime = (U32)time(NULL);
         entry.mImageSize = new_image_size ;
         entry.mBodySize = new_body_size ;
+        // <FS:Trish>
         setEntryInfo(idx, entry);
+        // </FS:Trish>
 
         writeEntryToHeaderImmediately(idx, entry, update_header) ;
 
+        // <FS:Trish>
+        // if (mTexturesSizeTotal > sCacheMaxTexturesSize)
         if (getUsedSize() > sCacheMaxTexturesSize)
+        // </FS:Trish>
         {
             purge = true;
         }
@@ -1508,7 +1579,9 @@ U32 LLTextureCache::openAndReadEntries(std::vector<Entry>& entries)
     try
     {
         entries.resize(num_entries);
+        // <FS:Trish>
         mEntryInfos.assign(num_entries, EntryInfo());
+        // </FS:Trish>
         S32 total_entries_size = sizeof(Entry) * num_entries;
         S32 bytes_read = aprfile->read((void*)entries.data(), total_entries_size);
         if (bytes_read != total_entries_size)
@@ -1528,8 +1601,10 @@ U32 LLTextureCache::openAndReadEntries(std::vector<Entry>& entries)
                 mHeaderIDMap[entry.mID] = idx;
                 mTexturesSizeMap[entry.mID] = entry.mBodySize;
                 mTexturesSizeTotal += entry.mBodySize;
+                // <FS:Trish>
                 mEntryInfos[idx].mTime = entry.mTime;
                 mEntryInfos[idx].mImageSize = entry.mImageSize;
+                // </FS:Trish>
             }
             else
             {
@@ -1621,13 +1696,18 @@ void LLTextureCache::updatedHeaderEntriesFile()
         }
         mUpdatedEntryMap.clear() ;
     }
+    // <FS:Trish>
     mUpdatedEntriesTimer.reset();
+    // </FS:Trish>
 }
 //----------------------------------------------------------------------------
 
 // Called from either the main thread or the worker thread
+// <FS:Trish>
+// void LLTextureCache::readHeaderCache()
 // entries_out, when given, receives the entries read so the caller doesn't have to read them again
 void LLTextureCache::readHeaderCache(std::vector<Entry>* entries_out)
+// </FS:Trish>
 {
     mHeaderMutex.lock();
 
@@ -1653,8 +1733,11 @@ void LLTextureCache::readHeaderCache(std::vector<Entry>* entries_out)
         {
             U32 empty_entries = 0;
             typedef std::pair<U32, S32> lru_data_t;
+            // <FS:Trish>
+            // std::set<lru_data_t> lru;
             std::vector<lru_data_t> lru;
             lru.reserve(num_entries);
+            // </FS:Trish>
             std::set<U32> purge_list;
             for (U32 i=0; i<num_entries; i++)
             {
@@ -1666,7 +1749,10 @@ void LLTextureCache::readHeaderCache(std::vector<Entry>* entries_out)
                 }
                 else
                 {
+                    // <FS:Trish>
+                    // lru.insert(std::make_pair(entry.mTime, i));
                     lru.push_back(std::make_pair(entry.mTime, i));
+                    // </FS:Trish>
                     if (entry.mBodySize > 0)
                     {
                         if (entry.mBodySize > entry.mImageSize)
@@ -1678,25 +1764,38 @@ void LLTextureCache::readHeaderCache(std::vector<Entry>* entries_out)
                     }
                 }
             }
+            // <FS:Trish>
+            // if (num_entries - empty_entries > sCacheMaxEntries)
+            // {
+            //     // Special case: cache size was reduced, need to remove entries
+            //     U32 entries_to_purge = (num_entries - empty_entries) - sCacheMaxEntries;
             // Only the oldest entries are used below, sort just those instead of all of them
             U32 entries_to_purge = 0;
+            // </FS:Trish>
             if (num_entries - empty_entries > sCacheMaxEntries)
+            // <FS:Trish>
             {
                 entries_to_purge = (num_entries - empty_entries) - sCacheMaxEntries;
             }
+            // </FS:Trish>
             S32 lru_entries = (S32)((F32)sCacheMaxEntries * TEXTURE_CACHE_LRU_SIZE);
+            // <FS:Trish>
             size_t oldest_count = llmin(lru.size(), (size_t)entries_to_purge + purge_list.size() + (size_t)llmax(lru_entries, 0));
             std::partial_sort(lru.begin(), lru.begin() + oldest_count, lru.end());
 
             if (entries_to_purge > 0)
             {
+            // </FS:Trish>
                 // Special case: cache size was reduced, need to remove entries
                 LL_INFOS() << "Texture Cache Entries: " << num_entries << " Max: " << sCacheMaxEntries << " Empty: " << empty_entries << " Purging: " << entries_to_purge << LL_ENDL;
                 // We can exit the following loop with the given condition, since if we'd reach the end of the lru set we'd have:
                 // purge_list.size() = lru.size() = num_entries - empty_entries = entries_to_purge + sCacheMaxEntries >= entries_to_purge
                 // So, it's certain that iter will never reach lru.end() first.
+                // <FS:Trish>
+                // std::set<lru_data_t>::iterator iter = lru.begin();
                 // At most entries_to_purge + the bad entries already in purge_list are visited, all within the sorted part.
                 std::vector<lru_data_t>::iterator iter = lru.begin();
+                // </FS:Trish>
                 while (purge_list.size() < entries_to_purge)
                 {
                     purge_list.insert(iter->second);
@@ -1705,7 +1804,11 @@ void LLTextureCache::readHeaderCache(std::vector<Entry>* entries_out)
             }
 
             {
+                // <FS:Trish>
+                // S32 lru_entries = (S32)((F32)sCacheMaxEntries * TEXTURE_CACHE_LRU_SIZE);
+                // for (std::set<lru_data_t>::iterator iter = lru.begin(); iter != lru.end(); ++iter)
                 for (std::vector<lru_data_t>::iterator iter = lru.begin(); iter != lru.end(); ++iter)
+                // </FS:Trish>
                 {
                     mLRU.insert(entries[iter->second].mID);
 //                  LL_INFOS() << "LRU: " << iter->first << " : " << iter->second << LL_ENDL;
@@ -1735,10 +1838,12 @@ void LLTextureCache::readHeaderCache(std::vector<Entry>* entries_out)
                 //entries are not changed, nothing here.
             }
 
+            // <FS:Trish>
             if (entries_out)
             {
                 entries_out->swap(entries);
             }
+            // </FS:Trish>
         }
     }
     mHeaderMutex.unlock();
@@ -1773,11 +1878,13 @@ void LLTextureCache::purgeAllTextures(bool purge_directories)
 {
     if (!mReadOnly)
     {
+        // <FS:Trish>
         {
             // An open fast cache file can't be deleted
             LLMutexLock lock(&mFastCacheMutex);
             closeFastCache(true);
         }
+        // </FS:Trish>
 
 // <FS:ND> Windows can be really slow deleting a huge texture cache.
 // In case of a full purge rename the directory and then purge this using a low priority background thread.
@@ -1843,7 +1950,9 @@ void LLTextureCache::purgeAllTextures(bool purge_directories)
     mFreeList.clear();
     mTexturesSizeTotal = 0;
     mUpdatedEntryMap.clear();
+    // <FS:Trish>
     mEntryInfos.clear();
+    // </FS:Trish>
 
     // Info with 0 entries
     setEntriesHeader();
@@ -1874,10 +1983,16 @@ void LLTextureCache::purgeTexturesLazy(F32 time_limit_sec)
 
     if (mPurgeEntryList.empty())
     {
+        // <FS:Trish>
+        // // Read the entries list and form list of textures to purge
+        // std::vector<Entry> entries;
+        // U32 num_entries = openAndReadEntries(entries);
+        // if (!num_entries)
         // Form the list of textures to purge from the in-memory entries, header-only ones included
         // Only copy the ids under mHeaderIDMapMutex, the main thread's cache lookups wait on it.
         // The removal pass below re-validates every entry against the map before removing it.
         std::vector<std::pair<LLUUID, S32>> ids;
+        // </FS:Trish>
         // <FS:Trish> A few thousand buckets at a time: the whole map (up to a million entries) in one go held the
         // lock for tens of milliseconds. A rehash between two slices can skip or repeat a few ids, which the
         // purge tolerates: it re-validates each entry before removing it, and a missed one waits for the next purge.
@@ -1908,11 +2023,53 @@ void LLTextureCache::purgeTexturesLazy(F32 time_limit_sec)
             } while (bucket < buckets);
         }
         // </FS:Trish>
+        // <FS:Trish>
         if (ids.empty())
         {
+        // </FS:Trish>
+            mDoPurge = false; // <FS:Trish/> nothing to purge: left set, every cache write asked again
             return; // nothing to purge
         }
 
+        // <FS:Trish>
+        // // Use mTexturesSizeMap to collect UUIDs of textures with bodies
+        // typedef std::set<std::pair<U32, S32> > time_idx_set_t;
+        // std::set<std::pair<U32, S32> > time_idx_set;
+        // for (size_map_t::iterator iter1 = mTexturesSizeMap.begin();
+        //     iter1 != mTexturesSizeMap.end(); ++iter1)
+        // {
+        //     if (iter1->second > 0)
+        //     {
+        //         LLMutexLock lock(&mHeaderIDMapMutex);
+        //         id_map_t::iterator iter2 = mHeaderIDMap.find(iter1->first);
+        //         if (iter2 != mHeaderIDMap.end())
+        //         {
+        //             S32 idx = iter2->second;
+        //             time_idx_set.insert(std::make_pair(entries[idx].mTime, idx));
+        //         }
+        //         else
+        //         {
+        //             LL_ERRS("TextureCache") << "mTexturesSizeMap / mHeaderIDMap corrupted." << LL_ENDL;
+        //         }
+        //     }
+        // }
+        //
+        // S64 cache_size = mTexturesSizeTotal;
+        // S64 purged_cache_size = (llmax(cache_size, sCacheMaxTexturesSize) * (S64)((1.f - TEXTURE_CACHE_PURGE_AMOUNT) * 100)) / 100;
+        // for (time_idx_set_t::iterator iter = time_idx_set.begin();
+        //     iter != time_idx_set.end(); ++iter)
+        // {
+        //     S32 idx = iter->second;
+        //     if (cache_size >= purged_cache_size)
+        //     {
+        //         cache_size -= entries[idx].mBodySize;
+        //         mPurgeEntryList.push_back(std::pair<S32, Entry>(idx, entries[idx]));
+        //     }
+        //     else
+        //     {
+        //         break;
+        //     }
+        // }
         idx_entry_vector_t candidates;
         candidates.reserve(ids.size());
         for (const auto& [id, idx] : ids)
@@ -1955,6 +2112,7 @@ void LLTextureCache::purgeTexturesLazy(F32 time_limit_sec)
         }
         // Entries are removed from the back, keep the oldest there
         std::reverse(mPurgeEntryList.begin(), mPurgeEntryList.end());
+        // </FS:Trish>
         LL_DEBUGS("TextureCache") << "Formed Purge list of " << mPurgeEntryList.size() << " entries" << LL_ENDL;
     }
     else
@@ -1970,14 +2128,18 @@ void LLTextureCache::purgeTexturesLazy(F32 time_limit_sec)
             S32 idx = mPurgeEntryList.back().first;
             Entry entry = mPurgeEntryList.back().second;
             mPurgeEntryList.pop_back();
+            // <FS:Trish>
             // make sure record is still valid and was not used since the list was formed
+            // </FS:Trish>
             bool remove_entry = false;
             {
                 LLMutexLock lock(&mHeaderIDMapMutex);
                 id_map_t::iterator iter_header = mHeaderIDMap.find(entry.mID);
                 remove_entry = (iter_header != mHeaderIDMap.end() && iter_header->second == idx);
             }
+            // <FS:Trish>
             remove_entry = remove_entry && getEntryTime(idx) == entry.mTime;
+            // </FS:Trish>
             if (remove_entry)
             {
                 std::string tex_filename = getTextureFileName(entry.mID);
@@ -1991,6 +2153,9 @@ void LLTextureCache::purgeTexturesLazy(F32 time_limit_sec)
     }
     // <FS:Trish> Header lock released: now the slow part. Safe because file writes and reads run on this
     // same cache thread, so nothing can rewrite one of these files between the header change and the delete
+    // }
+    //
+    // void LLTextureCache::purgeTextures(bool validate)
     mDoPurge = !mPurgeEntryList.empty();
     }
     for (const std::string& filename : deferred_removes)
@@ -1998,7 +2163,9 @@ void LLTextureCache::purgeTexturesLazy(F32 time_limit_sec)
         LLFile::remove(filename);
     }
     // </FS:Trish>
+// <FS:Trish>
 }
+// </FS:Trish>
 
 // <FS:Trish> Called by the cache thread before each write, instead of by writeToCache on the texture fetch
 // thread, where it ran under the fetch worker's lock and the main thread waited on that lock in getFetchState
@@ -2011,8 +2178,10 @@ void LLTextureCache::purgeTexturesLazyIfDue()
 }
 // </FS:Trish>
 
+// <FS:Trish>
 // loaded_entries, when given and not empty, are the entries readHeaderCache() just read and the maps were built from
 void LLTextureCache::purgeTextures(bool validate, std::vector<Entry>* loaded_entries)
+// </FS:Trish>
 {
     if (mReadOnly)
     {
@@ -2029,8 +2198,12 @@ void LLTextureCache::purgeTextures(bool validate, std::vector<Entry>* loaded_ent
 
     LL_INFOS() << "TEXTURE CACHE: Purging." << LL_ENDL;
 
+    // <FS:Trish>
+    // U32 num_entries = openAndReadEntries(entries);
     // Read the entries list, unless readHeaderCache() just did
+    // </FS:Trish>
     std::vector<Entry> entries;
+    // <FS:Trish>
     U32 num_entries = 0;
     if (loaded_entries && loaded_entries->size() == mHeaderEntriesInfo.mEntries && mUpdatedEntryMap.empty())
     {
@@ -2041,16 +2214,24 @@ void LLTextureCache::purgeTextures(bool validate, std::vector<Entry>* loaded_ent
     {
         num_entries = openAndReadEntries(entries);
     }
+    // </FS:Trish>
     if (!num_entries)
     {
         return; // nothing to purge
     }
 
+    // <FS:Trish>
+    // // Use mTexturesSizeMap to collect UUIDs of textures with bodies
     // Use mTexturesSizeMap to collect UUIDs of all textures, header-only ones included
+    // </FS:Trish>
     typedef std::set<std::pair<U32,S32> > time_idx_set_t;
     std::set<std::pair<U32,S32> > time_idx_set;
     for (size_map_t::iterator iter1 = mTexturesSizeMap.begin();
          iter1 != mTexturesSizeMap.end(); ++iter1)
+    // <FS:Trish>
+    // {
+    //     if (iter1->second > 0)
+    // </FS:Trish>
     {
         LLMutexLock lock(&mHeaderIDMapMutex);
         id_map_t::iterator iter2 = mHeaderIDMap.find(iter1->first);
@@ -2076,6 +2257,9 @@ void LLTextureCache::purgeTextures(bool validate, std::vector<Entry>* loaded_ent
         LL_DEBUGS("TextureCache") << "TEXTURE CACHE: Validating: " << validate_idx << LL_ENDL;
     }
 
+    // <FS:Trish>
+    // S64 cache_size = mTexturesSizeTotal;
+    // S64 purged_cache_size = (llmax(cache_size, sCacheMaxTexturesSize) * (S64)((1.f - TEXTURE_CACHE_PURGE_AMOUNT) * 100)) / 100;
     // Only shrink what is over its limit, leave the cache alone otherwise.
     size_t num_live = time_idx_set.size();
     S64 cache_size = mTexturesSizeTotal + (S64)num_live * TEXTURE_CACHE_ENTRY_COST;
@@ -2089,6 +2273,7 @@ void LLTextureCache::purgeTextures(bool validate, std::vector<Entry>* loaded_ent
     {
         purged_num_live = (size_t)(sCacheMaxEntries * (TEXTURE_CACHE_ENTRIES_PURGE_THRESHOLD - TEXTURE_CACHE_PURGE_AMOUNT));
     }
+    // </FS:Trish>
     S32 purge_count = 0;
     for (time_idx_set_t::iterator iter = time_idx_set.begin();
          iter != time_idx_set.end(); ++iter)
@@ -2096,15 +2281,23 @@ void LLTextureCache::purgeTextures(bool validate, std::vector<Entry>* loaded_ent
         S32 idx = iter->second;
         bool purge_entry = false;
 
+        // <FS:Trish>
+        // if (cache_size >= purged_cache_size)
         if (cache_size > purged_cache_size || num_live > purged_num_live)
+        // </FS:Trish>
         {
             purge_entry = true;
         }
         else if (validate)
         {
+            // <FS:Trish>
+            // if (uuididx == validate_idx)
             // make sure file exists and is the correct size, header-only entries have no file
+            // </FS:Trish>
             U32 uuididx = entries[idx].mID.mData[0];
+            // <FS:Trish>
             if (uuididx == validate_idx && entries[idx].mBodySize > 0)
+            // </FS:Trish>
             {
                 std::string filename = getTextureFileName(entries[idx].mID);
                 LL_DEBUGS("TextureCache") << "Validating: " << filename << "Size: " << entries[idx].mBodySize << LL_ENDL;
@@ -2126,8 +2319,11 @@ void LLTextureCache::purgeTextures(bool validate, std::vector<Entry>* loaded_ent
             purge_count++;
             std::string filename = getTextureFileName(entries[idx].mID);
             LL_DEBUGS("TextureCache") << "PURGING: " << filename << LL_ENDL;
+            // <FS:Trish>
+            // cache_size -= entries[idx].mBodySize;
             cache_size -= entries[idx].mBodySize + TEXTURE_CACHE_ENTRY_COST;
             num_live--;
+            // </FS:Trish>
             removeEntry(idx, entries[idx], filename) ;
         }
     }
@@ -2142,7 +2338,10 @@ void LLTextureCache::purgeTextures(bool validate, std::vector<Entry>* loaded_ent
     LL_INFOS("TextureCache") << "TEXTURE CACHE:"
             << " PURGED: " << purge_count
             << " ENTRIES: " << num_entries
+            // <FS:Trish>
+            // << " CACHE SIZE: " << mTexturesSizeTotal / (1024 * 1024) << " MB"
             << " CACHE SIZE: " << getUsedSize() / (1024 * 1024) << " MB"
+            // </FS:Trish>
             << LL_ENDL;
 }
 
@@ -2360,10 +2559,20 @@ LLPointer<LLImageRaw> LLTextureCache::readFromFastCache(const LLUUID& id, S32& d
             return NULL;
         }
 
-        S32 image_size = head[0] * head[1] * head[2];
-        if(image_size <= 0
-           || image_size > TEXTURE_FAST_CACHE_DATA_SIZE
-           || head[3] < 0) //invalid
+        // <FS:Trish> The header is file data: every field is checked before the product is formed (a signed 32-bit
+        // product overflowed, or went positive from two negatives, and a corrupt cache built a huge image over a 1 KB
+        // buffer), and the discard level is bounded for the left shift below (12 covers sources up to 16384 pixels).
+        // After Vulkanstorm e5a60bf27e by Anne Skydancer (its helper is GPL-3.0 only, so the check is written here).
+        //S32 image_size = head[0] * head[1] * head[2];
+        //if(image_size <= 0
+        //   || image_size > TEXTURE_FAST_CACHE_DATA_SIZE
+        //   || head[3] < 0) //invalid
+        const bool fs_head_valid = head[0] > 0 && head[0] <= MAX_IMAGE_SIZE && head[1] > 0 && head[1] <= MAX_IMAGE_SIZE
+                                   && head[2] >= 1 && head[2] <= 4 && head[3] >= 0 && head[3] <= 12;
+        const S64 fs_size = fs_head_valid ? (S64)head[0] * head[1] * head[2] : 0;
+        S32 image_size = (fs_size > 0 && fs_size <= TEXTURE_FAST_CACHE_DATA_SIZE) ? (S32)fs_size : 0;
+        if(image_size <= 0) //invalid
+        // </FS:Trish>
         {
             closeFastCache();
             return NULL;
@@ -2485,7 +2694,10 @@ bool LLTextureCache::writeToFastCache(LLUUID image_id, S32 id, LLPointer<LLImage
         //--> llassert_always(mFastCachep->write(mFastCachePadBuffer, TEXTURE_FAST_CACHE_ENTRY_SIZE) == TEXTURE_FAST_CACHE_ENTRY_SIZE);
         mFastCachep->write(mFastCachePadBuffer, TEXTURE_FAST_CACHE_ENTRY_SIZE);
 
+        // <FS:Trish>
+        // closeFastCache(true);
         closeFastCache(); // keep it open for the next reads and writes, it closes once unused for a while
+        // </FS:Trish>
     }
 
     return true;
@@ -2513,8 +2725,10 @@ void LLTextureCache::openFastCache(bool first_time)
         }
         else
         {
+            // <FS:Trish>
             // Recreate the file if the cache was cleared since, existing contents are kept
             mFastCachep = new LLAPRFile(mFastCacheFileName, APR_CREATE|APR_READ|APR_WRITE|APR_BINARY, mFastCachePoolp) ;
+            // </FS:Trish>
         }
 
         mFastCacheTimer.reset();
@@ -2614,9 +2828,23 @@ void LLTextureCache::removeEntry(S32 idx, Entry& entry, std::string& filename, s
     {
         if (entry.mBodySize == 0)   // Always attempt to remove when mBodySize > 0.
         {
+            // <FS:Trish>
+            //   // Sanity check. Shouldn't exist when body size is 0.
+            //   if (LLFile::isfile(filename))
+            //   {
+            //       LL_WARNS("TextureCache") << "Entry has body size of zero but file " << filename << " exists. Deleting this file, too." << LL_ENDL;
+            //   }
+            //   else
+            //   {
+            //       file_maybe_exists = false;
+            //   }
+            // }
             // Header-only entries have no body file, skip the disk access for performance reasons.
+            // </FS:Trish>
             file_maybe_exists = false;
+        // <FS:Trish>
         }
+        // </FS:Trish>
         mTexturesSizeTotal -= entry.mBodySize;
 
         entry.mImageSize = -1;
@@ -2630,7 +2858,9 @@ void LLTextureCache::removeEntry(S32 idx, Entry& entry, std::string& filename, s
     }
 
     if (file_maybe_exists)
+    // <FS:Trish>
     {
+    // </FS:Trish>
         // <FS:Trish>
         //LLFile::remove(filename);
         if (deferred_removes)
@@ -2642,7 +2872,9 @@ void LLTextureCache::removeEntry(S32 idx, Entry& entry, std::string& filename, s
             LLFile::remove(filename);
         }
         // </FS:Trish>
+    // <FS:Trish>
     }
+    // </FS:Trish>
 }
 
 bool LLTextureCache::removeFromCache(const LLUUID& id)

@@ -991,6 +991,7 @@ void LLPanelProfileSecondLife::onOpen(const LLSD& key)
 
     // <FS:Zi> Allow proper texture swatch handling
     // [RLVa:ID] - @editpfp support
+    //mSecondLifePic->setEnabled(own_profile);
     mSecondLifePic->setEnabled(own_profile && RlvActions::canEditProfileImage());
     // [/RLVa:ID]
 
@@ -1655,7 +1656,7 @@ void LLPanelProfileSecondLife::fillAccountStatus(const LLAvatarData* avatar_data
     }
 
     // <FS:Ansariel> Add Firestorm team badge
-    if (FSData::getInstance()->getAgentFlags(avatar_data->avatar_id) != -1)
+    if (FSData::getInstance()->getAgentFlags(avatar_data->avatar_id).has_value())
     {
         setBadge("Profile_Badge_Team", "BadgeTeam", BadgeLocation::top);
     }
@@ -1935,6 +1936,7 @@ void LLPanelProfileSecondLife::setLoaded()
         // </FS:Ansariel>
         }
         // [RLVa:ID] - @editprofile support
+        //mDescriptionEdit->setEnabled(mAllowEdit);
         mDescriptionEdit->setEnabled(mAllowEdit && RlvActions::canEditProfile());
         // [/RLVa:ID]
     }
@@ -1952,6 +1954,7 @@ void LLPanelProfileSecondLife::updateButtons()
         mPreviewButton->setEnabled(mAllowEdit);
 // </AS:Chanayane>
         // [RLVa:ID] - @editprofile support
+        //mDescriptionEdit->setEnabled(mAllowEdit);
         mDescriptionEdit->setEnabled(mAllowEdit && RlvActions::canEditProfile());
         // [/RLVa:ID]
     }
@@ -2985,6 +2988,7 @@ void LLPanelProfileFirstLife::onOpen(const LLSD& key)
 
     // <FS:Zi> Allow proper texture swatch handling
     // [RLVa:ID] - @editpfp support
+    //mPicture->setEnabled(getSelfProfile());
     mPicture->setEnabled(getSelfProfile() && RlvActions::canEditProfileImage());
     // [/RLVa:ID]
 
@@ -3341,9 +3345,12 @@ void LLPanelProfileFirstLife::setLoaded()
     if (getSelfProfile())
     {
         // [RLVa:ID] - @editprofile support
+        //mDescriptionEdit->setEnabled(true);
         mDescriptionEdit->setEnabled(RlvActions::canEditProfile());
         // [/RLVa:ID]
         // [RLVa:ID] - @editpfp support
+        //mPicture->setEnabled(true);
+        //mRemovePhoto->setEnabled(mImageId.notNull());
         bool can_edit_pfp = RlvActions::canEditProfileImage();
         mPicture->setEnabled(can_edit_pfp);
         mRemovePhoto->setEnabled(can_edit_pfp && mImageId.notNull());

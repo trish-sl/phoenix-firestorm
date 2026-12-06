@@ -275,6 +275,12 @@ void HttpCoroHandler::onCompleted(LLCore::HttpHandle handle, LLCore::HttpRespons
         result = LLSD::emptyMap();
         LLCore::HttpStatus::type_enum_t errType = status.getType();
 
+        // <FS:Trish> HTTP 304 Not Modified is logged as debug, not as a failure
+        //LL_WARNS("CoreHTTP")
+        //    << "Possible failure [" << status.toTerseString() << "] cannot "<< response->getRequestMethod()
+        //    << " url '" << response->getRequestURL()
+        //    << "' because " << status.toString()
+        //    << LL_ENDL;
         if (status.getType() == HTTP_NOT_MODIFIED)
         {
             LL_DEBUGS("CoreHTTP")
@@ -282,7 +288,7 @@ void HttpCoroHandler::onCompleted(LLCore::HttpHandle handle, LLCore::HttpRespons
                 << " url '" << response->getRequestURL() << "'"
                 << LL_ENDL;
         }
-        // <FS:Trish> A timeout the request expects (the event queue long poll) is not a failure
+        // A timeout the request expects (the event queue long poll) is not a failure
         else if (mExpectedTimeout && status == LLCore::HttpStatus(LLCore::HttpStatus::EXT_CURL_EASY, CURLE_OPERATION_TIMEDOUT))
         {
             LL_DEBUGS("CoreHTTP")
@@ -290,18 +296,17 @@ void HttpCoroHandler::onCompleted(LLCore::HttpHandle handle, LLCore::HttpRespons
                 << " url '" << response->getRequestURL() << "'"
                 << LL_ENDL;
         }
-        // </FS:Trish>
         else
         {
-            // <FS:Trish> No query in the log: a signed download URL carries a short-lived key there
+            // No query in the log: a signed download URL carries a short-lived key there
             const std::string& url = response->getRequestURL();
             LL_WARNS("CoreHTTP")
                 << "Possible failure [" << status.toTerseString() << "] cannot "<< response->getRequestMethod()
                 << " url '" << url.substr(0, url.find('?'))
                 << "' because " << status.toString()
                 << LL_ENDL;
-            // </FS:Trish>
         }
+        // </FS:Trish>
         if ((errType >= 400) && (errType < 500))
         {
             LLSD body = this->parseBody(response, parseSuccess);
@@ -1242,9 +1247,15 @@ void HttpCoroutineAdapter::cancelSuspendedOperation()
     HttpCoroHandler::ptr_t handler = mWeakHandler.lock();
     if ((request) && (handler) && (mYieldingHandle != LLCORE_HTTP_HANDLE_INVALID))
     {
+        // <FS:Trish> SoapStorm 82e9ce085c
+        LLCore::HttpHandle yieldingHandle = mYieldingHandle;
+        // </FS:Trish>
         cleanState();
         LL_INFOS() << "Canceling yielding request!" << LL_ENDL;
-        request->requestCancel(mYieldingHandle, handler);
+        // <FS:Trish> SoapStorm 82e9ce085c
+        //request->requestCancel(mYieldingHandle, handler);
+        request->requestCancel(yieldingHandle, handler);
+        // </FS:Trish>
     }
 }
 

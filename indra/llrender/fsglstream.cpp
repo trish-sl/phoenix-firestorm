@@ -2745,6 +2745,36 @@ namespace
             FSGL_BLOB(glClearBufferSubData, 6)::record(bytes, target, ifmt, offset, size, fmt, type, data);
         }
     FSGL_END
+
+    // fsr3gl (FSRenderFSR) clears its counters and history resources every frame with the DSA forms: generic,
+    // each call waited for the render thread to replay everything queued (about 10 ms a frame)
+    FSGL_BEGIN(glClearNamedBufferData)
+        static void APIENTRY call(GLuint buffer, GLenum ifmt, GLenum fmt, GLenum type, const void* data)
+        {
+            if (!tRecording) { P::passthrough(buffer, ifmt, fmt, type, data); return; }
+            const size_t bytes = data ? clearTexelBytes(fmt, type) : 0;
+            if (bytes == SIZE_MAX)
+            {
+                P::sync(buffer, ifmt, fmt, type, data);
+                return;
+            }
+            FSGL_BLOB(glClearNamedBufferData, 4)::record(bytes, buffer, ifmt, fmt, type, data);
+        }
+    FSGL_END
+
+    FSGL_BEGIN(glClearNamedBufferSubData)
+        static void APIENTRY call(GLuint buffer, GLenum ifmt, GLintptr offset, GLsizeiptr size, GLenum fmt, GLenum type, const void* data)
+        {
+            if (!tRecording) { P::passthrough(buffer, ifmt, offset, size, fmt, type, data); return; }
+            const size_t bytes = data ? clearTexelBytes(fmt, type) : 0;
+            if (bytes == SIZE_MAX)
+            {
+                P::sync(buffer, ifmt, offset, size, fmt, type, data);
+                return;
+            }
+            FSGL_BLOB(glClearNamedBufferSubData, 6)::record(bytes, buffer, ifmt, offset, size, fmt, type, data);
+        }
+    FSGL_END
     // </FS:Trish>
 
     FSGL_BEGIN(glCompressedTexImage2D)
@@ -4135,6 +4165,44 @@ namespace
     std::atomic<U64> sPresented{ 0 };
     U64 sRecordedFrames = 0;                // main
     std::atomic<bool (*)(bool)> sRenderPoll{ nullptr };  // FSGLStream::setRenderPoll
+
+    // FSGLStream::scheduleOnRender: render thread only
+    void (*sScheduledFn)(U64) = nullptr;
+    U64 sScheduledValue = 0;
+    U64 sScheduledAtNs = 0;
+
+    // Render thread: runs the scheduled call when its time has come, or (force) now, waiting for its time first
+    void runScheduled(bool force)
+    {
+        if (!sScheduledFn)
+        {
+            return;
+        }
+        U64 now = nowNs();
+        if (now < sScheduledAtNs)
+        {
+            if (!force)
+            {
+                return;
+            }
+            while (now < sScheduledAtNs)
+            {
+                const U64 left = sScheduledAtNs - now;
+                if (left > 2000000)
+                {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                }
+                else
+                {
+                    std::this_thread::yield();
+                }
+                now = nowNs();
+            }
+        }
+        void (*fn)(U64) = sScheduledFn;
+        sScheduledFn = nullptr;
+        fn(sScheduledValue);
+    }
     bool sRenderLostContext = false;        // render: execPause could not take the context back
 
     // Render thread: true while the poll hook has work left
@@ -4217,6 +4285,24 @@ namespace
                 U32 poll_wait_us = 500;
                 while (sQueue.empty())
                 {
+                    if (sScheduledFn)
+                    {
+                        // a scheduled call (a frame generation present): run it on time, then wait on
+                        lock.unlock();
+                        runScheduled(false);
+                        lock.lock();
+                        if (!sQueue.empty())
+                        {
+                            break;
+                        }
+                        if (sScheduledFn)
+                        {
+                            const U64 now = nowNs();
+                            const U64 left_us = sScheduledAtNs > now ? (sScheduledAtNs - now) / 1000 : 0;
+                            sQueueCond.wait_for(lock, std::chrono::microseconds(llclamp<U64>(left_us, 50, 4000)));
+                            continue;
+                        }
+                    }
                     if (!sQueryPending.empty() || poll_pending)
                     {
                         // Nothing to replay: make sure the GPU sees the queries
@@ -4264,6 +4350,7 @@ namespace
             sStatRenderIdleNs.fetch_add(t0 - wait0, std::memory_order_relaxed);
             if (c->mStop)
             {
+                runScheduled(true);     // before the context moves back to the main thread
                 delete c;
                 break;
             }
@@ -4280,6 +4367,7 @@ namespace
                 // Chunks come every 32 KB, about 150 a frame: polling queries and readbacks after
                 // each meant hundreds of availability calls into the driver per frame. Results only
                 // need to arrive within a frame or so; the idle wait above polls as well.
+                runScheduled(false);    // a scheduled call whose time came during this chunk
                 const U64 t_poll = nowNs();
                 if (t_poll - last_poll_ns >= POLL_INTERVAL_NS)
                 {
@@ -4379,6 +4467,7 @@ namespace
         sThread = nullptr;
         tRecording = false;
         sRunning = false;
+        sScheduledFn = nullptr; // the frame generation present it held is for a context gone; scheduleOnRender ran it on the main thread next
         sOps.mAcquireOnMain();
         if (bool (*fn)(bool) = sRenderPoll.load(std::memory_order_acquire))
         {
@@ -4632,6 +4721,30 @@ namespace FSGLStream
         }, sizeof(Rec));
         new (p) Rec{ fn, value };
         commitRecord();
+    }
+
+    void scheduleOnRender(void (*fn)(U64), U64 value, U64 delay_ns)
+    {
+        runScheduled(true);     // one at a time
+        sScheduledFn = fn;
+        sScheduledValue = value;
+        sScheduledAtNs = nowNs() + delay_ns;
+    }
+
+    void flushScheduledOnRender()
+    {
+        if (!tRecording)
+        {
+            return;
+        }
+        recordCall([](U64) { runScheduled(true); }, 0);
+    }
+
+    bool discardScheduledOnRender()
+    {
+        const bool held = sScheduledFn != nullptr;
+        sScheduledFn = nullptr;
+        return held;
     }
 
     bool reserveTextures(U32 target, U32 count)
@@ -4969,6 +5082,9 @@ namespace FSGLStream
     Stats takeStats() { return Stats(); }
     const char* objKindName(S32) { return ""; }
     void recordCall(void (*fn)(U64), U64 value) { fn(value); }
+    void scheduleOnRender(void (*fn)(U64), U64 value, U64) { fn(value); }
+    void flushScheduledOnRender() {}
+    bool discardScheduledOnRender() { return false; }
     bool reserveTextures(U32, U32) { return true; }
     bool peekQueryResult(U32, U64&) { return false; }
     EQueryState peekQueryState(U32, U64&) { return QUERY_UNTRACKED; }

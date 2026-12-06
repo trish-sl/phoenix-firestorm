@@ -62,7 +62,9 @@
 #include "lggcontactsets.h"
 #include "llfloaterreg.h"
 #include "llnotificationmanager.h"
+// <FS:Trish> RLVa: @showcontacts
 #include "rlvhandler.h"
+// </FS:Trish>
 
 ///----------------------------------------------------------------------------
 /// Local function declarations, constants, enums, and typedefs
@@ -941,9 +943,15 @@ void LLAvatarTracker::processNotify(LLMessageSystem* msg, bool online)
             }
             else
             {
+                // <FS:Trish> Early notifies queue the real online state (and log at debug level)
+                // LL_WARNS() << "Received online notification for unknown buddy: "
+                //     << agent_id << " is " << (online ? "ONLINE" : "OFFLINE") << LL_ENDL;
+                // LL_WARNS() << "Adding buddy to buddy queue." << LL_ENDL;
+                // mBuddyStatusQueue.push(std::make_pair(agent_id, true));
                 LL_DEBUGS("AvatarTracker") << "Received online notification for unknown buddy: "
                     << agent_id << " is " << (online ? "ONLINE" : "OFFLINE") << LL_ENDL;
                 mBuddyStatusQueue.push(std::make_pair(agent_id, online));
+                // </FS:Trish>
             }
 
             if(tracking_id == agent_id)
@@ -979,8 +987,10 @@ static void on_avatar_name_cache_notify(const LLUUID& agent_id,
                                         bool online,
                                         LLSD payload)
 {
+    // <FS:Trish> RLVa: @showcontacts
     if (gRlvHandler.hasBehaviour(RLV_BHVR_SHOWCONTACTS))
         return;
+    // </FS:Trish>
 
     // Popup a notify box with online status of this agent
     // Use display name only because this user is your friend

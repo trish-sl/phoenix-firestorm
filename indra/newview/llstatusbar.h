@@ -278,6 +278,7 @@ private:
     // <FS:Ansariel> FIRE-14482: Show FPS in status bar
     void onShowFPSChanged(const LLSD& newvalue);
     void onShowFrameTimesChanged(); // <FS:Trish/> Live frame timings beside FPS
+    bool mFSFPSFrameGen = false; // <FS:Trish/> FSRenderFSRFrameGen: the FPS display shows rendered/shown/target
 
     /**
      * Updates parcel panel pos (mParcelPanel).

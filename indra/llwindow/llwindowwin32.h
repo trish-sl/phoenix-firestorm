@@ -193,7 +193,7 @@ protected:
     void    handleStartCompositionMessage();
     void    handleCompositionMessage(U32 indexes);
     bool    handleImeRequests(WPARAM request, LPARAM param, LRESULT *result);
-    void    updateImeCache();
+    void    updateImeCache(); // <FS:Trish/> IME cache (0a60e89c347)
 
     // Additional function to request and hold a high-performance GPU on Windows 10+
     //
@@ -271,6 +271,7 @@ protected:
 
     LLPreeditor     *mPreeditor;
 
+    // <FS:Trish> IME requests answered from a main thread cache (NVIDIA driver crash, 0a60e89c347)
     // WM_IME_REQUEST is answered synchronously on the window thread, which has no GL context and races with the main thread.
     // The main thread keeps what the requests need here, see updateImeCache().
     struct ImeLocation
@@ -300,6 +301,7 @@ protected:
     };
     LLMutex         mImeCacheMutex;
     ImeCache        mImeCache;
+    // </FS:Trish>
 
     LLDragDropWin32* mDragDrop;
 
