@@ -35406,6 +35406,17 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>3.0</real>
     </map>
+    <key>FSLocalBitmapUpdateRetries</key>
+    <map>
+      <key>Comment</key>
+      <string>How many more times (about 3 seconds apart) the viewer retries loading a changed local texture that cannot be read yet, before marking it broken. Raise this if large textures take a long time to save.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>S32</string>
+      <key>Value</key>
+      <integer>5</integer>
+    </map>
     <key>FSShowEmojiButton</key>
     <map>
       <key>Comment</key>
