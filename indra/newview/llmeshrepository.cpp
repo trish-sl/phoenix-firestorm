@@ -3075,6 +3075,19 @@ LLMeshUploadThread::LLMeshUploadThread(LLMeshUploadThread::instance_list_t& data
     mOrigin = gAgent.getPositionAgent();
     mHost = gAgent.getRegionHost();
 
+    // <FS:Trish> [FIRE-36313] Resolve the upload folders here on the main thread; wholeModelToLLSD runs on the upload thread
+    if (mDestinationFolderId.isNull())
+    {
+        mObjectFolderId = gInventory.findUserDefinedCategoryUUIDForType(LLFolderType::FT_OBJECT);
+        mTextureFolderId = gInventory.findUserDefinedCategoryUUIDForType(LLFolderType::FT_TEXTURE);
+    }
+    else
+    {
+        mObjectFolderId = mDestinationFolderId;
+        mTextureFolderId = mDestinationFolderId;
+    }
+    // </FS:Trish>
+
     mWholeModelFeeCapability = gAgent.getRegionCapability("NewFileAgentInventory");
 
     mOrigin += gAgent.getAtAxis() * scale.magVec();
@@ -3393,16 +3406,20 @@ void LLMeshUploadThread::wholeModelToLLSD(LLSD& dest, std::vector<std::string>& 
     LLSD result;
 
     LLSD res;
-    if (mDestinationFolderId.isNull())
-    {
-        result["folder_id"] = gInventory.findUserDefinedCategoryUUIDForType(LLFolderType::FT_OBJECT);
-        result["texture_folder_id"] = gInventory.findUserDefinedCategoryUUIDForType(LLFolderType::FT_TEXTURE);
-    }
-    else
-    {
-        result["folder_id"] = mDestinationFolderId;
-        result["texture_folder_id"] = mDestinationFolderId;
-    }
+    // <FS:Trish> [FIRE-36313] Use the folders resolved in the constructor, this runs on the upload thread
+    //if (mDestinationFolderId.isNull())
+    //{
+    //    result["folder_id"] = gInventory.findUserDefinedCategoryUUIDForType(LLFolderType::FT_OBJECT);
+    //    result["texture_folder_id"] = gInventory.findUserDefinedCategoryUUIDForType(LLFolderType::FT_TEXTURE);
+    //}
+    //else
+    //{
+    //    result["folder_id"] = mDestinationFolderId;
+    //    result["texture_folder_id"] = mDestinationFolderId;
+    //}
+    result["folder_id"] = mObjectFolderId;
+    result["texture_folder_id"] = mTextureFolderId;
+    // </FS:Trish>
     result["asset_type"] = "mesh";
     result["inventory_type"] = "object";
     result["description"] = "(No Description)";

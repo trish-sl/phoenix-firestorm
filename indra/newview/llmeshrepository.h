@@ -816,6 +816,10 @@ public:
     std::string     mWholeModelFeeCapability;
     std::string     mWholeModelUploadURL;
     LLUUID          mDestinationFolderId;
+    // <FS:Trish> [FIRE-36313] Upload folders resolved on the main thread, the upload thread must not read settings
+    LLUUID          mObjectFolderId;
+    LLUUID          mTextureFolderId;
+    // </FS:Trish>
 
     LLMeshUploadThread(instance_list_t& data, const lod_sources_map_t& sources_list,
                        LLVector3& scale, bool upload_textures,
