@@ -220,12 +220,18 @@ void LLWorldMapMessage::processMapBlockReply(LLMessageSystem* msg, void**)
 //      msg->getU8Fast(_PREHASH_Data, _PREHASH_Agents, agents, block);
         msg->getUUIDFast(_PREHASH_Data, _PREHASH_MapImageID, image_id, block);
 // <FS:CR> Aurora Sim
-        if(msg->getNumberOfBlocksFast(_PREHASH_Size) > 0)
+        // <FS:Trish> Only read a Size block that exists for this Data block; reading past the end is fatal
+        //if(msg->getNumberOfBlocksFast(_PREHASH_Size) > 0)
+        if (block < msg->getNumberOfBlocksFast(_PREHASH_Size))
+        // </FS:Trish>
         {
             msg->getU16Fast(_PREHASH_Size, _PREHASH_SizeX, x_size, block);
             msg->getU16Fast(_PREHASH_Size, _PREHASH_SizeY, y_size, block);
         }
-        if(x_size == 0 || (x_size % 16) != 0|| (y_size % 16) != 0)
+        // <FS:Trish> A zero height is as invalid as a zero width
+        //if(x_size == 0 || (x_size % 16) != 0|| (y_size % 16) != 0)
+        if (x_size == 0 || y_size == 0 || (x_size % 16) != 0 || (y_size % 16) != 0)
+        // </FS:Trish>
         {
             x_size = 256;
             y_size = 256;

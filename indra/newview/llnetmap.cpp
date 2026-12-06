@@ -1474,7 +1474,10 @@ bool LLNetMap::handleToolTip(S32 x, S32 y, MASK mask)
 
     std::string msg                 = mToolTipMsg;
     LLStringUtil::format(msg, args);
-    if (msg.back() == '\n')
+    // <FS:Trish> The radar and people panel minimaps never get tooltip strings, so msg is empty there
+    //if (msg.back() == '\n')
+    if (!msg.empty() && msg.back() == '\n')
+    // </FS:Trish>
     {
         msg.resize(msg.size() - 1);
     }
@@ -1986,6 +1989,13 @@ bool LLNetMap::handleRightMouseDown(S32 x, S32 y, MASK mask)
             pProfilesMenu->setEnabled(can_show_names);
 
             pProfilesMenu->getBranch()->empty();
+            // <FS:Trish> Drop name lookups from an earlier right-click; they target items by index and would relabel the new ones
+            for (auto& [id, connection] : mAvatarNameCacheConnections)
+            {
+                connection.disconnect();
+            }
+            mAvatarNameCacheConnections.clear();
+            // </FS:Trish>
             for (uuid_vec_t::const_iterator itAgent = mClosestAgentsToCursor.begin(); itAgent != mClosestAgentsToCursor.end(); ++itAgent)
             {
                 LLMenuItemCallGL::Params p;

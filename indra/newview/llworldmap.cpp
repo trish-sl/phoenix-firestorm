@@ -364,6 +364,13 @@ LLSimInfo* LLWorldMap::simInfoFromHandle(const U64 handle)
     //if (it != mSimInfoMap.end())
     //{
     //  return it->second;
+    // <FS:Trish> Exact handle first: avoids a full map scan per lookup (several per visible region per frame) and
+    // stops an overlapping var region with a lower handle from shadowing the exact entry
+    if (auto exact = mSimInfoMap.find(handle); exact != mSimInfoMap.end())
+    {
+        return exact->second;
+    }
+    // </FS:Trish>
     std::map<U64, LLSimInfo*>::const_iterator it;
     std::map<U64, LLSimInfo*>::const_iterator end = LLWorldMap::instance().mSimInfoMap.end();
     for (it = LLWorldMap::instance().mSimInfoMap.begin(); it != end; ++it)
