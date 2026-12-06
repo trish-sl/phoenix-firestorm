@@ -348,8 +348,8 @@ void PieMenu::draw()
                             return true;
                         }
 
-                        // look at the next item in the pie
-                        LLView* lookAhead = (*cur_item_iter);
+                        // look at the next item in the pie, if there is one
+                        LLView* lookAhead = (cur_item_iter != mSlices->end()) ? *cur_item_iter : nullptr;
                         // check if this is a normal click slice
                         if (PieSlice* lookSlice = dynamic_cast<PieSlice*>(lookAhead))
                         {

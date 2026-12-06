@@ -812,11 +812,13 @@ bool FloaterQuickPrefs::isValidPreset(const LLSD& preset)
 void FloaterQuickPrefs::stepComboBox(LLComboBox* ctrl, bool forward)
 {
     S32 increment = (forward ? 1 : -1);
-    S32 lastitem = ctrl->getItemCount() - 1;
+    S32 itemcount = ctrl->getItemCount();
+    S32 lastitem = itemcount - 1;
     S32 curid = ctrl->getCurrentIndex();
-    S32 startid = curid;
 
-    do
+    // Step at most once around the list. The current index can be -1 when the
+    // active preset is not in the list, so it can't be used as the stop marker.
+    for (S32 steps = 0; steps < itemcount; ++steps)
     {
         curid += increment;
         if (curid < 0)
@@ -828,8 +830,12 @@ void FloaterQuickPrefs::stepComboBox(LLComboBox* ctrl, bool forward)
             curid = 0;
         }
         ctrl->setCurrentByIndex(curid);
+
+        if (isValidPreset(ctrl->getSelectedValue()))
+        {
+            break;
+        }
     }
-    while (!isValidPreset(ctrl->getSelectedValue()) && curid != startid);
 }
 
 void FloaterQuickPrefs::selectSkyPreset(const LLSD& preset)
@@ -1727,12 +1733,12 @@ void FloaterQuickPrefs::onValuesChanged()
 
             // choose a sane increment
             F32 increment = 0.1f;
-            if (mControlsList[mSelectedControl].type == ControlTypeSlider)
+            if (type == ControlTypeSlider)
             {
                 // fine grained control for sliders
                 increment = (max_value - min_value) / 100.0f;
             }
-            else if (mControlsList[mSelectedControl].type == ControlTypeSpinner)
+            else if (type == ControlTypeSpinner)
             {
                 // not as fine grained for spinners
                 increment = (max_value - min_value) / 20.0f;
