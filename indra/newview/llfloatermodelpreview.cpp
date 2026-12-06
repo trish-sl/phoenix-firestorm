@@ -462,8 +462,14 @@ void LLFloaterModelPreview::onUploadOptionChecked(LLUICtrl* ctrl)
         // (this is a bit convoluted, because of the current structure of mModelPreview)
         if (name == "upload_skin")
         {
-            childSetValue("show_skin_weight", value);
-            mModelPreview->mViewOption["show_skin_weight"] = value;
+            // <FS:Trish> [FIRE-30854] Respect "Auto-preview weights" when weights are ticked by hand too, the weights preview is slow on heavy meshes
+            //childSetValue("show_skin_weight", value);
+            //mModelPreview->mViewOption["show_skin_weight"] = value;
+            static LLCachedControl<bool> auto_show_weights(gSavedSettings, "FSMeshUploadAutoShowWeightsWhenEnabled");
+            const bool show_weights = value && auto_show_weights;
+            childSetValue("show_skin_weight", show_weights);
+            mModelPreview->mViewOption["show_skin_weight"] = show_weights;
+            // </FS:Trish>
             if (!value)
             {
                 mModelPreview->mViewOption["show_joint_overrides"] = false;
