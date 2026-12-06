@@ -1715,6 +1715,16 @@ std::string LLViewerShaderMgr::loadBasicShaders()
     }
     // </FS:Trish>
 
+    // <FS:Trish> FSRenderPhysicalLights: inverse-square local light falloff and sphere light highlights
+    // (deferredUtil.glsl calcLegacyDistanceAttenuation, fsSphereLight); a global define because every light
+    // shader, the forward alpha and the volumetric fog share the falloff
+    static LLCachedControl<bool> fs_physical_lights(gSavedSettings, "FSRenderPhysicalLights", false);
+    if (fs_physical_lights)
+    {
+        attribs["FS_PHYSICAL_LIGHTS"] = "1";
+    }
+    // </FS:Trish>
+
     // <FS:Trish> Reverse-Z depth (FSRenderReverseZ, fsreversez.h): every shader object gets REVERSE_Z
     // (LLShaderMgr::loadShaderFile). Decided here, while the shaders and the render targets are unloaded,
     // so both are made again for it; without glClipControl it stays off.

@@ -193,8 +193,19 @@ float fsVFogSkyAmbient(vec3 view_dir, float g)
 // Stock legacy falloff of the local lights (calcLegacyDistanceAttenuation in deferredUtil.glsl)
 float fsVFogLightAtten(float dist, float falloff)
 {
+    // FSRenderPhysicalLights: the windowed inverse square of fsPhysicalDistanceAttenuation
+    // (deferredUtil.glsl, which this shader does not link; keep the two in step), so these
+    // lights fall off as they do on the surfaces they light
+#ifdef FS_PHYSICAL_LIGHTS
+    float legacy_half = 0.5 / ((1.0 + falloff) * (1.0 + falloff));
+    float x2 = dist * dist;
+    float window = clamp(1.0 - x2 * x2, 0.0, 1.0);
+    window *= window;
+    return legacy_half * (window / 0.87890625) * 0.25 / max(x2, 0.01);
+#else
     float a = 1.0 - clamp((dist + falloff) / (1.0 + falloff), 0.0, 1.0);
     return 2.0 * a * a;
+#endif
 }
 
 #ifndef FS_VFOG_FROXEL
@@ -434,6 +445,11 @@ void main()
                         continue;   // no part of the froxel is in its reach
                     }
                     bool smooth_here = lp.w > 6.0 * froxel_size && r0 < lp.w - froxel_size;
+#ifdef FS_PHYSICAL_LIGHTS
+                    // The inverse square changes fast near the light: one tap at the middle would miss the peak
+                    // of a froxel close to it, so those take the four taps as well
+                    smooth_here = smooth_here && r0 > 3.0 * froxel_size;
+#endif
                     if (smooth_here && ld.w >= -1.0)
                     {
                         // Projector: the cone's factor is flat (0 or 1) across the froxel unless its edge is near.
@@ -664,6 +680,11 @@ void main()
                 continue;   // no part of the froxel is in its reach
             }
             bool smooth_here = lp.w > 6.0 * froxel_size && r0 < lp.w - froxel_size;
+#ifdef FS_PHYSICAL_LIGHTS
+            // The inverse square changes fast near the light: one tap at the middle would miss the peak
+            // of a froxel close to it, so those take the four taps as well
+            smooth_here = smooth_here && r0 > 3.0 * froxel_size;
+#endif
             if (smooth_here && ld.w >= -1.0)
             {
                 float c0 = dot(-lv0 / max(r0, 1e-4), ld.xyz);

@@ -131,8 +131,40 @@ vec3 fsScrubNaN(vec3 c)
 }
 // </FS:Trish>
 
+// <FS:Trish> Physically based local lights (FSRenderPhysicalLights): an inverse-square falloff in
+// place of the legacy curve below. The legacy curve is a squared ramp that reaches zero at the
+// light's radius; a real lamp falls off with the square of the distance, so it is bright up close
+// and leaves a long dim tail. The radius stays the cut-off (the light volumes and culling depend on
+// it), so the inverse square is windowed to reach exactly zero there (Karis 2013, "Real Shading in
+// Unreal Engine 4": (1 - x^4)^2). x is distance over radius, as for the legacy curve, so a light's
+// shape does not depend on its size. The result is scaled to equal the legacy curve at half the
+// radius, so scenes built for the legacy look keep roughly their mid-range brightness and the
+// falloff slider still sets the overall level. Near the source x is floored at 0.1, so a surface
+// touching a lamp gets 25 times the half-radius value rather than an unbounded one.
+// The fog injection (fsVolumetricFogInjectF.glsl) and the dust motes (fsDustMotesV.glsl) do not
+// link this file and carry their own copy: keep them in step.
+#ifdef FS_PHYSICAL_LIGHTS
+float fsPhysicalDistanceAttenuation(float distance, float falloff)
+{
+    const float X_MIN = 0.1;
+    const float WINDOW_HALF = 0.87890625; // (1 - 0.5^4)^2
+    // The legacy curve at x = 0.5: 2 (1 - (0.5 + f) / (1 + f))^2 = 0.5 / (1 + f)^2
+    float legacy_half = 0.5 / ((1.0 + falloff) * (1.0 + falloff));
+    float x2 = distance * distance;
+    float window = clamp(1.0 - x2 * x2, 0.0, 1.0);
+    window *= window;
+    return legacy_half * (window / WINDOW_HALF) * 0.25 / max(x2, X_MIN * X_MIN);
+}
+#endif
+// </FS:Trish>
+
 float calcLegacyDistanceAttenuation(float distance, float falloff)
 {
+// <FS:Trish> FSRenderPhysicalLights, see fsPhysicalDistanceAttenuation; the legacy curve when off
+#ifdef FS_PHYSICAL_LIGHTS
+    return fsPhysicalDistanceAttenuation(distance, falloff);
+#else
+// </FS:Trish>
     float dist_atten = 1.0 - clamp((distance + falloff)/(1.0 + falloff), 0.0, 1.0);
     dist_atten *= dist_atten;
 
@@ -140,6 +172,9 @@ float calcLegacyDistanceAttenuation(float distance, float falloff)
     // NOTE: this magic number also shows up in a great many other places, search for dist_atten *= to audit
     dist_atten *= 2.0;
     return dist_atten;
+// <FS:Trish>
+#endif
+// </FS:Trish>
 }
 
 // The normalized Blinn-Phong specular lobe for a legacy glossiness.
@@ -1197,6 +1232,107 @@ void pbrPunctual(vec3 diffuseColor, vec3 specularColor,
                 fsPbrMultiscatterComp(specularColor, perceptualRoughness, n, v));
 }
 
+// Physically based local lights (FSRenderPhysicalLights): sphere-light highlights, Karis 2013
+// ("Real Shading in Unreal Engine 4", the representative point method). A point light has no size,
+// so on a polished surface its highlight is a pinpoint far brighter than any real bulb gives, and
+// it sparkles from pixel to pixel. A real lamp has a size: its reflection is a small bright disc.
+// The light data carries no source size, so it is taken from the light's radius: 5% of it, kept
+// between 2 cm and 25 cm (a candle to a large fitting).
+#ifdef FS_PHYSICAL_LIGHTS
+// The representative point: the point of the sphere closest to the mirror ray, which is where the
+// highlight peaks. Its direction stands in for the light's in the specular term. The lobe is
+// widened by the angle the sphere subtends and its peak scaled by (alpha / alpha')^2, so the larger
+// highlight carries no more energy than the point light's did.
+//   lv: surface to light centre, not normalised (its length is the distance)
+//   l_spec: direction to use for the specular; rough_spec: the widened perceptual roughness;
+//   spec_norm: the factor for the specular
+void fsSphereLight(vec3 n, vec3 v, vec3 lv, float light_radius, float perceptualRoughness,
+                   out vec3 l_spec, out float rough_spec, out float spec_norm)
+{
+    float src_radius = clamp(0.05 * light_radius, 0.02, 0.25);
+    float dist = max(length(lv), 1e-4);
+
+    vec3 r = reflect(-v, n);
+    vec3 center_to_ray = dot(lv, r) * r - lv;
+    vec3 closest = lv + center_to_ray * clamp(src_radius / max(length(center_to_ray), 1e-6), 0.0, 1.0);
+    l_spec = normalize(closest);
+
+    // The same floor pbrPunctual applies, so a mirror still gets a lobe to widen
+    float alpha = max(perceptualRoughness, MIN_PBR_ROUGHNESS);
+    alpha *= alpha;
+    float alpha_w = clamp(alpha + src_radius / (2.0 * dist), 0.0, 1.0);
+    float keep = alpha / alpha_w;
+    spec_norm = keep * keep;
+    rough_spec = sqrt(alpha_w);
+}
+
+// pbrPunctual for a sphere light, in one evaluation: the diffuse from the true light direction
+// with the surface's roughness, the specular from the representative point with the widened
+// roughness. The outputs keep pbrPunctual's form -- the callers multiply both by nl -- so spec is
+// returned already scaled by its own N.L over the diffuse one, and by spec_norm. That keeps every
+// light site a drop-in swap of the call, the skin and shadow code after it untouched. The ratio's
+// denominator is floored: where the true N.L is near zero the product nl * spec stays bounded by
+// the specular's own value.
+void fsPbrPunctualSphere(vec3 diffuseColor, vec3 specularColor,
+                    float perceptualRoughness,
+                    float metallic,
+                    vec3 n, // normal
+                    vec3 v, // surface point to camera
+                    vec3 lv, // surface point to light centre, NOT normalised
+                    float light_radius,
+                    out float nl,
+                    out vec3 diff,
+                    out vec3 spec,
+                    vec3 ms_comp)
+{
+    vec3 l_spec;
+    float rough_spec;
+    float spec_norm;
+    fsSphereLight(n, v, lv, light_radius, perceptualRoughness, l_spec, rough_spec, spec_norm);
+
+    perceptualRoughness = max(perceptualRoughness, MIN_PBR_ROUGHNESS);
+    vec3 l = lv / max(length(lv), 1e-8);
+    float NdotV = clamp(abs(dot(n, v)), 0.001, 1.0);
+
+    // Diffuse: as pbrPunctual
+    vec3 h = normalize(l + v);
+    float NdotL = clamp(dot(n, l), 0.0, 1.0);
+    float NdotH = clamp(dot(n, h), 0.0, 1.0);
+    float LdotH = clamp(dot(l, h), 0.0, 1.0);
+    float VdotH = clamp(dot(v, h), 0.0, 1.0);
+    PBRInfo pd = PBRInfo(NdotL, NdotV, NdotH, LdotH, VdotH, perceptualRoughness, metallic,
+                         specularColor.rgb, vec3(1.0), perceptualRoughness * perceptualRoughness,
+                         diffuseColor, specularColor);
+    vec3 Fd = specularReflection(pd);
+    diff = fsDiffuseContrib(pd, Fd, dot(v, l)) * fsSmoothTerminator(NdotL, LdotH, NdotH);
+
+    // Specular: the representative direction and the widened roughness
+    vec3 hs = normalize(l_spec + v);
+    float NdotLs = clamp(dot(n, l_spec), 0.0, 1.0);
+    float NdotHs = clamp(dot(n, hs), 0.0, 1.0);
+    float LdotHs = clamp(dot(l_spec, hs), 0.0, 1.0);
+    float VdotHs = clamp(dot(v, hs), 0.0, 1.0);
+    PBRInfo ps = PBRInfo(NdotLs, NdotV, NdotHs, LdotHs, VdotHs, rough_spec, metallic,
+                         specularColor.rgb, vec3(1.0), rough_spec * rough_spec,
+                         diffuseColor, specularColor);
+    spec = specularReflection(ps) * visibilityOcclusion(ps) * microfacetDistribution(ps) *
+           fsSmoothTerminator(NdotLs, LdotHs, NdotHs);
+#ifdef FS_MULTISCATTER
+    spec *= ms_comp;
+#endif
+    spec *= spec_norm * (NdotLs / max(NdotL, 1e-4));
+
+    nl = NdotL;
+}
+
+void fsPbrPunctualSphere(vec3 diffuseColor, vec3 specularColor, float perceptualRoughness, float metallic,
+                    vec3 n, vec3 v, vec3 lv, float light_radius, out float nl, out vec3 diff, out vec3 spec)
+{
+    fsPbrPunctualSphere(diffuseColor, specularColor, perceptualRoughness, metallic, n, v, lv, light_radius, nl, diff, spec,
+                        fsPbrMultiscatterComp(specularColor, perceptualRoughness, n, v));
+}
+#endif
+
 // pbrCalcPointLightOrSpotLight with the pixel's multiple-scattering factor passed in (see
 // pbrPunctual): the forward passes evaluate up to seven light slots per fragment
 vec3 pbrCalcPointLightOrSpotLight(vec3 diffuseColor, vec3 specularColor,
@@ -1233,7 +1369,12 @@ vec3 pbrCalcPointLightOrSpotLight(vec3 diffuseColor, vec3 specularColor,
         vec3 diffPunc = vec3(0);
         vec3 specPunc = vec3(0);
 
+#ifdef FS_PHYSICAL_LIGHTS
+        // A sphere light's highlight (FSRenderPhysicalLights), see fsPbrPunctualSphere
+        fsPbrPunctualSphere(diffuseColor, specularColor, perceptualRoughness, metallic, n.xyz, v, lp.xyz - p, lightSize, nl, diffPunc, specPunc, ms_comp);
+#else
         pbrPunctual(diffuseColor, specularColor, perceptualRoughness, metallic, n.xyz, v, lv, nl, diffPunc, specPunc, ms_comp);
+#endif
         color = intensity * clampRadiance(nl * (diffPunc + specPunc));
     }
     float final_scale = 1.0;
@@ -1280,7 +1421,15 @@ vec3 pbrCalcPointLightOrSpotLight(vec3 diffuseColor, vec3 specularColor,
         vec3 diffPunc = vec3(0);
         vec3 specPunc = vec3(0);
 
+        // <FS:Trish> A sphere light's highlight (FSRenderPhysicalLights), see fsPbrPunctualSphere
+#ifdef FS_PHYSICAL_LIGHTS
+        fsPbrPunctualSphere(diffuseColor, specularColor, perceptualRoughness, metallic, n.xyz, v, lp.xyz - p, lightSize, nl, diffPunc, specPunc);
+#else
+        // </FS:Trish>
         pbrPunctual(diffuseColor, specularColor, perceptualRoughness, metallic, n.xyz, v, lv, nl, diffPunc, specPunc);
+        // <FS:Trish>
+#endif
+        // </FS:Trish>
         color = intensity * clampRadiance(nl * (diffPunc + specPunc));
     }
     float final_scale = 1.0;

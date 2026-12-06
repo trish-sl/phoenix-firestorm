@@ -79,6 +79,12 @@ void pbrPunctual(vec3 diffuseColor, vec3 specularColor,
                     out vec3 spec,
                     vec3 ms_comp);
 vec3 fsPbrMultiscatterComp(vec3 specularColor, float perceptualRoughness, vec3 n, vec3 v);
+// FSRenderPhysicalLights (deferredUtil.glsl)
+#ifdef FS_PHYSICAL_LIGHTS
+void fsPbrPunctualSphere(vec3 diffuseColor, vec3 specularColor, float perceptualRoughness, float metallic,
+                    vec3 n, vec3 v, vec3 lv, float light_radius, out float nl, out vec3 diff, out vec3 spec,
+                    vec3 ms_comp);
+#endif
 // </FS:Trish>
 
 GBufferInfo getGBuffer(vec2 screenpos);
@@ -191,7 +197,12 @@ void main()
                 vec3 specPunc = vec3(0);
                 // <FS:Trish> The pixel's multiple-scattering factor, taken once before the loop
                 //pbrPunctual(diffuseColor, specularColor, perceptualRoughness, metallic, n.xyz, v, lv, nl, diff, specPunc);
+#ifdef FS_PHYSICAL_LIGHTS
+                // A sphere light's highlight (FSRenderPhysicalLights), see fsPbrPunctualSphere in deferredUtil.glsl
+                fsPbrPunctualSphere(diffuseColor, specularColor, perceptualRoughness, metallic, n.xyz, v, light[ light_idx ].xyz - pos, lightSize, nl, diff, specPunc, fs_ms_comp);
+#else
                 pbrPunctual(diffuseColor, specularColor, perceptualRoughness, metallic, n.xyz, v, lv, nl, diff, specPunc, fs_ms_comp);
+#endif
                 // </FS:Trish>
                 // <FS:Trish> Skin: the two-lobe specular in place of the single lobe (FSRenderSkinDualSpecular)
 #ifdef FS_SKIN_DUAL_SPEC

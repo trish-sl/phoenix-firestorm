@@ -166,7 +166,9 @@ static void fs_bind_skin_lighting(LLGLSLShader& shader)
     static LLStaticHashedString s_translucency("sss_translucency");
     static LLStaticHashedString s_sheen("fs_skin_sheen");
     static LLStaticHashedString s_hair_filter("fs_skin_hair_filter");
-    const F32 values[9] = {
+    static LLCachedControl<bool> bakes_only(gSavedSettings, "FSRenderSkinBakesOnly", true);
+    static LLStaticHashedString s_bakes_only("fs_skin_bakes_only");
+    const F32 values[10] = {
         llclamp((F32)tone_match, 0.f, 1.f),
         llclamp((F32)tone_range, 0.f, 1.f),
         llclamp((F32)spec_mix, 0.f, 1.f),
@@ -177,10 +179,13 @@ static void fs_bind_skin_lighting(LLGLSLShader& shader)
         llclamp((F32)translucency, 0.f, 4.f),
         llclamp((F32)sheen_strength, 0.f, 1.f),
         // Painted hair (a Bakes on Mesh hair base, brows) is not lit as skin (fsSkinHair)
-        llclamp((F32)hair_filter, 0.f, 1.f) };
+        llclamp((F32)hair_filter, 0.f, 1.f),
+        // Only bake faces are marked: the material test can't tell skin from clothing baked into the
+        // same face, so it is left out (fsSkinWeightParts)
+        bakes_only ? 1.f : 0.f };
     // Numbered sets of values: a program that took the current set (mFSSkinSerial) holds them all, and
     // only this function sets them on these programs. A relinked program starts at 0.
-    static F32 s_values[9] = {};
+    static F32 s_values[10] = {};
     static U32 s_serial = 0;
     if (s_serial == 0 || memcmp(values, s_values, sizeof(values)) != 0)
     {
@@ -201,6 +206,7 @@ static void fs_bind_skin_lighting(LLGLSLShader& shader)
     shader.uniform1f(s_translucency, values[6]);
     shader.uniform1f(s_sheen, values[7]);
     shader.uniform1f(s_hair_filter, values[8]);
+    shader.uniform1f(s_bakes_only, values[9]);
 }
 // </FS:Trish>
 
@@ -929,6 +935,9 @@ void fs_render_skin_sss(LLRenderTarget* screen, bool tiled)
         static LLCachedControl<F32> hair_filter(gSavedSettings, "FSRenderSkinHairFilter", 1.0f);
         static LLStaticHashedString s_hair_filter("fs_skin_hair_filter");
         shader.uniform1f(s_hair_filter, llclamp((F32)hair_filter, 0.f, 1.f));
+        static LLCachedControl<bool> bakes_only(gSavedSettings, "FSRenderSkinBakesOnly", true);
+        static LLStaticHashedString s_bakes_only("fs_skin_bakes_only");
+        shader.uniform1f(s_bakes_only, bakes_only ? 1.f : 0.f); // fsSkinWeightParts: no material test on bakes
     }
     if (translucent)
     {

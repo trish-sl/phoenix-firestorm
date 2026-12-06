@@ -465,7 +465,8 @@ bool LLPipeline::fsRenderShadowOpaqueBatches(const U32* types, U32 type_count)
             LLDrawInfo* params = *i;
             LLCullResult::increment_iterator(i, end);
             if (params && params->mCount && params->mVertexBuffer.notNull() &&
-                (filter == FS_SHADOW_ALL || fsIsStaticShadowBatch(params) == (filter == FS_SHADOW_STATIC)))
+                (filter == FS_SHADOW_ALL || fsIsStaticShadowBatch(params) == (filter == FS_SHADOW_STATIC)) &&
+                (filter != FS_SHADOW_STATIC || fsShadowBatchInStrip(params))) // <FS:Trish/> FSPerfShadowCacheScroll
             {
                 batches.push_back(params);
             }
@@ -721,9 +722,24 @@ void LLPipeline::fsCountShadowDraws(U32 batches, U32 draws)
 // (moving objects turn active, which removes them from the static octree), shape and detail changes all
 // still invalidate the cache through fsNoteShadowStaticChange.
 // FSPerfShadowBatchStats logs why each re-render happened.
+//
+// FSPerfShadowCacheScroll (after Acton, "CSM Scrolling", Insomniac, SIGGRAPH 2012 Advances): when only the map
+// window moved since the target was stored (same sun direction, depth range and texel size, so the new
+// projection is the stored one shifted by whole texels), the cached depth is copied in shifted by those texels
+// and the static casters are drawn only into the strips the shift uncovered, each with a scissor and with only
+// the batches whose box reaches it; then the target is stored again. The depth in the strips is what a full
+// render would give (the same projection), so there is no seam. With FSPerfShadowStaticCacheStable a window
+// that no longer fits moves just far enough, plus a sixteenth of the map, instead of being centred again, so
+// the strips stay thin while walking or flying. A shift of half the map or more is drawn in full.
 
 namespace
 {
+    bool fs_shadow_cache_scroll()
+    {
+        static LLCachedControl<bool> scroll(gSavedSettings, "FSPerfShadowCacheScroll", true);
+        return scroll;
+    }
+
     // FSShadowCache::mChanges: what stepped since the target was stored
     enum : U32 { FS_SC_SUN = 1, FS_SC_DEPTH = 2, FS_SC_WINDOW = 4 };
     // FSShadowCache::mInvalidReason, and the miss reasons logged
@@ -782,9 +798,12 @@ void LLPipeline::fsReleaseShadowCache()
         cache.mLightSet = false;
         cache.mDepthSet = false;
         cache.mWindowSet = false;
+        cache.mStoredWindowSet = false;
+        cache.mScroll = false;
         cache.mChanges = 0;
         cache.mInvalidReason = FS_SC_MISS_NEW;
     }
+    mFSShadowStripActive = false;
     mFSShadowDirty.clear();
     mFSShadowDirtyChurn.clear();
     mFSShadowDirtySize.clear();
@@ -1020,8 +1039,34 @@ void LLPipeline::fsShadowCacheSnapWindow(S32 cascade, const glm::vec3& center, F
         if (!fits)
         {   // placed again as without the option: around the slice, with the margin of the snapped radius
             cache.mChanges |= cache.mWindowSet ? FS_SC_WINDOW : 0U;
-            cache.mWindowX = placed_x;
-            cache.mWindowY = placed_y;
+            F64 new_x = placed_x;
+            F64 new_y = placed_y;
+            // FSPerfShadowCacheScroll: moved just far enough for the slice to fit again, plus a sixteenth of the
+            // map toward where it went, so the scrolled cache draws a thin strip instead of half the map
+            if (same_texel && fs_shadow_cache_scroll())
+            {
+                auto shift = [](F64 pos, F64 c, F64 r, F64 size, F64 margin) -> F64
+                {
+                    if (c - r < pos)
+                    {
+                        return floor(c - r - margin);
+                    }
+                    if (c + r > pos + size - 1.0)
+                    {
+                        return ceil(c + r - (size - 1.0) + margin);
+                    }
+                    return pos;
+                };
+                const F64 sx = shift(cache.mWindowX, cx, rx, width, floor(width / 16.0));
+                const F64 sy = shift(cache.mWindowY, cy, ry, height, floor(height / 16.0));
+                if (cx - rx >= sx && cx + rx <= sx + width - 1.0 && cy - ry >= sy && cy + ry <= sy + height - 1.0)
+                {
+                    new_x = sx;
+                    new_y = sy;
+                }
+            }
+            cache.mWindowX = new_x;
+            cache.mWindowY = new_y;
             cache.mWindowTexelX = texel_x;
             cache.mWindowTexelY = texel_y;
             cache.mWindowSet = true;
@@ -1091,6 +1136,26 @@ void LLPipeline::fsShadowCacheBeginCascade(S32 cascade, const glm::mat4& proj, c
     cache.mMatch = cache.mValid && cache.mTex == shadow.getDepth() && same_clip(cache.mClip, cache.mPendingClip);
     cache.mStill = cache.mMatch || same_clip(cache.mPrevPendingClip, cache.mPendingClip);
 
+    // FSPerfShadowCacheScroll: the stored projection shifted by whole texels of the window, and nothing else
+    cache.mScroll = false;
+    if (!cache.mMatch && cache.mValid && cache.mTex == shadow.getDepth() && cache.mWindowSet && cache.mStoredWindowSet &&
+        fs_shadow_cache_scroll())
+    {
+        const F64 dx = cache.mWindowX - cache.mStoredWindowX;
+        const F64 dy = cache.mWindowY - cache.mStoredWindowY;
+        if ((dx != 0.0 || dy != 0.0) && fabs(dx) < (F64)width * 0.5 && fabs(dy) < (F64)height * 0.5)
+        {
+            // a world point the stored map put at NDC x now lies at x - 2 dx / width
+            const glm::mat4 back = glm::translate(glm::mat4(1.f), glm::vec3((F32)(2.0 * dx / width), (F32)(2.0 * dy / height), 0.f));
+            if (same_clip(back * cache.mPendingClip, cache.mClip))
+            {
+                cache.mScroll = true;
+                cache.mScrollX = (S32)dx;
+                cache.mScrollY = (S32)dy;
+            }
+        }
+    }
+
     fsUpdateShadowStaticMatrices();
 
     mFSShadowCacheCascade = cascade;
@@ -1130,6 +1195,28 @@ bool LLPipeline::fsIsStaticShadowBatch(const LLDrawInfo* params) const
         }
     }
     return false;
+}
+
+// FSPerfShadowCacheScroll: whether a static batch's box reaches the strip being drawn. A batch without a box
+// (GPU occlusion culling off, or not measured yet) is drawn; the scissor keeps it to the strip either way.
+bool LLPipeline::fsShadowBatchInStrip(const LLDrawInfo* params) const
+{
+    if (!mFSShadowStripActive || !params->mFSHasBounds || !params->mModelMatrix)
+    {
+        return true;
+    }
+    const glm::mat4 clip = mFSShadowStripClip * glm::make_mat4((const F32*)params->mModelMatrix->mMatrix);
+    const LLVector4a& lo = params->mFSBounds[0];
+    const LLVector4a& hi = params->mFSBounds[1];
+    glm::vec2 mn(FLT_MAX, FLT_MAX);
+    glm::vec2 mx(-FLT_MAX, -FLT_MAX);
+    for (U32 c = 0; c < 8; ++c)
+    {
+        const glm::vec4 p = clip * glm::vec4((c & 1) ? hi[0] : lo[0], (c & 2) ? hi[1] : lo[1], (c & 4) ? hi[2] : lo[2], 1.f);
+        mn = glm::min(mn, glm::vec2(p.x, p.y));     // orthographic: w is 1
+        mx = glm::max(mx, glm::vec2(p.x, p.y));
+    }
+    return mx.x >= mFSShadowStripNDC.x && mn.x <= mFSShadowStripNDC.z && mx.y >= mFSShadowStripNDC.y && mn.y <= mFSShadowStripNDC.w;
 }
 
 bool LLPipeline::fsShadowPoolAllowed(U32 pool_type) const
@@ -1197,7 +1284,7 @@ void LLPipeline::fsShadowCacheRenderStatic(LLCamera& shadow_cam, const U32* type
     // FSPerfShadowStaticCacheStable: without it the window is placed again whenever the slice's centre crosses
     // a texel, so a map stored while moving never matched and its depth copy was wasted.
     const bool fs_moving_cache = FSMoving::shadowCacheEnabled() && FSMoving::moving() && fs_shadow_cache_stable();
-    const bool keep = cache.mMatch || cache.mStill || fs_moving_cache;
+    const bool keep = cache.mMatch || cache.mStill || fs_moving_cache || cache.mScroll; // FSPerfShadowCacheScroll: stored again
     // FSPerfShadowStaticCacheStable: by the index count per region matrix, which a rebuild that only
     // re-batches the same triangles (new draw infos and buffers) leaves as it was
     const bool stable = fs_shadow_cache_stable();
@@ -1266,6 +1353,8 @@ void LLPipeline::fsShadowCacheRenderStatic(LLCamera& shadow_cam, const U32* type
     static LLFrameTimer stats_timer;
     static U32 miss_reasons[FS_SC_MISS_COUNT] = {}; // why it was re-rendered
     static U32 not_kept = 0;                        // and how often it then couldn't be stored
+    static U32 scrolls = 0;                         // FSPerfShadowCacheScroll: shifted, with only the strips drawn
+    static U64 scroll_texels = 0;                   // and the strips' area
 
     const S32 width = (S32)shadow.getWidth();
     const S32 height = (S32)shadow.getHeight();
@@ -1276,6 +1365,82 @@ void LLPipeline::fsShadowCacheRenderStatic(LLCamera& shadow_cam, const U32* type
         shadow.copyContents(cache.mTarget, 0, 0, width, height, 0, 0, width, height, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
         ++hits;
         FSMoving::stats().mCacheDeferredReuse += fs_deferred_reuse ? 1 : 0;
+    }
+    else if (cache.mScroll)
+    {
+        // FSPerfShadowCacheScroll: the overlap from the cache, shifted (new texel x holds stored texel x + dx);
+        // the cascade target was cleared, so the uncovered strips are empty until drawn below
+        const S32 dx = cache.mScrollX;
+        const S32 dy = cache.mScrollY;
+        const S32 src_x0 = llmax(dx, 0), src_x1 = width + llmin(dx, 0);
+        const S32 src_y0 = llmax(dy, 0), src_y1 = height + llmin(dy, 0);
+        shadow.copyContents(cache.mTarget, src_x0, src_y0, src_x1, src_y1, src_x0 - dx, src_y0 - dy, src_x1 - dx, src_y1 - dy,
+                            GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+
+        // the strips: a full height column where x was uncovered, then the rest of the rows where y was
+        S32 strips[2][4];
+        U32 strip_count = 0;
+        if (dx != 0)
+        {
+            const S32 x0 = dx > 0 ? width - dx : 0;
+            strips[strip_count][0] = x0;
+            strips[strip_count][1] = 0;
+            strips[strip_count][2] = x0 + abs(dx);
+            strips[strip_count][3] = height;
+            ++strip_count;
+        }
+        if (dy != 0)
+        {
+            const S32 y0 = dy > 0 ? height - dy : 0;
+            strips[strip_count][0] = dx > 0 ? 0 : -dx;
+            strips[strip_count][1] = y0;
+            strips[strip_count][2] = dx > 0 ? width - dx : width;
+            strips[strip_count][3] = y0 + abs(dy);
+            ++strip_count;
+        }
+
+        mFSShadowCasterFilter = FS_SHADOW_STATIC;
+        mFSShadowStripClip = cache.mPendingClip;
+        gDeferredShadowProgram.bind(false);
+        gGL.diffuseColor4f(1, 1, 1, 1);
+        gGL.setColorMask(false, false);
+        for (U32 s = 0; s < strip_count; ++s)
+        {
+            const S32* r = strips[s];
+            if (r[2] <= r[0] || r[3] <= r[1])
+            {
+                continue;
+            }
+            // a texel of slack around the strip for the batch test; the scissor is exact
+            mFSShadowStripNDC = glm::vec4((F32)(r[0] - 1) * 2.f / width - 1.f, (F32)(r[1] - 1) * 2.f / height - 1.f,
+                                          (F32)(r[2] + 1) * 2.f / width - 1.f, (F32)(r[3] + 1) * 2.f / height - 1.f);
+            mFSShadowStripActive = true;
+            gGL.flush();
+            LLGLEnable scissor(GL_SCISSOR_TEST);
+            glScissor(r[0], r[1], r[2] - r[0], r[3] - r[1]);
+            gDeferredShadowProgram.bind(false);
+            gGL.getTexUnit(0)->disable();
+            if (!fsRenderShadowOpaqueBatches(types, type_count))
+            {
+                cache.mValid = false;
+            }
+            gGL.getTexUnit(0)->enable(LLTexUnit::TT_TEXTURE);
+            renderGeomShadow(shadow_cam); // terrain only under FS_SHADOW_STATIC
+            gGL.flush();
+            mFSShadowStripActive = false;
+            scroll_texels += (U64)(r[2] - r[0]) * (U64)(r[3] - r[1]);
+        }
+        mFSShadowStripActive = false;
+
+        cache.mTarget.copyContents(shadow, 0, 0, width, height, 0, 0, width, height, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+        cache.mClip = cache.mPendingClip;
+        cache.mHash = hash;
+        cache.mItems = indices;
+        cache.mChanges = 0;
+        cache.mStoredWindowX = cache.mWindowX;
+        cache.mStoredWindowY = cache.mWindowY;
+        cache.mStoredWindowSet = cache.mValid;
+        ++scrolls;
     }
     else
     {
@@ -1324,6 +1489,9 @@ void LLPipeline::fsShadowCacheRenderStatic(LLCamera& shadow_cam, const U32* type
             cache.mTex = shadow.getDepth();
             cache.mValid = true;
             cache.mItems = indices;                 // FSPerfShadowBatchStats
+            cache.mStoredWindowX = cache.mWindowX;  // FSPerfShadowCacheScroll
+            cache.mStoredWindowY = cache.mWindowY;
+            cache.mStoredWindowSet = cache.mWindowSet;
             cache.mChanges = 0;
             cache.mInvalidReason = FS_SC_MISS_NEW;
             // FSRenderMovingShadowCache: what it was drawn with; it now holds the deferred changes
@@ -1357,8 +1525,11 @@ void LLPipeline::fsShadowCacheRenderStatic(LLCamera& shadow_cam, const U32* type
         {
             why = llformat("; re-rendered because: %s; %u of them not stored, the projection moved since the last update", why.c_str(), not_kept);
         }
-        LL_INFOS("FSShadowBatches") << "Static shadow cache: " << hits << " reused, " << misses << " re-rendered far cascade updates"
+        LL_INFOS("FSShadowBatches") << "Static shadow cache: " << hits << " reused, " << scrolls << " scrolled (strips "
+                                    << (scroll_texels >> 10) << "K texels), " << misses << " re-rendered far cascade updates"
                                     << why << " (stable windows " << (stable ? "on" : "off") << ")" << LL_ENDL;
+        scrolls = 0;
+        scroll_texels = 0;
         not_kept = 0;
         hits = 0;
         misses = 0;

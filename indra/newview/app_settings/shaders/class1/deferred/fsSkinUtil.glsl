@@ -45,6 +45,7 @@ uniform float sss_tone_match;       // 0: every avatar surface, 1: skin coloured
 uniform float fs_skin_tone_range;   // 0: the human tone window, 1: any hue, pale and dark
 #endif
 uniform float fs_skin_hair_filter;  // 0: painted hair counts as skin, 1: it does not (fsSkinHair)
+uniform float fs_skin_bakes_only;   // 1: only faces showing an avatar bake are marked (FSRenderSkinBakesOnly)
 uniform sampler2D diffuseRect;      // g-buffer albedo, for the strand test
 uniform vec2 screen_res;
 
@@ -169,7 +170,10 @@ float fsSkinWeightParts(int surface, vec4 base, vec4 spec, float env, out vec3 a
     albedo = max(albedo, vec3(FS_SKIN_MIN_ALBEDO));
 
 #ifdef FS_SKIN_DETECT_MATERIAL
-    material = fsSkinMaterial(surface, spec, env);
+    // With only bake faces marked, the material is the body mesh's own, the same for the skin and for
+    // clothing baked into it, so it tells nothing apart there; it only stepped the weight (and the
+    // scattering) at the edge between two body faces of different gloss. The tone test still applies.
+    material = fs_skin_bakes_only > 0.5 ? 1.0 : fsSkinMaterial(surface, spec, env);
     tone = fsSkinToneRelaxed(srgb, fs_skin_tone_range);
 #else
     material = 1.0;

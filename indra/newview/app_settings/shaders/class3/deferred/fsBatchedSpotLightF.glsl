@@ -78,6 +78,11 @@ void pbrPunctual(vec3 diffuseColor, vec3 specularColor,
                     out vec3 diff,
                     out vec3 spec);
 
+#ifdef FS_PHYSICAL_LIGHTS
+void fsPbrPunctualSphere(vec3 diffuseColor, vec3 specularColor, float perceptualRoughness, float metallic,
+                    vec3 n, vec3 v, vec3 lv, float light_radius, out float nl, out vec3 diff, out vec3 spec);
+#endif
+
 GBufferInfo getGBuffer(vec2 screenpos);
 // Avatar skin lighting (fsSkinUtil.glsl)
 #ifdef FS_SKIN_LIGHTING
@@ -293,7 +298,12 @@ void main()
 
             if (dot(n.xyz, lv) > 0.0)
             {
+#ifdef FS_PHYSICAL_LIGHTS
+                // A sphere light's highlight (FSRenderPhysicalLights), see fsPbrPunctualSphere in deferredUtil.glsl
+                fsPbrPunctualSphere(diffuseColor, specularColor, perceptualRoughness, metallic, n.xyz, v, fs_proj_origin - pos.xyz, fs_size, nl, diffPunc, specPunc);
+#else
                 pbrPunctual(diffuseColor, specularColor, perceptualRoughness, metallic, n.xyz, v, lv, nl, diffPunc, specPunc);
+#endif
 #ifdef FS_SKIN_DUAL_SPEC
                 if (fs_skin > 0.0)
                 {
