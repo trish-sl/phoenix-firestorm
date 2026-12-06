@@ -839,7 +839,7 @@
       <key>FSRenderSkinHairFilter</key>
       <real>0.5</real>
       <key>FSRenderSkinOnce</key>
-      <boolean>1</boolean>
+      <boolean>0</boolean>
       <key>FSRenderSkinOnceBudgetMB</key>
       <integer>192</integer>
       <key>FSRenderSkinOnceMinPasses</key>
