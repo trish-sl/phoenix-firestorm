@@ -1983,7 +1983,20 @@ void LLScriptEdCore::onBtnSaveToFile( void* userdata )
 
     if( self->mSaveCallback )
     {
-        LLFilePickerReplyThread::startPicker(boost::bind(&LLScriptEdCore::saveScriptToFile, _1, userdata), LLFilePicker::FFSAVE_SCRIPT, self->mScriptName);
+        // <FS:Trish> [FIRE-34850] A script name containing a dot (e.g. "test 1.0") looks like it already has an
+        // extension, so the file dialog did not add one. Suggest the name with the script extension already on it.
+        //LLFilePickerReplyThread::startPicker(boost::bind(&LLScriptEdCore::saveScriptToFile, _1, userdata), LLFilePicker::FFSAVE_SCRIPT, self->mScriptName);
+        std::string suggested_name = self->mScriptName;
+        if (!suggested_name.empty())
+        {
+            const std::string extension = gDirUtilp->getExtension(suggested_name);
+            if (extension != "lsl" && extension != "lua" && extension != "luau")
+            {
+                suggested_name += self->mEditor->getIsLuauLanguage() ? ".luau" : ".lsl";
+            }
+        }
+        LLFilePickerReplyThread::startPicker(boost::bind(&LLScriptEdCore::saveScriptToFile, _1, userdata), LLFilePicker::FFSAVE_SCRIPT, suggested_name);
+        // </FS:Trish>
     }
 }
 
