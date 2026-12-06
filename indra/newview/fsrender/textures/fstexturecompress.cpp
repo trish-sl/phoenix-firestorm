@@ -381,6 +381,8 @@ namespace
         {
             return;
         }
+        // only when there is work: an idle frame spends no zone of the frame's budget on it
+        LL_PROFILE_GPU_ZONE("texture compress");
         if (!ensure_programs())
         {
             sPending.clear();

@@ -28995,6 +28995,17 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>0</integer>
     </map>
+    <key>FSRenderAlphaFroxelLighting</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With the volumetric fog on (FSRenderVolumetricFog): the transparent things lit cheaply (the alpha of avatars FSRenderCheapAvatarAlpha makes cheap, and particles with FSRenderCheapParticles) take the sun's shadow and the local lights from the fog's low resolution grid instead of a shadow sample and up to four lights per pixel. The sun's direction and the sky's light stay per pixel. Within the fog's range only; farther away, and whenever the grid isn't built (fog off, HUDs, reflections), they are lit cheaply as before. Never your own avatar or nearby avatars. Shadows on distant hair and particles become softer and local lights lose their direction on them. Uses about 30 MB of graphics memory at the default fog settings. No shader rebuild.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
     <key>FSRenderCheapAvatarAlphaDistance</key>
     <map>
       <key>Comment</key>
@@ -29955,7 +29966,7 @@ Change of this parameter will affect the layout of buttons in notification toast
     <key>FSRenderMotionVectors</key>
     <map>
       <key>Comment</key>
-      <string>EXPERIMENTAL. Makes the motion of every pixel since the last frame after the opaque pass (a compute pass, about 0.1 ms at 1440p), for temporal upscaling (FSR) and other temporal passes. The camera's motion, then moving objects and avatars over it (FSRenderMotionVectorsObjects). FSRenderTAA uses them when on: walking avatars and moving objects keep their anti-aliasing without trails. Shows nothing by itself (see FSRenderMotionVectorsDebug).</string>
+      <string>EXPERIMENTAL. Makes the motion of every pixel since the last frame after the opaque pass (a compute pass, about 0.1 ms at 1440p), for temporal anti-aliasing. The camera's motion, then moving objects and avatars over it (FSRenderMotionVectorsObjects). This allows them rather than turning them on: they are made only while FSRenderTAA is on (walking avatars and moving objects then keep their anti-aliasing without trails) or FSRenderMotionVectorsDebug shows them. FSR (FSRenderFSR) makes them whatever this says. Shows nothing by itself.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -30043,7 +30054,7 @@ Change of this parameter will affect the layout of buttons in notification toast
     <key>FSRenderTemporalFilter</key>
     <map>
       <key>Comment</key>
-      <string>Screen-space effects traced fresh every frame (screen-space reflections, reflected sunlight caustics) are blended with their own history, found through the motion vectors where they are made (FSR, or FSRenderMotionVectors) or the camera's motion otherwise, kept within this frame's neighbourhood and dropped where another surface was. Steadier, less grainy; independent of TAA. Each effect's weight: FSRenderTemporalFilterSSR, FSRenderTemporalFilterCaustics.</string>
+      <string>Screen-space effects traced fresh every frame (screen-space reflections, reflected sunlight caustics) are blended with their own history, found through the motion vectors where they are made (FSR, or TAA with FSRenderMotionVectors) or the camera's motion otherwise, kept within this frame's neighbourhood and dropped where another surface was. Steadier, less grainy; independent of TAA. Each effect's weight: FSRenderTemporalFilterSSR, FSRenderTemporalFilterCaustics.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -30942,6 +30953,17 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>0</integer>
     </map>
+    <key>FSRenderRiggedLODFactor</key>
+    <map>
+      <key>Comment</key>
+      <string>0 (the default) is off: rigged meshes worn by avatars (bodies, heads, hair, clothing) follow RenderVolumeLODFactor (Mesh detail) as in other viewers. Otherwise the most mesh detail factor they use: they take RenderVolumeLODFactor when it is lower and this when it is higher, and switch detail as they would with Mesh detail set to it. At Ultra's 3, a limit of 2 makes a standing avatar's meshes drop from their highest detail at about 20 m instead of 34 m, and to the lowest beyond about 160 m instead of 270 m, for fewer triangles. Other objects and animesh keep RenderVolumeLODFactor.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>0.0</real>
+    </map>
     <key>FSRenderTAA</key>
     <map>
       <key>Comment</key>
@@ -31455,13 +31477,24 @@ Change of this parameter will affect the layout of buttons in notification toast
     <key>FSRenderVRS</key>
     <map>
       <key>Comment</key>
-      <string>Variable rate shading of the main view's opaque G-buffer pass through GL_NV_shading_rate_image (NVIDIA RTX / GTX 16xx, Turing or newer, only). Tiles of 16x16 pixels that were low in contrast last frame, the sky, and areas blurred by depth of field run the pixel shaders once per 2x1, 1x2, 2x2 (up to 4x4 for the sky and strong blur) pixels; tiles with edges stay at full rate. Lighting and post effects still run at full resolution. Never used for snapshots, reflection probes, mirrors, shadows, transparency or the UI. Does nothing on other graphics cards. No shader rebuild.</string>
+      <string>Variable rate shading of the main view's opaque G-buffer pass through GL_NV_shading_rate_image (NVIDIA RTX / GTX 16xx, Turing or newer, only). Tiles of 16x16 pixels that were low in contrast last frame, the sky, and areas blurred by depth of field run the pixel shaders once per 2x1, 1x2, 2x2 (up to 4x4 for the sky and strong blur) pixels; tiles with edges stay at full rate. The full screen lighting passes follow FSRenderVRSLighting; post effects still run at full resolution. Never used for snapshots, reflection probes, mirrors, shadows, transparency or the UI. Does nothing on other graphics cards. No shader rebuild.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
       <string>Boolean</string>
       <key>Value</key>
       <integer>0</integer>
+    </map>
+    <key>FSRenderVRSLighting</key>
+    <map>
+      <key>Comment</key>
+      <string>Variable rate shading: with FSRenderVRS on, the main view's full screen lighting passes (the sun's shadow and ambient occlusion, the sun and sky lighting, the haze and the batched spotlights) are shaded with the same tiles as the opaque pass. Before they run, every coarse tile is checked against this frame's depth and normals: a 2x1, 1x2 or larger block that would span two surfaces or a crease is shaded at full rate along that axis, so no pixel takes its lighting from a different surface. Lighting detail the previous frame did not show (a shadow edge moving into a flat area) can look blocky by up to 2 pixels for a frame. Does nothing while FSRenderVRS is off or on other graphics cards. No shader rebuild.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
     </map>
     <key>FSRenderVRSRiggedAlpha</key>
     <map>

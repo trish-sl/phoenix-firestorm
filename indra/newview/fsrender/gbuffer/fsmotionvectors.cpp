@@ -265,8 +265,18 @@ namespace FSMotionVectors
 {
     bool enabled()
     {
+        // FSR can't upscale without them, so it always gets them. Otherwise FSRenderMotionVectors only allows them:
+        // TAA is the one other pass that needs them (the SSR/caustics temporal filter and the SSGI history fall back
+        // to the camera's motion), so without TAA they cost a compute pass and an object pass every frame for
+        // nothing. The debug view is the exception, so the vectors can still be looked at.
+        // The settings are read rather than FSTAA::frameActive(): that goes false for a snapshot frame, and turning
+        // the vectors off for one frame frees their target and programs only to make them again the next.
         static LLCachedControl<bool> on(gSavedSettings, "FSRenderMotionVectors", false);
-        return on || FSFSR::wanted();
+        static LLCachedControl<bool> taa(gSavedSettings, "FSRenderTAA", false);
+        static LLCachedControl<bool> debug(gSavedSettings, "FSRenderMotionVectorsDebug", false);
+        static LLCachedControl<bool> has_hdr(gSavedSettings, "RenderHDREnabled", true);
+        const bool taa_runs = taa && has_hdr && LLPipeline::sRenderDeferred;  // TAA's own needs (FSTAA::beginFrame)
+        return FSFSR::wanted() || (on && (taa_runs || debug));
     }
 
     LLRenderTarget* current()

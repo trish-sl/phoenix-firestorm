@@ -456,6 +456,7 @@ void FSPostChain::present()
 {
     LLPipeline& pipe = mPipe;
     // Present the screen target.
+    LL_PROFILE_GPU_ZONE("present"); // FSRenderGPUTimings: the last full screen pass, timed on its own
 
     // <FS:Trish> Avatars only snapshot: no dither noise, the colour has to line up with the matte
     //gDeferredPostNoDoFNoiseProgram.bind(); // Add noise as part of final render to screen pass to avoid damaging other post effects

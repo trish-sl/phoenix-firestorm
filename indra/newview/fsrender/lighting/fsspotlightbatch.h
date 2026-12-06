@@ -48,14 +48,20 @@ class LLViewerTexture;
 // with batching on it queues each unshadowed one here instead of calling setupSpotLight
 // (a matrix inverse, about fifteen uniforms and a texture bind) and drawing it. flush() uploads
 // every queued light's projection once, sorts them by projection texture and by whether the
-// camera is inside, and draws each group with one instanced call per ~100 lights.
+// camera is inside, and draws each group with one instanced call per ~70 lights.
+//
+// The volume drawn is not the stock box (a cube of the light's radius around the prim) but an
+// oriented box around only what the light can reach: the part of that sphere in front of the
+// projector's near plane (see add()). The near plane lies past the sphere's centre, so this is
+// under half the stock box, and the shading behind the projector is skipped.
 //
 // Lights the camera is outside of draw the faces of their box toward the camera with the
-// stock LEQUAL depth test, as the stock box path. Lights the camera is inside of (the stock
-// rule: within the box grown by 0.2 m) would each be a full screen pass on the stock path;
-// here they draw every face of their box with GEQUAL and depth clamping, so only the pixels
-// whose surface lies inside the box are shaded. See flush() for why that drops no pixel the
-// stock pass lights. Shadowed lights keep the stock paths untouched.
+// stock LEQUAL depth test, as the stock box path. Lights the camera is inside of (within the
+// box grown by 0.2 m, the stock rule's margin; decided here against the tight box, not by the
+// caller) would each be a full screen pass on the stock path; here they draw every face of
+// their box with GEQUAL and depth clamping, so only the pixels whose surface lies inside the
+// box are shaded. See flush() for why that drops no pixel the stock pass lights. Shadowed
+// lights keep the stock paths untouched.
 class FSSpotLightBatch
 {
 public:
@@ -63,7 +69,8 @@ public:
     // [0] centre (agent space) + size   [1] linear colour + falloff
     // [2..5] screen to light projection [6] proj_p + proj_near   [7] proj_n + proj_range
     // [8] proj_origin + proj_ambiance   [9] proj_focus, proj_lod, proj_ambient_lod, 0
-    static constexpr U32 FS_VEC4_PER_LIGHT = 10;
+    // [10] light volume box centre (agent space), 0   [11..13] its axes (agent space) times its half extents
+    static constexpr U32 FS_VEC4_PER_LIGHT = 14;
     // vec4s in the shader's block: 16 KB, the minimum GL_MAX_UNIFORM_BLOCK_SIZE.
     static constexpr U32 FS_BLOCK_VEC4 = 1024;
     // Uniform buffer binding point: past LLGLSLShader::UniformBlock (0-4), below the batched
@@ -76,7 +83,9 @@ public:
 
     // Queue one spotlight: its projection exactly as setupSpotLight computes it against the
     // current modelview. linear_color and falloff as the stock loops send them (colour already
-    // scaled). inside: the camera is within the light's box (renderDeferredLighting's rule).
+    // scaled). inside: the camera is within the light's stock box (renderDeferredLighting's rule);
+    // unused now, the batch tests the camera against its own, tighter box. A light that can reach
+    // nothing (its sphere wholly behind the near plane) is not queued.
     void add(LLDrawable* drawablep, bool inside, const LLColor3& linear_color, F32 falloff);
 
     // Upload and draw everything queued since begin(). The lighting target, additive blend
@@ -107,6 +116,7 @@ private:
     std::vector<LLVector4>    mData;            // the upload, in draw order
     std::vector<U32>          mOrder;           // <FS:Trish/> draw order of mLights, reused every flush
     glm::mat4                 mInvView;         // <FS:Trish/> inverse of the modelview at begin(), for add()
+                                                // (its translation is the camera, agent space)
     LLPointer<LLVertexBuffer> mBoxVB;           // 6 faces x 2 triangles, unindexed, [-1, 1] cube
     U32                       mUBO = 0;
     S32                       mUBOAlignment = -1; // GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, queried once

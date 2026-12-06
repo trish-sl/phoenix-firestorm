@@ -24,13 +24,14 @@
  * $/LicenseInfo$
  */
 
-// Batched deferred spotlights without a shadow: one instance per light, drawn as its box volume
+// Batched deferred spotlights without a shadow: one instance per light, drawn as an oriented box
+// around the part of its sphere in front of the projector's near plane
 
 // The vertex half of gFSBatchedSpotLightProgram (FSPerfBatchedSpotLights); the fragment half is
 // fsBatchedSpotLightF.glsl. fsspotlightbatch.cpp uploads every queued light once per frame and
 // binds 16 KB of it at a time to the FSSpotLights block; light i of a draw starts at vec4
 // fs_spot_base + i * FS_SPOT_VEC4_PER_LIGHT. The vertex buffer is an unindexed [-1,1] cube, six
-// faces of six vertices in the order of fs_face_normal.
+// faces of six vertices: -X, +X, -Y, +Y, -Z, +Z, mapped onto the light's box (vec4s 10-13).
 //
 // Camera outside the box (fs_spot_inside 0): only the faces toward the camera are drawn, as the
 // stock path's get_box_fan_indices; the others are collapsed outside the clip volume, which is
@@ -46,7 +47,7 @@ uniform vec3 fs_camera_origin; // agent space, like the light centres
 uniform int fs_spot_base;      // first vec4 of this draw's lights in the bound range
 uniform int fs_spot_inside;    // 1: the camera is inside these lights' boxes
 
-#define FS_SPOT_VEC4_PER_LIGHT 10
+#define FS_SPOT_VEC4_PER_LIGHT 14
 #define FS_SPOT_BLOCK_VEC4 1024
 
 layout(std140) uniform FSSpotLights
@@ -54,7 +55,8 @@ layout(std140) uniform FSSpotLights
     // per light, see fsspotlightbatch.h:
     // [0] centre (agent space) and volume half size, [1] linear colour and falloff,
     // [2..5] screen to light projection, [6] proj_p, proj_near, [7] proj_n, proj_range,
-    // [8] proj_origin, proj_ambiance, [9] proj_focus, proj_lod, proj_ambient_lod
+    // [8] proj_origin, proj_ambiance, [9] proj_focus, proj_lod, proj_ambient_lod,
+    // [10] box centre (agent space), [11..13] box axes times half extents (agent space)
     vec4 fs_spot_data[FS_SPOT_BLOCK_VEC4];
 };
 
@@ -64,27 +66,31 @@ out vec4 vary_fragcoord;
 flat out vec3 trans_center;
 flat out int fs_spot_index;
 
-const vec3 fs_face_normal[6] = vec3[6](vec3(-1.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0),
-                                       vec3(0.0, -1.0, 0.0), vec3(0.0, 1.0, 0.0),
-                                       vec3(0.0, 0.0, -1.0), vec3(0.0, 0.0, 1.0));
-
 void main()
 {
     int k = fs_spot_base + gl_InstanceID * FS_SPOT_VEC4_PER_LIGHT;
     vec4 center_size = fs_spot_data[k];
 
     vec3 center = center_size.xyz;
-    float size = center_size.w;
 
     // as pointLightV.glsl, the stock spotlight box path's vertex shader
     trans_center = (modelview_matrix * vec4(center, 1.0)).xyz;
     fs_spot_index = k;
 
+    vec3 box_center = fs_spot_data[k + 10].xyz;
+    vec3 box_x = fs_spot_data[k + 11].xyz;
+    vec3 box_y = fs_spot_data[k + 12].xyz;
+    vec3 box_z = fs_spot_data[k + 13].xyz;
+
     if (fs_spot_inside == 0)
     {
-        // Camera in front of this face's plane: distance past the face along its outward normal.
-        vec3 n = fs_face_normal[gl_VertexID / 6];
-        if (dot(n, fs_camera_origin - center) <= size)
+        // Camera in front of this face's plane: past it along its outward axis a (length = the half
+        // extent e), i.e. dot(a, camera - centre) > e * e.
+        int face = gl_VertexID / 6;
+        int axis = face / 2;
+        vec3 a = axis == 0 ? box_x : (axis == 1 ? box_y : box_z);
+        a = (face & 1) == 1 ? a : -a;
+        if (dot(a, fs_camera_origin - box_center) <= dot(a, a))
         {
             // All six vertices of the face land on the same point beyond the far plane:
             // zero area and clipped, nothing is rasterised.
@@ -94,7 +100,7 @@ void main()
         }
     }
 
-    vec3 p = position * size + center;
+    vec3 p = box_center + position.x * box_x + position.y * box_y + position.z * box_z;
     vec4 pos = modelview_projection_matrix * vec4(p, 1.0);
     vary_fragcoord = pos;
     gl_Position = pos;

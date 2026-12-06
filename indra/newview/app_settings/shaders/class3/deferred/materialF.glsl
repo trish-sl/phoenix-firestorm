@@ -210,6 +210,14 @@ uniform int fs_particle;
 void fsSampleReflectionProbesLegacyCheap(inout vec3 ambenv, inout vec3 glossenv, inout vec3 legacyenv,
         vec3 pos, vec3 norm, float glossiness, float envIntensity, vec3 amblit); // reflectionProbeF.glsl
 // </FS:Trish>
+// <FS:Trish> FSRenderAlphaFroxelLighting: the cheap tier's sun shadow and local lights from the froxel grid
+#if defined(FS_VOLUMETRIC_FOG) && defined(FS_HEIGHT_FOG)
+bool fsFroxelSurfaceLight(vec3 pos, out vec4 light); // fsHeightFogF.glsl
+#endif
+// The legacy lights' N.L for the grid's lights, which come without a direction: about the average over the side
+// of a surface that faces them
+const float FS_FROXEL_LOCAL_NL = 0.5;
+// </FS:Trish>
 
 void sampleReflectionProbesLegacy(inout vec3 ambenv, inout vec3 glossenv, inout vec3 legacyenv,
         vec2 tc, vec3 pos, vec3 norm, float glossiness, float envIntensity, bool transparent, vec3 amblit_linear);
@@ -579,8 +587,19 @@ void main()
     // <FS:Trish> Cheap avatar alpha: one sun shadow tap
     //float shadow = getShadow(pos, norm);
     bool fs_cheap = (fs_particle & 2) != 0;
+    // FSRenderAlphaFroxelLighting: within the froxel grid's range the cheap tier takes the sun's visibility (a)
+    // and the local lights' irradiance (rgb) from it
+    vec4 fs_froxel = vec4(0.0, 0.0, 0.0, 1.0);
+    bool fs_froxel_lit = false;
+#if defined(FS_VOLUMETRIC_FOG) && defined(FS_HEIGHT_FOG)
+    if (fs_cheap)
+    {
+        fs_froxel_lit = fsFroxelSurfaceLight(pos, fs_froxel);
+    }
+#endif
 #ifdef HAS_SUN_SHADOW
-    float shadow = fs_cheap ? fsSampleDirectionalShadowCheap(pos, norm) : getShadow(pos, norm);
+    //float shadow = fs_cheap ? fsSampleDirectionalShadowCheap(pos, norm) : getShadow(pos, norm);
+    float shadow = fs_froxel_lit ? fs_froxel.a : fs_cheap ? fsSampleDirectionalShadowCheap(pos, norm) : getShadow(pos, norm);
 #else
     float shadow = getShadow(pos, norm);
 #endif
@@ -689,10 +708,23 @@ void main()
 #define LIGHT_LOOP(i) if (any(notEqual(light_diffuse[i], vec3(0.0)))) { light.rgb += calcLegacyPointLightOrSpotLight(diffuse.rgb, spec, norm.xyz, pos.xyz, npos, light_position[i].xyz, light_direction[i].xyz, light_diffuse[i].rgb, light_deferred_attenuation[i].x, light_deferred_attenuation[i].y, light_attenuation[i].z, glare); }
 // </FS:Trish>
 
+    // <FS:Trish> FSRenderAlphaFroxelLighting: the grid's local light (diffuse only) in place of the loop
+    //LIGHT_LOOP(1)
+    //    LIGHT_LOOP(2)
+    //    LIGHT_LOOP(3)
+    //    LIGHT_LOOP(4)
+    if (fs_froxel_lit)
+    {
+        light.rgb = diffuse.rgb * fs_froxel.rgb * FS_FROXEL_LOCAL_NL;
+    }
+    else
+    {
     LIGHT_LOOP(1)
         LIGHT_LOOP(2)
         LIGHT_LOOP(3)
         LIGHT_LOOP(4)
+    }
+    // </FS:Trish>
         // <FS:Trish> Cheap avatar alpha: the four lights nearest the camera (the list is sorted by distance)
         if (!fs_cheap)
         {

@@ -1033,8 +1033,8 @@ public:
     // for use by SSR
     LLRenderTarget          mSceneMap;
     // <FS:Trish> The scene before the post-water alpha pass, colour and depth together, for the
-    // screen-space reflections. copyScreenSpaceReflections copies it into mSceneMap at the end of
-    // the frame, and only it: never the finished scene.
+    // screen-space reflections. copyScreenSpaceReflections swaps it with mSceneMap at the end of
+    // the frame (copies it when they don't match), and only it: never the finished scene.
     LLRenderTarget          mFSSSRStage;
     U32                     mFSSSRStageFrame = 0;
     void fsStageScreenSpaceReflections();

@@ -41,7 +41,8 @@ class LLViewerObject;
 // camera cut (FSFrameData). The camera's motion for every pixel first (fsMotionVectorsC.glsl), then moving
 // objects and avatars draw their own over it (FSRenderMotionVectorsObjects, fsmotionobjects.cpp).
 // FSRenderMotionVectorsDebug shows them as colours over the final image (fsMotionVectorsDebugC.glsl).
-// Off (FSRenderMotionVectors, the default), nothing runs and nothing is allocated.
+// Made only for FSR, or for TAA (or the debug view) while FSRenderMotionVectors allows them; otherwise nothing runs
+// and nothing is allocated. The other temporal passes use them when present and the camera's motion when not.
 namespace FSMotionVectors
 {
     // This frame's motion vectors, or null when they weren't made this frame
@@ -59,7 +60,7 @@ namespace FSMotionVectors
     };
     const Matrices& matrices();
 
-    // Whether motion vectors are made this frame's (the setting, or a feature that needs them: FSR)
+    // Whether motion vectors are made this frame: FSR, or TAA / the debug view with FSRenderMotionVectors on
     bool enabled();
     // FSRenderMotionVectorsMinPixels squared: avatars smaller on screen than this keep the camera's motion (their own
     // is under a pixel or two; drawing them again for it cost most of the object pass in a crowd)

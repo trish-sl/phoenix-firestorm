@@ -215,6 +215,10 @@ public:
 
     // *HACK
     void swapFBORefs(LLRenderTarget& other);
+    // <FS:Trish> The same with the depth texture too, for two unbound targets allocated alike (size, formats, mip
+    // levels). False, and nothing swapped, when they differ or either is bound.
+    bool fsSwapWithDepth(LLRenderTarget& other);
+    // </FS:Trish>
 
     static LLRenderTarget* sBoundTarget;
 

@@ -29,6 +29,7 @@
 
 #include "fsrender/core/pipeline_internal.h"
 #include "fsrender/lighting/fslightcaustics.h" // <FS:Trish/> FSRenderLightCaustics
+#include "fsrender/gbuffer/fsvrs.h" // <FS:Trish/> FSRenderVRSLighting
 
 // ---- pipeline.cpp lines 14118-15201 (from LLPipeline::renderDeferredLighting) ----
 // </FS:Trish>
@@ -98,6 +99,11 @@ void LLPipeline::renderDeferredLighting()
     {
         FSShadowDepthFit::reduce(mRT->deferredScreen, mScreenTriangleVB);
     }
+    // </FS:Trish>
+
+    // <FS:Trish> FSRenderVRSLighting: this frame's lighting rates from the finished G-buffer, before any
+    // lighting pass binds its program (main view only; does nothing otherwise)
+    FSVRS::prepareLighting();
     // </FS:Trish>
 
     FSLightingFrame f; // <FS:Trish/> render-architecture 1c: what the stages below share
@@ -279,6 +285,7 @@ void LLPipeline::fsLightSunShadowAndAO(FSLightingFrame& f)
             {
                 LLGLDisable   blend(GL_BLEND);
                 LLGLDepthTest depth(GL_TRUE, GL_FALSE, GL_ALWAYS);
+                FSVRSLightingScope fs_vrs(*deferred_light_target); // <FS:Trish/> FSRenderVRSLighting: this draw only
                 mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
             }
 
@@ -569,6 +576,7 @@ void LLPipeline::fsLightSoften(FSLightingFrame& f)
         {
             LLGLDepthTest depth(GL_FALSE);
             LLGLDisable   blend(GL_BLEND);
+            FSVRSLightingScope fs_vrs(*screen_target); // <FS:Trish/> FSRenderVRSLighting: this class's draw, or the full screen one
 
             // <FS:Trish> FSPerfTiledSoftenLight: this class's tiles, one indirect draw
             if (fs_tile_shader)

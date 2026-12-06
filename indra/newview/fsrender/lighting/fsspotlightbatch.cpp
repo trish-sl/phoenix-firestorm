@@ -28,6 +28,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/lighting/fsspotlightbatch.h"
+#include "fsrender/gbuffer/fsvrs.h" // FSRenderVRSLighting
 
 #include "llcamera.h"
 #include "lldrawable.h"
@@ -48,6 +49,7 @@
 #include "glm/gtc/type_ptr.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <numeric>
 
 extern U32 gFrameCount;
@@ -203,6 +205,55 @@ void FSSpotLightBatch::add(LLDrawable* drawablep, bool inside, const LLColor3& l
     glm::mat4 light_proj = glm::perspective(fovy, aspect, near_clip, far_clip);
     screen_to_light = trans * light_proj * screen_to_light;
 
+    // The light volume. The shader lights nothing outside the light's sphere (centre pos, radius s)
+    // or on the apex side of the projector's near plane (proj_tc.z < 0 before the divide). It does
+    // light the rest of that sphere: also outside the projection's sides (the legacy branch's
+    // reflection of the projector) and past far_clip (never tested). So the box bounds the part of
+    // the sphere beyond the near plane, in the light's frame, where the projector looks down -Z.
+    // The near plane lies scale.z / 2 past the sphere's centre, so that is under half the sphere.
+    const glm::mat4 agent_to_light = glm::affineInverse(light_to_agent);
+    const glm::vec4 centre_l = agent_to_light * glm::vec4(pos.mV[VX], pos.mV[VY], pos.mV[VZ], 1.f);
+    const F32 centre_fwd = -centre_l.z; // the sphere's centre, as a distance down -Z
+    // Where trans * light_proj gives z = 0 (z_clip = -w): near_clip for a -1..1 depth range, taken from the
+    // matrix so a 0..1 range would be covered too. Without a usable value, the whole sphere.
+    F32 cut = centre_fwd - s;
+    const F32 proj_den = light_proj[2][2] - 1.f;
+    if (proj_den != 0.f)
+    {
+        const F32 m_cut = light_proj[3][2] / proj_den;
+        if (std::isfinite(m_cut))
+        {
+            cut = llmax(m_cut, centre_fwd - s);
+        }
+    }
+    // Room for float error in the shader's projection and sphere test
+    const F32 pad = 0.01f + 0.001f * s;
+    const F32 z_near = cut - pad;
+    const F32 z_far = centre_fwd + s + pad;
+    if (cut >= centre_fwd + s)
+    {
+        return; // the sphere lies wholly behind the near plane: the stock pass discards every pixel
+    }
+    // Widest across at the near plane when that lies past the centre (a cap), else the full radius
+    const F32 past = cut - centre_fwd;
+    const F32 half_xy = (past > 0.f ? sqrtf(llmax(s * s - past * past, 0.f)) : s) + pad;
+    const F32 half_z = 0.5f * (z_far - z_near);
+    const glm::vec3 box_l(centre_l.x, centre_l.y, -0.5f * (z_near + z_far));
+
+    const glm::vec3 box_centre = glm::vec3(light_to_agent * glm::vec4(box_l, 1.f));
+    const glm::vec3 box_x = glm::normalize(glm::vec3(light_to_agent[0])) * half_xy;
+    const glm::vec3 box_y = glm::normalize(glm::vec3(light_to_agent[1])) * half_xy;
+    const glm::vec3 box_z = glm::normalize(glm::vec3(light_to_agent[2])) * half_z;
+
+    // Inside: the camera within this box grown by the stock rule's 0.2 m (its faces then can't be
+    // clipped by the camera's near plane when drawn from outside). The caller's flag is for the stock
+    // box, which this box is not inside of when it is turned (its corners reach past the stock cube).
+    const glm::vec4 cam_l = agent_to_light * mInvView[3];
+    constexpr F32 inside_margin = 0.2f;
+    const bool box_inside = fabsf(cam_l.x - box_l.x) <= half_xy + inside_margin &&
+                            fabsf(cam_l.y - box_l.y) <= half_xy + inside_margin &&
+                            fabsf(cam_l.z - box_l.z) <= half_z + inside_margin;
+
     LLViewerTexture* img = volume->getLightTexture();
     if (img == NULL)
     {
@@ -219,7 +270,8 @@ void FSSpotLightBatch::add(LLDrawable* drawablep, bool inside, const LLColor3& l
     Light light;
     light.mTexture = img;
     light.mFirst = (U32)mStaging.size();
-    light.mInside = inside;
+    //light.mInside = inside;
+    light.mInside = box_inside; // against the box drawn, see above
     mLights.push_back(light);
 
     const F32* m = glm::value_ptr(screen_to_light); // column major, as glUniformMatrix4fv takes it
@@ -233,6 +285,10 @@ void FSSpotLightBatch::add(LLDrawable* drawablep, bool inside, const LLColor3& l
     mStaging.emplace_back(n.x, n.y, n.z, proj_range);
     mStaging.emplace_back(screen_origin.x, screen_origin.y, screen_origin.z, params.mV[2]);
     mStaging.emplace_back(focus, lod_range, ambient_lod, 0.f);
+    mStaging.emplace_back(box_centre.x, box_centre.y, box_centre.z, 0.f);
+    mStaging.emplace_back(box_x.x, box_x.y, box_x.z, 0.f);
+    mStaging.emplace_back(box_y.x, box_y.y, box_y.z, 0.f);
+    mStaging.emplace_back(box_z.x, box_z.y, box_z.z, 0.f);
 }
 
 // Camera inside the box: every face is drawn with GL_GEQUAL, no depth write, depth clamped.
@@ -240,7 +296,8 @@ void FSSpotLightBatch::add(LLDrawable* drawablep, bool inside, const LLColor3& l
 // pixel's ray leaves the box through exactly one face, so a scene point inside the box passes
 // once (at its exit face) and one beyond the box fails: those are exactly the pixels the stock
 // full screen pass would not discard either way, since the shader discards everything at or
-// beyond the light's radius and that sphere is inscribed in the box. With the camera up to 0.2 m
+// beyond the light's radius or on the apex side of its near plane, and what is left of the sphere
+// lies in the box (add()). The box is convex, which is all the argument needs. With the camera up to 0.2 m
 // outside (the stock rule's margin) the faces it sees from outside are drawn too; they pass only
 // where the surface is in front of the box, which the shader discards, so no pixel is lit twice.
 // Holes: the exit face can be nearer than the near plane only where every visible surface on the
@@ -375,6 +432,10 @@ void FSSpotLightBatch::flush(LLCamera* camera)
             {
                 ++first_inside;
             }
+
+            // FSRenderVRSLighting: these draws only, into the main view's screen target (the light volumes
+            // add, so coarse blocks only need the edge check every lighting pass gets)
+            FSVRSLightingScope fs_vrs(gPipeline.mRT->screen);
 
             if (first_inside > 0)
             {

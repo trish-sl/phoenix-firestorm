@@ -42,7 +42,9 @@ class LLGLSLShader;
 // FSRenderVolumetricFogSlices exponential depth slices out to FSRenderVolumetricFogRange meters) lights the
 // fog's density in every froxel with the sun or moon through the sun shadow cascades, the sky's ambient shaped
 // by the sky probe, the air sheltered by roofs (FSRenderHeightFogInteriors) and the local lights
-// (FSRenderVolumetricFogLocalLights), and integrates each column front to back (fsVolumetricFogInjectF.glsl).
+// (FSRenderVolumetricFogLocalLights), one froxel at a time (fsVolumetricFogInjectF.glsl), and a compute pass
+// integrates each column front to back (fsVolumetricFogC.glsl). Froxels behind the scene's opaque depth, which
+// nothing reads, are skipped. Without compute, the older single pass walks each column in one fragment.
 // The haze pass (opaque pixels and the sky) and the forward alpha (applySkyAndWaterFog) then take the fog's
 // colour from that grid within its range and keep the analytic opacity per pixel.
 //

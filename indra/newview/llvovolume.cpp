@@ -2097,6 +2097,18 @@ bool LLVOVolume::calcLOD()
             LLVector3 diag = box[1] - box[0];
             radius = diag.magVec(); // preserve old BinRadius behavior - 2x off
             LL_DEBUGS("DynamicBox") << avatar->getDebugName() << " diag " << diag << " radius " << radius << LL_ENDL;
+            // <FS:Trish> FSRenderRiggedLODFactor: worn rigged meshes take the volume LOD factor, with the radius above
+            // being the avatar's whole box diagonal (twice the radius animesh use). At the Ultra factor of 3 that kept
+            // bodies, heads, hair and clothing at their highest detail to about 34 m. Capping the factor for them
+            // alone shortens that without touching other objects. The radius is left as it is: every viewer uses it
+            // and creators' lower levels are made for it, and halving it would be the same as halving the factor.
+            static LLCachedControl<F32> fs_rigged_lod_factor(gSavedSettings, "FSRenderRiggedLODFactor", 0.f);
+            const F32 fs_cap = fs_rigged_lod_factor();
+            if (fs_cap > 0.f && fs_cap < lod_factor)
+            {
+                lod_factor = llmax(fs_cap, 0.01f);
+            }
+            // </FS:Trish>
         }
         if (distance <= 0.f || radius <= 0.f)
         {
@@ -2150,9 +2162,16 @@ bool LLVOVolume::calcLOD()
         }
     }
 
-    distance *= sDistanceFactor;
+    // <FS:Trish> FSRenderRiggedLODFactor: the distance scale and close-up ramp follow the factor too, so a capped mesh
+    // switches exactly as it would with RenderVolumeLODFactor set to the cap. lod_factor is still sLODFactor here for
+    // everything else (the field of view correction comes after).
+    //distance *= sDistanceFactor;
+    //
+    //F32 rampDist = LLVOVolume::sLODFactor * 2;
+    distance *= (lod_factor < LLVOVolume::sLODFactor) ? 1.f - lod_factor * 0.1f : sDistanceFactor;
 
-    F32 rampDist = LLVOVolume::sLODFactor * 2;
+    F32 rampDist = lod_factor * 2;
+    // </FS:Trish>
 
     if (distance < rampDist)
     {

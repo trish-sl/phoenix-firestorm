@@ -39,8 +39,9 @@ class LLRenderTarget;
 // image with one texel per shading rate tile (16x16 pixels on current hardware): low contrast
 // tiles, the sky and tiles blurred by depth of field get coarse rates (2x1, 1x2, 2x2, and for
 // the sky and strong blur up to 4x4), anything with an edge stays at 1x1. The next frame's
-// G-buffer pass, and only that pass, is shaded with it: display() wraps the main camera's
-// renderGeomDeferred() in beginGBuffer() / endGBuffer().
+// G-buffer pass is shaded with it: display() wraps the main camera's renderGeomDeferred() in
+// beginGBuffer() / endGBuffer(). With FSRenderVRSLighting the full screen lighting passes follow,
+// with the image lowered to full rate wherever a coarse block would span two surfaces.
 //
 // Never used for snapshots, reflection probes, mirrors, shadows, post passes, the UI or HUDs,
 // nor when the G-buffer is not the size the image was built for (dynamic resolution steps,
@@ -67,6 +68,39 @@ public:
     // pass, never for HUDs, impostors, probes, mirrors or snapshots.
     static bool beginRiggedAlpha();
     static void endRiggedAlpha();
+
+    // FSRenderVRSLighting: the main view's full screen lighting passes (sun shadow / AO, sun and sky,
+    // haze, batched spotlights) shaded with this frame's rate image, lowered where a coarse block would
+    // span two surfaces in the G-buffer (fsVRSLightF.glsl). prepareLighting() builds that image from the
+    // current depth and normals: once before the deferred lighting, again before the haze (the forward
+    // pools have drawn into the depth by then). It saves and restores the framebuffer and viewport, and
+    // must not be called while a program is bound for drawing.
+    static void prepareLighting();
+    // Around one pass's draws. True when the pass is now shaded coarsely; then endLighting() must follow
+    // before anything else draws. False for anything but the main view, or when target, the bound
+    // framebuffer and the rate image differ in size (probes, shadows, half resolution targets,
+    // dynamic resolution steps), or prepareLighting() did not run this frame.
+    static bool beginLighting(const LLRenderTarget& target);
+    static void endLighting();
+};
+
+// FSVRS::beginLighting() / endLighting() for one scope, so no early return leaves coarse shading on
+class FSVRSLightingScope
+{
+public:
+    explicit FSVRSLightingScope(const LLRenderTarget& target) : mOn(FSVRS::beginLighting(target)) {}
+    ~FSVRSLightingScope()
+    {
+        if (mOn)
+        {
+            FSVRS::endLighting();
+        }
+    }
+    FSVRSLightingScope(const FSVRSLightingScope&) = delete;
+    FSVRSLightingScope& operator=(const FSVRSLightingScope&) = delete;
+
+private:
+    bool mOn;
 };
 
 #endif // FS_VRS_H

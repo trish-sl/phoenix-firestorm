@@ -283,6 +283,14 @@ uniform int fs_particle;
 float fsSampleDirectionalShadowCheap(vec3 pos, vec3 norm); // shadowUtil.glsl
 void fsSampleReflectionProbesCheap(inout vec3 ambenv, inout vec3 glossenv, vec3 pos, vec3 norm, float glossiness, vec3 amblit); // reflectionProbeF.glsl
 // </FS:Trish>
+// <FS:Trish> FSRenderAlphaFroxelLighting: the cheap tier's sun shadow and local lights from the froxel grid
+#if defined(FS_VOLUMETRIC_FOG) && defined(FS_HEIGHT_FOG)
+bool fsFroxelSurfaceLight(vec3 pos, out vec4 light); // fsHeightFogF.glsl
+#endif
+// The punctual lights' Lambert term for the grid's lights, which come without a direction: their scale, the
+// diffuse BRDF's 1 / pi and about the average N.L over the side of a surface that faces them (0.5)
+const float FS_FROXEL_LOCAL_PBR = PUNCTUAL_LIGHT_SCALE * 0.5 / 3.14159265;
+// </FS:Trish>
 
 void main()
 {
@@ -446,6 +454,17 @@ void main()
 #endif
 
     bool fs_cheap = (fs_particle & 2) != 0; // <FS:Trish/> cheap avatar alpha
+    // <FS:Trish> FSRenderAlphaFroxelLighting: the cheap tier within the froxel grid's range takes the sun's
+    // visibility (a) and the local lights' irradiance (rgb) from it
+    vec4 fs_froxel = vec4(0.0, 0.0, 0.0, 1.0);
+    bool fs_froxel_lit = false;
+#if defined(FS_VOLUMETRIC_FOG) && defined(FS_HEIGHT_FOG)
+    if (fs_cheap)
+    {
+        fs_froxel_lit = fsFroxelSurfaceLight(pos.xyz, fs_froxel);
+    }
+#endif
+    // </FS:Trish>
 
     float scol = 1.0;
     vec3 sunlit;
@@ -467,7 +486,11 @@ void main()
 #ifdef HAS_SUN_SHADOW
     // <FS:Trish> pbrBaseLight multiplies scol by N.L (clamped to 0), so it doesn't matter facing away from the light
     //scol = sampleDirectionalShadow(pos.xyz, norm.xyz, frag);
-    if (dot(norm.xyz, light_dir) > 0.0)
+    if (fs_froxel_lit)
+    {
+        scol = fs_froxel.a;     // the grid's sun visibility (FSRenderAlphaFroxelLighting)
+    }
+    else if (dot(norm.xyz, light_dir) > 0.0)
     {
         //scol = sampleDirectionalShadow(pos.xyz, norm.xyz, frag);
         scol = fs_cheap ? fsSampleDirectionalShadowCheap(pos.xyz, norm.xyz) : sampleDirectionalShadow(pos.xyz, norm.xyz, frag); // cheap avatar alpha: one tap
@@ -526,10 +549,23 @@ void main()
 #define LIGHT_LOOP(i) if (any(notEqual(light_diffuse[i], vec3(0.0)))) { light += pbrCalcPointLightOrSpotLight(diffuseColor, specularColor, perceptualRoughness, metallic, norm.xyz, pos.xyz, v, light_position[i].xyz, light_direction[i].xyz, light_diffuse[i].rgb, light_deferred_attenuation[i].x, light_deferred_attenuation[i].y, light_attenuation[i].z, light_attenuation[i].w, fs_ms_comp); }
 // </FS:Trish>
 
+    // <FS:Trish> FSRenderAlphaFroxelLighting: the grid's local light (diffuse only) in place of the loop
+    //LIGHT_LOOP(1)
+    //LIGHT_LOOP(2)
+    //LIGHT_LOOP(3)
+    //LIGHT_LOOP(4)
+    if (fs_froxel_lit)
+    {
+        light = diffuseColor * fs_froxel.rgb * FS_FROXEL_LOCAL_PBR;
+    }
+    else
+    {
     LIGHT_LOOP(1)
     LIGHT_LOOP(2)
     LIGHT_LOOP(3)
     LIGHT_LOOP(4)
+    }
+    // </FS:Trish>
     // <FS:Trish> Cheap avatar alpha: the four lights nearest the camera (the list is sorted by distance)
     if (!fs_cheap)
     {

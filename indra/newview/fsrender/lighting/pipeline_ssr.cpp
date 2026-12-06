@@ -59,10 +59,18 @@ void LLPipeline::fsStageScreenSpaceReflections()
     LLRenderTarget& src = mRT->screen;
     const U32 w = src.getWidth();
     const U32 h = src.getHeight();
-    if (!mFSSSRStage.isComplete() || mFSSSRStage.getWidth() != w || mFSSSRStage.getHeight() != h)
+    // Allocated as the scene map is (its colour format, depth, both mip chains), so that at the end of the frame the
+    // two swap instead of this being copied a second time (copyScreenSpaceReflections). The scene map stays the one
+    // read meanwhile: the alpha pass after this still reflects last frame's.
+    const bool same_as_scene = mSceneMap.getWidth() == w && mSceneMap.getHeight() == h;
+    const U32 format = same_as_scene ? mSceneMap.getFSInternalFormat(0) : (U32)GL_RGBA16F;
+    if (!mFSSSRStage.isComplete() || mFSSSRStage.getWidth() != w || mFSSSRStage.getHeight() != h ||
+        mFSSSRStage.getFSInternalFormat(0) != format ||
+        (same_as_scene && (mFSSSRStage.getMipLevels() != mSceneMap.getMipLevels() ||
+                           mFSSSRStage.getFSDepthFormat() != mSceneMap.getFSDepthFormat())))
     {
         mFSSSRStage.release();
-        if (!mFSSSRStage.allocate(w, h, GL_RGBA16F, true))
+        if (!mFSSSRStage.allocate(w, h, format, true, LLTexUnit::TT_TEXTURE, LLTexUnit::TMG_AUTO))
         {
             mFSSSRStage.release();
             return;
@@ -118,9 +126,20 @@ void LLPipeline::copyScreenSpaceReflections(LLRenderTarget* src, LLRenderTarget*
     src = &mFSSSRStage;
 
     LL_PROFILE_GPU_ZONE("ssr copy");
-    LLGLDepthTest depth(GL_TRUE, GL_TRUE, GL_ALWAYS);
-    dst->copyContents(*src, 0, 0, src->getWidth(), src->getHeight(), 0, 0, dst->getWidth(), dst->getHeight(),
-                      GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+    // The stage is allocated as the scene map is, so the two swap: what was staged becomes the scene map and the old
+    // scene map is the next frame's stage, which that frame's staging overwrites whole before anything reads it.
+    // That saves a full screen colour and depth copy. Copied as before when they don't match (a resize or a format
+    // change between the staging and now).
+    if (dst->fsSwapWithDepth(*src))
+    {
+        mFSSSRStageFrame = 0;   // the stage now holds the old scene map: a second call this frame mustn't swap it back
+    }
+    else
+    {
+        LLGLDepthTest depth(GL_TRUE, GL_TRUE, GL_ALWAYS);
+        dst->copyContents(*src, 0, 0, src->getWidth(), src->getHeight(), 0, 0, dst->getWidth(), dst->getHeight(),
+                          GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+    }
     // The colour mips, as the care package's flush of the scene map makes them (TMG_AUTO)
     dst->bindTexture(0, 0, LLTexUnit::TFO_TRILINEAR);
     glGenerateMipmap(GL_TEXTURE_2D);

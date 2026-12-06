@@ -36,6 +36,16 @@
 // mirrors are never shaded coarsely: their targets differ in size, or their output is the
 // final colour where block artefacts would show directly.
 //
+// The lighting passes (FSRenderVRSLighting). The sun shadow / AO, sun and sky, haze and batched
+// spotlight passes may use the same rates: where the G-buffer pass was coarse, a block of one
+// surface holds one albedo and normal, so lighting it once loses only the per pixel position.
+// What it must not do is span two surfaces: coverage stays per pixel, so a block on a
+// silhouette or crease holds both, and the colour classifier misses that when they are of a
+// similar colour. prepareLighting() therefore runs fsVRSLightF.glsl over this frame's depth and
+// normals and lowers every such block's axis to full rate, into a second R8UI image the
+// lighting passes bind. Lighting detail the G-buffer doesn't hold (a moving shadow edge, a
+// projector's cookie) still relies on last frame's colour, as the G-buffer's texture detail does.
+//
 // Where the rates come from. The previous frame: its post-processed colour (after tone mapping,
 // glow and depth of field, before anti-aliasing) and its depth. That is one frame of latency, so
 // fsVRSRateF.glsl only lets a tile be one level coarser than any neighbour, and the classifier
@@ -254,6 +264,25 @@ namespace
         GL_SHADING_RATE_1_INVOCATION_PER_2X2_PIXELS_NV,
     };
 
+    // FSRenderVRSLighting: this frame's rates lowered at depth and normal edges (fsVRSLightF.glsl), same
+    // tiles and palette as sRateTex
+    LLGLSLShader sLightProgram;
+    bool sLightShaderTried = false;
+    bool sLightShaderOK = false;
+    GLuint sLightTex = 0;
+    GLuint sLightFBO = 0;
+    U32 sLightTilesX = 0;
+    U32 sLightTilesY = 0;
+    bool sLightReady = false;       // sLightTex holds this frame's lighting rates (sLightFrame)
+    U32 sLightFrame = 0;
+    bool sLightActive = false;      // a lighting pass is being shaded with it
+
+    // A pair of pixels sharing a coarse block is split when 1/z steps by more than this share of its
+    // value against the slope on both sides (a 1 m gap 100 m away), or when their normals are more than
+    // about 25 degrees apart. Lighting depends on the position slowly and on the normal strongly.
+    constexpr F32 LIGHT_DEPTH_TOL = 0.01f;
+    constexpr F32 LIGHT_NORMAL_COS = 0.9f;
+
     bool rigged_enabled()
     {
         static LLCachedControl<bool> vrs_rigged(gSavedSettings, "FSRenderVRSRiggedAlpha", false);
@@ -309,6 +338,20 @@ namespace
     bool main_view(bool for_snapshot)
     {
         return !for_snapshot && !gSnapshot && !gCubeSnapshot && gPipeline.mRT == &gPipeline.mMainRT;
+    }
+
+    bool lighting_enabled()
+    {
+        static LLCachedControl<bool> vrs_lighting(gSavedSettings, "FSRenderVRSLighting", true);
+        return vrs_lighting && enabled();
+    }
+
+    // The main camera's own scene: not a mirror, impostor, shadow or HUD pass that happens to draw while
+    // mRT is the main target
+    bool main_scene()
+    {
+        return main_view(false) && !LLPipeline::sReflectionRender && !LLPipeline::sImpostorRender &&
+               !LLPipeline::sShadowRender && !LLPipeline::sRenderingHUDs;
     }
 
     bool query_caps()
@@ -388,8 +431,84 @@ namespace
         return sShadersOK;
     }
 
+    // Its own flags: a lighting program that fails to build turns off FSRenderVRSLighting only
+    bool load_light_shader()
+    {
+        if (sLightShaderTried && (!sLightShaderOK || sLightProgram.isComplete()))
+        {
+            return sLightShaderOK;
+        }
+        if (LLViewerShaderMgr::instance()->mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED] <= 0)
+        {
+            return false; // shaders are being reloaded
+        }
+        sLightShaderTried = true;
+
+        sLightProgram.mName = "FS VRS Lighting";
+        sLightProgram.mShaderFiles.clear();
+        sLightProgram.clearPermutations();
+        sLightProgram.mShaderFiles.push_back(std::make_pair("deferred/postDeferredNoTCV.glsl", GL_VERTEX_SHADER));
+        sLightProgram.mShaderFiles.push_back(std::make_pair("deferred/fsVRSLightF.glsl", GL_FRAGMENT_SHADER));
+        sLightProgram.mShaderLevel = LLViewerShaderMgr::instance()->mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED];
+        sLightShaderOK = sLightProgram.createShader();
+        if (!sLightShaderOK)
+        {
+            LL_WARNS("VRS") << "FS VRS Lighting failed to build, the lighting passes stay at full rate" << LL_ENDL;
+            sLightProgram.unload();
+        }
+        return sLightShaderOK;
+    }
+
+    void release_light_image()
+    {
+        if (sLightFBO)
+        {
+            glDeleteFramebuffers(1, &sLightFBO);
+            sLightFBO = 0;
+        }
+        if (sLightTex)
+        {
+            glDeleteTextures(1, &sLightTex);
+            sLightTex = 0;
+        }
+        sLightTilesX = sLightTilesY = 0;
+        sLightReady = false;
+    }
+
+    bool ensure_light_image(U32 tiles_x, U32 tiles_y)
+    {
+        if (sLightTex && sLightTilesX == tiles_x && sLightTilesY == tiles_y)
+        {
+            return true;
+        }
+        release_light_image();
+        sAllocated = true;
+        if (!tiles_x || !tiles_y)
+        {
+            return false;
+        }
+
+        // immutable R8UI, as the image it is made from
+        glCreateTextures(GL_TEXTURE_2D, 1, &sLightTex);
+        glTextureStorage2D(sLightTex, 1, GL_R8UI, tiles_x, tiles_y);
+        glTextureParameteri(sLightTex, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTextureParameteri(sLightTex, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glCreateFramebuffers(1, &sLightFBO);
+        glNamedFramebufferTexture(sLightFBO, GL_COLOR_ATTACHMENT0, sLightTex, 0);
+        if (glCheckNamedFramebufferStatus(sLightFBO, GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+        {
+            LL_WARNS_ONCE("VRS") << "Lighting shading rate image framebuffer incomplete, the lighting passes stay at full rate" << LL_ENDL;
+            release_light_image();
+            return false;
+        }
+        sLightTilesX = tiles_x;
+        sLightTilesY = tiles_y;
+        return true;
+    }
+
     void release_image()
     {
+        release_light_image(); // made from this one, at its size
         sLevels.release();
         if (sRateFBO)
         {
@@ -594,12 +713,13 @@ namespace
 
     void release_all()
     {
-        if (sActive || sRiggedActive)
+        if (sActive || sRiggedActive || sLightActive)
         {
             glDisable(GL_SHADING_RATE_IMAGE_NV);
             fs_glBindShadingRateImageNV(0);
             sActive = false;
             sRiggedActive = false;
+            sLightActive = false;
         }
         release_image();
         release_rigged_image();
@@ -811,7 +931,7 @@ bool FSVRS::beginRiggedAlpha()
         }
         return false;
     }
-    if (sActive || sRiggedActive || sInGBuffer || !main_view(false) || LLPipeline::sRenderingHUDs || LLPipeline::sImpostorRender ||
+    if (sActive || sRiggedActive || sLightActive || sInGBuffer || !main_view(false) || LLPipeline::sRenderingHUDs || LLPipeline::sImpostorRender ||
         LLPipeline::sReflectionRender || LLPipeline::sShadowRender || !gPipeline.mRT || !query_caps())
     {
         return false;
@@ -841,6 +961,132 @@ void FSVRS::endRiggedAlpha()
     glDisable(GL_SHADING_RATE_IMAGE_NV);
     fs_glBindShadingRateImageNV(0);
     sRiggedActive = false;
+}
+
+// static
+void FSVRS::prepareLighting()
+{
+    sLightReady = false;
+    if (!lighting_enabled())
+    {
+        if (sLightTex)
+        {
+            release_light_image();
+        }
+        return;
+    }
+    if (!main_scene() || !gPipeline.mRT || sActive || sRiggedActive || sLightActive || sInGBuffer)
+    {
+        return;
+    }
+
+    // The image the G-buffer pass used this frame, under the same conditions (beginGBuffer)
+    LLRenderTarget& gbuffer = gPipeline.mRT->deferredScreen;
+    const U32 width = gbuffer.getWidth();
+    const U32 height = gbuffer.getHeight();
+    if (!sHaveImage || !sRateTex || sBuiltWidth != width || sBuiltHeight != height ||
+        LLFrameTimer::getFrameCount() - sBuiltFrame > 2)
+    {
+        return;
+    }
+    if (!query_caps() || !load_light_shader() || !ensure_light_image(sTilesX, sTilesY))
+    {
+        return;
+    }
+
+    // The rate image goes on the first unit past the program's own samplers (a usampler is not
+    // given a unit at link time)
+    const S32 unit = sLightProgram.mActiveTextureChannels;
+    if (unit >= llmin(gGLManager.mNumTextureImageUnits, (S32)LL_NUM_TEXTURE_LAYERS))
+    {
+        return;
+    }
+
+    LL_PROFILE_GPU_ZONE("vrs lighting image");
+
+    LLGLDisable blend(GL_BLEND);
+    LLGLDisable cull(GL_CULL_FACE);
+    LLGLDepthTest depth_test(GL_FALSE, GL_FALSE);
+    gGL.setColorMask(true, true);
+
+    GLint viewport[4];
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    glBindFramebuffer(GL_FRAMEBUFFER, sLightFBO);
+    glViewport(0, 0, sLightTilesX, sLightTilesY);
+
+    const glm::mat4 proj = FSReverseZ::depthProjection(get_current_projection()); // FSRenderReverseZ: as the depth was written
+
+    static LLStaticHashedString s_rate("fs_vrs_rate");
+    static LLStaticHashedString s_src_size("fs_vrs_src_size");
+    static LLStaticHashedString s_tile("fs_vrs_tile");
+    static LLStaticHashedString s_proj("fs_vrs_proj");
+    static LLStaticHashedString s_depth_tol("fs_vrs_depth_tol");
+    static LLStaticHashedString s_normal_cos("fs_vrs_normal_cos");
+
+    sLightProgram.bind();
+    sLightProgram.bindTexture(LLShaderMgr::DEFERRED_DEPTH, &gbuffer, true, LLTexUnit::TFO_POINT);
+    sLightProgram.bindTexture(LLShaderMgr::NORMAL_MAP, &gbuffer, false, LLTexUnit::TFO_POINT, 2);
+    gGL.getTexUnit(unit)->bindManual(LLTexUnit::TT_TEXTURE, sRateTex);
+    sLightProgram.uniform1i(s_rate, unit);
+    sLightProgram.uniform2i(s_src_size, (GLint)width, (GLint)height);
+    sLightProgram.uniform2i(s_tile, sTexelW, sTexelH);
+    sLightProgram.uniform2f(s_proj, proj[2][2], proj[3][2]);
+    sLightProgram.uniform1f(s_depth_tol, LIGHT_DEPTH_TOL);
+    sLightProgram.uniform1f(s_normal_cos, LIGHT_NORMAL_COS);
+
+    fsDrawScreenTriangle(gPipeline.mScreenTriangleVB);
+
+    gGL.getTexUnit(unit)->unbind(LLTexUnit::TT_TEXTURE);
+    sLightProgram.unbind();
+
+    glBindFramebuffer(GL_FRAMEBUFFER, LLRenderTarget::sCurFBO);
+    glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+
+    // Make the writes visible to the shading rate image lookups of the lighting passes
+    fs_glShadingRateImageBarrierNV(GL_TRUE);
+
+    sLightReady = true;
+    sLightFrame = LLFrameTimer::getFrameCount();
+}
+
+// static
+bool FSVRS::beginLighting(const LLRenderTarget& target)
+{
+    if (!sLightReady || !sLightTex || sLightActive || sActive || sRiggedActive || sInGBuffer)
+    {
+        return false;
+    }
+    // Rechecked per pass: probe faces, mirrors and snapshots render in between the main view's passes
+    // with other targets bound, and a setting change takes effect at once
+    if (sLightFrame != LLFrameTimer::getFrameCount() || !lighting_enabled() || !main_scene())
+    {
+        return false;
+    }
+    // The image maps tiles to window coordinates of a target this size, from the origin: the target, and
+    // whatever framebuffer is actually bound (a pass may bind its own pair), must be that size
+    if (target.getWidth() != sBuiltWidth || target.getHeight() != sBuiltHeight ||
+        LLRenderTarget::sCurResX != sBuiltWidth || LLRenderTarget::sCurResY != sBuiltHeight)
+    {
+        return false;
+    }
+
+    fs_glBindShadingRateImageNV(sLightTex);
+    fs_glShadingRateImagePaletteNV(0, 0, PALETTE_SIZE, PALETTE);
+    glEnable(GL_SHADING_RATE_IMAGE_NV);
+    sLightActive = true;
+    return true;
+}
+
+// static
+void FSVRS::endLighting()
+{
+    if (!sLightActive)
+    {
+        return;
+    }
+    glDisable(GL_SHADING_RATE_IMAGE_NV);
+    fs_glBindShadingRateImageNV(0);
+    sLightActive = false;
 }
 
 #else // !LL_GL_FUNC_POINTER: the extension is never available
@@ -873,6 +1119,22 @@ bool FSVRS::beginRiggedAlpha()
 
 // static
 void FSVRS::endRiggedAlpha()
+{
+}
+
+// static
+void FSVRS::prepareLighting()
+{
+}
+
+// static
+bool FSVRS::beginLighting(const LLRenderTarget& target)
+{
+    return false;
+}
+
+// static
+void FSVRS::endLighting()
 {
 }
 

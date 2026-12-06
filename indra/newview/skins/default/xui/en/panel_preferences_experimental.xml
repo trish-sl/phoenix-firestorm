@@ -5624,7 +5624,7 @@
                              layout="topleft"
                              left="15"
                              name="fs_fsrendermotionvectors"
-                             tool_tip="EXPERIMENTAL. Works out how far every pixel moved since the last frame, for temporal upscaling (FSR) and other temporal effects. Used by temporal anti-aliasing: walking avatars and moving objects keep their smoothing without leaving trails. Changes nothing on screen by itself. About a tenth of a millisecond at 1440p for the camera, more in a crowd of moving avatars."
+                             tool_tip="EXPERIMENTAL. Works out how far every pixel moved since the last frame, for temporal anti-aliasing: walking avatars and moving objects keep their smoothing without leaving trails. This allows them; they are only worked out while temporal anti-aliasing is on (FSR always works them out itself). Changes nothing on screen by itself. About a tenth of a millisecond at 1440p for the camera, more in a crowd of moving avatars."
                              top="970"
                              width="475" />
                             <check_box
@@ -13645,7 +13645,7 @@
              bottom="-1">
                 <panel
                  follows="left|top"
-                 height="1700"
+                 height="1758"
                  layout="topleft"
                  left="0"
                  name="experimental_avatar_settings"
@@ -13855,7 +13855,7 @@
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
-                         parameter="FSRenderKeepSelfLoaded,FSPerfAvatarRankHysteresis,FSPerfRiggedPaletteCache,FSPerfAttachmentExtentsCache,FSPerfParallelSkinPalettes,FSRenderSkinOnce,FSRenderSkinOnceMinPasses,FSRenderSkinOnceBudgetMB,RenderHiddenAvatarUpdatePeriod,FSImpostorUpdateBudget,FSImpostorMinInterval,FSRenderAvatarTriangleBudget" />
+                         parameter="FSRenderKeepSelfLoaded,FSPerfAvatarRankHysteresis,FSPerfRiggedPaletteCache,FSPerfAttachmentExtentsCache,FSPerfParallelSkinPalettes,FSRenderSkinOnce,FSRenderSkinOnceMinPasses,FSRenderSkinOnceBudgetMB,RenderHiddenAvatarUpdatePeriod,FSImpostorUpdateBudget,FSImpostorMinInterval,FSRenderAvatarTriangleBudget,FSRenderRiggedLODFactor" />
                     </button>
                     <check_box
                      control_name="FSRenderKeepSelfLoaded"
@@ -14078,12 +14078,37 @@
                      width="100" />
                     <text
                      follows="left|top"
+                     height="18"
+                     layout="topleft"
+                     left="35"
+                     name="fs_fsrenderriggedlodfactor_label"
+                     tool_tip="EXPERIMENTAL. 0 is off: rigged meshes worn by avatars (bodies, heads, hair, clothing) change detail with Mesh detail (RenderVolumeLODFactor), as in other viewers. Otherwise the most detail factor they use when Mesh detail is set higher: at Ultra's 3, a limit of 2 makes a standing avatar's meshes drop from their highest detail at about 20 m instead of 34 m, for fewer triangles. Objects and animesh keep Mesh detail."
+                     top="684"
+                     width="285">
+                        Worn mesh detail limit (0 off)
+                    </text>
+                    <spinner
+                     control_name="FSRenderRiggedLODFactor"
+                     decimal_digits="2"
+                     follows="left|top"
+                     height="20"
+                     increment="0.25"
+                     layout="topleft"
+                     left="330"
+                     max_val="4"
+                     min_val="0"
+                     name="fs_fsrenderriggedlodfactor"
+                     tool_tip="EXPERIMENTAL. 0 is off: rigged meshes worn by avatars (bodies, heads, hair, clothing) change detail with Mesh detail (RenderVolumeLODFactor), as in other viewers. Otherwise the most detail factor they use when Mesh detail is set higher: at Ultra's 3, a limit of 2 makes a standing avatar's meshes drop from their highest detail at about 20 m instead of 34 m, for fewer triangles. Objects and animesh keep Mesh detail."
+                     top="682"
+                     width="100" />
+                    <text
+                     follows="left|top"
                      font="SansSerifBold"
                      height="18"
                      layout="topleft"
                      left="15"
                      name="fs_heading_avatar_transparency"
-                     top="694"
+                     top="724"
                      width="340">
                         Avatar transparency
                     </text>
@@ -14095,11 +14120,11 @@
                      left="370"
                      name="reset_fs_heading_avatar_transparency"
                      tool_tip="Set every option in &quot;Avatar transparency&quot; back to its default value."
-                     top="693"
+                     top="723"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
-                         parameter="FSRenderCheapAvatarAlpha,FSRenderCheapAvatarAlphaDistance,FSRenderCheapAvatarAlphaCrowd,FSRenderCheapAvatarAlphaCoverage,FSRenderAvatarTintOpaqueAlpha,FSRenderAutoMaskRiggedAlpha,FSRenderAlphaRiggedNoDiscard" />
+                         parameter="FSRenderCheapAvatarAlpha,FSRenderCheapAvatarAlphaDistance,FSRenderCheapAvatarAlphaCrowd,FSRenderCheapAvatarAlphaCoverage,FSRenderAlphaFroxelLighting,FSRenderAvatarTintOpaqueAlpha,FSRenderAutoMaskRiggedAlpha,FSRenderAlphaRiggedNoDiscard" />
                     </button>
                     <check_box
                      control_name="FSRenderCheapAvatarAlpha"
@@ -14110,7 +14135,7 @@
                      left="15"
                      name="fs_fsrendercheapavataralpha"
                      tool_tip="EXPERIMENTAL. The transparent parts of other avatars farther away than the distance below (hair, lace, sheer clothing, PBR blend) are lit like cheap particles: the light of the sky probe instead of the nearby reflection probes, one sun shadow sample instead of a filtered set, and the four local lights nearest the camera instead of seven. Fog stays the same. Your own avatar, nearby avatars and HUDs keep the full lighting. Costs less on the graphics card in crowded places; distant hair can look slightly different near local lights and inside buildings with their own reflection probes."
-                     top="720"
+                     top="750"
                      width="475" />
                     <text
                      follows="left|top"
@@ -14119,7 +14144,7 @@
                      left="35"
                      name="fs_fsrendercheapavataralphadistance_label"
                      tool_tip="EXPERIMENTAL. Avatars farther from the camera than this many metres have their transparent parts lit cheaply; nearer ones keep the full lighting."
-                     top="748"
+                     top="778"
                      width="285">
                         Distance for cheap avatar lighting (m)
                     </text>
@@ -14136,7 +14161,7 @@
                      min_val="2"
                      name="fs_fsrendercheapavataralphadistance"
                      tool_tip="EXPERIMENTAL. Avatars farther from the camera than this many metres have their transparent parts lit cheaply; nearer ones keep the full lighting."
-                     top="746"
+                     top="776"
                      width="100" />
                     <text
                      enabled_control="FSRenderCheapAvatarAlpha"
@@ -14146,7 +14171,7 @@
                      left="35"
                      name="fs_fsrendercheapavataralphacrowd_label"
                      tool_tip="EXPERIMENTAL. 0 is off. Otherwise, when at least this many other avatars are drawn in full, the transparent parts of every other avatar are lit cheaply whatever their distance. Nearby hair and sheer clothing then take the sky probe's light, one shadow sample and four local lights."
-                     top="776"
+                     top="806"
                      width="285">
                         Or in a crowd of at least (avatars)
                     </text>
@@ -14163,7 +14188,7 @@
                      min_val="0"
                      name="fs_fsrendercheapavataralphacrowd"
                      tool_tip="EXPERIMENTAL. 0 is off. Otherwise, when at least this many other avatars are drawn in full, the transparent parts of every other avatar are lit cheaply whatever their distance. Nearby hair and sheer clothing then take the sky probe's light, one shadow sample and four local lights."
-                     top="774"
+                     top="804"
                      width="100" />
                     <text
                      enabled_control="FSRenderCheapAvatarAlpha"
@@ -14173,7 +14198,7 @@
                      left="35"
                      name="fs_fsrendercheapavataralphacoverage_label"
                      tool_tip="EXPERIMENTAL. 0 is off. Otherwise another avatar whose box covers less than this share of the view (0.02 is 2 percent, about a 180 pixel square at 1080p) has its transparent parts lit cheaply, whatever its distance."
-                     top="804"
+                     top="834"
                      width="285">
                         Or when smaller on screen than
                     </text>
@@ -14190,8 +14215,19 @@
                      min_val="0"
                      name="fs_fsrendercheapavataralphacoverage"
                      tool_tip="EXPERIMENTAL. 0 is off. Otherwise another avatar whose box covers less than this share of the view (0.02 is 2 percent, about a 180 pixel square at 1080p) has its transparent parts lit cheaply, whatever its distance."
-                     top="802"
+                     top="832"
                      width="100" />
+                    <check_box
+                     control_name="FSRenderAlphaFroxelLighting"
+                     follows="left|top"
+                     height="20"
+                     label="Light cheap transparency from the volumetric fog's grid"
+                     layout="topleft"
+                     left="35"
+                     name="fs_fsrenderalphafroxellighting"
+                     tool_tip="EXPERIMENTAL. With the volumetric fog on: the transparent parts lit cheaply (distant avatars above, and particles with cheap particle lighting) take the sun's shadow and the local lights from the fog's low resolution grid instead of a shadow sample and four lights per pixel. Within the fog's range only; elsewhere, or with the fog off, they are lit cheaply as before. Your own avatar, nearby avatars and HUDs keep the full lighting. Shadows on distant hair and particles become softer and local lights lose their direction on them. Uses about 30 MB of graphics memory."
+                     top="860"
+                     width="455" />
                     <text
                      follows="left|top"
                      height="18"
@@ -14199,7 +14235,7 @@
                      left="35"
                      name="fs_fsrenderavatartintopaquealpha_label"
                      tool_tip="EXPERIMENTAL. 0 is off. Set to 0.5 to 0.999: attachment faces with no alpha in their texture and a face alpha at least this are drawn opaque, as if their alpha were 1, instead of in the costly alpha pass. Many bodies and clothes are tinted to about 0.95 without meaning to be see-through. They lose their slight transparency. 0.95 is a sensible start. Changing it rebuilds every object."
-                     top="832"
+                     top="890"
                      width="285">
                         Draw tinted attachments opaque from alpha
                     </text>
@@ -14215,7 +14251,7 @@
                      min_val="0"
                      name="fs_fsrenderavatartintopaquealpha"
                      tool_tip="EXPERIMENTAL. 0 is off. Set to 0.5 to 0.999: attachment faces with no alpha in their texture and a face alpha at least this are drawn opaque, as if their alpha were 1, instead of in the costly alpha pass. Many bodies and clothes are tinted to about 0.95 without meaning to be see-through. They lose their slight transparency. 0.95 is a sensible start. Changing it rebuilds every object."
-                     top="830"
+                     top="888"
                      width="100" />
                     <check_box
                      control_name="FSRenderAutoMaskRiggedAlpha"
@@ -14226,7 +14262,7 @@
                      left="15"
                      name="fs_fsrenderautomaskriggedalpha"
                      tool_tip="EXPERIMENTAL. Rigged faces whose alpha texture is nearly all on or off (no blend material, face alpha 1, no glow) are drawn as a cutout in the deferred pass instead of blended, as is already done for other objects. Their edges lose their soft fringe. Changing it rebuilds every object."
-                     top="858"
+                     top="916"
                      width="475" />
                     <check_box
                      control_name="FSRenderAlphaRiggedNoDiscard"
@@ -14237,7 +14273,7 @@
                      left="15"
                      name="fs_fsrenderalphariggednodiscard"
                      tool_tip="EXPERIMENTAL. Rigged alpha blended faces with no alpha in their texture (the usual tinted mesh body and clothing faces) are drawn without the alpha test they could never fail, so the graphics card can write depth before shading. The picture is the same. Changing it rebuilds the shaders."
-                     top="884"
+                     top="942"
                      width="475" />
                     <text
                      follows="left|top"
@@ -14246,7 +14282,7 @@
                      layout="topleft"
                      left="15"
                      name="fs_heading_hair_and_transparency"
-                     top="926"
+                     top="984"
                      width="340">
                         Hair
                     </text>
@@ -14258,7 +14294,7 @@
                      left="370"
                      name="reset_fs_heading_hair_and_transparency"
                      tool_tip="Set every option in &quot;Hair&quot; back to its default value."
-                     top="925"
+                     top="983"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -14273,7 +14309,7 @@
                      left="15"
                      name="fs_fsrenderhairtwopass"
                      tool_tip="EXPERIMENTAL. Draws alpha-blended rigged mesh (hair, layered clothing) as a depth-sorted solid core and a blended soft fringe, so inner layers stop showing through outer ones. Costs roughly two extra draws of rigged alpha. Rebuilds shaders when changed."
-                     top="952"
+                     top="1010"
                      width="475" />
                     <text
                      follows="left|top"
@@ -14282,7 +14318,7 @@
                      left="35"
                      name="fs_fsrenderhairalphathreshold_label"
                      tool_tip="EXPERIMENTAL. Alpha at or above which hair counts as solid and is depth sorted. Lower sorts more of each strand but hardens soft edges; higher keeps edges soft but sorts less."
-                     top="980"
+                     top="1038"
                      width="285">
                         Hair solid alpha threshold
                     </text>
@@ -14298,7 +14334,7 @@
                      min_val="0.5"
                      name="fs_fsrenderhairalphathreshold"
                      tool_tip="EXPERIMENTAL. Alpha at or above which hair counts as solid and is depth sorted. Lower sorts more of each strand but hardens soft edges; higher keeps edges soft but sorts less."
-                     top="978"
+                     top="1036"
                      width="100" />
                     <check_box
                      control_name="FSRenderAlphaCorePrepass"
@@ -14309,7 +14345,7 @@
                      left="35"
                      name="fs_fsrenderalphacoreprepass"
                      tool_tip="EXPERIMENTAL. With two-pass hair or hybrid transparency: the fully opaque parts of rigged alpha (hair, clothing layers) are drawn as depth first, so the layers they hide are skipped instead of lit and then covered. The picture is the same; one cheap extra pass over rigged alpha. Not with variable rate shading of rigged alpha."
-                     top="1004"
+                     top="1062"
                      width="455" />
                     <text
                      follows="left|top"
@@ -14318,7 +14354,7 @@
                      layout="topleft"
                      left="15"
                      name="fs_heading_skin"
-                     top="1046"
+                     top="1104"
                      width="340">
                         Skin
                     </text>
@@ -14330,7 +14366,7 @@
                      left="370"
                      name="reset_fs_heading_skin"
                      tool_tip="Set every option in &quot;Skin&quot; back to its default value."
-                     top="1045"
+                     top="1103"
                      width="120">
                         <button.commit_callback
                          function="FSExperimental.ResetSection"
@@ -14345,7 +14381,7 @@
                      left="15"
                      name="fs_fsrenderskinsss"
                      tool_tip="EXPERIMENTAL. Softer, more lifelike skin under strong light: light bleeds slightly through and around the skin, with a reddish falloff at shadow edges and around ears and fingers. Applies to avatar surfaces weighted by how skin-like their colour is. Needs HDR. Turning it on or off rebuilds shaders."
-                     top="1072"
+                     top="1130"
                      width="475" />
                     <text
                      follows="left|top"
@@ -14354,7 +14390,7 @@
                      left="35"
                      name="fs_fsrenderskinsssstrength_label"
                      tool_tip="EXPERIMENTAL. How much of the diffused light replaces the lit skin. Only the light is diffused: skin texture and highlights stay sharp, so 1 (the physical look) does not blur the face. 0 turns the scattering off."
-                     top="1100"
+                     top="1158"
                      width="285">
                         Scattering strength
                     </text>
@@ -14371,7 +14407,7 @@
                      min_val="0"
                      name="fs_fsrenderskinsssstrength"
                      tool_tip="EXPERIMENTAL. How much of the diffused light replaces the lit skin. Only the light is diffused: skin texture and highlights stay sharp, so 1 (the physical look) does not blur the face. 0 turns the scattering off."
-                     top="1098"
+                     top="1156"
                      width="100" />
                     <text
                      follows="left|top"
@@ -14380,7 +14416,7 @@
                      left="35"
                      name="fs_fsrenderskinsssradius_label"
                      tool_tip="EXPERIMENTAL. Scale of the skin diffusion profile. 1 is measured human skin (red light spreads about 6 mm, green and blue stay sharp); 1.5 reads well at portrait distance; larger looks softer and waxier."
-                     top="1128"
+                     top="1186"
                      width="285">
                         Scattering radius (x human skin)
                     </text>
@@ -14397,7 +14433,7 @@
                      min_val="0.25"
                      name="fs_fsrenderskinsssradius"
                      tool_tip="EXPERIMENTAL. Scale of the skin diffusion profile. 1 is measured human skin (red light spreads about 6 mm, green and blue stay sharp); 1.5 reads well at portrait distance; larger looks softer and waxier."
-                     top="1126"
+                     top="1184"
                      width="100" />
                     <text
                      follows="left|top"
@@ -14406,7 +14442,7 @@
                      left="35"
                      name="fs_fsrenderskinssstint_label"
                      tool_tip="EXPERIMENTAL. How much further red light scatters than green and blue. 1 gives the reddish glow of human skin at shadow edges, 0 a neutral soft blur."
-                     top="1156"
+                     top="1214"
                      width="285">
                         Red falloff
                     </text>
@@ -14423,7 +14459,7 @@
                      min_val="0"
                      name="fs_fsrenderskinssstint"
                      tool_tip="EXPERIMENTAL. How much further red light scatters than green and blue. 1 gives the reddish glow of human skin at shadow edges, 0 a neutral soft blur."
-                     top="1154"
+                     top="1212"
                      width="100" />
                     <text
                      follows="left|top"
@@ -14432,7 +14468,7 @@
                      left="35"
                      name="fs_fsrenderskinssstonematch_label"
                      tool_tip="EXPERIMENTAL. 0 applies scattering to every avatar surface (rigged mesh and the system body), 1 only to surfaces whose colour looks like skin, which keeps it off most clothing. Lower it for non-human or unusually coloured skins."
-                     top="1184"
+                     top="1242"
                      width="285">
                         Skin colour matching
                     </text>
@@ -14449,7 +14485,7 @@
                      min_val="0"
                      name="fs_fsrenderskinssstonematch"
                      tool_tip="EXPERIMENTAL. 0 applies scattering to every avatar surface (rigged mesh and the system body), 1 only to surfaces whose colour looks like skin, which keeps it off most clothing. Lower it for non-human or unusually coloured skins."
-                     top="1182"
+                     top="1240"
                      width="100" />
                     <text
                      follows="left|top"
@@ -14458,7 +14494,7 @@
                      left="35"
                      name="fs_fsrenderskinssstranslucency_label"
                      tool_tip="EXPERIMENTAL. Sunlight shining through thin skin lit from behind: ears, fingers and nostrils glow red when the sun is behind the avatar. 1 is the physical amount, 0 is off. Needs sun shadows (thickness is measured in the sun shadow map); the radius above also scales how thick skin can be and still glow."
-                     top="1212"
+                     top="1270"
                      width="285">
                         Backlit translucency
                     </text>
@@ -14475,7 +14511,7 @@
                      min_val="0"
                      name="fs_fsrenderskinssstranslucency"
                      tool_tip="EXPERIMENTAL. Sunlight shining through thin skin lit from behind: ears, fingers and nostrils glow red when the sun is behind the avatar. 1 is the physical amount, 0 is off. Needs sun shadows (thickness is measured in the sun shadow map); the radius above also scales how thick skin can be and still glow."
-                     top="1210"
+                     top="1268"
                      width="100" />
                     <check_box
                      control_name="FSRenderSkinTranslucencyLocal"
@@ -14487,7 +14523,7 @@
                      left="35"
                      name="fs_fsrenderskintranslucencylocal"
                      tool_tip="EXPERIMENTAL. Local lights (club lights, lamps, projectors) behind thin skin shine through it: ear rims and fingers glow red when a light is behind them. Point lights have no shadows, so how thin the skin is gets estimated from how strongly it curves; cheeks and the back of the head stay dark. Uses the backlit translucency strength above. Rebuilds shaders when changed."
-                     top="1238"
+                     top="1296"
                      width="455" />
                     <check_box
                      control_name="FSRenderSkinBakesOnly"
@@ -14499,7 +14535,7 @@
                      left="35"
                      name="fs_fsrenderskinbakesonly"
                      tool_tip="EXPERIMENTAL. Only rigged mesh faces that show your avatar's bakes (Bakes on Mesh) count as skin. Mesh clothing, hair, jewellery and animesh attachments (ears, tails) are never treated as skin, whatever their colour; the system avatar still is. Applier skins (textures put on the body directly, not Bakes on Mesh) need this off, and are then judged by colour as before."
-                     top="1264"
+                     top="1322"
                      width="455" />
                     <check_box
                      control_name="FSRenderSkinDetectMaterial"
@@ -14511,7 +14547,7 @@
                      left="35"
                      name="fs_fsrenderskindetectmaterial"
                      tool_tip="EXPERIMENTAL. Judge what is skin by its material as well as its colour: skin is non-metallic with medium roughness, while most cloth is rougher and jewellery metallic or very glossy. Keeps scattering off beige clothing and lets the colour test take in pale, very dark and fantasy skins. The system avatar's bakes have no material, so there colour still decides. Rebuilds shaders when changed."
-                     top="1290"
+                     top="1348"
                      width="455" />
                     <text
                      follows="left|top"
@@ -14520,7 +14556,7 @@
                      left="55"
                      name="fs_fsrenderskintonerange_label"
                      tool_tip="EXPERIMENTAL. With material detection on: how far the skin colour test opens up. 0 is the human tone range, 1 takes any hue and very pale or very dark skin; the material test keeps clothing out instead."
-                     top="1318"
+                     top="1376"
                      width="265">
                         Skin colour range
                     </text>
@@ -14537,7 +14573,7 @@
                      min_val="0"
                      name="fs_fsrenderskintonerange"
                      tool_tip="EXPERIMENTAL. With material detection on: how far the skin colour test opens up. 0 is the human tone range, 1 takes any hue and very pale or very dark skin; the material test keeps clothing out instead."
-                     top="1316"
+                     top="1374"
                      width="100" />
                     <text
                      follows="left|top"
@@ -14546,7 +14582,7 @@
                      left="35"
                      name="fs_fsrenderskinhairfilter_label"
                      tool_tip="EXPERIMENTAL. How far painted hair is kept out of the skin lighting. A Bakes on Mesh hair base, brows and lashes are painted into the head's bake, so they are the same surface as the skin; at 1 they get no skin sheen, highlight, scattering or backlit glow, so a hair base no longer looks glossy. Painted hair is recognised by its strands and by being darker than any skin. 0 treats it as skin, as before."
-                     top="1346"
+                     top="1404"
                      width="285">
                         Keep painted hair out of skin
                     </text>
@@ -14563,7 +14599,7 @@
                      min_val="0"
                      name="fs_fsrenderskinhairfilter"
                      tool_tip="EXPERIMENTAL. How far painted hair is kept out of the skin lighting. A Bakes on Mesh hair base, brows and lashes are painted into the head's bake, so they are the same surface as the skin; at 1 they get no skin sheen, highlight, scattering or backlit glow, so a hair base no longer looks glossy. Painted hair is recognised by its strands and by being darker than any skin. 0 treats it as skin, as before."
-                     top="1344"
+                     top="1402"
                      width="100" />
                     <check_box
                      control_name="FSRenderSkinDualSpecular"
@@ -14575,7 +14611,7 @@
                      left="35"
                      name="fs_fsrenderskindualspecular"
                      tool_tip="EXPERIMENTAL. Skin shines with two highlights in one: a sharp one from its oily surface and a broad, soft one from fine wrinkles and pores, as film and game character shading does. Applies to the sun and local lights, at skin's own reflectance and with the same total brightness as one highlight. Legacy skins without a specular map get a skin highlight too. Rebuilds shaders when changed."
-                     top="1372"
+                     top="1430"
                      width="455" />
                     <text
                      follows="left|top"
@@ -14584,7 +14620,7 @@
                      left="55"
                      name="fs_fsrenderskinspecularmix_label"
                      tool_tip="EXPERIMENTAL. How much of the skin's highlight is the sharp lobe; the broad, soft lobe gets the rest. 0.85 is the usual split; lower looks softer and more matte."
-                     top="1400"
+                     top="1458"
                      width="265">
                         Sharp highlight share
                     </text>
@@ -14601,7 +14637,7 @@
                      min_val="0"
                      name="fs_fsrenderskinspecularmix"
                      tool_tip="EXPERIMENTAL. How much of the skin's highlight is the sharp lobe; the broad, soft lobe gets the rest. 0.85 is the usual split; lower looks softer and more matte."
-                     top="1398"
+                     top="1456"
                      width="100" />
                     <check_box
                      control_name="FSRenderSkinWarmShadows"
@@ -14613,7 +14649,7 @@
                      left="35"
                      name="fs_fsrenderskinwarmshadows"
                      tool_tip="EXPERIMENTAL. Creases, eye sockets and the soft edges of shadows on skin go warm red instead of grey, as light scattered under the skin fills them red first. Works on ambient occlusion and the sun's shadow. Rebuilds shaders when changed."
-                     top="1426"
+                     top="1484"
                      width="455" />
                     <text
                      follows="left|top"
@@ -14622,7 +14658,7 @@
                      left="55"
                      name="fs_fsrenderskinwarmshadowstrength_label"
                      tool_tip="EXPERIMENTAL. How warm skin creases and shadow edges get. 0 leaves them grey, 1 is strongly red; 0.5 is subtle."
-                     top="1454"
+                     top="1512"
                      width="265">
                         Warmth
                     </text>
@@ -14639,7 +14675,7 @@
                      min_val="0"
                      name="fs_fsrenderskinwarmshadowstrength"
                      tool_tip="EXPERIMENTAL. How warm skin creases and shadow edges get. 0 leaves them grey, 1 is strongly red; 0.5 is subtle."
-                     top="1452"
+                     top="1510"
                      width="100" />
                     <check_box
                      control_name="FSRenderSkinSheen"
@@ -14651,7 +14687,7 @@
                      left="35"
                      name="fs_fsrenderskinsheen"
                      tool_tip="EXPERIMENTAL. A faint soft glow along the edges of skin seen at a grazing angle, as the fine hair on skin (peach fuzz) catches the sun and the sky light. Rebuilds shaders when changed."
-                     top="1480"
+                     top="1538"
                      width="455" />
                     <text
                      follows="left|top"
@@ -14660,7 +14696,7 @@
                      left="55"
                      name="fs_fsrenderskinsheenstrength_label"
                      tool_tip="EXPERIMENTAL. How strong the rim sheen on skin is. Low values read as soft skin, high ones as velvet."
-                     top="1508"
+                     top="1566"
                      width="265">
                         Sheen strength
                     </text>
@@ -14677,7 +14713,7 @@
                      min_val="0"
                      name="fs_fsrenderskinsheenstrength"
                      tool_tip="EXPERIMENTAL. How strong the rim sheen on skin is. Low values read as soft skin, high ones as velvet."
-                     top="1506"
+                     top="1564"
                      width="100" />
                     <check_box
                      control_name="FSRenderSkinAlbedoSplit"
@@ -14689,7 +14725,7 @@
                      left="35"
                      name="fs_fsrenderskinalbedosplit"
                      tool_tip="EXPERIMENTAL. Part of the skin colour goes into the scattering blur instead of all of it after: the colour of freckles, lips and makeup bleeds a little into the skin around them, as under real skin. Rebuilds shaders when changed."
-                     top="1534"
+                     top="1592"
                      width="455" />
                     <text
                      follows="left|top"
@@ -14698,7 +14734,7 @@
                      left="55"
                      name="fs_fsrenderskinalbedosplitamount_label"
                      tool_tip="EXPERIMENTAL. How much of the skin colour goes in before the blur: 0 none (as without the option), 1 half of it (the square root, as GPU Gems 3 recommends)."
-                     top="1562"
+                     top="1620"
                      width="265">
                         Colour bleed amount
                     </text>
@@ -14715,7 +14751,7 @@
                      min_val="0"
                      name="fs_fsrenderskinalbedosplitamount"
                      tool_tip="EXPERIMENTAL. How much of the skin colour goes in before the blur: 0 none (as without the option), 1 half of it (the square root, as GPU Gems 3 recommends)."
-                     top="1560"
+                     top="1618"
                      width="100" />
                     <check_box
                      control_name="FSRenderSkinEnergy"
@@ -14727,7 +14763,7 @@
                      left="35"
                      name="fs_fsrenderskinenergy"
                      tool_tip="EXPERIMENTAL. Light the skin's oily surface reflects as highlight does not also enter the skin: scattered light and backlit translucency are dimmed toward the edges of the face, where the surface reflects most, so rims do not glow brighter than the light allows. Rebuilds shaders when changed."
-                     top="1588"
+                     top="1646"
                      width="455" />
                     <check_box
                      control_name="FSRenderSkinTapLOD"
@@ -14739,7 +14775,7 @@
                      left="35"
                      name="fs_fsrenderskintaplod"
                      tool_tip="EXPERIMENTAL. Faces more than a metre or two away use a shorter blur (3 samples a side instead of 7) with the same overall spread. Saves about half of the skin scattering cost in crowds with no visible difference at that size. Rebuilds shaders when changed."
-                     top="1614"
+                     top="1672"
                      width="455" />
                     <check_box
                      control_name="FSRenderSkinDebug"
@@ -14751,7 +14787,7 @@
                      left="35"
                      name="fs_fsrenderskindebug"
                      tool_tip="EXPERIMENTAL. Debug view: avatar surfaces are tinted green as far as they count as skin, red where the colour test turns them down, blue where the material test does and yellow where the painted hair test does. Replaces the scattering while on."
-                     top="1640"
+                     top="1698"
                      width="455" />
                     <check_box
                      control_name="FSRenderImpostorDepth"
@@ -14762,7 +14798,7 @@
                      left="15"
                      name="fs_fsrenderimpostordepth"
                      tool_tip="EXPERIMENTAL. Impostors (distant or over-budget avatars drawn as a picture) put each pixel back at the depth the avatar's body had, instead of a flat card through its centre: they meet furniture, railings, the ground and each other where the avatar would, and ambient occlusion, shadows and motion follow the body."
-                     top="1668"
+                     top="1726"
                      width="475" />
                 </panel>
             </scroll_container>
