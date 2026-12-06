@@ -2105,8 +2105,12 @@ LLVector3d LLAgentCamera::calcCameraPositionTargetGlobal(bool *hit_limit, LLVect
                 local_camera_offset = gAgent.getFrameAgent().rotateToAbsolute( local_camera_offset );
             }
 
-            if (!isDisableCameraConstraints() && !mCameraCollidePlane.isExactlyZero() &&
+            // <FS:Trish> [FIRE-33907] Leave the simulator's camera push to FSIgnoreSimulatorCameraConstraints (process_camera_constraint), not Disable Camera Constraints
+            //if (!isDisableCameraConstraints() && !mCameraCollidePlane.isExactlyZero() &&
+            //    (!isAgentAvatarValid() || !gAgentAvatarp->isSitting()))
+            if (!mCameraCollidePlane.isExactlyZero() &&
                 (!isAgentAvatarValid() || !gAgentAvatarp->isSitting()))
+            // </FS:Trish>
             {
                 LLVector3 plane_normal;
                 plane_normal.setVec(mCameraCollidePlane.mV);
