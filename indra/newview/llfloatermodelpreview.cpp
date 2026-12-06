@@ -462,8 +462,14 @@ void LLFloaterModelPreview::onUploadOptionChecked(LLUICtrl* ctrl)
         // (this is a bit convoluted, because of the current structure of mModelPreview)
         if (name == "upload_skin")
         {
-            childSetValue("show_skin_weight", value);
-            mModelPreview->mViewOption["show_skin_weight"] = value;
+            // <FS:Trish> [FIRE-30854] Respect "Auto-preview weights" when weights are ticked by hand too, the weights preview is slow on heavy meshes
+            //childSetValue("show_skin_weight", value);
+            //mModelPreview->mViewOption["show_skin_weight"] = value;
+            static LLCachedControl<bool> auto_show_weights(gSavedSettings, "FSMeshUploadAutoShowWeightsWhenEnabled");
+            const bool show_weights = value && auto_show_weights;
+            childSetValue("show_skin_weight", show_weights);
+            mModelPreview->mViewOption["show_skin_weight"] = show_weights;
+            // </FS:Trish>
             if (!value)
             {
                 mModelPreview->mViewOption["show_joint_overrides"] = false;
@@ -565,13 +571,15 @@ void LLFloaterModelPreview::loadHighLodModel()
 
 void LLFloaterModelPreview::prepareToLoadModel(S32 lod)
 {
-    // <FS:Ansariel> FIRE-15204: Viewer crashes when clicking "upload model" quickly twice then closing both filepickers
-    if (mModelPreview->mLoading)
-    {
-        return;
-    }
-    mModelPreview->mLoading = true;
-    // </FS:Ansariel>
+    // <FS:Trish> FIRE-15204 guard moved to loadModel(): returning from here does not stop the caller
+    //// <FS:Ansariel> FIRE-15204: Viewer crashes when clicking "upload model" quickly twice then closing both filepickers
+    //if (mModelPreview->mLoading)
+    //{
+    //    return;
+    //}
+    //mModelPreview->mLoading = true;
+    //// </FS:Ansariel>
+    // </FS:Trish>
 
     mModelPreview->mLoading = true;
     if (lod == LLModel::LOD_PHYSICS)
@@ -583,12 +591,24 @@ void LLFloaterModelPreview::prepareToLoadModel(S32 lod)
 }
 void LLFloaterModelPreview::loadModel(S32 lod)
 {
+    // <FS:Trish> FIRE-15204: Viewer crashes when clicking "upload model" quickly twice then closing both filepickers
+    if (mModelPreview->mLoading)
+    {
+        return;
+    }
+    // </FS:Trish>
     prepareToLoadModel(lod);
     (new LLMeshFilePicker(mModelPreview, lod))->getFile();
 }
 
 void LLFloaterModelPreview::loadModel(S32 lod, const std::string& file_name, bool force_disable_slm)
 {
+    // <FS:Trish> FIRE-15204: Viewer crashes when clicking "upload model" quickly twice then closing both filepickers
+    if (mModelPreview->mLoading)
+    {
+        return;
+    }
+    // </FS:Trish>
     prepareToLoadModel(lod);
     mModelPreview->loadModel(file_name, lod, force_disable_slm);
 }

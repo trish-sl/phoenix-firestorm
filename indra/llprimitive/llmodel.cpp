@@ -1834,7 +1834,9 @@ LLSD LLMeshSkinInfo::asLLSD(bool include_joints, bool lock_scale_if_joint_positi
     for (U32 i = 0; i < mJointNames.size(); ++i)
     {
         ret[ "joint_names" ][ i ] = mJointNames[ i ];
-        if (mInvBindMatrix.size() < i) break; // <FS:Beq/> FIRE-34811 Crash during import due to missing inv_bind_matrices.
+        // <FS:Trish> The identity fallback below already covers missing matrices; breaking here left joint_names one longer than inverse_bind_matrix
+        // if (mInvBindMatrix.size() < i) break; // <FS:Beq/> FIRE-34811 Crash during import due to missing inv_bind_matrices.
+        // </FS:Trish>
         // For model to work at all there must be a matching bind matrix,
         // so supply an indentity one if it isn't true
         // Note: can build an actual bind matrix from joints

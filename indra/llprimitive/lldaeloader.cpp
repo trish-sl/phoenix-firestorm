@@ -2757,7 +2757,14 @@ bool LLDAELoader::loadModelsFromDomMesh(domMesh* mesh, std::vector<LLModel*>& mo
             next->mSubmodelID = ++submodelID;
             // <FS:Beq> configurable lod suffixes
             // next->mLabel = model_name + (char)((int)'a' + next->mSubmodelID) + lod_suffix[mLod];
-            next->mLabel = model_name + (char)((int)'a' + next->mSubmodelID) + sLODSuffix[mLod];
+            // <FS:Trish> Keep the '_' separator so submodel names match the base model and strip correctly
+            // next->mLabel = model_name + (char)((int)'a' + next->mSubmodelID) + sLODSuffix[mLod];
+            next->mLabel = model_name + (char)((int)'a' + next->mSubmodelID);
+            if (sLODSuffix[mLod].size() > 0)
+            {
+                next->mLabel += '_' + sLODSuffix[mLod];
+            }
+            // </FS:Trish>
             // </FS:Beq>
             next->getVolumeFaces() = remainder;
             next->mNormalizedScale = ret->mNormalizedScale;
