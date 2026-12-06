@@ -30131,7 +30131,7 @@ Change of this parameter will affect the layout of buttons in notification toast
     <key>FSRenderTextureCompressMetallicRoughness</key>
     <map>
       <key>Comment</key>
-      <string>With FSRenderTextureCompress: PBR (GLTF) metallic-roughness maps (occlusion, roughness, metallic) are compressed too, as BC1 without colour handling (half the memory of RGB8, an eighth of what the driver keeps; roughness gets 6 bits at the block's ends, occlusion and metallic 5). Textures also used for anything else stay as they are.</string>
+      <string>With FSRenderTextureCompress: PBR (GLTF) metallic-roughness maps (occlusion, roughness, metallic) are compressed too, as BC7 without colour handling (a quarter of what the driver keeps for RGB8; each block either one 16-level line through all three channels, or one channel on a line of its own so metallic edges don't disturb a roughness gradient). Textures also used for anything else stay as they are.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>

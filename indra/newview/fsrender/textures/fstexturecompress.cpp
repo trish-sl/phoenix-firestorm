@@ -1,6 +1,6 @@
 /**
  * @file fstexturecompress.cpp
- * @brief FSRenderTextureCompress: colour textures encoded on the GPU as BC1 or BC3 after they load.
+ * @brief FSRenderTextureCompress: textures encoded on the GPU as BC1, BC3, BC5 or BC7 after they load.
  *
  * $LicenseInfo:firstyear=2026&license=viewerlgpl$
  * Phoenix Firestorm Viewer Source Code
@@ -54,7 +54,13 @@ namespace
         GLint mSRGB = -1;
         GLint mOffset = -1;
     };
-    enum Mode { MODE_BC1, MODE_BC3, MODE_BC5, MODE_COUNT };
+    enum Mode { MODE_BC1, MODE_BC3, MODE_BC5, MODE_BC7, MODE_COUNT };
+    const char* const MODE_NAMES[MODE_COUNT] = { "the BC1 encoder", "the BC3 encoder", "the BC5 encoder", "the BC7 encoder" };
+
+    bool is_bc7(U32 format)
+    {
+        return format == GL_COMPRESSED_RGBA_BPTC_UNORM || format == GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM;
+    }
     Program sPrograms[MODE_COUNT];
     bool sTried = false;
     bool sReady = false;
@@ -65,7 +71,7 @@ namespace
         S32 mWidth = 0;                 // in blocks
         S32 mHeight = 0;
     };
-    Scratch sScratch[2];                // RG32UI (BC1), RGBA32UI (BC3)
+    Scratch sScratch[2];                // RG32UI (BC1), RGBA32UI (BC3, BC5, BC7)
 
     std::vector<LLPointer<LLImageGL>> sPending;
     std::unordered_set<LLImageGL*> sQueued;
@@ -139,11 +145,11 @@ namespace
         for (U32 i = 0; i < MODE_COUNT; ++i)
         {
             std::string source = "#version 430 core\n";
-            source += llformat("#define FS_BC_ALPHA %u\n#define FS_BC_RG %u\n", i == MODE_BC3 ? 1u : 0u, i == MODE_BC5 ? 1u : 0u);
+            source += llformat("#define FS_BC_ALPHA %u\n#define FS_BC_RG %u\n#define FS_BC_BC7 %u\n", i == MODE_BC3 ? 1u : 0u,
+                               i == MODE_BC5 ? 1u : 0u, i == MODE_BC7 ? 1u : 0u);
             source += body;
             Program& p = sPrograms[i];
-            p.mProgram = FSShaderUtil::buildComputeProgram(source, "FSRenderTextureCompress",
-                                                           i == MODE_BC5 ? "the BC5 encoder" : i == MODE_BC3 ? "the BC3 encoder" : "the BC1 encoder",
+            p.mProgram = FSShaderUtil::buildComputeProgram(source, "FSRenderTextureCompress", MODE_NAMES[i],
                                                            "textures stay uncompressed");
             if (!p.mProgram)
             {
@@ -207,7 +213,7 @@ namespace
         {
             return false;
         }
-        // only colour (BC1, BC3), only a PBR normal map (BC5) or only a PBR metallic-roughness map (BC1, linear, no
+        // only colour (BC1, BC3), only a PBR normal map (BC5) or only a PBR metallic-roughness map (BC7, linear, no
         // alpha): anything taken for more than one use, or as other data (legacy normal, specular), stays as it is
         const bool as_normal = img->mFSRoles == LLImageGL::FS_ROLE_NORMAL;
         const bool as_orm = img->mFSRoles == LLImageGL::FS_ROLE_ORM;
@@ -271,10 +277,14 @@ namespace
         }
         else if (as_orm)
         {
-            // occlusion, roughness and metallic in r, g and b; glTF gives its alpha no use. BC1 keeps the texture's
-            // own sRGB-ness so the shaders read the same values (it is linear data, normally RGB8).
+            // occlusion, roughness and metallic in r, g and b; glTF gives its alpha no use. BC7, not BC1: BC1's one
+            // four-entry line through all three channels can't follow channels that vary independently (metallic
+            // edges over a roughness gradient), which showed as blotchy, stepped reflections; BC7 picks per block
+            // between one 16-level line and a channel on a line of its own (about 14 dB better, at twice BC1's
+            // size). It keeps the texture's own sRGB-ness so the shaders read the same values (it is linear data,
+            // normally RGB8).
             alpha = false;
-            format = srgb ? GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT : GL_COMPRESSED_RGBA_S3TC_DXT1_EXT;
+            format = srgb ? GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM : GL_COMPRESSED_RGBA_BPTC_UNORM;
         }
         else
         {
@@ -294,9 +304,9 @@ namespace
     // Encodes img's levels into a fresh BC texture and gives it to img. False: nothing changed.
     bool encode(LLImageGL* img, U32 format, bool alpha, bool srgb, S32 levels)
     {
-        // BC3 and BC5 blocks are 128 bits (an RGBA32UI scratch texel), BC1's 64 (RG32UI)
-        const bool wide = alpha || format == GL_COMPRESSED_RG_RGTC2;
-        const Mode mode = format == GL_COMPRESSED_RG_RGTC2 ? MODE_BC5 : alpha ? MODE_BC3 : MODE_BC1;
+        // BC3, BC5 and BC7 blocks are 128 bits (an RGBA32UI scratch texel), BC1's 64 (RG32UI)
+        const bool wide = alpha || format == GL_COMPRESSED_RG_RGTC2 || is_bc7(format);
+        const Mode mode = format == GL_COMPRESSED_RG_RGTC2 ? MODE_BC5 : is_bc7(format) ? MODE_BC7 : alpha ? MODE_BC3 : MODE_BC1;
         const S32 discard = img->getDiscardLevel();
         const S32 w = img->getWidth(discard);
         const S32 h = img->getHeight(discard);
@@ -404,7 +414,8 @@ namespace
             if (encode(img, format, alpha, srgb, levels))
             {
                 ++count;
-                texels += (S64)img->getWidth(img->getDiscardLevel()) * img->getHeight(img->getDiscardLevel());
+                // a BC7 texel costs about four of BC1's (two candidate encodings, 16 levels)
+                texels += (S64)img->getWidth(img->getDiscardLevel()) * img->getHeight(img->getDiscardLevel()) * (is_bc7(format) ? 4 : 1);
             }
         }
         sPending.erase(sPending.begin(), sPending.begin() + i);
