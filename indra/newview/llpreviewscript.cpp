@@ -3005,7 +3005,13 @@ void LLPreviewLSL::onLoadComplete(const LLUUID& asset_uuid, LLAssetType::EType t
 
 // [SL:KB] - Patch: Build-ScriptRecover | Checked: 2011-11-23 (Catznip-3.2.0) | Added: Catznip-3.2.0
             // Start the timer which will perform regular backup saves
-            preview->mBackupTimer = setupCallbackTimer(60.0f, boost::bind(&LLPreviewLSL::onBackupTimer, preview));
+            // <FS:Trish> [FIRE-35943] Loading the asset again leaked the first timer, which then fired after the editor was gone
+            //preview->mBackupTimer = setupCallbackTimer(60.0f, boost::bind(&LLPreviewLSL::onBackupTimer, preview));
+            if (!preview->mBackupTimer)
+            {
+                preview->mBackupTimer = setupCallbackTimer(60.0f, boost::bind(&LLPreviewLSL::onBackupTimer, preview));
+            }
+            // </FS:Trish>
 // [/SL:KB]
         }
         else
@@ -3310,7 +3316,13 @@ void LLLiveLSLEditor::onLoadComplete(const LLUUID& asset_id,
 
 // [SL:KB] - Patch: Build-ScriptRecover | Checked: 2011-11-23 (Catznip-3.2.0) | Added: Catznip-3.2.0
             // Start the timer which will perform regular backup saves
-            instance->mBackupTimer = setupCallbackTimer(60.0f, boost::bind(&LLLiveLSLEditor::onBackupTimer, instance));
+            // <FS:Trish> [FIRE-35943] Loading the asset again leaked the first timer, which then fired after the editor was gone
+            //instance->mBackupTimer = setupCallbackTimer(60.0f, boost::bind(&LLLiveLSLEditor::onBackupTimer, instance));
+            if (!instance->mBackupTimer)
+            {
+                instance->mBackupTimer = setupCallbackTimer(60.0f, boost::bind(&LLLiveLSLEditor::onBackupTimer, instance));
+            }
+            // </FS:Trish>
 // [/SL:KB]
         }
         else
