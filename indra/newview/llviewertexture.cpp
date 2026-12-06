@@ -75,6 +75,7 @@
 LLPointer<LLViewerTexture>        LLViewerTexture::sNullImagep = nullptr;
 LLPointer<LLViewerTexture>        LLViewerTexture::sBlackImagep = nullptr;
 LLPointer<LLViewerTexture>        LLViewerTexture::sCheckerBoardImagep = nullptr;
+LLPointer<LLViewerTexture>        LLViewerTexture::sNeutralORMImagep = nullptr; // <FS:Trish/> LL #5701
 LLPointer<LLViewerFetchedTexture> LLViewerFetchedTexture::sMissingAssetImagep = nullptr;
 LLPointer<LLViewerFetchedTexture> LLViewerFetchedTexture::sWhiteImagep = nullptr;
 LLPointer<LLViewerFetchedTexture> LLViewerFetchedTexture::sDefaultParticleImagep = nullptr;
@@ -474,6 +475,7 @@ void LLViewerTextureManager::cleanup()
     LLViewerTexture::sNullImagep = NULL;
     LLViewerTexture::sBlackImagep = NULL;
     LLViewerTexture::sCheckerBoardImagep = NULL;
+    LLViewerTexture::sNeutralORMImagep = NULL; // <FS:Trish/> LL #5701
     LLViewerFetchedTexture::sDefaultImagep = NULL;
     LLViewerFetchedTexture::sSmokeImagep = NULL;
     LLViewerFetchedTexture::sMissingAssetImagep = NULL;
