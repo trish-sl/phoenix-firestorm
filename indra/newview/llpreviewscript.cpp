@@ -1792,6 +1792,7 @@ void LLScriptEdCore::openInExternalEditor()
         if (!mContainer->mLiveFile)
         {
             mContainer->mLiveFile = new LLLiveLSLFile(filename, boost::bind(&LLScriptEdContainer::onExternalChange, mContainer, _1));
+            mContainer->mLiveFile->ignoreNextUpdate(); // <FS:Trish/> FIRE-36978: The first poll sees the new temp file as a change; do not upload it
             mContainer->mLiveFile->addToEventTimer();
         }
 
