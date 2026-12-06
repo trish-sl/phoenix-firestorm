@@ -101,6 +101,7 @@
 #include "fsrender/gpudriven/fsgpudrivenlegacy.h"
 #include "fsrender/gpudriven/fsgpudrivenpbr.h"
 #include "fsrender/geometry/fsgpuocclusion.h"
+#include "fsrender/geometry/fsskinonce.h"
 #include "fsrender/geometry/fsskinpalettebuffer.h"
 
 #include "lldrawpool.h"
@@ -398,6 +399,7 @@ namespace
         if (rigged)
         {
             glShaderStorageBlockBinding(shader.mProgramObject, palettes, FS_GDD_MAT_SKIN_BINDING);
+            FSSkinOnce::gddBindBlocks(shader.mProgramObject);   // FSRenderSkinOnceGPUDriven
         }
         return true;
     }
@@ -909,14 +911,32 @@ namespace
     // until all are in the same storage; false if that doesn't happen.
     bool assign_palettes()
     {
+        // FSRenderSkinOnceGPUDriven: which commands read their batch's skinned copy (asked once each: it counts them)
+        static std::vector<FSSkinOnce::GDDCopy> copies;
+        static std::vector<U8> copied;
+        const size_t commands = sCommandPalettes.size();
+        copied.assign(commands, 0);
+        if (FSSkinOnce::gddBuilt() && sCommandParams.size() == commands && sCommands.size() == commands)
+        {
+            copies.resize(commands);
+            for (size_t c = 0; c < commands; ++c)
+            {
+                copied[c] = FSSkinOnce::gddCopy(*sCommandParams[c], sCommandPalettes[c]->mFSBuildSerial,
+                                                sCommands[c].mBaseVertex, copies[c]);
+            }
+        }
         for (U32 attempt = 0; attempt < 4; ++attempt)
         {
             const U32 generation = FSSkinPaletteBuffer::generation();
             for (size_t c = 0; c < sCommandPalettes.size(); ++c)
             {
                 const LLVOAvatar::MatrixPaletteCache& mpc = *sCommandPalettes[c];
-                const U32 offset = FSSkinPaletteBuffer::offsetOf(mpc.mFSBuildSerial, mpc.mGLMp.data(),
-                                                                 (U32)mpc.mMatrixPalette.size(), mpc.mSkinOrigin);
+                // FSRenderSkinOnceGPUDriven: a command reading its copy, the copy's header
+                //const U32 offset = FSSkinPaletteBuffer::offsetOf(mpc.mFSBuildSerial, mpc.mGLMp.data(),
+                //                                                 (U32)mpc.mMatrixPalette.size(), mpc.mSkinOrigin);
+                const U32 offset = copied[c] ? FSSkinPaletteBuffer::copyOffsetOf(copies[c], mpc.mFSBuildSerial, mpc.mSkinOrigin)
+                                             : FSSkinPaletteBuffer::offsetOf(mpc.mFSBuildSerial, mpc.mGLMp.data(),
+                                                                             (U32)mpc.mMatrixPalette.size(), mpc.mSkinOrigin);
                 if (offset == U32_MAX)
                 {
                     return false;
@@ -963,6 +983,7 @@ namespace
         if (sRiggedPass)
         {   // the palette buffer whole; the records hold the offsets
             glBindBufferBase(GL_SHADER_STORAGE_BUFFER, FS_GDD_MAT_SKIN_BINDING, FSSkinPaletteBuffer::glName());
+            FSSkinOnce::gddBindOutputs();   // FSRenderSkinOnceGPUDriven: the copies some of them name
         }
         if (sIndirectOverride)
         {
@@ -999,6 +1020,7 @@ namespace
         if (sRiggedPass)
         {
             glBindBufferBase(GL_SHADER_STORAGE_BUFFER, FS_GDD_MAT_SKIN_BINDING, 0);
+            FSSkinOnce::gddUnbindOutputs();
         }
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, FS_GDD_MAT_MATERIAL_BINDING, 0);  // also unbinds the generic binding
         glBindBuffer(GL_DRAW_INDIRECT_BUFFER, 0);

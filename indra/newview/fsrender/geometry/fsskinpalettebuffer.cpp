@@ -28,6 +28,8 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/geometry/fsskinpalettebuffer.h"
+#include "fsrender/geometry/fsskinonce.h"   // FSRenderSkinOnceGPUDriven
+#include "fsrender/gpudriven/fsgddcommon.h" // FSGDDDrawCommand
 
 #include "llframetimer.h"
 #include "llglslshader.h"
@@ -64,6 +66,25 @@ namespace
     U32 sWindowPeak = 0;                    // most bytes any frame used in the current window
     U32 sWindowFrames = 0;
 
+    // FSRenderSkinOnceGPUDriven: the headers naming a skinned copy (two vec4s, only ever read as storage, so 16 byte
+    // aligned), this storage's, by what they hold
+    constexpr U32 COPY_HEADER_BYTES = 32;
+    struct CopyKey
+    {
+        S32 mDelta;
+        U32 mSerial;    // the palette build (its skin_origin)
+        U32 mWhich;
+        bool operator==(const CopyKey& o) const { return mDelta == o.mDelta && mSerial == o.mSerial && mWhich == o.mWhich; }
+    };
+    struct CopyKeyHash
+    {
+        size_t operator()(const CopyKey& k) const
+        {
+            return std::hash<U64>()(((U64)(U32)k.mDelta << 32) ^ ((U64)k.mSerial << 1) ^ k.mWhich);
+        }
+    };
+    std::unordered_map<CopyKey, U32, CopyKeyHash> sCopyOffsets;
+
     // Gives the buffer new storage of sCapacity bytes; ranges already drawn with keep the old one
     void orphan()
     {
@@ -71,8 +92,32 @@ namespace
         glBufferData(GL_UNIFORM_BUFFER, sCapacity, nullptr, GL_STREAM_DRAW);
         sUsed = 0;
         sOffsets.clear();
+        sCopyOffsets.clear();
         sBoundOffset = U32_MAX;
         ++sGeneration;
+    }
+
+    // The first write of a frame starts new storage (and now and then a smaller one)
+    void begin_write()
+    {
+        const U32 frame = LLFrameTimer::getFrameCount();
+        if (frame != sFrame)
+        {
+            sFrame = frame;
+            // The storage only grew: one crowded moment kept it at its largest for the session. When no frame of the
+            // last ~600 used a quarter of it, it halves (the busiest of them still fits in half its new size).
+            sWindowPeak = llmax(sWindowPeak, sUsed);
+            if (++sWindowFrames >= 600)
+            {
+                if (sCapacity > INITIAL_BYTES && sWindowPeak < sCapacity / 4)
+                {
+                    sCapacity = llmax(INITIAL_BYTES, sCapacity / 2);
+                }
+                sWindowPeak = 0;
+                sWindowFrames = 0;
+            }
+            orphan();
+        }
     }
 
     bool ensureBuffer()
@@ -98,6 +143,42 @@ namespace
         orphan();
         return true;
     }
+}
+
+// FSRenderSkinOnceGPUDriven: written there first unless this storage has it
+U32 FSSkinPaletteBuffer::copyOffsetOf(const FSSkinOnce::GDDCopy& copy, U32 serial, const LLVector3& skin_origin)
+{
+    if (!ensureBuffer())
+    {
+        return U32_MAX;
+    }
+    begin_write();
+    const CopyKey key{ copy.mDelta, serial, copy.mWhich };
+    auto it = sCopyOffsets.find(key);
+    if (it != sCopyOffsets.end())
+    {
+        return it->second;
+    }
+    U32 offset = (sUsed + 15) & ~15u;
+    if (offset + COPY_HEADER_BYTES > sCapacity)
+    {   // full: as offsetOf
+        sCapacity = llmax(sCapacity * 2, sBlockBytes + sAlign);
+        orphan();
+        offset = 0;
+    }
+    // objectSkinV.glsl (FS_SKIN_ONCE_GDD): a negative joint count marks the copy; the second vec4 holds uints
+    U32 header[8];
+    const F32 first[4] = { skin_origin.mV[VX], skin_origin.mV[VY], skin_origin.mV[VZ], -1.f };
+    memcpy(header, first, sizeof(first));
+    header[4] = (U32)copy.mDelta;
+    header[5] = copy.mCapacity;
+    header[6] = copy.mWhich;
+    header[7] = 0;
+    glBindBuffer(GL_UNIFORM_BUFFER, sBuffer);
+    glBufferSubData(GL_UNIFORM_BUFFER, offset, COPY_HEADER_BYTES, header);
+    sUsed = offset + COPY_HEADER_BYTES;
+    sCopyOffsets[key] = offset;
+    return offset;
 }
 
 bool FSSkinPaletteBuffer::wanted()
@@ -126,25 +207,7 @@ U32 FSSkinPaletteBuffer::offsetOf(U32 serial, const F32* matrices, U32 count, co
     {
         return U32_MAX;
     }
-
-    const U32 frame = LLFrameTimer::getFrameCount();
-    if (frame != sFrame)
-    {
-        sFrame = frame;
-        // The storage only grew: one crowded moment kept it at its largest for the session. When no frame of the
-        // last ~600 used a quarter of it, it halves (the busiest of them still fits in half its new size).
-        sWindowPeak = llmax(sWindowPeak, sUsed);
-        if (++sWindowFrames >= 600)
-        {
-            if (sCapacity > INITIAL_BYTES && sWindowPeak < sCapacity / 4)
-            {
-                sCapacity = llmax(INITIAL_BYTES, sCapacity / 2);
-            }
-            sWindowPeak = 0;
-            sWindowFrames = 0;
-        }
-        orphan();
-    }
+    begin_write();
 
     if (serial != 0)
     {
@@ -217,7 +280,7 @@ bool FSSkinPaletteBuffer::drawable(LLDrawInfo& params)
 }
 
 bool FSSkinPaletteBuffer::place(const std::vector<LLDrawInfo*>& drawn, const std::vector<LLDrawInfo*>& stock,
-                                std::vector<U32>& offsets, U32& generation)
+                                std::vector<U32>& offsets, U32& generation, const std::vector<FSGDDDrawCommand>* commands)
 {
     // the palettes once (the entries stay put: unordered_map nodes, built at most once a frame)
     static std::vector<const LLVOAvatar::MatrixPaletteCache*> palettes;
@@ -239,6 +302,19 @@ bool FSSkinPaletteBuffer::place(const std::vector<LLDrawInfo*>& drawn, const std
         }
     }
 
+    // FSRenderSkinOnceGPUDriven: which drawn batches read their skinned copy (asked once each: it counts them)
+    static std::vector<FSSkinOnce::GDDCopy> copies;
+    static std::vector<U8> copied;
+    copied.assign(drawn_count, 0);
+    if (commands && commands->size() == drawn_count && FSSkinOnce::gddBuilt())
+    {
+        copies.resize(drawn_count);
+        for (size_t i = 0; i < drawn_count; ++i)
+        {
+            copied[i] = FSSkinOnce::gddCopy(*drawn[i], palettes[i]->mFSBuildSerial, (*commands)[i].mBaseVertex, copies[i]);
+        }
+    }
+
     offsets.resize(drawn_count);
     for (U32 attempt = 0; attempt < 4; ++attempt)
     {
@@ -246,8 +322,10 @@ bool FSSkinPaletteBuffer::place(const std::vector<LLDrawInfo*>& drawn, const std
         for (size_t i = 0; i < palettes.size(); ++i)
         {
             const LLVOAvatar::MatrixPaletteCache& mpc = *palettes[i];
-            // the count the stock upload passes (fs_upload_palette)
-            const U32 offset = offsetOf(mpc.mFSBuildSerial, mpc.mGLMp.data(), (U32)mpc.mMatrixPalette.size(), mpc.mSkinOrigin);
+            // the count the stock upload passes (fs_upload_palette); a batch reading its copy, the copy's header
+            const U32 offset = i < drawn_count && copied[i]
+                                   ? copyOffsetOf(copies[i], mpc.mFSBuildSerial, mpc.mSkinOrigin)
+                                   : offsetOf(mpc.mFSBuildSerial, mpc.mGLMp.data(), (U32)mpc.mMatrixPalette.size(), mpc.mSkinOrigin);
             if (offset == U32_MAX)
             {
                 return false;
@@ -278,5 +356,6 @@ void FSSkinPaletteBuffer::release()
     sFrame = U32_MAX;
     sBoundOffset = U32_MAX;
     sOffsets.clear();
+    sCopyOffsets.clear();
     ++sGeneration;
 }

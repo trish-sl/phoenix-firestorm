@@ -36,10 +36,24 @@
 
 layout(local_size_x = 64) in;
 
-// the vertex buffer's own GL buffer, whole: its regions are arrays of 16 byte values
+// The GL buffers holding the vertex buffer's positions, normals, tangents and weights, each whole: a stock buffer's
+// own buffer on all four, a geometry store slice's chunk buffers (FSPerfGeometryStore), one per attribute. Their
+// regions are arrays of 16 byte values.
 layout(std430, binding = 0) readonly buffer FSSkinOnceSource
 {
     vec4 fs_src[];
+};
+layout(std430, binding = 3) readonly buffer FSSkinOnceSourceNormals
+{
+    vec4 fs_src_normal[];
+};
+layout(std430, binding = 4) readonly buffer FSSkinOnceSourceTangents
+{
+    vec4 fs_src_tangent[];
+};
+layout(std430, binding = 5) readonly buffer FSSkinOnceSourceWeights
+{
+    vec4 fs_src_weight[];
 };
 
 // three regions of fs_job.w vertices each: positions (w 1), normals, tangents (w the source tangent's)
@@ -119,7 +133,7 @@ void main()
         return;
     }
 
-    mat3x4 skin = fsSkinBlend(fs_src[fs_src_regions.w + v], fs_job.z);
+    mat3x4 skin = fsSkinBlend(fs_src_weight[fs_src_regions.w + v], fs_job.z);
     uint dst = fs_job.x + v;
 
     // skinPoint()
@@ -132,7 +146,7 @@ void main()
     vec3 normal = vec3(0.0);
     if (fs_src_regions.y != FS_NONE)
     {
-        SKIN_PRECISE vec3 n = mat3(skin) * fs_src[fs_src_regions.y + v].xyz;
+        SKIN_PRECISE vec3 n = mat3(skin) * fs_src_normal[fs_src_regions.y + v].xyz;
         normal = n;
     }
     fs_dst[fs_job.w + dst] = vec4(normal, 0.0);
@@ -140,7 +154,7 @@ void main()
     vec4 tangent = vec4(0.0);
     if (fs_src_regions.z != FS_NONE)
     {
-        vec4 t = fs_src[fs_src_regions.z + v];
+        vec4 t = fs_src_tangent[fs_src_regions.z + v];
         SKIN_PRECISE vec3 tdir = mat3(skin) * t.xyz;
         tangent = vec4(tdir, t.w);
     }

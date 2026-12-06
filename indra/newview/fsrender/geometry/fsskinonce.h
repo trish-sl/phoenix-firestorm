@@ -34,6 +34,7 @@
 #include <map>
 #include <string>
 
+class LLDrawInfo;
 class LLMeshSkinInfo;
 class LLVOAvatar;
 
@@ -50,8 +51,15 @@ class LLVOAvatar;
 // A draw uses the copy only if the copy was made this frame from the buffer's current content
 // (LLVertexBuffer::getFSContentSerial) with the palette build the draw itself bound (noteSkin, from the palette
 // upload: MatrixPaletteCache::mFSBuildSerial). Everything else (new buffers, avatars that just came into view,
-// a LOD change, buffers skinned too few times, the output budget used up, the GPU-driven rigged multi-draws,
-// which read their own arenas) is skinned in the shader as before.
+// a LOD change, buffers skinned too few times, the output budget used up) is skinned in the shader as before.
+//
+// The GPU-driven rigged multi-draws (FSPerfGPUDrivenRigged) read their vertices from an arena, not the buffer,
+// so no attribute can be pointed elsewhere for one command. With FSRenderSkinOnceGPUDriven on (and the shaders
+// built with FS_SKIN_ONCE_GDD) a command whose copy is fresh gets, in place of its palette's offset, the offset
+// of a small header in the palette buffer (FSSkinPaletteBuffer::place): skin_origin with a negative joint count,
+// then where the copy is. objectSkinV.glsl then takes the identity blend and reads the position, normal and
+// tangent from the copy by gl_VertexID (gddBindOutputs binds both output buffers). Those commands count towards
+// the passes a buffer needs too, so a mesh drawn in the G-buffer and one shadow cascade is skinned ahead.
 //
 // The earlier attempt (removed in ff11531fa04) captured each draw's skin matrices with transform feedback
 // right before the draw and read 48 bytes a vertex back in every pass: the GPU waited on every capture.
@@ -73,6 +81,27 @@ namespace FSSkinOnce
     // Once a frame (the first call of a frame does the work), main thread, before the first pass that draws
     // rigged meshes: the pre-pass.
     void beginFrame();
+
+    // FSRenderSkinOnceGPUDriven: where a GPU-driven rigged command reads its batch's skinned copy. Vertex i of the
+    // batch's buffer (gl_VertexID - the command's base vertex) is at mDelta + gl_VertexID in output mWhich, whose
+    // regions are mCapacity vertices each.
+    struct GDDCopy
+    {
+        S32 mDelta = 0;
+        U32 mCapacity = 0;
+        U32 mWhich = 0;     // 0 or 1: the storage block FSSkinOnceOut0 or FSSkinOnceOut1
+    };
+    // The shaders were built to read the copies in the GPU-driven rigged programs (FS_SKIN_ONCE_GDD)
+    bool gddBuilt();
+    // One command of a rigged multi-draw, drawing params with the palette build palette_serial from base_vertex
+    // in its arena: counts it towards skinning the buffer ahead, and true with copy set when this frame's copy
+    // serves it (main thread, after beginFrame)
+    bool gddCopy(const LLDrawInfo& params, U32 palette_serial, S32 base_vertex, GDDCopy& copy);
+    // A GPU-driven rigged program's storage blocks for the copies, once after it is built (none: nothing)
+    void gddBindBlocks(U32 program);
+    // Around a rigged multi-draw: the two output buffers on their bindings, and off them again
+    void gddBindOutputs();
+    void gddUnbindOutputs();
 
     void noteSkinImpl(const LLVOAvatar* avatar, const LLMeshSkinInfo* skin, U32 palette_serial);
 

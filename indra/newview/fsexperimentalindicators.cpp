@@ -630,6 +630,7 @@ namespace
         { "FSPerfRiggedPaletteBuffer", CS, VN },
         { "FSPerfGPUDrivenRigged", CS, VN },
         { "FSRenderSkinOnce", CS, VN },
+        { "FSRenderSkinOnceGPUDriven", CL, VN },
         { "FSRenderSkinOnceMinPasses", CL, VN },
         { "FSRenderSkinOnceBudgetMB", CL, VN },
         { "FSPerfGPUDrivenAlpha", CS, VN },

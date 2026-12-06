@@ -90,6 +90,7 @@ uniform mat4 projection_matrix;
 mat3x4 getSkinBlend();
 vec3 skinNormal(mat3x4 b, vec3 pos, vec3 dir, mat4 m);
 vec4 skinTransformH(mat3x4 b, vec3 pos, mat4 m);
+vec3 fsSkinOnceInput(vec3 value, uint region); // <FS:Trish/> objectSkinV.glsl
 #elif !defined(FS_GDD_MATERIAL)
 uniform mat3 normal_matrix;
 #endif
@@ -146,7 +147,11 @@ void main()
 
 #ifdef HAS_SKIN
     mat3x4 skin = getSkinBlend();
-    vec3 pos = skinTransformH(skin, position.xyz, modelview_matrix).xyz;
+    // <FS:Trish> FSRenderSkinOnceGPUDriven: a preskinned command's inputs from its copy (objectSkinV.glsl)
+    //vec3 pos = skinTransformH(skin, position.xyz, modelview_matrix).xyz;
+    vec3 fs_skin_pos = fsSkinOnceInput(position.xyz, 0u);
+    vec3 pos = skinTransformH(skin, fs_skin_pos, modelview_matrix).xyz;
+    // </FS:Trish>
 
     vary_position = pos;
 
@@ -169,9 +174,15 @@ void main()
 #endif
 
 #ifdef HAS_SKIN
-    vec3 n = normalize(skinNormal(skin, position.xyz, normal.xyz, modelview_matrix));
+    // <FS:Trish> FSRenderSkinOnceGPUDriven
+    //vec3 n = normalize(skinNormal(skin, position.xyz, normal.xyz, modelview_matrix));
+    vec3 n = normalize(skinNormal(skin, fs_skin_pos, fsSkinOnceInput(normal.xyz, 1u), modelview_matrix));
+    // </FS:Trish>
 #ifdef HAS_NORMAL_MAP
-    vec3 t = normalize(skinNormal(skin, position.xyz, tangent.xyz, modelview_matrix));
+    // <FS:Trish> FSRenderSkinOnceGPUDriven
+    //vec3 t = normalize(skinNormal(skin, position.xyz, tangent.xyz, modelview_matrix));
+    vec3 t = normalize(skinNormal(skin, fs_skin_pos, fsSkinOnceInput(tangent.xyz, 2u), modelview_matrix));
+    // </FS:Trish>
 
     vary_tangent = t;
     vary_sign = tangent.w;

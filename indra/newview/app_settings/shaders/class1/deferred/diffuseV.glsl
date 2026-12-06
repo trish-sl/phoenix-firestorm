@@ -90,6 +90,7 @@ void passTextureIndex();
 mat3x4 getSkinBlend();
 vec3 skinNormal(mat3x4 b, vec3 pos, vec3 dir, mat4 m);
 vec4 skinTransformH(mat3x4 b, vec3 pos, mat4 m);
+vec3 fsSkinOnceInput(vec3 value, uint region); // <FS:Trish/> objectSkinV.glsl
 uniform mat4 projection_matrix;
 
 #endif
@@ -113,10 +114,17 @@ void main()
 
 #ifdef HAS_SKIN
     mat3x4 skin = getSkinBlend();
-    vec4 pos = skinTransformH(skin, position.xyz, modelview_matrix);
+    // <FS:Trish> FSRenderSkinOnceGPUDriven: a preskinned command's inputs from its copy (objectSkinV.glsl)
+    //vec4 pos = skinTransformH(skin, position.xyz, modelview_matrix);
+    vec3 fs_skin_pos = fsSkinOnceInput(position.xyz, 0u);
+    vec4 pos = skinTransformH(skin, fs_skin_pos, modelview_matrix);
+    // </FS:Trish>
     vary_position = pos.xyz;
     gl_Position = projection_matrix * pos;
-    vary_normal = normalize(skinNormal(skin, position.xyz, normal.xyz, modelview_matrix));
+    // <FS:Trish> FSRenderSkinOnceGPUDriven
+    //vary_normal = normalize(skinNormal(skin, position.xyz, normal.xyz, modelview_matrix));
+    vary_normal = normalize(skinNormal(skin, fs_skin_pos, fsSkinOnceInput(normal.xyz, 1u), modelview_matrix));
+    // </FS:Trish>
 #else
     vary_position = (modelview_matrix * vec4(position.xyz, 1.0)).xyz;
     gl_Position = modelview_projection_matrix * vec4(position.xyz, 1.0);

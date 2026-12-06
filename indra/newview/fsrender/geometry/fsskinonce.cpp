@@ -36,7 +36,8 @@
 // least FSRenderSkinOnceMinPasses times its size last frame, builds their palettes for this frame
 // (updateSkinInfoMatrixPalette: what the stock loops would build later this frame anyway), writes the palettes
 // into one storage buffer, gives each entry a range of the output buffer and runs one dispatch per entry reading
-// the buffer's own GL buffer (no copy), then one barrier for vertex attribute reads. The output buffer is one of
+// each attribute where it is (the buffer's own GL buffer, or with FSPerfGeometryStore its slice's chunk buffers;
+// no copy), then one barrier for vertex attribute reads. The output buffer is one of
 // two taking turns by frame, so a frame never writes what the one before reads.
 //
 // The hook then serves a draw from the output when its entry was skinned this frame over the draw's range, the
@@ -62,6 +63,7 @@
 #include "llgl.h"
 #include "llglslshader.h"
 #include "llskinningutil.h"
+#include "llspatialpartition.h"
 #include "llviewercontrol.h"
 #include "llviewerobjectlist.h"
 #include "llvoavatar.h"
@@ -81,6 +83,13 @@ namespace
     constexpr U32 MIN_OUT_VERTICES = 64 * 1024;
     constexpr U32 KEEP_FRAMES = 3;                      // entries not drawn for longer are dropped
     constexpr U32 GROUP_SIZE = 64;                      // local_size_x of fsSkinOnceC.glsl
+    // FSRenderSkinOnceGPUDriven: the storage bindings of FSSkinOnceOut0/1 in the GPU-driven rigged programs (theirs
+    // take 5 to 7), and the storage blocks a vertex shader then needs (matrices, data, palettes and these two)
+    constexpr GLuint GDD_OUT_BINDING[2] = { 8, 9 };
+    constexpr GLint GDD_VS_BLOCKS = 5;
+    // the storage bindings of the sources in fsSkinOnceC.glsl: positions, normals, tangents, weights (1 is the
+    // output, 2 the palettes)
+    constexpr GLuint SRC_BINDING[4] = { 0, 3, 4, 5 };
 
     // A buffer and the palette (avatar, skin) a draw of it bound. The pointers are only compared: the entry holds
     // the buffer and the skin, and checks the avatar by its ID.
@@ -174,9 +183,14 @@ namespace
         U64 mNoUniform = 0;         // the program has no fs_skin_once (not built with FS_SKIN_ONCE)
         U64 mRebinds = 0;           // attribute pointer changes for served draws
         U32 mOutVertices = 0;       // output capacity at the last pre-pass (both buffers)
+        // FSRenderSkinOnceGPUDriven: multi-draw commands that read the copy (also in mServedVerts), and that skinned
+        U64 mGDDServedDraws = 0;
+        U64 mGDDServedVerts = 0;
+        U64 mGDDFallbackDraws = 0;
     };
 
     bool sBuilt = false;            // shaders built with FS_SKIN_ONCE and the GL can run it
+    bool sGDDBuilt = false;         // and with FS_SKIN_ONCE_GDD (FSRenderSkinOnceGPUDriven)
     bool sProgramTried = false;
     GLuint sProgram = 0;
     GLint sSrcRegions = -1;
@@ -333,6 +347,28 @@ namespace
         return base;
     }
 
+    // The compute pass can read the buffer's positions and weights where they are: a GL buffer each, at a whole number
+    // of vec4s (normals and tangents are optional)
+    bool source_readable(const LLVertexBuffer* vb)
+    {
+        for (LLVertexBuffer::AttributeType type : { LLVertexBuffer::TYPE_VERTEX, LLVertexBuffer::TYPE_WEIGHT4,
+                                                    LLVertexBuffer::TYPE_NORMAL, LLVertexBuffer::TYPE_TANGENT })
+        {
+            if (!vb->hasDataType(type))
+            {
+                continue;
+            }
+            U32 gl_buffer = 0;
+            U32 offset = 0;
+            vb->fsAttributeLocation(type, gl_buffer, offset);
+            if (!gl_buffer || offset % VEC4_BYTES)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     // The avatar a kept entry names, if it is still there and alive
     LLVOAvatar* entry_avatar(const Entry& e)
     {
@@ -373,7 +409,9 @@ namespace
                                    << (U64)(sStats.mNew / f) << ", drawn too few times " << (U64)(sStats.mBelow / f)
                                    << ", changed since " << (U64)(sStats.mStale / f) << ", over budget "
                                    << (U64)(sStats.mBudget / f) << ", unusable " << (U64)(sStats.mUnusable / f)
-                                   << ", program without it " << (U64)(sStats.mNoUniform / f) << "); attribute rebinds "
+                                   << ", program without it " << (U64)(sStats.mNoUniform / f) << "); multi-draw commands "
+                                   << (U64)(sStats.mGDDServedDraws / f) << " read it, " << (U64)(sStats.mGDDServedVerts / f)
+                                   << " vertices, " << (U64)(sStats.mGDDFallbackDraws / f) << " skinned; attribute rebinds "
                                    << (U64)(sStats.mRebinds / f) << "; " << sEntries.size() << " buffers tracked; output "
                                    << (((U64)sStats.mOutVertices * OUT_VERTEX_BYTES) >> 20) << " MB" << LL_ENDL;
         }
@@ -559,6 +597,23 @@ void FSSkinOnce::configureShaders(std::map<std::string, std::string>& global_def
     {
         global_defines["FS_SKIN_ONCE"] = "1";
         install_hook(true);
+        // FSRenderSkinOnceGPUDriven: the GPU-driven rigged programs read the copies too when two more storage blocks
+        // fit in their vertex shader (the setting itself is read per frame, no rebuild)
+        GLint vs_blocks = 0;
+        GLint bindings = 0;
+        glGetIntegerv(GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS, &vs_blocks);
+        glGetIntegerv(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS, &bindings);
+        sGDDBuilt = vs_blocks >= GDD_VS_BLOCKS && bindings > (GLint)GDD_OUT_BINDING[1];
+        if (sGDDBuilt)
+        {
+            global_defines["FS_SKIN_ONCE_GDD"] = "1";
+        }
+        else
+        {
+            LL_INFOS("ShaderLoading") << "FSRenderSkinOnce: the GPU-driven rigged draws need " << GDD_VS_BLOCKS
+                                      << " storage blocks in the vertex shader (the driver offers " << vs_blocks
+                                      << "); they skin in the shader as before" << LL_ENDL;
+        }
     }
     else if (wanted())
     {
@@ -595,6 +650,7 @@ void FSSkinOnce::release()
     sNote = Note();
     sFrame = U32_MAX;
     sBuilt = false;
+    sGDDBuilt = false;
     sLocShader = nullptr;
     sLocProgram = 0;
     sLocation = -1;
@@ -611,6 +667,146 @@ void FSSkinOnce::noteSkinImpl(const LLVOAvatar* avatar, const LLMeshSkinInfo* sk
         sNote.mFrame = frame;
     }
     sNote.mSerial = palette_serial;
+}
+
+bool FSSkinOnce::gddBuilt()
+{
+    return sGDDBuilt;
+}
+
+bool FSSkinOnce::gddCopy(const LLDrawInfo& params, U32 palette_serial, S32 base_vertex, GDDCopy& copy)
+{
+    static LLCachedControl<bool> setting(gSavedSettings, "FSRenderSkinOnceGPUDriven", true);
+    if (!sGDDBuilt || !LLVertexBuffer::sFSSkinOnceHook || !setting)
+    {
+        return false;
+    }
+    const LLVertexBuffer* vb = params.mVertexBuffer.get();
+    const LLVOAvatar* avatar = params.mAvatar.get();
+    const LLMeshSkinInfo* skin = params.mSkinInfo.get();
+    if (!vb || !avatar || !skin || params.mEnd < params.mStart)
+    {
+        return false;
+    }
+    const U32 frame = gFrameCount;
+    const U32 start = params.mStart;
+    const U32 end = params.mEnd;
+    const U64 verts = (U64)(end - start + 1);
+    // as draw_hook: only commands after this frame's pre-pass count towards making a copy
+    const bool after_prepass = sFrame == frame;
+
+    const Key key{ vb, avatar, skin };
+    auto it = sEntries.find(key);
+    if (it == sEntries.end())
+    {
+        ++sStats.mGDDFallbackDraws;
+        ++sStats.mNew;
+        Entry& e = sEntries[key];
+        e.mVB = const_cast<LLVertexBuffer*>(vb);
+        e.mAvatarID = avatar->getID();
+        e.mAvatar = avatar;
+        e.mSkin = skin;
+        e.mLastSeen = frame;
+        if (after_prepass)
+        {
+            e.mDrawn = verts;
+            e.mLo = start;
+            e.mHi = end;
+        }
+        return false;
+    }
+
+    Entry& e = it->second;
+    const LLUUID& avatar_id = avatar->getID();
+    if (e.mAvatarID != avatar_id)
+    {   // another avatar at a freed one's address: its copy is not this one's
+        e.mAvatarID = avatar_id;
+        e.mFrame = U32_MAX;
+        e.mDrawn = 0;
+        e.mLo = U32_MAX;
+        e.mHi = 0;
+    }
+    e.mLastSeen = frame;
+    if (after_prepass)
+    {
+        e.mDrawn += verts;
+        e.mLo = llmin(e.mLo, start);
+        e.mHi = llmax(e.mHi, end);
+    }
+
+    // entry_fresh, with the palette build the command's palette is (the multi-draws note no palette)
+    const bool fresh = e.mFrame == frame && e.mBuffer && e.mPaletteSerial != 0 && e.mPaletteSerial == palette_serial &&
+                       e.mContentSerial == vb->getFSContentSerial() && !vb->isFSMapped() && start >= e.mSkinLo &&
+                       end <= e.mSkinHi;
+    U32 which = 2;
+    if (fresh)
+    {
+        which = e.mBuffer == sOut[0].mName ? 0 : (e.mBuffer == sOut[1].mName ? 1 : 2);
+    }
+    if (which > 1 || e.mCapacity != sOut[which].mCapacity)
+    {
+        ++sStats.mGDDFallbackDraws;
+        if (e.mFrame == frame)
+        {
+            ++sStats.mStale;
+        }
+        else
+        {
+            ++sStats.mBelow;
+        }
+        return false;
+    }
+    copy.mDelta = (S32)e.mFirst - base_vertex;
+    copy.mCapacity = e.mCapacity;
+    copy.mWhich = which;
+    ++sStats.mGDDServedDraws;
+    sStats.mGDDServedVerts += verts;
+    sStats.mServedVerts += verts;
+    return true;
+}
+
+void FSSkinOnce::gddBindBlocks(U32 program)
+{
+    if (!sGDDBuilt || !program)
+    {
+        return;
+    }
+    static const char* names[2] = { "FSSkinOnceOut0", "FSSkinOnceOut1" };
+    for (U32 i = 0; i < 2; ++i)
+    {
+        const GLuint block = glGetProgramResourceIndex(program, GL_SHADER_STORAGE_BLOCK, names[i]);
+        if (block != GL_INVALID_INDEX)
+        {
+            glShaderStorageBlockBinding(program, block, GDD_OUT_BINDING[i]);
+        }
+    }
+}
+
+void FSSkinOnce::gddBindOutputs()
+{
+    if (!sGDDBuilt)
+    {
+        return;
+    }
+    // A command only reads the output its header names, which exists; an output not made yet takes the other's
+    // buffer so no block is left without one
+    const GLuint first = sOut[0].mName ? sOut[0].mName : sOut[1].mName;
+    const GLuint second = sOut[1].mName ? sOut[1].mName : sOut[0].mName;
+    if (first)
+    {
+        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, GDD_OUT_BINDING[0], first);
+        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, GDD_OUT_BINDING[1], second);
+    }
+}
+
+void FSSkinOnce::gddUnbindOutputs()
+{
+    if (!sGDDBuilt)
+    {
+        return;
+    }
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, GDD_OUT_BINDING[0], 0);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, GDD_OUT_BINDING[1], 0);
 }
 
 void FSSkinOnce::beginFrame()
@@ -688,10 +884,14 @@ void FSSkinOnce::beginFrame()
             continue;
         }
         LLVOAvatar* avatar = entry_avatar(e);
-        // FSPerfGeometryStore: the compute pass reads one buffer holding every attribute region (getFSGLBuffer at
-        // getOffset); a store buffer's attributes are in separate chunk buffers, so it is skinned in the shader as before
-        if (!avatar || e.mSkin.isNull() || !vb->getFSGLBuffer() || vb->fsInStore() || vb->isFSMapped() ||
-            !vb->hasDataType(LLVertexBuffer::TYPE_VERTEX) || !vb->hasDataType(LLVertexBuffer::TYPE_WEIGHT4))
+        // The compute pass reads each attribute from the GL buffer holding it (fsAttributeLocation): the buffer's own,
+        // or with FSPerfGeometryStore its slice's chunk buffer for that attribute
+        // <FS:Trish> store buffers too (they were skinned in the shader, which with the store on was every buffer)
+        //if (!avatar || e.mSkin.isNull() || !vb->getFSGLBuffer() || vb->fsInStore() || vb->isFSMapped() ||
+        //    !vb->hasDataType(LLVertexBuffer::TYPE_VERTEX) || !vb->hasDataType(LLVertexBuffer::TYPE_WEIGHT4))
+        if (!avatar || e.mSkin.isNull() || vb->isFSMapped() || !vb->hasDataType(LLVertexBuffer::TYPE_VERTEX) ||
+            !vb->hasDataType(LLVertexBuffer::TYPE_WEIGHT4) || !source_readable(vb))
+        // </FS:Trish>
         {
             ++sStats.mUnusable;
             continue;
@@ -763,14 +963,30 @@ void FSSkinOnce::beginFrame()
         LLVertexBuffer* vb = e.mVB.get();
         const U32 verts = job.mCount;
         const U32 lo = job.mLo;
-        // each region read from vertex lo on (16 bytes a vertex in every one of them)
-        auto region = [vb, lo](LLVertexBuffer::AttributeType type)
+        // each region read from vertex lo on (16 bytes a vertex in every one of them), out of the GL buffer holding
+        // it: the buffer's own, or a store chunk's (FSPerfGeometryStore). An absent one binds the positions' buffer
+        // so no block is left without one; the shader never reads it.
+        GLuint position_buffer = 0;
+        auto source = [vb, lo, &position_buffer](LLVertexBuffer::AttributeType type, GLuint binding) -> U32
         {
-            return vb->hasDataType(type) ? vb->getOffset(type) / VEC4_BYTES + lo : FS_NONE;
+            U32 gl_buffer = 0;
+            U32 offset = 0;
+            if (vb->hasDataType(type))
+            {
+                vb->fsAttributeLocation(type, gl_buffer, offset);
+            }
+            if (type == LLVertexBuffer::TYPE_VERTEX)
+            {
+                position_buffer = gl_buffer;
+            }
+            glBindBufferBase(GL_SHADER_STORAGE_BUFFER, binding, gl_buffer ? gl_buffer : position_buffer);
+            return gl_buffer ? offset / VEC4_BYTES + lo : FS_NONE;
         };
-        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, vb->getFSGLBuffer());
-        glUniform4ui(sSrcRegions, region(LLVertexBuffer::TYPE_VERTEX), region(LLVertexBuffer::TYPE_NORMAL),
-                     region(LLVertexBuffer::TYPE_TANGENT), region(LLVertexBuffer::TYPE_WEIGHT4));
+        const U32 src_position = source(LLVertexBuffer::TYPE_VERTEX, SRC_BINDING[0]);
+        const U32 src_normal = source(LLVertexBuffer::TYPE_NORMAL, SRC_BINDING[1]);
+        const U32 src_tangent = source(LLVertexBuffer::TYPE_TANGENT, SRC_BINDING[2]);
+        const U32 src_weight = source(LLVertexBuffer::TYPE_WEIGHT4, SRC_BINDING[3]);
+        glUniform4ui(sSrcRegions, src_position, src_normal, src_tangent, src_weight);
         glUniform4ui(sJob, job.mFirst, verts, job.mPalette, out.mCapacity);
         glDispatchCompute((verts + GROUP_SIZE - 1) / GROUP_SIZE, 1, 1);
 
@@ -785,9 +1001,9 @@ void FSSkinOnce::beginFrame()
         ++sStats.mJobs;
         sStats.mSkinned += verts;
     }
-    // the passes read the copies as vertex attributes
-    glMemoryBarrier(GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT);
-    for (GLuint binding = 0; binding < 3; ++binding)
+    // the passes read the copies as vertex attributes, and (FSRenderSkinOnceGPUDriven) the multi-draws as storage
+    glMemoryBarrier(GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT | (sGDDBuilt ? GL_SHADER_STORAGE_BARRIER_BIT : 0));
+    for (GLuint binding = 0; binding < 6; ++binding)    // the sources, the output and the palettes
     {
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, binding, 0);
     }

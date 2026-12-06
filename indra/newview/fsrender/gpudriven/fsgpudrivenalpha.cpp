@@ -106,6 +106,7 @@
 #include "fsrender/gpudriven/fsgpudrivenlegacy.h"
 #include "fsrender/gpudriven/fsgpudrivenmaterials.h"
 #include "fsrender/gpudriven/fsgpudrivenpbr.h"
+#include "fsrender/geometry/fsskinonce.h"
 #include "fsrender/geometry/fsskinpalettebuffer.h"
 #include "fsrender/transparency/fsvboit.h"
 
@@ -490,6 +491,7 @@ namespace
         if (rigged)
         {
             glShaderStorageBlockBinding(shader.mProgramObject, palettes, FS_GDD_ALPHA_SKIN_BINDING);
+            FSSkinOnce::gddBindBlocks(shader.mProgramObject);   // FSRenderSkinOnceGPUDriven
         }
         return true;
     }
@@ -965,7 +967,8 @@ namespace
     // Rigged: every palette the group draws with into the palette buffer, and the offsets into the records
     bool assign_palettes()
     {
-        if (!FSSkinPaletteBuffer::place(sCommandParams, sStockRigged, sPaletteOffsets, sPaletteGeneration) ||
+        // FSRenderSkinOnceGPUDriven: the commands too, for the batches that read their skinned copy
+        if (!FSSkinPaletteBuffer::place(sCommandParams, sStockRigged, sPaletteOffsets, sPaletteGeneration, &sCommands) ||
             sPaletteOffsets.size() != sRecords.size())
         {
             return false;
@@ -1208,6 +1211,7 @@ void fsGDDAlphaFlush(const fs_gdd_alpha_bind_t& bind)
     if (sPassRigged)
     {   // the palette buffer whole; the records hold the offsets
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, FS_GDD_ALPHA_SKIN_BINDING, FSSkinPaletteBuffer::glName());
+        FSSkinOnce::gddBindOutputs();   // FSRenderSkinOnceGPUDriven: the copies some of them name
     }
     sIndirectBuffer.bind(GL_DRAW_INDIRECT_BUFFER);
     const GLuint record = (GLuint)(sPassSplat ? sSplatRecordAttrib[slot] : sRecordAttrib[slot]);
@@ -1237,6 +1241,7 @@ void fsGDDAlphaFlush(const fs_gdd_alpha_bind_t& bind)
     if (sPassRigged)
     {
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, FS_GDD_ALPHA_SKIN_BINDING, 0);
+        FSSkinOnce::gddUnbindOutputs();
     }
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, FS_GDD_ALPHA_DATA_BINDING, 0);  // also unbinds the generic binding
     glBindBuffer(GL_DRAW_INDIRECT_BUFFER, 0);

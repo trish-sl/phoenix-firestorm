@@ -27392,7 +27392,18 @@ Change of this parameter will affect the layout of buttons in notification toast
     <key>FSRenderSkinOnce</key>
     <map>
       <key>Comment</key>
-      <string>EXPERIMENTAL. Rigged mesh vertex buffers that the draws of the last frame skinned at least FSRenderSkinOnceMinPasses times over are skinned once at the start of the frame by one compute pass (fsskinonce.cpp, avatar/fsSkinOnceC.glsl), and every later stock draw of them (G-buffer, sun and projector shadows, alpha, probes, impostors) reads the skinned positions, normals and tangents instead of blending joints in its vertex shader. Buffers that just came into view, changed, or are drawn by the GPU-driven rigged multi-draws are skinned in the shader as before. Needs OpenGL 4.3. Nothing should look different. Rebuilds shaders.</string>
+      <string>EXPERIMENTAL. Rigged mesh vertex buffers that the draws of the last frame skinned at least FSRenderSkinOnceMinPasses times over are skinned once at the start of the frame by one compute pass (fsskinonce.cpp, avatar/fsSkinOnceC.glsl), and every later stock draw of them (G-buffer, sun and projector shadows, alpha, probes, impostors) reads the skinned positions, normals and tangents instead of blending joints in its vertex shader. Buffers that just came into view or changed are skinned in the shader as before; the GPU-driven rigged multi-draws read the copies too with FSRenderSkinOnceGPUDriven. Geometry store buffers (FSPerfGeometryStore) are read from their chunk buffers. Needs OpenGL 4.3. Nothing should look different. Rebuilds shaders.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSRenderSkinOnceGPUDriven</key>
+    <map>
+      <key>Comment</key>
+      <string>EXPERIMENTAL. With FSRenderSkinOnce and FSPerfGPUDrivenRigged: the GPU-driven rigged draws (the G-buffer and rigged alpha multi-draws) read the vertices skinned ahead this frame instead of skinning them again, and count towards FSRenderSkinOnceMinPasses, so a mesh drawn in the G-buffer and one shadow cascade is skinned ahead too. Off: they skin in their vertex shader as before. Takes effect at once.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>

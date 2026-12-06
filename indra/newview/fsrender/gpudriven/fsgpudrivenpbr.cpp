@@ -109,6 +109,7 @@
 #include "fsrender/gpudriven/fsgddcommon.h"
 #include "fsrender/gpudriven/fsgpudrivenmaterials.h"
 #include "fsrender/geometry/fsgpuocclusion.h"
+#include "fsrender/geometry/fsskinonce.h"
 #include "fsrender/geometry/fsskinpalettebuffer.h"
 
 #include "lldrawpool.h"
@@ -1216,6 +1217,7 @@ namespace
         if (rigged)
         {
             glShaderStorageBlockBinding(shader.mProgramObject, palettes, FS_GDD_PBR_SKIN_BINDING);
+            FSSkinOnce::gddBindBlocks(shader.mProgramObject);   // FSRenderSkinOnceGPUDriven
         }
         return true;
     }
@@ -2004,6 +2006,7 @@ namespace
         if (sRiggedPass)
         {   // the palette buffer whole; the records hold the offsets
             glBindBufferBase(GL_SHADER_STORAGE_BUFFER, FS_GDD_PBR_SKIN_BINDING, FSSkinPaletteBuffer::glName());
+            FSSkinOnce::gddBindOutputs();   // FSRenderSkinOnceGPUDriven: the copies some of them name
         }
         if (sIndirectOverride)
         {
@@ -2039,6 +2042,7 @@ namespace
         if (sRiggedPass)
         {
             glBindBufferBase(GL_SHADER_STORAGE_BUFFER, FS_GDD_PBR_SKIN_BINDING, 0);
+            FSSkinOnce::gddUnbindOutputs();
         }
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, FS_GDD_PBR_MATERIAL_BINDING, 0);  // also unbinds the generic binding
         glBindBuffer(GL_DRAW_INDIRECT_BUFFER, 0);
@@ -2124,7 +2128,8 @@ namespace
     // Rigged pass: every palette it draws with into the palette buffer, and the offsets into the records
     bool assign_palettes()
     {
-        if (!FSSkinPaletteBuffer::place(sCommandParams, sStockRigged, sPaletteOffsets, sPaletteGeneration) ||
+        // FSRenderSkinOnceGPUDriven: the commands too, for the batches that read their skinned copy
+        if (!FSSkinPaletteBuffer::place(sCommandParams, sStockRigged, sPaletteOffsets, sPaletteGeneration, &sCommands) ||
             sPaletteOffsets.size() != sRecords.size())
         {
             return false;
