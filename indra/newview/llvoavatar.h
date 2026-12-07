@@ -834,6 +834,9 @@ public:
     // The render position when the extents last moved: an impostor's extents follow it between its (throttled)
     // skeleton updates, as the pelvis they otherwise follow only moves on those
     LLVector3   mFSExtentRenderPos;
+    // FSRenderMotionVectorsObjects: the impostor card renderImpostor() draws this frame, in agent space: its centre and
+    // half its width and height along the camera-facing axes (texcoord (u, v) is at centre + left (1 - 2u) + up (2v - 1))
+    void        fsImpostorCard(LLVector3& centre, LLVector3& left, LLVector3& up) const;
     // </FS:Trish>
 
 private:

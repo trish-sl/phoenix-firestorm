@@ -46,6 +46,8 @@
 //    that needn't change. After each motion pass their position range is copied into a buffer of their own; the
 //    next frame reads it by gl_VertexID as last frame's positions (FS_MVO_FLEXI). The first frame a flexi draw is
 //    seen (or its vertex buffer or range changed) it keeps the camera motion.
+//  - avatar impostor cards (LLVOAvatar::renderImpostor), recorded while the G-buffer draws them (noteImpostorDraw) and
+//    drawn again with last frame's card (FS_MVO_IMPOSTOR): every frame, as the card also turns with the camera.
 // Trees and grass need nothing: neither moves after it is built (LLVOTree's trunk bend is never updated, grass is
 // rebuilt only with its terrain patch). Not covered yet: the classic skirt's wind, particles.
 
@@ -119,9 +121,12 @@ namespace
         GLint mLocAvatar = -1;
         GLint mLocAvatarPrev = -1;
         GLint mLocPrevProj = -1;
+        GLint mLocImpPrev = -1;         // impostors: last frame's card
+        GLint mLocImpDepth = -1;        // impostors: as impostorF.glsl's fs_imp_depth
+        GLint mLocImpDepthMap = -1;
     };
     enum Kind { KIND_STATIC, KIND_RIGGED, KIND_AVATAR, KIND_ALPHA_STATIC, KIND_ALPHA_RIGGED, KIND_FLEXI, KIND_ALPHA_FLEXI,
-                KIND_ALPHA_RIGGED_MASK };
+                KIND_ALPHA_RIGGED_MASK, KIND_IMPOSTOR };
     Program sStatic;
     Program sRigged;
     Program sAvatar;
@@ -132,6 +137,7 @@ namespace
     // The pixels rigged alpha wrote its own motion to (FSMotionVectors::riggedAlphaMask, R8): its draws again with
     // FS_MVO_MASK. FSR's reactive mask and TAA leave them to the history their motion vectors describe.
     Program sAlphaRiggedMask;
+    Program sImpostor;      // avatar impostor cards (FS_MVO_IMPOSTOR)
     LLRenderTarget* sAlphaMask = nullptr;
     U32 sAlphaMaskFrame = 0;
 
@@ -310,6 +316,21 @@ namespace
     };
     std::unordered_map<AvatarKey, AvatarState, AvatarKeyHash> sAvStates;
 
+    // ---- impostor cards, recorded during the G-buffer ----
+    struct ImpostorDraw
+    {
+        LLPointer<LLVOAvatar> mAvatar;
+        LLVector3 mCentre, mLeft, mUp;  // LLVOAvatar::fsImpostorCard
+        bool mWithDepth;
+    };
+    std::vector<ImpostorDraw> sImpDraws;    // of sAvFrame
+    struct ImpostorState
+    {
+        LLVector3 mCentre, mLeft, mUp;
+        U32 mFrame = 0;
+    };
+    std::unordered_map<LLUUID, ImpostorState> sImpStates;
+
     bool enabled()
     {
         static LLCachedControl<bool> on(gSavedSettings, "FSRenderMotionVectorsObjects", true);
@@ -330,6 +351,7 @@ namespace
             sAvFrame = f.mFrame;
             sAvPalettes.clear();
             sAvDraws.clear();
+            sImpDraws.clear();
             sAvCurrent = -1;
         }
         return true;
@@ -342,6 +364,7 @@ namespace
         prog.mLocPaletteSize = -1;
         prog.mLocSkinOrigin = prog.mLocPrevSkinOrigin = -1;
         prog.mLocAvatar = prog.mLocAvatarPrev = prog.mLocPrevProj = -1;
+        prog.mLocImpPrev = prog.mLocImpDepth = prog.mLocImpDepthMap = -1;
     }
 
     void unload_programs()
@@ -354,6 +377,7 @@ namespace
         reset_program(sFlexi);
         reset_program(sAlphaFlexi);
         reset_program(sAlphaRiggedMask);
+        reset_program(sImpostor);
     }
 
     bool sHeld = false;     // the pass ran with motion vectors on: its targets, buffers and caches may hold memory
@@ -368,6 +392,8 @@ namespace
         sAvDraws.clear();
         sAvPalettes.clear();
         sAvCurrent = -1;
+        sImpDraws.clear();
+        sImpStates.clear();
         release_flexis();
         fsDeleteTarget(sAlphaMask);
         sAlphaMaskFrame = 0;
@@ -392,7 +418,8 @@ namespace
         LLGLSLShader& shader = prog.mShader;
         shader.mName = kind == KIND_ALPHA_RIGGED_MASK ? "FS Motion Vectors Rigged Alpha Mask" : kind == KIND_ALPHA_RIGGED ? "FS Motion Vectors Rigged Alpha" : kind == KIND_ALPHA_STATIC ? "FS Motion Vectors Objects Alpha"
                      : kind == KIND_ALPHA_FLEXI ? "FS Motion Vectors Flexi Alpha" : kind == KIND_FLEXI ? "FS Motion Vectors Flexi"
-                     : rigged ? "FS Motion Vectors Rigged" : kind == KIND_AVATAR ? "FS Motion Vectors Avatars" : "FS Motion Vectors Objects";
+                     : rigged ? "FS Motion Vectors Rigged" : kind == KIND_AVATAR ? "FS Motion Vectors Avatars"
+                     : kind == KIND_IMPOSTOR ? "FS Motion Vectors Impostors" : "FS Motion Vectors Objects";
         shader.mShaderFiles.clear();
         shader.clearPermutations();
         shader.mShaderFiles.push_back(std::make_pair("deferred/fsMotionObjectsV.glsl", GL_VERTEX_SHADER));
@@ -410,6 +437,10 @@ namespace
         else if (flexi)
         {
             shader.addPermutation("FS_MVO_FLEXI", "1");
+        }
+        else if (kind == KIND_IMPOSTOR)
+        {
+            shader.addPermutation("FS_MVO_IMPOSTOR", "1");
         }
         if (alpha)
         {
@@ -429,7 +460,8 @@ namespace
         {
             LL_WARNS("ShaderLoading") << shader.mName << " failed to build, "
                                       << (kind == KIND_STATIC || kind == KIND_ALPHA_STATIC ? "moving objects keep"
-                                          : flexi ? "flexible prims keep" : "avatars keep") << " the camera motion" << LL_ENDL;
+                                          : flexi ? "flexible prims keep" : kind == KIND_IMPOSTOR ? "impostors keep" : "avatars keep")
+                                      << " the camera motion" << LL_ENDL;
             shader.unload();
             return false;
         }
@@ -457,6 +489,12 @@ namespace
             prog.mLocAvatar = glGetUniformLocation(shader.mProgramObject, "fs_mvo_av");
             prog.mLocAvatarPrev = glGetUniformLocation(shader.mProgramObject, "fs_mvo_av_prev");
             prog.mLocPrevProj = glGetUniformLocation(shader.mProgramObject, "fs_mvo_prev_proj");
+        }
+        else if (kind == KIND_IMPOSTOR)
+        {
+            prog.mLocImpPrev = glGetUniformLocation(shader.mProgramObject, "fs_mvo_imp_prev");
+            prog.mLocImpDepth = glGetUniformLocation(shader.mProgramObject, "fs_imp_depth");
+            prog.mLocImpDepthMap = glGetUniformLocation(shader.mProgramObject, "fs_impostor_depth");
         }
         return true;
     }
@@ -888,6 +926,98 @@ namespace
         }
     }
 
+    // Impostor cards: the card again, each corner also where last frame's card had it (fsMotionObjectsV.glsl takes the
+    // corner from the texcoord), so the picture moves with its avatar and turns with the camera. Its pixels are found
+    // as the G-buffer drew them: the picture's alpha, then its depth (the card's, or the picture's own depth with
+    // FSRenderImpostorDepth) against the depth buffer.
+    void draw_impostors(const FSMotionVectors::Matrices& mx, LLRenderTarget& gbuffer, U32 frame)
+    {
+        LLGLSLShader& shader = sImpostor.mShader;
+        shader.bind();
+        set_common(shader, mx, gbuffer);
+        set_model(shader, mx, nullptr);
+        const S32 depth_unit = shader.mActiveTextureChannels;     // past the program's own units
+        const bool depth_ok = sImpostor.mLocImpDepthMap >= 0 &&
+                              depth_unit < llmin(gGLManager.mNumTextureImageUnits, (S32)LL_NUM_TEXTURE_LAYERS);
+        if (depth_ok)
+        {
+            glUniform1i(sImpostor.mLocImpDepthMap, depth_unit);
+        }
+        bool depth_bound = false;
+        for (ImpostorDraw& d : sImpDraws)
+        {
+            LLVOAvatar* av = d.mAvatar.get();
+            if (!av || av->isDead() || !av->mImpostor.isComplete())
+            {
+                continue;
+            }
+            ImpostorState& st = sImpStates[av->getID()];
+            if (st.mFrame == frame)
+            {
+                continue;   // drawn twice this frame (a fading card as well): the first card stands
+            }
+            const ImpostorState prev = st;
+            st.mCentre = d.mCentre;
+            st.mLeft = d.mLeft;
+            st.mUp = d.mUp;
+            st.mFrame = frame;
+            if (prev.mFrame == 0 || prev.mFrame + 1 != frame || dist_vec(prev.mCentre, d.mCentre) > MAX_FRAME_MOVE)
+            {
+                continue;
+            }
+            const F32 card[9] = { prev.mCentre.mV[0], prev.mCentre.mV[1], prev.mCentre.mV[2],
+                                  prev.mLeft.mV[0],   prev.mLeft.mV[1],   prev.mLeft.mV[2],
+                                  prev.mUp.mV[0],     prev.mUp.mV[1],     prev.mUp.mV[2] };
+            glUniform3fv(sImpostor.mLocImpPrev, 3, card);
+            if (depth_ok && d.mWithDepth && av->mImpostor.getDepth() && av->mFSImpostorDistance > 0.f)
+            {
+                gGL.getTexUnit(depth_unit)->bindManual(LLTexUnit::TT_TEXTURE, av->mImpostor.getDepth());
+                depth_bound = true;
+                glUniform4f(sImpostor.mLocImpDepth, av->mFSImpostorDepthAB.mV[0], av->mFSImpostorDepthAB.mV[1],
+                            av->mFSImpostorDistance, 1.f);
+            }
+            else
+            {
+                glUniform4f(sImpostor.mLocImpDepth, 0.f, 0.f, 0.f, 0.f);
+            }
+            shader.bindTexture(LLShaderMgr::DIFFUSE_MAP, &av->mImpostor);
+            const LLVector3& c = d.mCentre;
+            const LLVector3& l = d.mLeft;
+            const LLVector3& u = d.mUp;
+            // as LLVOAvatar::renderImpostor
+            gGL.color4f(1.f, 1.f, 1.f, 1.f);
+            gGL.begin(LLRender::TRIANGLES);
+            gGL.texCoord2f(0.f, 0.f);
+            gGL.vertex3fv((c + l - u).mV);
+            gGL.texCoord2f(1.f, 0.f);
+            gGL.vertex3fv((c - l - u).mV);
+            gGL.texCoord2f(1.f, 1.f);
+            gGL.vertex3fv((c - l + u).mV);
+            gGL.texCoord2f(0.f, 0.f);
+            gGL.vertex3fv((c + l - u).mV);
+            gGL.texCoord2f(1.f, 1.f);
+            gGL.vertex3fv((c - l + u).mV);
+            gGL.texCoord2f(0.f, 1.f);
+            gGL.vertex3fv((c + l + u).mV);
+            gGL.end();
+            gGL.flush();
+        }
+        if (depth_bound)
+        {
+            gGL.getTexUnit(depth_unit)->unbind(LLTexUnit::TT_TEXTURE);
+        }
+        shader.unbindTexture(LLShaderMgr::DIFFUSE_MAP);
+        shader.unbindTexture(LLShaderMgr::DEFERRED_DEPTH);
+        sImpDraws.clear();
+        if ((frame & 127) == 0)
+        {
+            for (auto it = sImpStates.begin(); it != sImpStates.end();)
+            {
+                it = (it->second.mFrame + 2 < frame) ? sImpStates.erase(it) : std::next(it);
+            }
+        }
+    }
+
     // AfterGBuffer, after the camera motion
     void make(FSFrameHookContext& ctx)
     {
@@ -901,6 +1031,7 @@ namespace
             sAvDraws.clear();
             sAvPalettes.clear();
             sAvCurrent = -1;
+            sImpDraws.clear();
             if (sHeld)
             {
                 release_gl();
@@ -924,8 +1055,11 @@ namespace
         const bool have_alpha_rigged = ensure(sAlphaRigged, KIND_ALPHA_RIGGED);
         const bool have_flexi = ensure(sFlexi, KIND_FLEXI);
         const bool have_alpha_flexi = ensure(sAlphaFlexi, KIND_ALPHA_FLEXI);
-        if (!have_static && !have_rigged && !have_avatar && !have_alpha_static && !have_alpha_rigged && !have_flexi && !have_alpha_flexi)
+        const bool have_impostor = sAvFrame == FSFrameData::get().mFrame && !sImpDraws.empty() && ensure(sImpostor, KIND_IMPOSTOR);
+        if (!have_static && !have_rigged && !have_avatar && !have_alpha_static && !have_alpha_rigged && !have_flexi && !have_alpha_flexi &&
+            !have_impostor)
         {
+            sImpDraws.clear();
             return;
         }
         LLPipeline& pipe = ctx.mPipe;
@@ -954,6 +1088,10 @@ namespace
             if (have_avatar)
             {
                 draw_avatars(mx, gbuffer, frame);
+            }
+            if (have_impostor)
+            {
+                draw_impostors(mx, gbuffer, frame);
             }
             // blended last: hair and sheer layers are in front of what the opaque draws wrote
             if (have_alpha_static)
@@ -1003,7 +1141,7 @@ namespace
     bool make_active()
     {
         // also while motion vectors are off: the classic body records until the pass closes the frame
-        return enabled() || !sAvDraws.empty() || sHeld;
+        return enabled() || !sAvDraws.empty() || !sImpDraws.empty() || sHeld;
     }
     FSFrameHooks::Registration sMake(FSFramePoint::AfterGBuffer, 10, "FS Motion Vectors Objects", FTM_FS_MOTION_OBJECTS, &make, &make_active);
     FSRenderLifecycle::Registration sLifecycle("FSMotionObjects", &unload_programs, &release_gl);
@@ -1098,5 +1236,18 @@ namespace FSMotionVectors
             return;     // a weighted draw whose palette wasn't seen (uploaded before recording began)
         }
         sAvDraws.push_back({ mesh, avatar, vb, start, end, count, offset, index });
+    }
+
+    void noteImpostorDraw(LLVOAvatar* avatar, bool with_depth)
+    {
+        if (!avatar || !avatar->mImpostor.isComplete() || !recording_avatars())
+        {
+            return;
+        }
+        ImpostorDraw d;
+        d.mAvatar = avatar;
+        avatar->fsImpostorCard(d.mCentre, d.mLeft, d.mUp);
+        d.mWithDepth = with_depth;
+        sImpDraws.push_back(std::move(d));
     }
 }

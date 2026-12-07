@@ -6984,6 +6984,19 @@ U32 LLVOAvatar::renderImpostor(LLColor4U color, S32 diffuse_channel)
     return 6;
 }
 
+// <FS:Trish> FSRenderMotionVectorsObjects: renderImpostor()'s card, for the motion pass (fsmotionobjects.cpp)
+void LLVOAvatar::fsImpostorCard(LLVector3& centre, LLVector3& left, LLVector3& up) const
+{
+    centre = getRenderPosition() + mImpostorOffset;
+    LLVector3 at = centre - LLViewerCamera::getInstance()->getOrigin();
+    at.normalize();
+    left = LLViewerCamera::getInstance()->getUpAxis() % at;
+    up = at % left;
+    left *= mImpostorDim.mV[0];
+    up *= mImpostorDim.mV[1];
+}
+// </FS:Trish>
+
 bool LLVOAvatar::allTexturesCompletelyDownloaded(std::set<LLUUID>& ids) const
 {
     for (std::set<LLUUID>::const_iterator it = ids.begin(); it != ids.end(); ++it)
