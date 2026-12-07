@@ -669,6 +669,7 @@ namespace
         { "FSPerfAnimationLOD", CS, VN },
         { "FSPerfAnimationLODScreenSize", CS, VN },
         { "FSPerfAnimationLODMaxPeriod", CS, VN },
+        { "FSPerfAnimationLODMinPoseRate", CS, VN },
         { "FSPerfVertexArrayObjects", CS, VN },
         { "FSPerfDSATextureBinds", CS, VN },
         { "FSPerfRebuildNearestFirst", CS, VN },

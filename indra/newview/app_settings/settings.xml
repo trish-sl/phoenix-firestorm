@@ -27928,6 +27928,17 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>4</integer>
     </map>
+    <key>FSPerfAnimationLODMinPoseRate</key>
+    <map>
+      <key>Comment</key>
+      <string>FSPerfAnimationLOD: Animation LOD never poses an avatar fewer times a second than this: below about this frame rate every avatar is posed every frame, and the frames between poses grow with the frame rate (twice this allows every 2nd frame, and so on). Stops the jumping of distant avatars and their attachments at low frame rates, which FSR and frame generation make worse. 0: no limit, the sizes alone decide. Takes effect at once.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>U32</string>
+      <key>Value</key>
+      <integer>30</integer>
+    </map>
     <key>FSPerfInventoryIdleThrottle</key>
     <map>
       <key>Comment</key>
