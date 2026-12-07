@@ -2400,6 +2400,17 @@ bool LLMeshRepoThread::fetchMeshLOD(const LLVolumeParams& mesh_params, S32 lod)
     return retval;
 }
 
+static bool mesh_range_valid(llssize header_size, S32 offset, S32 size, S32 data_size)
+{
+    if (offset < 0 || size <= 0)
+    {
+        return false;
+    }
+
+    S64 end = (S64)header_size + (S64)offset + (S64)size;
+    return end <= (S64)data_size;
+}
+
 EMeshProcessingResult LLMeshRepoThread::headerReceived(const LLVolumeParams& mesh_params, U8* data, S32 data_size, U32 flags)
 {
     LL_PROFILE_ZONE_SCOPED;
@@ -2435,7 +2446,11 @@ EMeshProcessingResult LLMeshRepoThread::headerReceived(const LLVolumeParams& mes
             return MESH_INVALID;
         }
 
-        header.fromLLSD(header_data);
+        if (!header.fromLLSD(header_data))
+        {
+            LL_WARNS(LOG_MESH) << "Mesh header has overlapping sections for ID: " << mesh_id << LL_ENDL;
+            return MESH_INVALID;
+        }
 
         if (header.mVersion > MAX_MESH_VERSION)
         {
@@ -2459,21 +2474,21 @@ EMeshProcessingResult LLMeshRepoThread::headerReceived(const LLVolumeParams& mes
             }
             else
             {
-                if (header.mSkinSize > 0 && header_size + header.mSkinOffset + header.mSkinSize < data_size)
+                if (mesh_range_valid(header_size, header.mSkinOffset, header.mSkinSize, data_size))
                 {
                     header.mSkinInCache = true;
                 }
-                if (header.mPhysicsConvexSize > 0 && header_size + header.mPhysicsConvexOffset + header.mPhysicsConvexSize < data_size)
+                if (mesh_range_valid(header_size, header.mPhysicsConvexOffset, header.mPhysicsConvexSize, data_size))
                 {
                     header.mPhysicsConvexInCache = true;
                 }
-                if (header.mPhysicsMeshSize > 0 && header_size + header.mPhysicsMeshOffset + header.mPhysicsMeshSize < data_size)
+                if (mesh_range_valid(header_size, header.mPhysicsMeshOffset, header.mPhysicsMeshSize, data_size))
                 {
                     header.mPhysicsMeshInCache = true;
                 }
                 for (S32 i = 0; i < LLModel::NUM_LODS; ++i)
                 {
-                    if (lod_size[i] > 0 && header_size + lod_offset[i] + lod_size[i] < data_size)
+                    if (mesh_range_valid(header_size, lod_offset[i], lod_size[i], data_size))
                     {
                         header.mLodInCache[i] = true;
                     }
@@ -2510,7 +2525,7 @@ EMeshProcessingResult LLMeshRepoThread::headerReceived(const LLVolumeParams& mes
 
             S32 offset = (S32)header_size + skin_offset;
             bool request_skin = true;
-            if (offset + skin_size < data_size)
+            if (mesh_range_valid(header_size, skin_offset, skin_size, data_size))
             {
                 request_skin = !skinInfoReceived(mesh_id, data + offset, skin_size);
             }
@@ -2556,10 +2571,10 @@ EMeshProcessingResult LLMeshRepoThread::headerReceived(const LLVolumeParams& mes
                 {
                     // try to load from data we just received
                     bool request_lod = true;
-                    S32 offset = (S32)header_size + lod_offset[i];
-                    if (offset + lod_size[i] <= data_size)
+                    if (mesh_range_valid(header_size, lod_offset[i], lod_size[i], data_size))
                     {
                         // initial request is 4096 bytes, it's big enough to fit this lod
+                        S32 offset = (S32)header_size + lod_offset[i];
                         request_lod = lodReceived(mesh_params, i, data + offset, lod_size[i]) != MESH_OK;
                     }
                     if (request_lod)
@@ -4168,7 +4183,18 @@ void LLMeshLODHandler::processLod(U8* data, S32 data_size)
         S32 offset = mOffset + CACHE_PREAMBLE_SIZE;
         S32 size = mRequestedBytes;
 
-        if (file.getSize() >= offset + size)
+        if (data_size < size)
+        {
+            // Received data doesn't match header. Treat as a failure
+            // instead of writing partial/incorrect data to cache.
+            // It is fine if response is bigger, but we can't set mLodInCache
+            // if we don't actually have the full LOD.
+            LL_WARNS(LOG_MESH) << "Mesh lod response for ID " << mMeshParams.getSculptID()
+                << " LOD " << mLOD
+                << " was shorter than requested (" << data_size
+                << " < " << size << ").  Not caching." << LL_ENDL;
+        }
+        else if (file.getSize() >= offset + size)
         {
             S32 header_bytes = 0;
             U32 flags = 0;
@@ -4307,7 +4333,15 @@ void LLMeshSkinInfoHandler::processSkin(U8* data, S32 data_size)
         S32 offset = mOffset + CACHE_PREAMBLE_SIZE;
         S32 size = mRequestedBytes;
 
-        if (file.getSize() >= offset + size)
+        if (data_size < size)
+        {
+            // Received data doesn't match header. Treat as a failure
+            // instead of writing partial/incorrect data to cache.
+            LL_WARNS(LOG_MESH) << "Mesh skin response for " << mMeshID
+                << " was shorter than requested (" << data_size
+                << " < " << size << ").  Not caching." << LL_ENDL;
+        }
+        else if (file.getSize() >= offset + size)
         {
             LLMeshRepository::sCacheBytesWritten += size;
             ++LLMeshRepository::sCacheWrites;
@@ -4444,7 +4478,15 @@ void LLMeshDecompositionHandler::processData(LLCore::BufferArray * /* body */, S
         S32 offset = mOffset + CACHE_PREAMBLE_SIZE;
         S32 size = mRequestedBytes;
 
-        if (file.getSize() >= offset+size)
+        if (data_size < size)
+        {
+            // Received data doesn't match header. Treat as a failure
+            // instead of writing partial/incorrect data to cache.
+            LL_WARNS(LOG_MESH) << "Mesh decomposition response for ID " << mMeshID
+                << " was shorter than requested (" << data_size
+                << " < " << size << ").  Not caching." << LL_ENDL;
+        }
+        else if (file.getSize() >= offset+size)
         {
             LLMeshRepository::sCacheBytesWritten += size;
             ++LLMeshRepository::sCacheWrites;
@@ -4527,6 +4569,7 @@ void LLMeshPhysicsShapeHandler::processData(LLCore::BufferArray * /* body */, S3
     LL_PROFILE_ZONE_SCOPED;
     if ((!MESH_PHYS_SHAPE_PROCESS_FAILED)
         && ((data != NULL) == (data_size > 0)) // if we have data but no size or have size but no data, something is wrong
+        && data_size >= 0 && (U32)data_size >= mRequestedBytes
         && gMeshRepo.mThread->physicsShapeReceived(mMeshID, data, data_size) == MESH_OK)
     {
         // good fetch from sim, write to cache for caching
