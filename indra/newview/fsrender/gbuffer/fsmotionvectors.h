@@ -33,6 +33,7 @@
 class LLRenderTarget;
 class LLVertexBuffer;
 class LLViewerObject;
+class LLVOAvatar;
 
 // The main view's motion vectors, made at the AfterGBuffer frame point (FSFrameHooks) once the G-buffer's
 // depth is complete, at the render resolution:
@@ -81,6 +82,10 @@ namespace FSMotionVectors
     // avatar: a stable id of the mesh's avatar (LLUUID::getDigest64), so history never crosses to another avatar
     void noteAvatarDraw(const void* mesh, U64 avatar, LLVertexBuffer* vb, U32 start, U32 end, U32 count, U32 offset,
                         const glm::mat4* modelview);
+    // An avatar's impostor card, drawn into the main view's G-buffer (LLDrawPoolAvatar::renderAvatars) just now:
+    // drawn again by fsmotionobjects.cpp with last frame's card, so the picture moves with the avatar and turns with
+    // the camera instead of standing still on screen. with_depth: drawn with its own depth (FSRenderImpostorDepth).
+    void noteImpostorDraw(LLVOAvatar* avatar, bool with_depth);
 }
 
 #endif // FS_MOTIONVECTORS_H

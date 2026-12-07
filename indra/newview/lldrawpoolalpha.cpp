@@ -57,6 +57,7 @@
 #include "fsrender/environment/fsfoginterior.h" // <FS:Trish/> height fog kept out of interiors
 #include "fsrender/environment/fsaerialperspective.h" // <FS:Trish/> FSRenderAerialPerspectiveLUT
 #include "fsrender/gpudriven/fsgpudrivenalpha.h" // <FS:Trish/> FSPerfGPUDrivenAlpha
+#include "fsrender/gbuffer/fstagdepth.h" // <FS:Trish/> FSNameTagIgnoreAlpha: opaque alpha cores hide name tags
 #include "fsrender/transparency/fsparticlerender.h" // <FS:Trish/> particle draws: cheap lighting, early-out, GPU timings
 #include "fsrender/transparency/fsavataralpha.h" // <FS:Trish/> FSRenderCheapAvatarAlpha
 #include "fsrender/gbuffer/fsvrs.h" // <FS:Trish/> FSRenderVRSRiggedAlpha
@@ -1031,6 +1032,15 @@ void LLDrawPoolAlpha::renderCorePrepass(bool vboit_only)
     if (vboit_only)
     {
         forwardRender(false);
+    }
+    // FSNameTagIgnoreAlpha: the rigged cores once more, into the UI's copy of the depth before alpha, so a name tag
+    // behind fully opaque rigged alpha (a head's BOM skin worn with an alpha layer, a solid hair cap) is hidden as
+    // behind the opaque body; see-through hair still doesn't cut into it (fstagdepth.h)
+    if (rigged && FSTagDepth::beginCores(gPipeline))
+    {
+        LL_PROFILE_GPU_ZONE("alpha tag depth cores");
+        forwardRender(true);
+        FSTagDepth::endCores();
     }
     mHairPass = pass;
 }

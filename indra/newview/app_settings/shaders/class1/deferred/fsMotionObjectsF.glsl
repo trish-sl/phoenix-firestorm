@@ -46,8 +46,35 @@ in vec2 vary_texcoord0;
 in float vary_alpha;
 #endif
 
+#ifdef FS_MVO_IMPOSTOR
+// An impostor card: where the picture is, at the depth the G-buffer gave it (impostorF.glsl): the card's, or with
+// FSRenderImpostorDepth (fs_imp_depth.w > 0) the picture's own depth put back in front of or behind the card
+uniform sampler2D diffuseMap;
+uniform sampler2D fs_impostor_depth;
+uniform vec4 fs_imp_depth;
+in vec2 vary_texcoord0;
+#endif
+
 void main()
 {
+    float eye_depth = v_eye_depth;
+#ifdef FS_MVO_IMPOSTOR
+    if (texture(diffuseMap, vary_texcoord0).a < 0.01)
+    {
+        discard;
+    }
+    if (fs_imp_depth.w > 0.0)
+    {
+        float d = texture(fs_impostor_depth, vary_texcoord0).r;
+#ifdef REVERSE_Z
+        float imp_ndc = d;
+#else
+        float imp_ndc = 2.0 * d - 1.0;
+#endif
+        float z_capture = -fs_imp_depth.y / (imp_ndc + fs_imp_depth.x);
+        eye_depth += clamp(-z_capture - fs_imp_depth.z, -4.0, 4.0);
+    }
+#endif
 #ifdef FS_MVO_ALPHA
     // blended: where the texture is mostly opaque, the surface the eye sees moves with it. Rigged alpha down to almost
     // no alpha (FS_MVO_ALPHA_CUT, fsmotionobjects.cpp): the pixels it writes depth to
@@ -82,7 +109,7 @@ void main()
     }
 #else
     // the G-buffer drew this triangle with other programs: allow for their rounding, not for another surface
-    if (sky || abs(stored - v_eye_depth) > tolerance)
+    if (sky || abs(stored - eye_depth) > tolerance)
     {
         discard;
     }
