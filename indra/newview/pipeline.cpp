@@ -158,6 +158,7 @@
 //
 // extern bool gSnapshot;
 #include "fsrender/core/pipeline_internal.h"
+#include "fsrender/gbuffer/fstagdepth.h" // <FS:Trish/> FSNameTagIgnoreAlpha
 // </FS:Trish>
 #include "fsrender/core/fsrenderlifecycle.h" // <FS:Trish/> render-architecture
 
@@ -1894,6 +1895,7 @@ void LLPipeline::releaseScreenBuffers()
     mRlvSphereDepth.release();
     // </FS:Trish>
     mFSTagDepth.release(); // <FS:Trish/>
+    FSTagDepth::release(); // <FS:Trish/> FSNameTagIgnoreAlpha: the opaque cores of alpha
     FSLowResParticles::releaseTargets(); // <FS:Trish/> FSRenderLowResParticles
 
     mAuxillaryRT.screen.release();

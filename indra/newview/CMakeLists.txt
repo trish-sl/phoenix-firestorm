@@ -2046,6 +2046,7 @@ set(viewer_FSRENDER_HEADER_FILES
     fsrender/environment/fswaterripples.h
     fsrender/environment/fswindfield.h
     fsrender/gbuffer/fsmotionvectors.h
+    fsrender/gbuffer/fstagdepth.h
     fsrender/gbuffer/fsvrs.h
     fsrender/geometry/fsgpuocclusion.h
     fsrender/geometry/fslodfade.h

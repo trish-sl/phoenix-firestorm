@@ -28,6 +28,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/core/pipeline_internal.h"
+#include "fsrender/gbuffer/fstagdepth.h"
 
 // ---- pipeline.cpp lines 5695-6131 (from render_hud_elements) ----
 // </FS:Trish>
@@ -479,5 +480,86 @@ void fs_take_tag_depth(LLPipeline& pipe)
     else if (!tag_ignore_alpha && !soft_particles && !taa && pipe.mFSTagDepth.isComplete())
     {
         pipe.mFSTagDepth.release();
+    }
+    if (!tag_ignore_alpha)
+    {
+        FSTagDepth::release();
+    }
+}
+
+// FSNameTagIgnoreAlpha (fstagdepth.h): the alpha pools' core prepass (LLDrawPoolAlpha::renderCorePrepass) draws its
+// rigged cores once more into a copy of the tag depth. The snapshot kept every alpha out, so a name tag showed through
+// an avatar's head worn with a BOM alpha layer (its skin is then blended alpha), and through solid hair.
+namespace
+{
+    LLRenderTarget sTagCoreDepth;
+    U32 sTagCoreFrame = 0;
+}
+
+namespace FSTagDepth
+{
+    bool beginCores(LLPipeline& pipe)
+    {
+        static LLCachedControl<bool> tag_ignore_alpha(gSavedSettings, "FSNameTagIgnoreAlpha", true);
+        static LLCachedControl<S32> name_tag_mode(gSavedSettings, "AvatarNameTagMode", 1);
+        const U32 frame = LLFrameTimer::getFrameCount();
+        // with name tags off, floating text keeps the snapshot (the pass isn't worth it for that alone)
+        if (!tag_ignore_alpha || name_tag_mode == 0 || pipe.mFSTagDepthFrame != frame || !pipe.mFSTagDepth.isComplete() ||
+            pipe.mRT != &pipe.mMainRT || gCubeSnapshot || LLPipeline::sReflectionRender || LLPipeline::sRenderingHUDs ||
+            LLPipeline::sImpostorRender || LLPipeline::sShadowRender || pipe.isAvatarOnlyRender())
+        {
+            return false;
+        }
+        LLRenderTarget& tag = pipe.mFSTagDepth;
+        const U32 w = tag.getWidth();
+        const U32 h = tag.getHeight();
+        if (!sTagCoreDepth.isComplete() || sTagCoreDepth.getWidth() != w || sTagCoreDepth.getHeight() != h)
+        {
+            if (!sTagCoreDepth.allocate(w, h, 0, true))
+            {
+                sTagCoreDepth.release();
+                return false;
+            }
+            sTagCoreFrame = 0;
+        }
+        if (sTagCoreFrame != frame)
+        {
+            LL_PROFILE_GPU_ZONE("tag depth cores copy");
+            sTagCoreDepth.copyContents(tag, 0, 0, w, h, 0, 0, w, h, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+            sTagCoreFrame = frame;
+        }
+        sTagCoreDepth.bindTarget();
+        return true;
+    }
+
+    void endCores()
+    {
+        sTagCoreDepth.flush();
+    }
+
+    LLRenderTarget* forUI(LLPipeline& pipe)
+    {
+        const U32 frame = LLFrameTimer::getFrameCount();
+        LLRenderTarget& tag = pipe.mFSTagDepth;
+        if (pipe.mFSTagDepthFrame != frame || !tag.isComplete() || tag.getWidth() != pipe.mRT->deferredScreen.getWidth() ||
+            tag.getHeight() != pipe.mRT->deferredScreen.getHeight())
+        {
+            return nullptr;
+        }
+        if (sTagCoreFrame == frame && sTagCoreDepth.isComplete() && sTagCoreDepth.getWidth() == tag.getWidth() &&
+            sTagCoreDepth.getHeight() == tag.getHeight())
+        {
+            return &sTagCoreDepth;
+        }
+        return &tag;
+    }
+
+    void release()
+    {
+        if (sTagCoreDepth.isComplete())
+        {
+            sTagCoreDepth.release();
+        }
+        sTagCoreFrame = 0;
     }
 }
