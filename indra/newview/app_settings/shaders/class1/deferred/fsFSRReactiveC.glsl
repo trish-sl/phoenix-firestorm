@@ -115,10 +115,14 @@ void main()
     }
     r *= fs_rx_scale;
     // Rigged alpha (hair) that wrote its own motion, matching its depth: its history is described, so FSR keeps it
-    // instead of showing the raw jittered frame (the hair shook as the avatar turned and the camera swung with it)
-    if (fs_rx_use_hair > 0.5 && texelFetch(fs_rx_hair, p, 0).r > 0.5)
+    // instead of showing the raw jittered frame (the hair shook as the avatar turned and the camera swung with it).
+    // Only where the hair covers the pixel nearly whole (the mask is its layers' total coverage): a soft edge is part
+    // background, which moves otherwise, and reprojected with the hair's motion it ghosted and jumped around the
+    // outline of hair and blended skirts. Those pixels keep their reactivity, fading to the cap from half to 90% covered.
+    if (fs_rx_use_hair > 0.5)
     {
-        r = min(r, 0.15);
+        float cover = texelFetch(fs_rx_hair, p, 0).r;
+        r = min(r, mix(1.0, 0.15, smoothstep(0.5, 0.9, cover)));
     }
     imageStore(fs_rx_out, p, vec4(clamp(r, 0.0, 0.9)));
 }

@@ -81,7 +81,8 @@ void main()
 #ifndef FS_MVO_ALPHA_CUT
 #define FS_MVO_ALPHA_CUT 0.5
 #endif
-    if (texture(diffuseMap, vary_texcoord0).a * vary_alpha * fs_mvo_alpha_factor < FS_MVO_ALPHA_CUT)
+    float fs_coverage = clamp(texture(diffuseMap, vary_texcoord0).a * vary_alpha * fs_mvo_alpha_factor, 0.0, 1.0);
+    if (fs_coverage < FS_MVO_ALPHA_CUT)
     {
         discard;
     }
@@ -120,7 +121,8 @@ void main()
         motion = (v_prev.xy / v_prev.w - v_cur.xy / v_cur.w) * 0.5;
     }
 #ifdef FS_MVO_MASK
-    frag_color = vec4(1.0);    // FSMotionVectors::riggedAlphaMask: this pixel's motion is the rigged alpha's
+    // FSMotionVectors::riggedAlphaMask: this layer's coverage, blended (ONE, ONE_MINUS_SRC_COLOR) into the layers' total
+    frag_color = vec4(fs_coverage);
 #else
     frag_color = vec4(motion, 0.0, 0.0);
 #endif

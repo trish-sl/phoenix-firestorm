@@ -66,9 +66,10 @@ namespace FSMotionVectors
     // FSRenderMotionVectorsMinPixels squared: avatars smaller on screen than this keep the camera's motion (their own
     // is under a pixel or two; drawing them again for it cost most of the object pass in a crowd)
     F32 minPixelArea();
-    // R8 at the motion vectors' size, 1 where rigged alpha (hair, clothing layers) wrote its own motion this frame; null
-    // when there is none this frame. FSR's reactive mask and TAA leave those pixels to the history (their motion
-    // vectors and depth agree there) instead of the raw jittered frame.
+    // R8 at the motion vectors' size: how much of each pixel rigged alpha (hair, clothing layers) that wrote its own motion
+    // this frame covers, its layers together (1 - the product of 1 - alpha); null when there is none this frame. FSR's
+    // reactive mask and TAA leave the pixels it covers nearly whole to the history (their motion vectors and depth agree
+    // there) instead of the raw jittered frame; its soft edges, part background, stay reactive.
     LLRenderTarget* riggedAlphaMask();
     // Whether an object (an avatar, or the mesh of one) of pixel_area on screen keeps the camera's motion: under
     // minPixelArea and moving (its own velocity, or its vehicle's) by less than about a pixel a frame

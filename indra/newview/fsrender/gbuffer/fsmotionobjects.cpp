@@ -134,8 +134,9 @@ namespace
     Program sAlphaRigged;
     Program sFlexi;         // flexible prims: last frame's positions from their history buffer (FS_MVO_FLEXI)
     Program sAlphaFlexi;
-    // The pixels rigged alpha wrote its own motion to (FSMotionVectors::riggedAlphaMask, R8): its draws again with
-    // FS_MVO_MASK. FSR's reactive mask and TAA leave them to the history their motion vectors describe.
+    // How much of each pixel rigged alpha that wrote its own motion covers (FSMotionVectors::riggedAlphaMask, R8): its
+    // draws again with FS_MVO_MASK, their coverage blended together. FSR's reactive mask and TAA leave the pixels it
+    // covers nearly whole to the history their motion vectors describe; soft edges stay reactive.
     Program sAlphaRiggedMask;
     Program sImpostor;      // avatar impostor cards (FS_MVO_IMPOSTOR)
     LLRenderTarget* sAlphaMask = nullptr;
@@ -1126,9 +1127,12 @@ namespace
             {
                 LLGLDepthTest depth(GL_FALSE, GL_FALSE);
                 LLGLDisable cull(GL_CULL_FACE);
-                LLGLDisable blend(GL_BLEND);
+                // each layer's coverage into the total: c + d (1 - c)
+                LLGLEnable blend(GL_BLEND);
+                gGL.blendFunc(LLRender::BF_ONE, LLRender::BF_ONE_MINUS_SOURCE_COLOR);
                 draw_rigged(pipe, sAlphaRiggedMask, true, mx, gbuffer, frame);
                 LLGLSLShader::unbind();
+                gGL.setSceneBlendType(LLRender::BT_ALPHA);
             }
             sAlphaMask->flush();
             sAlphaMaskFrame = frame;
