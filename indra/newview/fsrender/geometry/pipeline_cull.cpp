@@ -407,7 +407,11 @@ void LLPipeline::markOccluder(LLSpatialGroup* group)
                 parent->getElementCount() == 0 &&
                 parent->needsUpdate())
             {
-                sCull->pushOcclusionGroup(group);
+                // <FS:Trish> Queue the parent, not the group again: only queued groups get ACTIVE_OCCLUSION cleared
+                // in doOcclusion, so the parent stayed marked for good and never got a query of its own
+                //sCull->pushOcclusionGroup(group);
+                sCull->pushOcclusionGroup(parent);
+                // </FS:Trish>
                 parent->setOcclusionState(LLSpatialGroup::ACTIVE_OCCLUSION);
             }
         }
