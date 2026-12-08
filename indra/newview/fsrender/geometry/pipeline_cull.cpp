@@ -414,6 +414,16 @@ void LLPipeline::markOccluder(LLSpatialGroup* group)
             group->setOcclusionState(LLSpatialGroup::ACTIVE_OCCLUSION);
 
             if (parent &&
+                parent->getParent() && // <FS:Trish/> never the root: its cull doesn't check occlusion, so an occluded result hid the whole partition for good
+                !parent->isOcclusionState(LLSpatialGroup::ACTIVE_OCCLUSION) &&
+                parent->getElementCount() == 0 &&
+                parent->needsUpdate())
+            {
+                // <FS:Trish> Queue the parent, not the group again: only queued groups get ACTIVE_OCCLUSION cleared
+                // in doOcclusion, so the parent stayed marked for good and never got a query of its own
+                //sCull->pushOcclusionGroup(group);
+                sCull->pushOcclusionGroup(parent);
+                // </FS:Trish>
                 parent->setOcclusionState(LLSpatialGroup::ACTIVE_OCCLUSION);
             }
         }
