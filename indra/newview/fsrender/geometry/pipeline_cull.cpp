@@ -403,6 +403,7 @@ void LLPipeline::markOccluder(LLSpatialGroup* group)
             group->setOcclusionState(LLSpatialGroup::ACTIVE_OCCLUSION);
 
             if (parent &&
+                parent->getParent() && // <FS:Trish/> never the root: its cull doesn't check occlusion, so an occluded result hid the whole partition for good
                 !parent->isOcclusionState(LLSpatialGroup::ACTIVE_OCCLUSION) &&
                 parent->getElementCount() == 0 &&
                 parent->needsUpdate())
