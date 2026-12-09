@@ -486,7 +486,7 @@ bool FSGeometryStore::allocate(U32 mask, U32 verts, U32 indices, FSGeomSlice& ou
     {
         for (FSGeomChunk* chunk : group->second)
         {
-            if (!chunk->mDedicated && take_slice(chunk, verts, indices, out))
+            if (!chunk->mDedicated && !chunk->mSealed && take_slice(chunk, verts, indices, out))
             {
                 return true;
             }
@@ -616,7 +616,7 @@ void FSGeometryStore::frame()
     for (auto& entry : sChunks)
     {
         FSGeomChunk* chunk = entry.second;
-        if (!chunk->mSlices && (chunk->mDedicated || !sAccepting || sFrame - chunk->mEmptySince >= FS_GEOM_EMPTY_FRAMES))
+        if (!chunk->mSlices && (chunk->mDedicated || chunk->mSealed || !sAccepting || sFrame - chunk->mEmptySince >= FS_GEOM_EMPTY_FRAMES))
         {
             dead.push_back(chunk);
         }
@@ -625,6 +625,38 @@ void FSGeometryStore::frame()
     {
         destroy_chunk(chunk);
     }
+}
+
+U64 FSGeometryStore::bytesInUse()
+{
+    U64 used = 0;
+    for (auto& group : sGroups)
+    {
+        const U32 vsize = vertex_size(group.first);
+        for (const FSGeomChunk* chunk : group.second)
+        {
+            used += (U64)chunk->mVerts.used() * vsize + (U64)chunk->mIndices.used() * sizeof(U16);
+        }
+    }
+    return used;
+}
+
+U32 FSGeometryStore::sealChunks(U64& bytes)
+{
+    llassert(on_main_thread());
+    U32 sealed = 0;
+    bytes = 0;
+    for (auto& entry : sChunks)
+    {
+        FSGeomChunk* chunk = entry.second;
+        if (!chunk->mSealed)
+        {
+            chunk->mSealed = true;
+            ++sealed;
+            bytes += chunk->mBytes;
+        }
+    }
+    return sealed;
 }
 
 void FSGeometryStore::finish()

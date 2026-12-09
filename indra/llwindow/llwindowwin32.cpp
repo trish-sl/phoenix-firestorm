@@ -5707,7 +5707,7 @@ F32 LLWindowWin32::getSystemUISize() const
 // adapter it renders on, and on hybrid laptops adapter 0 is often the
 // integrated GPU, so pick the adapter where this process uses the most local
 // memory, and stick with it once that usage is unambiguous.
-bool LLWindowWin32::getVideoMemoryInfo(U64& used_bytes, U64& budget_bytes)
+bool LLWindowWin32::getVideoMemoryInfo(U64& used_bytes, U64& budget_bytes, U64* non_local_bytes)
 {
     static IDXGIFactory4* s_factory = nullptr;
     static IDXGIAdapter3* s_adapter = nullptr;
@@ -5788,6 +5788,13 @@ bool LLWindowWin32::getVideoMemoryInfo(U64& used_bytes, U64& budget_bytes)
 
     used_bytes = info.CurrentUsage;
     budget_bytes = info.Budget;
+    // FSVRAMPagingRecovery: what the OS paged out of video memory lands in the non-local segment
+    if (non_local_bytes)
+    {
+        DXGI_QUERY_VIDEO_MEMORY_INFO non_local = {};
+        *non_local_bytes = SUCCEEDED(s_adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &non_local))
+                               ? non_local.CurrentUsage : 0;
+    }
     return true;
 }
 // </FS:Trish>

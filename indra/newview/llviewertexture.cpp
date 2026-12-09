@@ -66,6 +66,7 @@
 #include <atomic> // <FS:Trish/>
 #include <thread> // <FS:Trish/>
 #include "fsrender/gpudriven/fsgddarena.h" // <FS:Trish/> fsVertexMemoryTick
+#include "fsrender/budget/fsvrampaging.h" // <FS:Trish/> FSVRAMPagingRecovery
 #include "llface.h"
 #include "llviewercamera.h"
 #include "lltextureentry.h"
@@ -1445,6 +1446,7 @@ void LLViewerTexture::updateClass()
         }
     }
     fsVertexMemoryTick(); // <FS:Trish/> FSVertexMemory, FSVBOPoolTightKeepSeconds, FSGDDArenaReleaseFreed
+    FSVRAMPaging::tick(); // <FS:Trish/> FSVRAMPagingRecovery, FSVRAMSupersampleGuard
     // </FS:Trish>
 
     // <FS:Trish> Backgrounded or minimized, memory is handed back whatever the headroom
