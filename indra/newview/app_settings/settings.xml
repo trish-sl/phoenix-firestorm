@@ -29059,7 +29059,7 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Type</key>
       <string>F32</string>
       <key>Value</key>
-      <real>10.0</real>
+      <real>12.0</real>
     </map>
     <key>FSRenderAlphaRiggedNoDiscard</key>
     <map>
