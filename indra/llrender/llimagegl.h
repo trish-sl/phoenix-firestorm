@@ -130,6 +130,14 @@ public:
     // Before changing this image's texture in place: if it is locked, move to a fresh texture (a copy of the
     // current levels when copy_contents), bound on unit 0 and then on bind_unit. True when it moved.
     bool fsMakeWritable(bool copy_contents, S32 bind_unit = 0);
+    // Main thread, FSVRAMPagingRecovery (newview/fsvrampaging.cpp): moves this texture to fresh storage with its levels
+    // copied on the GPU (no decode, no CPU copy), locked or not, so it is allocated where the OS has room now: back
+    // in video memory after the OS paged it out to system memory. Only what fsMakeWritable can copy (a GPU-compressed
+    // texture, or an uncompressed 2D one). False when it didn't move.
+    bool fsRelocate();
+private:
+    bool fsMoveStorage(bool copy_contents, S32 bind_unit, bool for_lock); // fsMakeWritable's and fsRelocate's move
+public:
     // Whether a change in place could go ahead now without waiting for the render thread: false when this
     // texture is locked and no fresh texture is ready for it to move to (one is requested; try a frame later)
     bool fsCanMoveNow() const;

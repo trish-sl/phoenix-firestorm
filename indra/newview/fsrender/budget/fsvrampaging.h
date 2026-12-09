@@ -43,7 +43,9 @@
 //    for it again, recreates the render targets, the shadow maps, the reflection probes and the
 //    GPU-driven vertex arenas (as a graphics setting change does), and moves the geometry store's
 //    content into new chunks (FSGeometryStore::sealChunks, then every volume group rebuilt), so
-//    they are allocated again in video memory. One short hitch instead of a relog. Rate limited, and backs off when a recovery
+//    they are allocated again in video memory. FSVRAMPagingRecoverTextures: the textures drawn in
+//    the last few seconds then move to fresh storage too, a slice a frame (LLImageGL::fsRelocate,
+//    a GPU copy of their levels). One short hitch instead of a relog. Rate limited, and backs off when a recovery
 //    didn't bring the paged memory down (then it is something it can't recreate, such as textures);
 //  - FSVRAMSupersampleGuard: RenderResolutionMultiplier above 1 (supersampling) is capped to what
 //    the budget can hold before the screen targets are allocated, and stepped down if video memory

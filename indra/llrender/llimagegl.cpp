@@ -353,6 +353,27 @@ bool LLImageGL::fsMakeWritable(bool copy_contents, S32 bind_unit)
         }
     }
     // </FS:Trish>
+    return fsMoveStorage(copy_contents, bind_unit, true);
+}
+
+bool LLImageGL::fsRelocate()
+{
+    // As fsMakeWritable's copy, for any texture with storage it can copy: a GPU-compressed one, or an uncompressed 2D one
+    if (!mTexName || !on_main_thread() || !mGLTextureCreated || mCurrentDiscardLevel < 0 || mTarget != GL_TEXTURE_2D ||
+        !((mFSCompressedFormat && mFSCompressedLevels > 0) || !isCompressed()))
+    {
+        return false;
+    }
+    // A texture name without waiting for the render thread (as FSRenderTextureCompress takes its own)
+    if (FSGLStream::isRecording() && !FSGLStream::reserveTextures(mTarget, 1))
+    {
+        return false;
+    }
+    return fsMoveStorage(true, 0, false);
+}
+
+bool LLImageGL::fsMoveStorage(bool copy_contents, S32 bind_unit, bool for_lock)
+{
     LL_PROFILE_ZONE_SCOPED_CATEGORY_TEXTURE;
     const GLuint old_name = mTexName;
     GLuint fresh = 0;
@@ -432,19 +453,21 @@ bool LLImageGL::fsMakeWritable(bool copy_contents, S32 bind_unit)
     // respecified whole next: scaleDown, setImage) is only a new name, like a fresh upload, which may have a
     // handle right away; holding it back left textures the texture bias rescales without handles for 5 seconds
     // to 5 minutes.
+    // fsRelocate (FSVRAMPagingRecovery, for_lock false) moves a texture once, not one that keeps changing, so its
+    // handle isn't held back.
     if (!copy_contents)
     {
         mFSCompressedFormat = 0;    // <FS:Trish/> FSRenderTextureCompress: respecified next, uncompressed
         mFSCompressedLevels = 0;
     }
-    if (copy_contents)
+    if (for_lock && copy_contents)
     {
         constexpr F32 NO_BINDLESS_FIRST = 5.f;
         constexpr F32 NO_BINDLESS_MAX = 300.f;
         mFSNoBindlessUntil = sLastFrameTime + llmin(NO_BINDLESS_FIRST * (F32)(1u << llmin((U32)mFSMoves, 6u)), NO_BINDLESS_MAX);
         mFSMoves = (U8)llmin((U32)mFSMoves + 1, 255u);
     }
-    else
+    else if (for_lock)
     {
         mFSNoBindlessUntil = 0.f;
     }

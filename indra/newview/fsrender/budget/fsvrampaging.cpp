@@ -50,7 +50,9 @@
 #include "fsrender/gpudriven/fsgddarena.h"
 
 #include "fsgeometrystore.h"
+#include "fsglstream.h"
 #include "lldrawable.h"
+#include "llpointer.h"
 #include "llgl.h"
 #include "llimagegl.h"
 #include "llrendertarget.h"
@@ -65,7 +67,9 @@
 #include "llwindow.h"
 #include "pipeline.h"
 
+#include <algorithm>
 #include <cmath>
+#include <deque>
 
 namespace
 {
@@ -109,6 +113,17 @@ namespace
     F32 sNonLocalAtAllocation = -1.f;           // when supersampling was last allocated
     U32 sBytesBefore = 0;
     U32 sBytesExcluded = 0;                     // shadow maps, probe targets: allocated meanwhile, not per pixel
+
+    // FSVRAMPagingRecoverTextures: the textures in use when a recovery ran, most recently drawn first, moved to fresh
+    // storage a slice a frame (LLImageGL::fsRelocate). Held so none is deleted while queued; one only this holds is
+    // dropped instead of moved.
+    constexpr F64 TEXTURE_BYTES_PER_FRAME = 96.0 * 1024.0 * 1024.0;
+    std::deque<LLPointer<LLImageGL>> sTextureQueue;
+    U32 sTexturesMoved = 0;
+    U32 sTexturesSkipped = 0;
+    F64 sTextureBytesMoved = 0.0;
+    U32 sTextureFrames = 0;
+    LLTimer sTextureTimer;
 
     F32 toMB(U64 bytes) { return (F32)((F64)bytes / (1024.0 * 1024.0)); }
 
@@ -190,12 +205,82 @@ namespace
             }
         }
 
+        // The textures drawn in the last few seconds (LLImageGL::getBoundRecently): the ones a paged out copy slows
+        // down. Which of them the OS moved can't be asked of GL, so all of them move; one in video memory already
+        // only costs a copy there.
+        static LLCachedControl<bool> textures(gSavedSettings, "FSVRAMPagingRecoverTextures", true);
+        F64 queued_bytes = 0.0;
+        sTextureQueue.clear();
+        if (textures)
+        {
+            std::vector<LLImageGL*> recent;
+            for (LLImageGL* img : LLImageGL::sImageList)
+            {
+                if (img && img->getTexName() && img->getDiscardLevel() >= 0 && img->getBoundRecently())
+                {
+                    recent.push_back(img);
+                }
+            }
+            std::sort(recent.begin(), recent.end(), [](const LLImageGL* a, const LLImageGL* b) { return a->mLastBindTime > b->mLastBindTime; });
+            for (LLImageGL* img : recent)
+            {
+                sTextureQueue.emplace_back(img);
+                queued_bytes += (F64)img->mTextureMemory.value();
+            }
+            sTexturesMoved = 0;
+            sTexturesSkipped = 0;
+            sTextureBytesMoved = 0.0;
+            sTextureFrames = 0;
+            sTextureTimer.reset();
+        }
+
         ++sRecoveries;
         LL_INFOS("FSVRAMPaging") << llformat("Recovery %u: %.0f MB of video memory was paged out to system memory with %.0f MB of the budget free; "
                                              "render targets, shadow maps, reflection probes and vertex arenas recreated in %.0f ms, %u geometry store "
-                                             "chunks (%.0f MB) sealed and %u groups rebuilding into new ones",
-                                             sRecoveries, excess_mb, free_mb, timer.getElapsedTimeF32() * 1000.f, sealed, toMB(sealed_bytes), groups)
+                                             "chunks (%.0f MB) sealed and %u groups rebuilding into new ones, %u textures in use (%.0f MB) to move",
+                                             sRecoveries, excess_mb, free_mb, timer.getElapsedTimeF32() * 1000.f, sealed, toMB(sealed_bytes), groups,
+                                             (U32)sTextureQueue.size(), queued_bytes / (1024.0 * 1024.0))
                                  << LL_ENDL;
+    }
+
+    // A slice of the queued textures, once a frame from applyPending
+    void moveTextures()
+    {
+        if (sTextureQueue.empty() || !canRecreate())
+        {
+            return;
+        }
+        ++sTextureFrames;
+        F64 bytes = 0.0;
+        while (!sTextureQueue.empty() && bytes < TEXTURE_BYTES_PER_FRAME)
+        {
+            if (FSGLStream::isRecording() && !FSGLStream::reserveTextures(GL_TEXTURE_2D, 1))
+            {
+                break; // the render thread refills the pool of texture names; the rest go next frame
+            }
+            LLPointer<LLImageGL> img = sTextureQueue.front();
+            sTextureQueue.pop_front();
+            const F64 size = (F64)img->mTextureMemory.value();
+            if (img->getNumRefs() > 1 && img->fsRelocate()) // this reference aside, still in use
+            {
+                ++sTexturesMoved;
+                sTextureBytesMoved += size;
+                bytes += size;
+            }
+            else
+            {
+                ++sTexturesSkipped;
+            }
+        }
+        if (sTextureQueue.empty())
+        {
+            sJudgeAt = llmax(sJudgeAt, LLTimer::getTotalSeconds().value() + 3.0); // the old copies go about a frame later
+            LL_INFOS("FSVRAMPaging") << llformat("Recovery %u: %u textures in use (%.0f MB) moved to fresh storage over %u frames in %.1f s; "
+                                                 "%u left as they were (no longer used, or a format that can't be copied)",
+                                                 sRecoveries, sTexturesMoved, sTextureBytesMoved / (1024.0 * 1024.0), sTextureFrames,
+                                                 sTextureTimer.getElapsedTimeF32(), sTexturesSkipped)
+                                     << LL_ENDL;
+        }
     }
 
     // While supersampling: video memory filling up or paging steps the cap down a notch
@@ -297,7 +382,7 @@ void FSVRAMPaging::afterScreenAllocation(U32 target_x, U32 target_y, F32 applied
 // static
 void FSVRAMPaging::tick()
 {
-    const F64 now = LLTimer::getTotalSeconds();
+    const F64 now = LLTimer::getTotalSeconds().value();
     if (now < sNextCheck)
     {
         return;
@@ -335,7 +420,7 @@ void FSVRAMPaging::tick()
     // A recovery waiting to be judged: what it didn't bring down is not ours to move
     if (sJudgeAt >= 0.0)
     {
-        if (now < sJudgeAt)
+        if (now < sJudgeAt || !sTextureQueue.empty())
         {
             return;
         }
@@ -389,6 +474,7 @@ void FSVRAMPaging::tick()
 // static
 void FSVRAMPaging::applyPending()
 {
+    moveTextures();
     if (sPendingExcess <= 0.f)
     {
         return;
@@ -401,5 +487,5 @@ void FSVRAMPaging::applyPending()
     }
     recreate(excess_mb, sPendingFree);
     sExcessBefore = excess_mb;
-    sJudgeAt = LLTimer::getTotalSeconds() + SETTLE_SECONDS;
+    sJudgeAt = LLTimer::getTotalSeconds().value() + SETTLE_SECONDS;
 }
