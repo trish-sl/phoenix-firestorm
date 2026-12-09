@@ -33499,10 +33499,21 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>1</integer>
     </map>
-    <key>FSReportBlockToNearbyChat</key>
+    <key>FSVRAMPagingRecovery</key>
     <map>
       <key>Comment</key>
-      <string>Reports changes to the blocklist in nearby chat</string>
+      <string>When the viewer goes over the video memory budget Windows grants it (supersampling, a crowd, another program taking video memory), the OS moves some of its allocations to system memory, and the driver doesn't move them back: the frame stays several times slower until a relog. With this on, once some has stayed in system memory for 10 s and video memory has room for it again (only growth while video memory was near the budget counts: below it, the driver keeps some buffers in system memory on purpose, which AMD does a lot), the render targets, shadow maps, reflection probes and GPU-driven vertex arenas are recreated, as a graphics setting change does, and the geometry store's content is rebuilt into new chunks, so they are allocated in video memory again. One short hitch; at most once a minute, less often when a recovery didn't help (then what is left is textures or buffers it doesn't recreate). Windows only (DXGI). Logged as FSVRAMPaging.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSLogMemoryCommit</key>
+    <map>
+      <key>Comment</key>
+      <string>Logs the viewer's memory commit every minute next to what it counts (textures, vertex buffers, render targets, images), and every 5 minutes or when the commit jumps by 2 GB a walk of its address space on a worker thread, by kind of memory and allocation size. For finding why the viewer commits far more memory than it uses. No visible change, and nothing waits on it. Off (the default): no FSMemoryCommit lines. Windows only.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -33510,38 +33521,27 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>0</integer>
     </map>
-    <key>FSBeyondNearbyChatColorDiminishFactor</key>
+    <key>FSVRAMPagingRecoverTextures</key>
     <map>
       <key>Comment</key>
-      <string>The factor the color for nearby chat diminishes if the sender is beyond chat range</string>
-      <key>Persist</key>
-      <integer>1</integer>
-      <key>Type</key>
-      <string>F32</string>
-      <key>Value</key>
-      <real>0.8</real>
-    </map>
-    <key>FSDisableWMIProbing</key>
-    <map>
-      <key>Comment</key>
-      <string>Disables VRAM detection via WMI probing on Windows systems</string>
+      <string>FSVRAMPagingRecovery: also move the textures drawn in the last 10 s to fresh storage, their levels copied on the GPU (no decode, no download), up to 96 MB a frame, so the ones the OS paged out come back to video memory. All of them move, as GL can't say which were paged out; a natively compressed texture or a cube map can't be copied and stays as it is.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
       <string>Boolean</string>
       <key>Value</key>
-      <integer>0</integer>
+      <integer>1</integer>
     </map>
-    <key>FSUseStatsInsteadOfLagMeter</key>
+    <key>FSVRAMPagingRecoverMB</key>
     <map>
       <key>Comment</key>
-      <string>Clicking on traffic indicator (upper right) toggles Statistics window, not the Lag Meter window</string>
+      <string>FSVRAMPagingRecovery: how much video memory (MB) must be in system memory above the lowest this session before a recovery runs. At least 32.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
-      <string>Boolean</string>
+      <string>S32</string>
       <key>Value</key>
-      <integer>0</integer>
+      <integer>256</integer>
     </map>
     <key>FSShowCurrencyBalanceInStatusbar</key>
     <map>
@@ -33554,10 +33554,10 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>1</integer>
     </map>
-    <key>FSLetterKeysFocusNearbyChatBar</key>
+    <key>FSVRAMSupersampleGuard</key>
     <map>
       <key>Comment</key>
-      <string>If enabled, the chat bar in the Nearby Chat window will be preferred if it contains a chat bar and LetterKeysAffectsMovementNotFocusChatBar is FALSE.</string>
+      <string>RenderResolutionMultiplier above 1 (supersampling) is capped to what the video memory budget can hold, worked out before the screen targets are allocated, and stepped down by 0.25 while it is on if video memory fills up or starts paging out to system memory. Changing RenderResolutionMultiplier tries the full value again. Windows only (DXGI). Logged as FSVRAMPaging.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>

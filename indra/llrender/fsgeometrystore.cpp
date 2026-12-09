@@ -930,15 +930,46 @@ void FSGeometryStore::noteDrainMove(U64 bytes)
     sDrainMovedBytes += bytes;
 }
 
+U64 FSGeometryStore::bytesInUse()
+{
+    U64 used = 0;
+    for (auto& group : sGroups)
+    {
         for (const FSGeomChunk* chunk : group.second)
         {
             const U32 vsize = vertex_size(group.first, chunk->mPacked);
+            used += (U64)chunk->mVerts.used() * vsize + (U64)chunk->mIndices.used() * sizeof(U16);
+        }
+    }
+    return used;
+}
+
+U32 FSGeometryStore::takeFailedChunks()
+{
+    const U32 sealed = sFailedSealed;
+    sFailedSealed = 0;
+    return sealed;
+}
+
+U32 FSGeometryStore::sealChunks(U64& bytes)
 {
     llassert(on_main_thread());
+    U32 sealed = 0;
+    bytes = 0;
     sReleases.fetch_add(1, std::memory_order_relaxed);
     for (auto& entry : sChunks)
     {
         FSGeomChunk* chunk = entry.second;
+        if (!chunk->mSealed)
+        {
+            chunk->mSealed = true;
+            ++sealed;
+            bytes += chunk->mBytes;
+        }
+    }
+    return sealed;
+}
+
 void FSGeometryStore::finish()
 {
     sReleases.fetch_add(1, std::memory_order_relaxed);

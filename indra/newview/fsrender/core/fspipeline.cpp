@@ -228,6 +228,7 @@ F32 fs_resolution_multiplier(U32 resX, U32 resY)
     }
     if (mult > 1.f)
     {
+        mult = llmin(mult, 2.f, FSVRAMPaging::multiplierCap()); // FSVRAMSupersampleGuard: what the video memory budget holds
         const U32 largest = llmax(llmax(resX, resY), 1u);
         mult = llmax(1.f, llmin(mult, (F32)gGLManager.mGLMaxTextureSize / (F32)largest));
     }

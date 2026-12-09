@@ -41,6 +41,7 @@
 #include "workqueue.h"
 #include <unordered_set>
 #include <memory> // <FS:Trish/>
+#include <atomic> // <FS:Trish/>
 #include "fstextureupload.h" // <FS:Trish/> FSTextureUpload::Staged
 
 #define LL_IMAGEGL_THREAD_CHECK 0 //set to 1 to enable thread debugging for ImageGL
@@ -154,7 +155,10 @@ public:
 
     // wait for gl commands to finish on current thread and push
     // a lambda to main thread to swap mNewTexName and mTexName
-    void syncToMainThread(LLGLuint new_tex_name);
+    // <FS:Trish> fs_counted: createGLTexture's upload, counted in mFSThreadUploads until the name is swapped
+    //void syncToMainThread(LLGLuint new_tex_name);
+    void syncToMainThread(LLGLuint new_tex_name, bool fs_counted = false);
+    // </FS:Trish>
 
     // Read back a raw image for this discard level, if it exists
     bool readBackRaw(S32 discard_level, LLImageRaw* imageraw, bool compressed_ok) const;
