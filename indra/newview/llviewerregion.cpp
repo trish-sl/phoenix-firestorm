@@ -3582,15 +3582,16 @@ void LLViewerRegion::unpackRegionHandshake()
         }
         else
         {
-            LLPBRTerrainFeatures::queueQuery(*this, [](LLUUID region_id, bool success, const LLModifyRegion& composition_changes)
+            LLFloaterRegionInfo::sRefreshFromRegion(this);
+            // This fires from the capabilities coroutine, but queueQuery must
+            // run on the main coroutine.  The region may be gone by then, so
+            // look it up again.
+            setCapabilitiesReceivedCallback([](const LLUUID& region_id, LLViewerRegion*)
             {
-                if (!success) { return; }
-                LLViewerRegion* region = LLWorld::getInstance()->getRegionFromID(region_id);
-                if (!region) { return; }
-                LLVLComposition* compp = region->getComposition();
-                if (!compp) { return; }
-                compp->apply(composition_changes);
-                LLFloaterRegionInfo::sRefreshFromRegion(region);
+                LLAppViewer::instance()->postToMainCoro([region_id]()
+                {
+                    fs_query_terrain_features(LLWorld::getInstance()->getRegionFromID(region_id));
+                });
             });
         }
         // </FS:Trish>
