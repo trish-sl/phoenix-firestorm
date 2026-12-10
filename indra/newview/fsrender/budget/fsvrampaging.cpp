@@ -170,23 +170,10 @@ namespace
         return toMB(FSGeometryStore::bytesInUse());
     }
 
-    // As a graphics setting change does (handleReleaseGLBufferChanged, the reflection probe settings): every
-    // render target, the shadow maps, the probes, and the GPU-driven arenas, which fill again from their buffers.
-    // Geometry as FSPerfGeometryStore's setting change does (handleGeometryStoreChanged): every volume's group is
-    // rebuilt, which makes its buffers again, now in new chunks, as the old ones are sealed; those go once empty.
-    // What isn't rebuilt (avatar bodies, sky, water, trees) moves over as it is rebuilt for its own reasons.
-    void recreate(F32 excess_mb, F32 free_mb)
+    // Every volume's group rebuilt (as FSPerfGeometryStore's setting change does), which makes its buffers again:
+    // out of sealed geometry store chunks into new ones, or stock buffers. The groups marked.
+    U32 rebuild_volume_groups()
     {
-        LLTimer timer;
-        gPipeline.mReflectionMapManager.reset();
-        gPipeline.mHeroProbeManager.reset();
-        gPipeline.releaseGLBuffers();
-        gPipeline.releaseShadowBuffers();
-        gPipeline.createGLBuffers();
-        FSGDDArena::releaseAll();
-
-        U64 sealed_bytes = 0;
-        const U32 sealed = FSGeometryStore::sealChunks(sealed_bytes);
         U32 groups = 0;
         for (S32 i = 0; i < gObjectList.getNumObjects(); ++i)
         {
@@ -204,6 +191,27 @@ namespace
                 ++groups;
             }
         }
+        return groups;
+    }
+
+    // As a graphics setting change does (handleReleaseGLBufferChanged, the reflection probe settings): every
+    // render target, the shadow maps, the probes, and the GPU-driven arenas, which fill again from their buffers.
+    // Geometry as FSPerfGeometryStore's setting change does (handleGeometryStoreChanged): every volume's group is
+    // rebuilt, which makes its buffers again, now in new chunks, as the old ones are sealed; those go once empty.
+    // What isn't rebuilt (avatar bodies, sky, water, trees) moves over as it is rebuilt for its own reasons.
+    void recreate(F32 excess_mb, F32 free_mb)
+    {
+        LLTimer timer;
+        gPipeline.mReflectionMapManager.reset();
+        gPipeline.mHeroProbeManager.reset();
+        gPipeline.releaseGLBuffers();
+        gPipeline.releaseShadowBuffers();
+        gPipeline.createGLBuffers();
+        FSGDDArena::releaseAll();
+
+        U64 sealed_bytes = 0;
+        const U32 sealed = FSGeometryStore::sealChunks(sealed_bytes);
+        const U32 groups = rebuild_volume_groups();
 
         // The textures drawn in the last few seconds (LLImageGL::getBoundRecently): the ones a paged out copy slows
         // down. Which of them the OS moved can't be asked of GL, so all of them move; one in video memory already
@@ -382,6 +390,13 @@ void FSVRAMPaging::afterScreenAllocation(U32 target_x, U32 target_y, F32 applied
 // static
 void FSVRAMPaging::tick()
 {
+    // A geometry store chunk the driver gave no storage was sealed: what was placed in it draws nothing until rebuilt
+    if (const U32 failed = FSGeometryStore::takeFailedChunks())
+    {
+        const U32 groups = rebuild_volume_groups();
+        LL_WARNS("FSVRAMPaging") << failed << " geometry store chunk(s) got no video memory; " << groups << " groups rebuilding" << LL_ENDL;
+    }
+
     const F64 now = LLTimer::getTotalSeconds().value();
     if (now < sNextCheck)
     {

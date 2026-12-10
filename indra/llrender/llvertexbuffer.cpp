@@ -2158,11 +2158,20 @@ void LLVertexBuffer::fsStoreFlush(U32 target, U32 start, U32 end, const void* da
     };
     if (target == GL_ELEMENT_ARRAY_BUFFER)
     {
+        // <FS:Trish> Clamped to the slice: past it is the next buffer's indices in the shared chunk (a stock
+        // buffer's overrun stayed in its own GL buffer)
+        if (start >= mIndicesSize)
+        {
+            return;
+        }
+        const U32 index_bytes = llmin(bytes, mIndicesSize - start);
         if (!gGLManager.mHasDSA)
         {
             glBindBuffer(GL_COPY_WRITE_BUFFER, chunk->mIB);
         }
-        upload(chunk->mIB, mFSIndexByteBase + start, bytes, src);
+        //upload(chunk->mIB, mFSIndexByteBase + start, bytes, src);
+        upload(chunk->mIB, mFSIndexByteBase + start, index_bytes, src);
+        // </FS:Trish>
     }
     else
     {

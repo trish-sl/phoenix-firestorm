@@ -106,6 +106,10 @@ namespace FSGeometryStore
     // rebuilt, their geometry moves out of chunks the OS paged out to system memory. The chunks sealed and their
     // bytes.
     U32 sealChunks(U64& bytes);
+    // Main thread, once a frame: how many chunks the driver gave no storage (found by a check in stream order)
+    // were sealed since the last call. Their buffers drew nothing: the caller rebuilds the groups, which puts
+    // them in stock buffers or new chunks.
+    U32 takeFailedChunks();
     // GL going away (LLVertexBuffer::cleanupClass): waits for the GPU in stream order and deletes every chunk
     void finish();
 
