@@ -1111,8 +1111,9 @@ namespace
         }
         motion->flush();
         // the rigged alpha mask: the same draws, writing 1 where they wrote motion. Read only by FSR's reactive mask
-        // and TAA's resolve (TAA's jitter runs for FSR too): drawn only for them, and let go when neither runs.
-        const bool mask_wanted = FSFSR::reactiveWanted() || FSTAA::frameActive();
+        // and TAA's resolve: drawn only for them, and let go when neither runs. TAA's jitter-only mode under FSR has no
+        // resolve, so there only the reactive mask counts.
+        const bool mask_wanted = FSFSR::reactiveWanted() || (FSTAA::frameActive() && !FSFSR::jitterWanted());
         if (!mask_wanted && sAlphaMask)
         {
             fsDeleteTarget(sAlphaMask);

@@ -451,6 +451,7 @@ void FSAvatarAlpha::frame(bool enabled, F32 interval_seconds)
     }
     sSeen.clear();
     sSceneGroups.clear();
+    sSceneSeen.clear();     // also when switched off (end_frame didn't run): its groups' addresses can be reused
     if (enabled != sStatsOn)
     {
         sStatsOn = enabled;

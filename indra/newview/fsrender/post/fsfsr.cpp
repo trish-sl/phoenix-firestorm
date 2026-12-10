@@ -222,6 +222,9 @@ namespace
     LLRenderTarget* sFGNoUi = nullptr;      // the world view as presented, before the UI (H): taken after the present
     bool sFGNoUiTaken = false;
     LLRenderTarget* sFGWindow = nullptr;    // the whole back buffer with UI (W)
+    // The last frame's W: its real frame is presented after a delay (FSRenderThread's held present), by then the next
+    // frame's copy has often been replayed, and one shared W then showed that newer frame before the in-between one
+    LLRenderTarget* sFGWindowHeld = nullptr;
     LLRenderTarget* sFGWithUi = nullptr;    // its world view (F)
     LLRenderTarget* sFGInterp = nullptr;    // the interpolated frame (I)
 
@@ -229,6 +232,33 @@ namespace
     {
         static LLCachedControl<bool> on(gSavedSettings, "FSRenderFSRFrameGen", false);
         return on;
+    }
+
+    // Frame generation presents from the render thread's swap (FSRenderThread): without it the swap hook never runs,
+    // so neither the context's interpolation resources nor the per-frame prepare and capture are worth making.
+    // Main thread, outside a DirectScope (isRecording is false inside one).
+    bool frame_gen_possible()
+    {
+        if (!frame_gen_setting())
+        {
+            return false;
+        }
+        if (!FSGLStream::isRecording())
+        {
+            if (!sFGWarned)
+            {
+                sFGWarned = true;
+                LL_WARNS("FSR") << "Frame generation needs the render thread (FSRenderThread): real frames only" << LL_ENDL;
+            }
+            return false;
+        }
+        return true;
+    }
+
+    bool reactive_setting()
+    {
+        static LLCachedControl<bool> reactive(gSavedSettings, "FSRenderFSRReactive", true);
+        return reactive;
     }
 
     // Window size / render size on each axis (FSRenderFSRRatio, in hundredths: 150 is 1.5)
@@ -302,7 +332,7 @@ namespace
     bool ensure_context(U32 render_w, U32 render_h, U32 display_w, U32 display_h)
     {
         const U32 flags = (FSReverseZ::enabled() ? fsr3gl::CONTEXT_DEPTH_INVERTED : 0u) |
-                          (frame_gen_setting() ? fsr3gl::CONTEXT_ENABLE_FRAME_INTERPOLATION : 0u);
+                          (frame_gen_possible() ? fsr3gl::CONTEXT_ENABLE_FRAME_INTERPOLATION : 0u);
         // the largest render size: the scale FSR set; dynamic resolution only goes below it
         const U32 max_w = llmax(render_w, (U32)std::ceil((F32)display_w * sAppliedScale));
         const U32 max_h = llmax(render_h, (U32)std::ceil((F32)display_h * sAppliedScale));
@@ -356,7 +386,9 @@ namespace
         const GLint tex_units = gl_int(GL_MAX_COMPUTE_TEXTURE_IMAGE_UNITS);
         const GLint ubo_bindings = gl_int(GL_MAX_UNIFORM_BUFFER_BINDINGS);
         const GLint ssbo_bindings = gl_int(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS);
-        desc.textureUnitBase = (U32)llmax(tex_units - 16, 0);
+        // capped to the viewer's own units too (LL_NUM_TEXTURE_LAYERS): restore_viewer_state and the reactive mask
+        // reach these through LLTexUnit, which has nothing past them
+        desc.textureUnitBase = (U32)llmax(llmin(tex_units, (GLint)LL_NUM_TEXTURE_LAYERS) - 16, 0);
         sTexUnitBase = desc.textureUnitBase;
         desc.imageUnitBase = 0;
         desc.uniformBufferBindingBase = ubo_bindings >= 22 ? 20u : (U32)llmax(ubo_bindings - 2, 0);
@@ -383,7 +415,7 @@ namespace
         return true;
     }
 
-    // PostAfterFinishing, last: the finished image, upscaled to the window
+    // PostAfterAntiAlias (after FXAA/SMAA/TAA's place): the finished image, upscaled to the window
     void upscale(FSFrameHookContext& ctx)
     {
         if (!FSFSR::frameActive() || !ctx.mSource || !*ctx.mSource)
@@ -405,6 +437,9 @@ namespace
                 LL_WARNS("FSR") << "Inputs missing or of another size (motion vectors " << (motion ? "made" : "missing")
                                 << "): FSR is off until the shaders are reloaded" << LL_ENDL;
                 sCtxFailed = true;
+                // the context goes now (its targets in beginFrame, as !wanted()); a held present first
+                FSGLStream::flushScheduledOnRender();
+                destroy_context();
             }
             return;
         }
@@ -482,7 +517,7 @@ namespace
 
         // Frame generation: this frame's depth and motion vectors, for the interpolation at the swap
         sFGPrepared = false;
-        if (frame_gen_setting() && sFGNeeded && (sCtxFlags & fsr3gl::CONTEXT_ENABLE_FRAME_INTERPOLATION))
+        if (frame_gen_possible() && sFGNeeded && (sCtxFlags & fsr3gl::CONTEXT_ENABLE_FRAME_INTERPOLATION))
         {
             fsr3gl::FrameGenPrepareDesc p;
             p.depth = d.depth;
@@ -549,6 +584,7 @@ namespace
         fsDeleteTarget(sContrib[1]);
         sContribFrame = 0;
         fsDeleteTarget(sFGWindow);
+        fsDeleteTarget(sFGWindowHeld);
         fsDeleteTarget(sFGNoUi);
         sFGNoUiTaken = false;
         fsDeleteTarget(sFGWithUi);
@@ -813,11 +849,43 @@ namespace FSFSR
             FSGLStream::flushScheduledOnRender();   // a held real frame reads the window copy released below
             release_gl();
         }
-        // frame generation off with FSR still on: its four targets (about 230 MB at 4K) go too
-        if (setting_on() && !frame_gen_setting() && (sFGWindow || sFGNoUi || sFGWithUi || sFGInterp))
+        // not wanted for another reason (unsupported, no HDR, the context failed, inputs missing): its targets go,
+        // but not the context state (release_gl would clear sCtxFailed and the context would be tried every frame)
+        if (!wanted() && (sOutput || sOutputPair || sReactive || sContrib[0] || sContrib[1] || sFGWindow || sFGWindowHeld || sFGNoUi ||
+                          sFGWithUi || sFGInterp))
+        {
+            FSGLStream::flushScheduledOnRender();
+            fsDeleteTarget(sOutput);
+            fsDeleteTarget(sOutputPair);
+            fsDeleteTarget(sReactive);
+            fsDeleteTarget(sContrib[0]);
+            fsDeleteTarget(sContrib[1]);
+            sContribFrame = 0;
+            fsDeleteTarget(sFGWindow);
+            fsDeleteTarget(sFGWindowHeld);
+            fsDeleteTarget(sFGNoUi);
+            sFGNoUiTaken = false;
+            fsDeleteTarget(sFGWithUi);
+            fsDeleteTarget(sFGInterp);
+            sFGPrepared = false;
+            sFGReset = true;
+            sFGShown = 0;
+        }
+        // FSRenderFSRReactive off: the mask and its two contribution images (by the setting, not this frame's
+        // reactiveWanted, so a snapshot frame doesn't free and remake them)
+        if (!reactive_setting() && (sReactive || sContrib[0] || sContrib[1]))
+        {
+            fsDeleteTarget(sReactive);
+            fsDeleteTarget(sContrib[0]);
+            fsDeleteTarget(sContrib[1]);
+            sContribFrame = 0;
+        }
+        // frame generation off with FSR still on: its five targets (about 265 MB at 4K) go too
+        if (setting_on() && !frame_gen_setting() && (sFGWindow || sFGWindowHeld || sFGNoUi || sFGWithUi || sFGInterp))
         {
             FSGLStream::flushScheduledOnRender();
             fsDeleteTarget(sFGWindow);
+            fsDeleteTarget(sFGWindowHeld);
             fsDeleteTarget(sFGNoUi);
             sFGNoUiTaken = false;
             fsDeleteTarget(sFGWithUi);
@@ -866,8 +934,11 @@ namespace FSFSR
 
     bool reactiveWanted()
     {
-        static LLCachedControl<bool> reactive(gSavedSettings, "FSRenderFSRReactive", true);
-        return reactive && sFrameWanted;
+#if FS_HAVE_FSR3GL
+        return reactive_setting() && sFrameWanted;
+#else
+        return false;   // sFrameWanted is never true without fsr3gl
+#endif
     }
 
     void nextJitter(U32 render_width, F32& px_x, F32& px_y)
@@ -893,7 +964,7 @@ namespace FSFSR
     bool frameGenWanted()
     {
 #if FS_HAVE_FSR3GL
-        return frame_gen_setting() && wanted();
+        return frame_gen_possible() && wanted();
 #else
         return false;
 #endif
@@ -1017,6 +1088,8 @@ namespace FSFSR
         {
             return skip(FG_SIZE);
         }
+        // this frame's W goes into the other target: the last one's is still to be presented from its own
+        std::swap(sFGWindow, sFGWindowHeld);
         if (fsEnsureTarget(sFGWindow, (U32)ww, (U32)wh, GL_RGBA8) == FSTargetResult::Failed ||
             fsEnsureTarget(sFGWithUi, dw, dh, GL_RGBA16F) == FSTargetResult::Failed ||
             fsEnsureTarget(sFGInterp, dw, dh, GL_RGBA16F) == FSTargetResult::Failed)

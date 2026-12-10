@@ -300,7 +300,9 @@ namespace FSTAA
         }
         if (!setting_on() && !sJitterOnly)
         {
-            if (sFrameActive || sHistory[0] || sPreAlpha)
+            // released by the settings, not this frame's state: a snapshot or suspended frame under FSR has no jitter
+            // either, and the next frame would only make the pre-alpha copy again for FSR's reactive mask
+            if ((sFrameActive || sHistory[0] || sPreAlpha) && !FSFSR::wanted())
             {
                 release();
             }
@@ -433,7 +435,9 @@ namespace FSTAA
 
     bool wantsPreAlphaDepth()
     {
-        return sFrameActive;
+        // only TAA's own resolve reads it (FSR's reactive mask compares colour, sPreAlpha); the tags, the water haze
+        // and soft particles ask for the same copy on their own
+        return sFrameActive && !sJitterOnly;
     }
 
     void notePreAlphaDepth()
