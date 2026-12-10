@@ -1072,6 +1072,10 @@ public:
     // Map of LLMeshSkinInfo::mHash to MatrixPaletteCache
     typedef std::unordered_map<U64, MatrixPaletteCache> matrix_palette_cache_t;
     matrix_palette_cache_t mMatrixPaletteCache;
+    // <FS:Trish> Frame of the last sweep for entries unused for a while: each holds its skin, which the mesh
+    // repository only frees once nothing else does, and the pose workers walk every entry
+    U32 mFSPaletteCacheSweepFrame = 0;
+    // </FS:Trish>
 
 protected:
     void            releaseMeshData();

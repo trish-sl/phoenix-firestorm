@@ -12203,6 +12203,26 @@ void LLVOAvatar::fsPrebuildMatrixPalettes()
 const LLVOAvatar::MatrixPaletteCache& LLVOAvatar::updateSkinInfoMatrixPalette(const LLMeshSkinInfo* skin)
 {
     U64 hash = skin->mHash;
+    // <FS:Trish> Every few hundred frames, drop the palettes of skins not used for a while (taken off, LOD
+    // switched, out of view), so they don't keep their skins alive. Signed: prebuilt entries carry the next
+    // frame. Main thread, before the lookup, so the entry returned below is never the one erased, and only
+    // entries no draw used for hundreds of frames go.
+    if ((S32)(gFrameCount - mFSPaletteCacheSweepFrame) >= 256)
+    {
+        mFSPaletteCacheSweepFrame = gFrameCount;
+        for (auto it = mMatrixPaletteCache.begin(); it != mMatrixPaletteCache.end();)
+        {
+            if ((S32)(gFrameCount - it->second.mFrame) > 600)
+            {
+                it = mMatrixPaletteCache.erase(it);
+            }
+            else
+            {
+                ++it;
+            }
+        }
+    }
+    // </FS:Trish>
     MatrixPaletteCache& entry = mMatrixPaletteCache[hash];
     // <FS:Trish>
     // if (entry.mFrame != gFrameCount)
@@ -13353,11 +13373,12 @@ void LLVOAvatar::updateImpostors()
         U32 mSince;
         U32 mLastSeen;
     };
-    static std::unordered_map<const LLVOAvatar*, FSVisibleRun> fs_visible_runs;
+    // By id, not pointer: a deleted avatar's address may be reused by a new one, which would inherit its run
+    static std::unordered_map<LLUUID, FSVisibleRun> fs_visible_runs;
     const U32 fs_frame = LLFrameTimer::getFrameCount();
     auto fs_newly_visible = [&](const LLVOAvatar* avatar) -> bool
     {
-        FSVisibleRun& run = fs_visible_runs[avatar];
+        FSVisibleRun& run = fs_visible_runs[avatar->getID()];
         if (run.mLastSeen + 1 < fs_frame || run.mSince == 0)
         {
             run.mSince = fs_frame; // a new run of visibility (or a new entry)

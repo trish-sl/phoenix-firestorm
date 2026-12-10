@@ -2836,10 +2836,17 @@ namespace
 {
     std::atomic<F32> sFSUploadRateBytes{ 0.f };     // set on the main thread, 0 = no limit
 
+    // No waiting once the viewer is shutting down or the texture thread is switched off: the paging
+    // scale and the rate stop being updated then, and the pool would give up on a sleeping thread
+    bool fs_pace_stop()
+    {
+        return LLApp::isExiting() || !LLImageGLThread::sEnabledTextures;
+    }
+
     // Texture thread only
     void fs_pace_thread_upload(S64 bytes)
     {
-        if (bytes <= 0)
+        if (bytes <= 0 || fs_pace_stop())
         {
             return;
         }
@@ -2851,6 +2858,10 @@ namespace
             LLTimer paging_wait;
             while (scale <= 0.f && paging_wait.getElapsedTimeF32() < 2.f)
             {
+                if (fs_pace_stop())
+                {
+                    return;
+                }
                 std::this_thread::sleep_for(std::chrono::milliseconds(20));
                 scale = FSTextureInflow::sScale.load(std::memory_order_relaxed);
             }
@@ -2881,6 +2892,10 @@ namespace
             if (tokens >= (F64)bytes || tokens >= cap)
             {
                 tokens -= (F64)bytes;
+                return;
+            }
+            if (fs_pace_stop())
+            {
                 return;
             }
             const F64 wait = ((F64)llmin((F64)bytes, cap) - tokens) / rate;
