@@ -41,6 +41,7 @@
 #include "workqueue.h"
 #include <unordered_set>
 #include <memory> // <FS:Trish/>
+#include <atomic> // <FS:Trish/>
 #include "fstextureupload.h" // <FS:Trish/> FSTextureUpload::Staged
 
 #define LL_IMAGEGL_THREAD_CHECK 0 //set to 1 to enable thread debugging for ImageGL
@@ -186,6 +187,9 @@ public:
     bool fsIsCompressed()                       { return isCompressed(); }
     F32 mFSNoBindlessUntil = 0.f;               // sLastFrameTime until which it gets no handle
     U8 mFSMoves = 0;                            // times it moved off a locked texture
+    // Texture thread uploads (createGLTexture off the main thread) between their change of size and discard level
+    // and the main thread's syncTexName: mTexName is still the old texture then, so fsRelocate leaves it alone
+    std::atomic<U16> mFSThreadUploads{ 0 };
     // </FS:Trish>
     // <FS:Trish> FSRenderTextureCompress (newview/fsrender/textures/fstexturecompress.cpp): after a texture gets new
     // pixels it may be encoded on the GPU into a BC texture of its own, which then replaces its GL texture. The image's
@@ -271,7 +275,10 @@ public:
 
     // wait for gl commands to finish on current thread and push
     // a lambda to main thread to swap mNewTexName and mTexName
-    void syncToMainThread(LLGLuint new_tex_name);
+    // <FS:Trish> fs_counted: createGLTexture's upload, counted in mFSThreadUploads until the name is swapped
+    //void syncToMainThread(LLGLuint new_tex_name);
+    void syncToMainThread(LLGLuint new_tex_name, bool fs_counted = false);
+    // </FS:Trish>
 
     // Read back a raw image for this discard level, if it exists
     bool readBackRaw(S32 discard_level, LLImageRaw* imageraw, bool compressed_ok) const;

@@ -358,8 +358,10 @@ bool LLImageGL::fsMakeWritable(bool copy_contents, S32 bind_unit)
 
 bool LLImageGL::fsRelocate()
 {
-    // As fsMakeWritable's copy, for any texture with storage it can copy: a GPU-compressed one, or an uncompressed 2D one
+    // As fsMakeWritable's copy, for any texture with storage it can copy: a GPU-compressed one, or an uncompressed 2D one.
+    // Not while the texture thread uploads a new level for it: its size is the new one already, mTexName the old texture.
     if (!mTexName || !on_main_thread() || !mGLTextureCreated || mCurrentDiscardLevel < 0 || mTarget != GL_TEXTURE_2D ||
+        mFSThreadUploads.load(std::memory_order_acquire) ||
         !((mFSCompressedFormat && mFSCompressedLevels > 0) || !isCompressed()))
     {
         return false;
@@ -2472,12 +2474,25 @@ bool LLImageGL::createGLTexture(S32 discard_level, const U8* data_in, bool data_
         mAutoGenMips = true;
     }
 
+    // <FS:Trish> FSVRAMPagingRecovery: fsRelocate waits for syncTexName (syncToMainThread)
+    const bool fs_thread_upload = !main_thread && !defer_copy;
+    if (fs_thread_upload)
+    {
+        mFSThreadUploads.fetch_add(1, std::memory_order_acq_rel);
+    }
+    // </FS:Trish>
     mCurrentDiscardLevel = discard_level;
 
     {
         LL_PROFILE_ZONE_NAMED_CATEGORY_TEXTURE("cglt - late setImage");
         if (!setImage(data_in, data_hasmips, new_texname))
         {
+            // <FS:Trish> FSVRAMPagingRecovery: no syncTexName follows
+            if (fs_thread_upload)
+            {
+                mFSThreadUploads.fetch_sub(1, std::memory_order_acq_rel);
+            }
+            // </FS:Trish>
             return false;
         }
     }
@@ -2495,7 +2510,7 @@ bool LLImageGL::createGLTexture(S32 discard_level, const U8* data_in, bool data_
     {
         if (!main_thread)
         {
-            syncToMainThread(new_texname);
+            syncToMainThread(new_texname, true); // <FS:Trish/> FSVRAMPagingRecovery: counted in mFSThreadUploads
         }
         else
         {
@@ -2525,7 +2540,10 @@ bool LLImageGL::createGLTexture(S32 discard_level, const U8* data_in, bool data_
     return true;
 }
 
-void LLImageGL::syncToMainThread(LLGLuint new_tex_name)
+// <FS:Trish> fs_counted
+//void LLImageGL::syncToMainThread(LLGLuint new_tex_name)
+void LLImageGL::syncToMainThread(LLGLuint new_tex_name, bool fs_counted)
+// </FS:Trish>
 {
     LL_PROFILE_ZONE_SCOPED;
     llassert(!on_main_thread());
@@ -2573,6 +2591,10 @@ void LLImageGL::syncToMainThread(LLGLuint new_tex_name)
         {
             LL_PROFILE_ZONE_NAMED_CATEGORY_TEXTURE("cglt - delete callback");
             syncTexName(new_tex_name);
+            if (fs_counted) // <FS:Trish/> FSVRAMPagingRecovery
+            {
+                mFSThreadUploads.fetch_sub(1, std::memory_order_acq_rel);
+            }
             unref();
         });
 

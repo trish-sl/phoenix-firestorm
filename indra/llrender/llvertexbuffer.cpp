@@ -1957,8 +1957,8 @@ S32 LLVertexBuffer::fsStoreAllocate(U32 nverts, U32 nindices)
     U32 offsets[TYPE_MAX] = {};
     const U32 size = calcOffsets(mTypeMask, offsets, nverts);
     const U32 index_size = nindices * (U32)sizeof(U16);
-    if (in_store && nverts == mFSStore.mVerts && nindices == mFSStore.mIndices)
-    {   // the same shape: the slice and the contents stay
+    if (in_store && nverts == mFSStore.mVerts && nindices == mFSStore.mIndices && !mFSStore.mChunk->mSealed)
+    {   // the same shape: the slice and the contents stay (not in a chunk FSVRAMPagingRecovery sealed: it moves out)
         mNumVerts = nverts;
         mNumIndices = nindices;
         return 1;
