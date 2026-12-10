@@ -439,6 +439,12 @@ namespace
 
     bool take_slice(FSGeomChunk* chunk, U32 verts, U32 indices, FSGeomSlice& out)
     {
+        // Both allocators' largest free range first: a chunk with room for the vertices but not the indices
+        // allocated and released the vertex range for nothing, in each such chunk the search passed
+        if (chunk->mVerts.largestFree() < verts || chunk->mIndices.largestFree() < indices)
+        {
+            return false;
+        }
         U32 vertex = 0;
         U32 index = 0;
         if (!chunk->mVerts.allocate(verts, vertex))
