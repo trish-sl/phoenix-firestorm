@@ -1241,6 +1241,13 @@ LLRenderTarget* fs_render_indirect(LLRenderTarget* screen)
             shader.uniform1f(s_gtao_radius, llclamp((F32)gtao_radius, 0.05f, 10.f));
             shader.uniform1f(s_gtao_intensity, llclamp((F32)gtao_intensity, 0.1f, 8.f));
         }
+        // FSRenderVisibilityBitmask: each sample's depth, with the program built for it
+        if (shader.mDefines.count("FS_IND_VISBITS"))
+        {
+            static LLCachedControl<F32> vb_thickness(gSavedSettings, "FSRenderVisibilityBitmaskThickness", 0.3f);
+            static LLStaticHashedString s_vb_thickness("fs_ind_vb_thickness");
+            shader.uniform1f(s_vb_thickness, llclamp((F32)vb_thickness, 0.05f, 2.f));
+        }
         // <FS:Trish> The scene map is last frame's: the bounce samples are looked up where they were then,
         // through the projection times inv_modelview_delta (gGLInverseDeltaModelView), taken once here.
         // mat4 only (GLM_FORCE_DEFAULT_ALIGNED_GENTYPES).

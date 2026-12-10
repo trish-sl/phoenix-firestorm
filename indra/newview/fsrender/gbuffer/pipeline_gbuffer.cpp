@@ -29,6 +29,7 @@
 
 #include "fsrender/core/pipeline_internal.h"
 #include "fsrender/gbuffer/fstagdepth.h"
+#include "fsrender/geometry/fssceneimpostors.h" // FSRenderSceneImpostors
 
 // ---- pipeline.cpp lines 5695-6131 (from render_hud_elements) ----
 // </FS:Trish>
@@ -391,6 +392,11 @@ void LLPipeline::renderGeomDeferred(LLCamera& camera, bool do_occlusion)
         // <FS:Trish> FSRenderGPUOcclusionCulling: every opaque pool has drawn; the batches the GPU-driven passes
         // left out in phase 1 are tested against this depth and the visible ones drawn
         FSGPUOcclusion::flushPhaseTwo();
+        // </FS:Trish>
+
+        // <FS:Trish> FSRenderSceneImpostors: the far groups' cards, in place of the geometry postSort left out. Before
+        // the late occlusion queries, so the boxes behind a card test against its depth.
+        FSSceneImpostors::render(camera);
         // </FS:Trish>
 
         // <FS:Trish> FSRenderOcclusionAfterOpaque: every pool that writes the G-buffer is drawn (those after

@@ -32,6 +32,7 @@
 #include "fsrender/post/fstaa.h" // <FS:Trish/> FSRenderTAA
 #include "fsrender/core/fsframedata.h" // <FS:Trish/> render-architecture
 #include "fsrender/core/fsframehooks.h" // <FS:Trish/> render-architecture
+#include "fsrender/geometry/fssceneimpostors.h" // <FS:Trish/> FSRenderSceneImpostors
 #include "fsrender/shadows/fsphotoshadows.h" // <FS:Trish/> FSRenderPhotoShadows
 
 #include "fsyspath.h"
@@ -1059,6 +1060,7 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
                 {
                     FS_RECORD_BLOCK_TIME(FTM_FS_RENDER_IMPOSTORS);
                     LLVOAvatar::updateImpostors();
+                    FSSceneImpostors::update(); // FSRenderSceneImpostors: the cards the last frame asked for
                 }
                 // </FS:Trish>
 

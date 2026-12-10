@@ -59,6 +59,16 @@
 // map blur to clean up, as the separate pass did, rather than changing every frame.
 //
 // Output 2 (FS_IND_AO): r GTAO visibility, g view depth (negative for sky), ba geometric normal
+//
+// Visibility bitmask (FS_IND_VISBITS, FSRenderVisibilityBitmask): Therrien, Levesque and Gilet 2023 ("Screen
+// Space Indirect Lighting with Visibility Bitmask"). A horizon assumes everything under it is solid, so a thin
+// pole or a railing hides the whole sky behind it and a light behind a branch never reaches past it. With the
+// bitmask each slice's half circle is cut into 32 sectors, and every sample only fills the sectors between its
+// front face and its back face (the front pushed away from the camera by a fixed thickness, in metres). Light
+// gets through the gaps behind thin things. The sectors are equal shares of the cosine-weighted arc (fsIndArc),
+// so the visibility is simply the share of empty bits, and each sample's indirect light is weighted by the
+// share of bits it is the first to fill. The AO and the indirect light take it; the bent normal keeps the
+// horizons.
 
 /*[EXTRA_CODE_HERE]*/
 
@@ -103,6 +113,10 @@ vec3 getGeoNorm(vec2 pos_screen);
 #ifndef FS_IND_SLICES
 #define FS_IND_SLICES 2
 #endif
+
+#ifdef FS_IND_VISBITS
+uniform float fs_ind_vb_thickness; // FSRenderVisibilityBitmaskThickness: how deep each sample is taken to be (m)
+#endif
 #define FS_IND_STEPS 8
 
 #define FS_IND_PI      3.14159265
@@ -122,6 +136,47 @@ float fsIndArc(float h, float n_ang, float cos_n, float sin_n)
 {
     return 0.25 * (cos_n + 2.0 * h * sin_n - cos(2.0 * h - n_ang));
 }
+
+#ifdef FS_IND_VISBITS
+// The cosine-weighted share of the slice's half circle from its edge at n_ang - pi/2 to angle h, 0 to 1.
+// fsIndArc(h) is the integral from the view vector to h, positive on both sides of it.
+float fsIndVBShare(float h, float n_ang, float cos_n, float sin_n, float arc_lo, float inv_total)
+{
+    float a = fsIndArc(h, n_ang, cos_n, sin_n);
+    return clamp((arc_lo + (h < 0.0 ? -a : a)) * inv_total, 0.0, 1.0);
+}
+
+// The sectors from share u0 to u1. Both ends round to the nearest sector boundary, so a sample lying along
+// the surface's own plane (the shares near 0 or 1 at its edge) fills nothing.
+uint fsIndVBBits(float u0, float u1)
+{
+    uint first = uint(floor(min(u0, u1) * 32.0 + 0.5));
+    uint last = uint(floor(max(u0, u1) * 32.0 + 0.5));
+    if (last <= first)
+    {
+        return 0u;
+    }
+    uint count = last - first;
+    uint run = count >= 32u ? 0xFFFFFFFFu : ((1u << count) - 1u);
+    return run << first;
+}
+
+// Set bits in a 32-bit word (bitCount needs GLSL 4.00)
+float fsIndVBCount(uint x)
+{
+    x = x - ((x >> 1u) & 0x55555555u);
+    x = (x & 0x33333333u) + ((x >> 2u) & 0x33333333u);
+    x = (x + (x >> 4u)) & 0x0F0F0F0Fu;
+    return float((x * 0x01010101u) >> 24u);
+}
+
+// A sample's angle from the view vector within the slice, signed by side and clamped to the normal's half circle
+float fsIndVBAngle(vec3 d, vec3 v, float sgn, float n_ang)
+{
+    float h = sgn * fsIndAcos(clamp(dot(d, v) / max(length(d), 1e-5), -1.0, 1.0));
+    return n_ang + clamp(h - n_ang, -FS_IND_HALF_PI, FS_IND_HALF_PI);
+}
+#endif
 
 float fsIndNoise(vec2 frag)
 {
@@ -349,12 +404,21 @@ void main()
         // GTAO's horizons, as cosines from the view vector like fsGTAOF.glsl keeps them
         float ao_hc[2];
 #endif
+#ifdef FS_IND_VISBITS
+        // the whole half circle's cosine-weighted share, and the sectors filled so far (AO and light apart, as each
+        // has its own radius)
+        float vb_arc_lo = fsIndArc(n_ang - FS_IND_HALF_PI, n_ang, cos_n, sin_n);
+        float vb_total = vb_arc_lo + fsIndArc(n_ang + FS_IND_HALF_PI, n_ang, cos_n, sin_n);
+        float vb_inv_total = 1.0 / max(vb_total, 1e-5);
+        uint vb_ao = 0u;
+        uint vb_gi = 0u;
+#endif
 
         for (int side = 0; side < 2; ++side)
         {
             float sgn = side == 0 ? 1.0 : -1.0;
             float h = h_side[side];
-#ifdef FS_SSGI
+#if defined(FS_SSGI) && !defined(FS_IND_VISBITS)
             // the arc value at the current horizon, carried along with it, so each raise evaluates
             // only the new horizon's
             float arc_h = fsIndArc(h, n_ang, cos_n, sin_n);
@@ -393,6 +457,26 @@ void main()
                 }
                 vec3 delta = fsPositionWithDepthPersp(stc, sd) - pos;
                 float dist = length(delta);
+#ifdef FS_IND_VISBITS
+                // the sample's sectors, front face to back face: shared by the AO and the light below. A sample
+                // under about 1 degree off this pixel's plane is the same surface, as the light's test has it.
+                uint vb_bits = 0u;
+                if (dot(delta, n) > 0.02 * dist)
+                {
+                    vec3 back = delta - v * fs_ind_vb_thickness;
+                    float u0 = fsIndVBShare(fsIndVBAngle(delta, v, sgn, n_ang), n_ang, cos_n, sin_n, vb_arc_lo, vb_inv_total);
+                    float u1 = fsIndVBShare(fsIndVBAngle(back, v, sgn, n_ang), n_ang, cos_n, sin_n, vb_arc_lo, vb_inv_total);
+#ifdef FS_IND_AO
+                    if (ao_on)
+                    {
+                        // GTAO's falloff: past its start the sample thins from its back face towards its front
+                        float w = clamp(dist * ao_falloff_mul + ao_falloff_add, 0.0, 1.0);
+                        vb_ao |= fsIndVBBits(u0, mix(u0, u1, w));
+                    }
+#endif
+                    vb_bits = fsIndVBBits(u0, u1);
+                }
+#else
 #ifdef FS_IND_AO
                 if (ao_on)
                 {
@@ -400,10 +484,34 @@ void main()
                     ao_h = fsIndAOHorizon(dot(delta, v) / ao_dist, ao_dist, ao_low, ao_falloff_mul, ao_falloff_add, ao_h);
                 }
 #endif
+#endif
                 if (!gi_on || dist < 1e-4 || dist > radius)
                 {
                     continue;
                 }
+#if defined(FS_IND_VISBITS) && defined(FS_SSGI)
+                // the sectors this sample is the first to fill (the walk runs near to far): its share of the light
+                uint vb_new = vb_bits & ~vb_gi;
+                vb_gi |= vb_bits;
+                if (vb_new != 0u)
+                {
+                    vec4 prev = fs_ind_prev_clip * vec4(pos + delta, 1.0);
+                    vec2 ptc = prev.w > 0.0 ? prev.xy / prev.w * 0.5 + 0.5 : vec2(-1.0);
+                    if (all(greaterThanEqual(ptc, vec2(0.0))) && all(lessThanEqual(ptc, vec2(1.0))))
+                    {
+                        float facing = clamp(dot(getNorm(stc).xyz, -delta / dist), 0.0, 1.0);
+                        if (facing > 0.0)
+                        {
+                            float share = fsIndVBCount(vb_new) * (1.0 / 32.0) * vb_total;
+                            float falloff = 1.0 - smoothstep(0.6 * radius, radius, dist);
+                            vec3 light = textureLod(sceneMap, ptc, 0.0).rgb;
+                            float lum = dot(light, vec3(0.2126, 0.7152, 0.0722));
+                            light *= min(1.0, 8.0 / max(lum, 1e-4));
+                            gi += light * (share * facing * falloff * proj_n_len);
+                        }
+                    }
+                }
+#endif
                 // the sample's angle from the view vector within the slice, clamped to the
                 // normal's hemisphere
                 float sample_h = sgn * fsIndAcos(clamp(dot(delta, v) / dist, -1.0, 1.0));
@@ -413,7 +521,7 @@ void main()
                 {
                     continue;
                 }
-#ifdef FS_SSGI
+#if defined(FS_SSGI) && !defined(FS_IND_VISBITS)
                 // Every rejection below only skips the light: the sample still hides the arc, so
                 // the horizon (and its arc value) moves to it all the same (h below), and the bent
                 // normal depends on that.
@@ -462,7 +570,10 @@ void main()
 #endif
         }
 
-#ifdef FS_IND_AO
+#if defined(FS_IND_AO) && defined(FS_IND_VISBITS)
+        // the share of the half circle left empty
+        ao_vis += proj_n_len * vb_total * (1.0 - fsIndVBCount(vb_ao) * (1.0 / 32.0));
+#elif defined(FS_IND_AO)
         // fsCalcGTAO's end of a slice: horizon angles clamped to the normal's hemisphere, lowered
         // by the angle bias, and the cosine-weighted visible arc
         float ao_h0 = -fsIndAcos(ao_hc[1]);

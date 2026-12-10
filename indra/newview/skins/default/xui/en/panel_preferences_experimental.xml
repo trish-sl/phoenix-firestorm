@@ -2113,7 +2113,7 @@
                      bottom="-1">
                         <panel
                          follows="left|top"
-                         height="744"
+                         height="796"
                          layout="topleft"
                          left="0"
                          name="experimental_rendering_lighting_settings"
@@ -2190,7 +2190,7 @@
                              width="120">
                                 <button.commit_callback
                                  function="FSExperimental.ResetSection"
-                                 parameter="FSRenderSpecularOcclusion,FSRenderSpecularOcclusionStrength,FSRenderMicroShadows,FSRenderMicroShadowsStrength,FSRenderMultiscatter,FSRenderPhysicalLights,FSRenderMultiscatterDiffuse,FSRenderMultiscatterDiffuseStrength,FSRenderSmoothTerminator,FSRenderSmoothTerminatorStrength,FSRenderSmoothTerminatorLength,FSRenderDiffuseAA,FSRenderDiffuseAAStrength" />
+                                 parameter="FSRenderSpecularOcclusion,FSRenderSpecularOcclusionStrength,FSRenderMicroShadows,FSRenderMicroShadowsStrength,FSRenderMultiscatter,FSRenderPhysicalLights,FSRenderMultiscatterDiffuse,FSRenderMultiscatterDiffuseStrength,FSRenderSmoothTerminator,FSRenderSmoothTerminatorStrength,FSRenderSmoothTerminatorLength,FSRenderDiffuseAA,FSRenderDiffuseAAStrength,FSRenderEONDiffuse,FSRenderEONDiffuseStrength" />
                             </button>
                             <check_box
                              control_name="FSRenderSpecularOcclusion"
@@ -2425,6 +2425,43 @@
                              tool_tip="EXPERIMENTAL. 0 is plain Lambert diffuse, 1 the full roughness-aware diffuse."
                              top="452"
                              width="100" />
+                            <check_box
+                             control_name="FSRenderEONDiffuse"
+                             follows="left|top"
+                             height="20"
+                             label="Energy-preserving rough diffuse (EON)"
+                             layout="topleft"
+                             left="15"
+                             name="fs_fsrendereondiffuse"
+                             tool_tip="EXPERIMENTAL. PBR materials: the Energy-preserving Oren-Nayar diffuse of Portsmouth, Kutz and Hill (SIGGRAPH 2025). Rough surfaces flatten and brighten towards back-lit grazing light like real cloth, stone and skin-like matte surfaces, without the energy loss of classic Oren-Nayar. Takes over from Diffuse anti-aliasing when both are on. Almost no GPU cost."
+                             top="478"
+                             width="475" />
+                            <text
+                             follows="left|top"
+                             height="18"
+                             layout="topleft"
+                             left="35"
+                             name="fs_fsrendereondiffusestrength_label"
+                             tool_tip="EXPERIMENTAL. 0 is plain Lambert diffuse, 1 the full energy-preserving rough diffuse."
+                             top="506"
+                             width="285">
+                                Rough diffuse strength
+                            </text>
+                            <spinner
+                             control_name="FSRenderEONDiffuseStrength"
+                             decimal_digits="2"
+                             enabled_control="FSRenderEONDiffuse"
+                             follows="left|top"
+                             height="20"
+                             increment="0.05"
+                             layout="topleft"
+                             left="330"
+                             max_val="1"
+                             min_val="0"
+                             name="fs_fsrendereondiffusestrength"
+                             tool_tip="EXPERIMENTAL. 0 is plain Lambert diffuse, 1 the full energy-preserving rough diffuse."
+                             top="504"
+                              width="100" />
                             <text
                              follows="left|top"
                              font="SansSerifBold"
@@ -2432,7 +2469,7 @@
                              layout="topleft"
                              left="15"
                              name="fs_heading_sun_reflections"
-                             top="494"
+                             top="546"
                              width="340">
                                 Sun and foliage
                             </text>
@@ -2459,7 +2496,7 @@
                              left="15"
                              name="fs_fsrendersundiscspecular"
                              tool_tip="EXPERIMENTAL. The reflection of the sun on smooth surfaces and water is the disc of the sun, with a crisp edge and the right brightness, instead of a widened point. On water the highlight also widens with distance so it does not sparkle into noise, and keeps its colour where it is limited."
-                             top="520"
+                             top="572"
                              width="475" />
                             <check_box
                              control_name="FSRenderFoliage"
@@ -2470,7 +2507,7 @@
                              left="15"
                              name="fs_fsrenderfoliage"
                              tool_tip="EXPERIMENTAL. Leaves and grass (alpha masked surfaces) glow with the sunlight coming through them when the sun is behind them. Changing it reloads the shaders."
-                             top="546"
+                             top="598"
                              width="475" />
                             <text
                              follows="left|top"
@@ -2479,7 +2516,7 @@
                              left="35"
                              name="foliage_strength_label"
                              tool_tip="EXPERIMENTAL. Strength of the sunlight seen through backlit leaves and grass."
-                             top="574"
+                             top="626"
                              width="285">
                                 Backlit foliage strength
                             </text>
@@ -2496,7 +2533,7 @@
                              min_val="0"
                              name="foliage_strength"
                              tool_tip="EXPERIMENTAL. Strength of the sunlight seen through backlit leaves and grass."
-                             top="572"
+                             top="624"
                              width="100" />
                             <check_box
                              control_name="FSRenderLightCaustics"
@@ -2507,7 +2544,7 @@
                              left="15"
                              name="light_caustics"
                              tool_tip="EXPERIMENTAL. Sunlight reflected by smooth surfaces (polished metal, glossy floors, mirrors) onto the surfaces near them, focused where curved ones gather it. Screen space: only what is on screen reflects or receives. Glass and water refraction are not included."
-                             top="602"
+                             top="654"
                              width="475" />
                             <text
                              enabled_control="FSRenderLightCaustics"
@@ -2517,7 +2554,7 @@
                              left="35"
                              name="light_caustics_strength_label"
                              tool_tip="EXPERIMENTAL. How bright the reflected sunlight is; 1 is physically based."
-                             top="630"
+                             top="682"
                              width="285">
                                 Reflected sunlight strength
                             </text>
@@ -2534,7 +2571,7 @@
                              min_val="0"
                              name="light_caustics_strength"
                              tool_tip="EXPERIMENTAL. How bright the reflected sunlight is; 1 is physically based."
-                             top="628"
+                             top="680"
                              width="100" />
                             <text
                              follows="left|top"
@@ -2543,7 +2580,7 @@
                              left="35"
                              name="fs_fsrenderlightcausticsdistance_label"
                              tool_tip="How far the reflected sunlight is followed."
-                             top="658"
+                             top="710"
                              width="285">
                                 Reflected sunlight distance (m)
                             </text>
@@ -2560,7 +2597,7 @@
                              min_val="1"
                              name="fs_fsrenderlightcausticsdistance"
                              tool_tip="How far the reflected sunlight is followed."
-                             top="656"
+                             top="708"
                              width="100" />
                             <text
                              follows="left|top"
@@ -2569,7 +2606,7 @@
                              left="35"
                              name="fs_fsrenderlightcausticsroughness_label"
                              tool_tip="Surfaces rougher than this reflect nothing; smoother ones reflect more as they near a mirror."
-                             top="686"
+                             top="738"
                              width="285">
                                 Roughest surface that reflects
                             </text>
@@ -2586,7 +2623,7 @@
                              min_val="0"
                              name="fs_fsrenderlightcausticsroughness"
                              tool_tip="Surfaces rougher than this reflect nothing; smoother ones reflect more as they near a mirror."
-                             top="684"
+                             top="736"
                              width="100" />
                             <text
                              follows="left|top"
@@ -2595,7 +2632,7 @@
                              left="35"
                              name="fs_fsrenderlightcausticssteps_label"
                              tool_tip="More steps find thin receivers further away, at more cost."
-                             top="714"
+                             top="766"
                              width="285">
                                 Steps along each reflected ray
                             </text>
@@ -2612,7 +2649,7 @@
                              min_val="4"
                              name="fs_fsrenderlightcausticssteps"
                              tool_tip="More steps find thin receivers further away, at more cost."
-                             top="712"
+                             top="764"
                              width="100" />
                         </panel>
                     </scroll_container>
@@ -2637,7 +2674,7 @@
                      bottom="-1">
                         <panel
                          follows="left|top"
-                         height="802"
+                         height="858"
                          layout="topleft"
                          left="0"
                          name="experimental_rendering_ao_settings"
@@ -2907,7 +2944,7 @@
                              width="120">
                                 <button.commit_callback
                                  function="FSExperimental.ResetSection"
-                                 parameter="FSRenderBentNormals,FSRenderBentNormalStrength,FSRenderSSGI,FSRenderSSGIStrength,FSRenderSSGIRadius,FSRenderSSGIDisocclusionSlices" />
+                                 parameter="FSRenderBentNormals,FSRenderBentNormalStrength,FSRenderSSGI,FSRenderSSGIStrength,FSRenderSSGIRadius,FSRenderSSGIDisocclusionSlices,FSRenderVisibilityBitmask,FSRenderVisibilityBitmaskThickness" />
                             </button>
                             <check_box
                              control_name="FSRenderBentNormals"
@@ -3036,6 +3073,43 @@
                              tool_tip="EXPERIMENTAL. How many directions a pixel samples where it has no history to blend with (just uncovered behind a moving avatar, or brought in at the screen edge), instead of the usual 2, so the bounce light there settles in a frame or two instead of showing noise. 2 turns it off. Costs only on those pixels."
                              top="498"
                              width="100" />
+                            <check_box
+                             control_name="FSRenderVisibilityBitmask"
+                             follows="left|top"
+                             height="20"
+                             label="Thin-object aware occlusion (visibility bitmask)"
+                             layout="topleft"
+                             left="15"
+                             name="fs_fsrendervisibilitybitmask"
+                             tool_tip="EXPERIMENTAL. The ambient occlusion and bounce light of this walk treat every surface as a shell of fixed thickness instead of solid to the ground (the visibility bitmask of Therrien, Levesque and Gilet 2023), so light and sky get through behind poles, railings, branches and thin limbs instead of a dark halo around them. Needs Bent normals or Indirect light. Changing it reloads the shaders."
+                             top="526"
+                             width="475" />
+                            <text
+                             follows="left|top"
+                             height="18"
+                             layout="topleft"
+                             left="35"
+                             name="fs_fsrendervisibilitybitmaskthickness_label"
+                             tool_tip="EXPERIMENTAL. How thick each surface seen on screen is taken to be, in metres. Thinner lets more light past thin objects; thicker is closer to the usual horizon occlusion."
+                             top="554"
+                             width="285">
+                                Surface thickness (m)
+                            </text>
+                            <spinner
+                             control_name="FSRenderVisibilityBitmaskThickness"
+                             decimal_digits="2"
+                             enabled_control="FSRenderVisibilityBitmask"
+                             follows="left|top"
+                             height="20"
+                             increment="0.05"
+                             layout="topleft"
+                             left="330"
+                             max_val="2"
+                             min_val="0.05"
+                             name="fs_fsrendervisibilitybitmaskthickness"
+                             tool_tip="EXPERIMENTAL. How thick each surface seen on screen is taken to be, in metres. Thinner lets more light past thin objects; thicker is closer to the usual horizon occlusion."
+                             top="552"
+                             width="100" />
                             <text
                              follows="left|top"
                              font="SansSerifBold"
@@ -3043,7 +3117,7 @@
                              layout="topleft"
                              left="15"
                              name="fs_heading_material_occlusion"
-                             top="540"
+                             top="596"
                              width="340">
                                 Normal-map occlusion
                             </text>
@@ -3070,7 +3144,7 @@
                              left="15"
                              name="fs_fsrendernormalmapao"
                              tool_tip="EXPERIMENTAL. PBR materials: works out ambient occlusion from the normal map, so grooves, gaps between bricks and folds darken in ambient light even when the material has no occlusion map. Also gives micro-shadows and reflection occlusion something to work with. Where a material has its own occlusion map, the darker of the two is used. Costs 8 extra normal map lookups per pixel in the G-buffer pass."
-                             top="566"
+                             top="622"
                              width="475" />
                             <text
                              follows="left|top"
@@ -3079,7 +3153,7 @@
                              left="35"
                              name="fs_fsrendernormalmapaostrength_label"
                              tool_tip="EXPERIMENTAL. How strongly the occlusion worked out from the normal map darkens. 0 is none."
-                             top="594"
+                             top="650"
                              width="285">
                                 Normal-map occlusion strength
                             </text>
@@ -3096,7 +3170,7 @@
                              min_val="0"
                              name="fs_fsrendernormalmapaostrength"
                              tool_tip="EXPERIMENTAL. How strongly the occlusion worked out from the normal map darkens. 0 is none."
-                             top="592"
+                             top="648"
                              width="100" />
                             <text
                              follows="left|top"
@@ -3105,7 +3179,7 @@
                              layout="topleft"
                              left="15"
                              name="fs_heading_avatar_occlusion"
-                             top="634"
+                             top="690"
                              width="340">
                                 Soft occlusion around avatars
                             </text>
@@ -3117,7 +3191,7 @@
                              left="370"
                              name="reset_fs_heading_avatar_occlusion"
                              tool_tip="Set every option in &quot;Soft occlusion around avatars&quot; back to its default value."
-                             top="633"
+                             top="689"
                              width="120">
                                 <button.commit_callback
                                  function="FSExperimental.ResetSection"
@@ -3132,7 +3206,7 @@
                              left="15"
                              name="fs_fsrenderavatarocclusion"
                              tool_tip="EXPERIMENTAL. Avatars darken the ambient light around them: the ground under their feet, a wall they stand by, the sofa they sit on, the avatar next to them. Each frame a few rounded shapes are fitted to the skeletons of the nearest avatars and their shade is worked out exactly, so it also works at night, indoors and with ambient occlusion or shadows off. Rebuilds shaders."
-                             top="660"
+                             top="716"
                              width="475" />
                             <text
                              follows="left|top"
@@ -3141,7 +3215,7 @@
                              left="35"
                              name="fs_fsrenderavatarocclusionstrength_label"
                              tool_tip="EXPERIMENTAL. How dark the occlusion around avatars gets, 0-1."
-                             top="688"
+                             top="744"
                              width="285">
                                 Strength
                             </text>
@@ -3158,7 +3232,7 @@
                              min_val="0"
                              name="fs_fsrenderavatarocclusionstrength"
                              tool_tip="EXPERIMENTAL. How dark the occlusion around avatars gets, 0-1."
-                             top="686"
+                             top="742"
                              width="100" />
                             <text
                              follows="left|top"
@@ -3167,7 +3241,7 @@
                              left="35"
                              name="fs_fsrenderavatarocclusionshadow_label"
                              tool_tip="EXPERIMENTAL. A broad soft shadow each avatar casts against the open sky above it, on the ambient light only (so mostly seen in shade, indoors and at night). 0 keeps only the occlusion close around the avatar."
-                             top="716"
+                             top="772"
                              width="285">
                                 Shadow from the sky above
                             </text>
@@ -3184,7 +3258,7 @@
                              min_val="0"
                              name="fs_fsrenderavatarocclusionshadow"
                              tool_tip="EXPERIMENTAL. A broad soft shadow each avatar casts against the open sky above it, on the ambient light only (so mostly seen in shade, indoors and at night). 0 keeps only the occlusion close around the avatar."
-                             top="714"
+                             top="770"
                              width="100" />
                             <text
                              follows="left|top"
@@ -3193,7 +3267,7 @@
                              left="35"
                              name="fs_fsrenderavatarocclusionmaxavatars_label"
                              tool_tip="EXPERIMENTAL. How many of the nearest avatars get it. Each one costs GPU time on the pixels around it."
-                             top="744"
+                             top="800"
                              width="285">
                                 Avatars with occlusion
                             </text>
@@ -3210,7 +3284,7 @@
                              min_val="1"
                              name="fs_fsrenderavatarocclusionmaxavatars"
                              tool_tip="EXPERIMENTAL. How many of the nearest avatars get it. Each one costs GPU time on the pixels around it."
-                             top="742"
+                             top="798"
                              width="100" />
                             <text
                              follows="left|top"
@@ -3219,7 +3293,7 @@
                              left="35"
                              name="fs_fsrenderavatarocclusiondistance_label"
                              tool_tip="EXPERIMENTAL. Only avatars within this distance of the camera, in meters."
-                             top="772"
+                             top="828"
                              width="285">
                                 Up to distance (m)
                             </text>
@@ -3236,7 +3310,7 @@
                              min_val="4"
                              name="fs_fsrenderavatarocclusiondistance"
                              tool_tip="EXPERIMENTAL. Only avatars within this distance of the camera, in meters."
-                             top="770"
+                             top="826"
                              width="100" />
                         </panel>
                     </scroll_container>
@@ -15427,7 +15501,7 @@
                      bottom="-1">
                         <panel
                          follows="left|top"
-                         height="886"
+                         height="1040"
                          layout="topleft"
                          left="0"
                          name="experimental_performance_scene_settings"
@@ -15879,6 +15953,109 @@
                              name="fs_fsperfgrouprebuildbudgetms"
                              tool_tip="While the camera turns or travels fast: when rebuilding objects in view took longer than this many milliseconds a frame, apply fewer detail changes in the next frames so they spread out. Detail catches up once the camera settles. 0 turns this off."
                              top="854"
+                             width="100" />
+                            <text
+                             follows="left|top"
+                             font="SansSerifBold"
+                             height="18"
+                             layout="topleft"
+                             left="15"
+                             name="perf_heading_scene_impostors"
+                             top="894"
+                             width="340">
+                                Scene impostors
+                            </text>
+                            <check_box
+                             control_name="FSRenderSceneImpostors"
+                             follows="left|top"
+                             height="20"
+                             label="Draw far static objects as impostors"
+                             layout="topleft"
+                             left="15"
+                             name="fs_fsrendersceneimpostors"
+                             tool_tip="EXPERIMENTAL. Far groups of static objects are drawn as pictures (impostors) made from the camera, the way far avatars are, instead of their full geometry. The pictures keep their depth and materials, so sun, shadows, lights and haze still light them. Each is remade when you have moved enough to see it from another angle. Groups with transparency, glow or full bright faces keep their geometry. Saves the most with a long draw distance over busy regions."
+                             top="920"
+                             width="475" />
+                            <text
+                             enabled_control="FSRenderSceneImpostors"
+                             follows="left|top"
+                             height="18"
+                             layout="topleft"
+                             left="35"
+                             name="fs_fsrendersceneimpostordistance_label"
+                             tool_tip="EXPERIMENTAL. Objects whose nearest point is further away than this, in metres, can be drawn as impostors."
+                             top="948"
+                             width="285">
+                                From distance (m)
+                            </text>
+                            <spinner
+                             control_name="FSRenderSceneImpostorDistance"
+                             decimal_digits="0"
+                             enabled_control="FSRenderSceneImpostors"
+                             follows="left|top"
+                             height="20"
+                             increment="16"
+                             layout="topleft"
+                             left="330"
+                             max_val="1024"
+                             min_val="64"
+                             name="fs_fsrendersceneimpostordistance"
+                             tool_tip="EXPERIMENTAL. Objects whose nearest point is further away than this, in metres, can be drawn as impostors."
+                             top="946"
+                             width="100" />
+                            <text
+                             enabled_control="FSRenderSceneImpostors"
+                             follows="left|top"
+                             height="18"
+                             layout="topleft"
+                             left="35"
+                             name="fs_fsrendersceneimpostorangle_label"
+                             tool_tip="EXPERIMENTAL. How far, in degrees, the direction to an impostor may turn as you move before it is remade. Smaller is more accurate and remakes more often."
+                             top="976"
+                             width="285">
+                                Remake after turning (degrees)
+                            </text>
+                            <spinner
+                             control_name="FSRenderSceneImpostorAngle"
+                             decimal_digits="2"
+                             enabled_control="FSRenderSceneImpostors"
+                             follows="left|top"
+                             height="20"
+                             increment="0.25"
+                             layout="topleft"
+                             left="330"
+                             max_val="10"
+                             min_val="0.5"
+                             name="fs_fsrendersceneimpostorangle"
+                             tool_tip="EXPERIMENTAL. How far, in degrees, the direction to an impostor may turn as you move before it is remade. Smaller is more accurate and remakes more often."
+                             top="974"
+                             width="100" />
+                            <text
+                             enabled_control="FSRenderSceneImpostors"
+                             follows="left|top"
+                             height="18"
+                             layout="topleft"
+                             left="35"
+                             name="fs_fsrendersceneimpostorupdates_label"
+                             tool_tip="EXPERIMENTAL. How many impostors may be made each frame. More catches up faster after a teleport, at a frame time cost."
+                             top="1004"
+                             width="285">
+                                Impostors made per frame
+                            </text>
+                            <spinner
+                             control_name="FSRenderSceneImpostorUpdates"
+                             decimal_digits="0"
+                             enabled_control="FSRenderSceneImpostors"
+                             follows="left|top"
+                             height="20"
+                             increment="1"
+                             layout="topleft"
+                             left="330"
+                             max_val="16"
+                             min_val="1"
+                             name="fs_fsrendersceneimpostorupdates"
+                             tool_tip="EXPERIMENTAL. How many impostors may be made each frame. More catches up faster after a teleport, at a frame time cost."
+                             top="1002"
                              width="100" />
                         </panel>
                     </scroll_container>

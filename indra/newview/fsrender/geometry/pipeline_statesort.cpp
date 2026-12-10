@@ -29,6 +29,7 @@
 
 #include "fsrender/core/pipeline_internal.h"
 #include "fsrender/geometry/pipeline_postsort.h"
+#include "fsrender/geometry/fssceneimpostors.h" // FSRenderSceneImpostors
 
 // ---- pipeline.cpp lines 4253-4569 (from LLPipeline::stateSort) ----
 
@@ -406,6 +407,13 @@ void LLPipeline::postSort(LLCamera &camera)
             continue;
         }
 
+        // <FS:Trish> FSRenderSceneImpostors: a far group drawn by its card this frame (main view only)
+        if (FSSceneImpostors::replaces(group, camera))
+        {
+            continue;
+        }
+        // </FS:Trish>
+
         if (group->hasState(LLSpatialGroup::NEW_DRAWINFO) && group->hasState(LLSpatialGroup::GEOM_DIRTY) && !gCubeSnapshot)
         {  // no way this group is going to be drawable without a rebuild
             group->rebuildGeom();
@@ -738,6 +746,12 @@ bool LLPipeline::postSortBuildRenderMapParallel(LLCamera& camera)
             if ((sUseOcclusion && group->isOcclusionState(LLSpatialGroup::OCCLUDED)) ||
                 (RenderAutoHideSurfaceAreaLimit > 0.f &&
                  group->mSurfaceArea > RenderAutoHideSurfaceAreaLimit * llmax(group->mObjectBoxSize, 10.f)))
+            {
+                continue;
+            }
+
+            // FSRenderSceneImpostors: a far group drawn by its card this frame (main view only)
+            if (FSSceneImpostors::replaces(group, camera))
             {
                 continue;
             }
