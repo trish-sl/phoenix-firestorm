@@ -1,6 +1,6 @@
 /**
  * @file pipeline_bindshaders.cpp
- * @brief Rendering pipeline: deferred shader binding and lighting helpers. Split from pipeline.cpp (2026-12-03, render-architecture), code moved unchanged.
+ * @brief Rendering pipeline: deferred shader binding and lighting helpers. Split from pipeline.cpp (2026-12-03, render-architecture).
  *
  * $LicenseInfo:firstyear=2005&license=viewerlgpl$
  * Second Life Viewer Source Code
@@ -535,7 +535,7 @@ void LLPipeline::bindDeferredShader(LLGLSLShader& shader, LLRenderTarget* light_
     static LLCachedControl<F32> auto_adjust_sun_color_scale(gSavedSettings, "RenderSkyAutoAdjustSunColorScale", 1.f);
     LLSettingsSky::ptr_t psky = LLEnvironment::instance().getCurrentSky();
     LLColor3 sun_diffuse(mSunDiffuse.mV);
-    if (should_auto_adjust && psky->canAutoAdjust())
+    if (should_auto_adjust && psky && psky->canAutoAdjust()) // no sky yet (the login screen, once)
     {
         sun_diffuse *= auto_adjust_sun_color_scale;
     }
@@ -567,6 +567,13 @@ LLVector4 pow4fsrgb(LLVector4 v, F32 f)
 
 // <FS:Trish> Water caustics: uniforms for fsCausticsF.glsl in the sun light pass. Left at zero
 // strength in reflection probe captures, which would freeze one frame of the animation.
+glm::vec2 fs_agent_origin_wrapped()
+{
+    const LLVector3d origin = gAgent.getPosGlobalFromAgent(LLVector3::zero);
+    auto wrap = [](F64 v) { const F64 w = fmod(v, 4096.0); return (F32)(w < 0.0 ? w + 4096.0 : w); };
+    return glm::vec2(wrap(origin.mdV[VX]), wrap(origin.mdV[VY]));
+}
+
 void fs_bind_water_caustics(LLGLSLShader& shader)
 {
     static LLCachedControl<bool> enabled(gSavedSettings, "FSRenderWaterCaustics", false);
@@ -574,7 +581,7 @@ void fs_bind_water_caustics(LLGLSLShader& shader)
     static LLCachedControl<F32> scale(gSavedSettings, "FSRenderWaterCausticsScale", 1.5f);
     static LLCachedControl<F32> speed(gSavedSettings, "FSRenderWaterCausticsSpeed", 1.f);
     static LLStaticHashedString s_params("fs_caustic_params");
-    static LLStaticHashedString s_inv_view("fs_caustic_inv_view");
+    static LLStaticHashedString s_inv_view_name("fs_caustic_inv_view");
 
     if (!enabled || shader.getUniformLocation(s_params) < 0)
     {
@@ -597,8 +604,24 @@ void fs_bind_water_caustics(LLGLSLShader& shader)
         return;
     }
 
-    const glm::mat4 inv_view = glm::inverse(get_current_modelview());
-    shader.uniformMatrix4fv(s_inv_view, 1, GL_FALSE, glm::value_ptr(inv_view));
+    // The inverse view and the region list are worked out once per frame and view: the soften programs bind this up
+    // to 4 times a frame (FSPerfTiledSoftenLight), each time inverting the view and building and sorting the list
+    static glm::mat4 s_view(0.f);
+    static glm::mat4 s_inv_view(1.f);
+    const glm::mat4 view = get_current_modelview();
+    if (view != s_view)
+    {
+        s_view = view;
+        s_inv_view = glm::inverse(view);
+    }
+    // To agent space plus the agent space origin's global position wrapped at 4096 m, so the pattern
+    // keeps to the world instead of jumping at every region crossing (agent space is re-based there).
+    // The region rectangles below get the same offset; heights are untouched.
+    const glm::vec2 world_xy = fs_agent_origin_wrapped();
+    glm::mat4 to_world = s_inv_view;
+    to_world[3].x += world_xy.x;
+    to_world[3].y += world_xy.y;
+    shader.uniformMatrix4fv(s_inv_view_name, 1, GL_FALSE, glm::value_ptr(to_world));
 
     // Each region's own water height, nearest to the camera first (fsCausticsF.glsl)
     static LLStaticHashedString s_region_count("fs_caustic_region_count");
@@ -611,30 +634,43 @@ void fs_bind_water_caustics(LLGLSLShader& shader)
         LLVector4 mRect;
         F32 mWater;
     };
-    std::vector<RegionWater> regions;
+    static U32 s_regions_frame = U32_MAX;
+    static LLVector3 s_regions_camera;
+    static S32 count = 0;
+    static LLVector4 rects[MAX_REGIONS];
+    static F32 water[MAX_REGIONS] = {};
     const LLVector3 camera = LLViewerCamera::getInstance()->getOrigin();
-    for (LLViewerRegion* region : LLWorld::getInstance()->getRegionList())
+    if (s_regions_frame != gFrameCount || s_regions_camera != camera)
     {
-        if (!region)
+        s_regions_frame = gFrameCount;
+        s_regions_camera = camera;
+        static std::vector<RegionWater> regions;
+        regions.clear();
+        for (LLViewerRegion* region : LLWorld::getInstance()->getRegionList())
         {
-            continue;
+            if (!region)
+            {
+                continue;
+            }
+            const LLVector3 origin = region->getOriginAgent();
+            const F32 width = region->getWidth();
+            const F32 dx = llmax(llmax(origin.mV[VX] - camera.mV[VX], camera.mV[VX] - (origin.mV[VX] + width)), 0.f);
+            const F32 dy = llmax(llmax(origin.mV[VY] - camera.mV[VY], camera.mV[VY] - (origin.mV[VY] + width)), 0.f);
+            regions.push_back({ dx * dx + dy * dy,
+                                LLVector4(origin.mV[VX], origin.mV[VY], origin.mV[VX] + width, origin.mV[VY] + width),
+                                region->getWaterHeight() });
         }
-        const LLVector3 origin = region->getOriginAgent();
-        const F32 width = region->getWidth();
-        const F32 dx = llmax(llmax(origin.mV[VX] - camera.mV[VX], camera.mV[VX] - (origin.mV[VX] + width)), 0.f);
-        const F32 dy = llmax(llmax(origin.mV[VY] - camera.mV[VY], camera.mV[VY] - (origin.mV[VY] + width)), 0.f);
-        regions.push_back({ dx * dx + dy * dy,
-                            LLVector4(origin.mV[VX], origin.mV[VY], origin.mV[VX] + width, origin.mV[VY] + width),
-                            region->getWaterHeight() });
-    }
-    std::sort(regions.begin(), regions.end(), [](const RegionWater& a, const RegionWater& b) { return a.mDist < b.mDist; });
-    const S32 count = llmin((S32)regions.size(), MAX_REGIONS);
-    LLVector4 rects[MAX_REGIONS];
-    F32 water[MAX_REGIONS] = {};
-    for (S32 i = 0; i < count; ++i)
-    {
-        rects[i] = regions[i].mRect;
-        water[i] = regions[i].mWater;
+        std::sort(regions.begin(), regions.end(), [](const RegionWater& a, const RegionWater& b) { return a.mDist < b.mDist; });
+        count = llmin((S32)regions.size(), MAX_REGIONS);
+        for (S32 i = 0; i < count; ++i)
+        {
+            rects[i] = regions[i].mRect;
+            rects[i].mV[VX] += world_xy.x;
+            rects[i].mV[VY] += world_xy.y;
+            rects[i].mV[VZ] += world_xy.x;
+            rects[i].mV[VW] += world_xy.y;
+            water[i] = regions[i].mWater;
+        }
     }
     shader.uniform1i(s_region_count, count);
     if (count > 0)
@@ -1123,9 +1159,11 @@ static void fs_release_indirect()
 }
 
 // Finds the bent normals and the bounced light once per 2x2 pixels (fsIndirectHalfF.glsl), then
-// blends them with the last frame's (fsIndirectTemporalF.glsl). Call with the screen bound, before
-// the soften program is bound: the passes nest their own targets. Returns the blended target for
-// the soften pass's upsample, or null when it is off, did not build, or for a probe capture.
+// blends them with the last frame's (fsIndirectTemporalF.glsl). Call before the soften program is
+// bound: either from the AO stage (fs_render_gtao_from_indirect, when the walk also writes the AO) or
+// with the screen bound just before soften. The passes nest their own targets and return to whatever
+// was bound. Returns the blended target for the soften pass's upsample, or null when it is off, did
+// not build, or for a probe capture.
 LLRenderTarget* fs_render_indirect(LLRenderTarget* screen)
 {
     if (!gFSIndirectHalfProgram.isComplete() || !gFSIndirectTemporalProgram.isComplete() ||
@@ -1185,11 +1223,13 @@ LLRenderTarget* fs_render_indirect(LLRenderTarget* screen)
         gPipeline.bindDeferredShader(shader); // the g-buffer, the scene map, inv_proj
         shader.uniform2f(s_full_res, (GLfloat)full_x, (GLfloat)full_y);
         shader.uniform2f(LLShaderMgr::DEFERRED_SCREEN_RES, (GLfloat)full_x, (GLfloat)full_y);
-        // FSRenderGTAOFromSSGI: the AO this walk also makes is read without any temporal blend, so without TAA or FSR
-        // to average a moving pattern the walk keeps a fixed one (frame offset 0), as the separate GTAO pass did
-        const bool fixed_noise = fs_indirect_has_ao() && !FSTAA::frameActive() && !FSFSR::frameActive();
+        // Without TAA or FSR to average a moving pattern the walk keeps a fixed one (frame offset 0): a pattern that
+        // rotated each frame left the indirect light and bent normals shimmering, and raw 2-slice noise on
+        // disocclusions while the history caught up. The AO it can also make (FSRenderGTAOFromSSGI) is read without
+        // any temporal blend, as the separate GTAO pass's fixed pattern was.
+        const bool fixed_noise = !FSTAA::frameActive() && !FSFSR::frameActive();
         shader.uniform4f(s_params, llclamp((F32)radius, 0.25f, 8.f), llmin((F32)full_y * 0.2f, 256.f),
-                         fixed_noise ? 0.f : fmodf((F32)(frame % 4096) * 0.618034f, 1.f), 0.f);
+                         fixed_noise ? 0.f : fmodf((F32)(frame % 4096) * 0.618034f, 1.f), fixed_noise ? 1.f : 0.f);
         if (ao_built)
         {
             // GTAO's own radius and exponent, as fs_render_gtao_half gives them (ssao_factor and ssao_max_radius came
@@ -1263,6 +1303,11 @@ LLRenderTarget* fs_render_indirect(LLRenderTarget* screen)
         // <FS:Trish> the cap of the history's weight; each texel's own comes from how long it held still (up to 16 frames)
         //shader.uniform1f(s_history, history ? 0.9f : 0.f);
         shader.uniform1f(s_history, history ? 0.94f : 0.f);
+        // </FS:Trish>
+        // <FS:Trish> The walk's fixed 4x4 pattern (no TAA or FSR, see fs_ind_params.w above): a 5x5 spatial filter, which
+        // takes in all 16 of its offsets wherever the surface allows
+        static LLStaticHashedString s_fixed("fs_ind_fixed");
+        shader.uniform1i(s_fixed, (!FSTAA::frameActive() && !FSFSR::frameActive()) ? 1 : 0);
         // </FS:Trish>
         // <FS:Trish> FSRenderTemporalFilter: the motion vectors, on the unit past the program's own
         static LLStaticHashedString s_motion("fs_ind_motion");

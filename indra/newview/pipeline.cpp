@@ -1030,6 +1030,11 @@ void LLPipeline::destroyGL()
     FSDynamicResolution::releaseGL();
     FSGPUWorkDiag::releaseGL();
     FSAvatarOcclusion::release(); // its uniform buffer (a new context would get a dead name bound and uploaded to)
+    // The batched and clustered lights make their buffers and texture buffers only while the names are 0: kept
+    // through a context rebuild, they uploaded to dead names and the lights drew nothing
+    gFSPointLightBatch.release();
+    gFSSpotLightBatch.release();
+    gFSClusteredLights.release();
     // </FS:Trish>
 
     if (mMeshDirtyQueryObject)

@@ -72,7 +72,7 @@ uniform vec2 fs_ind_full_res;   // full resolution in pixels
 uniform mat4 inv_proj;
 uniform sampler2D sceneMap;     // the last frame, lit
 uniform mat4 fs_ind_prev_clip;  // projection * inv_modelview_delta: this frame's view space to the last frame's clip space, one product
-uniform vec4 fs_ind_params;     // x: radius (m), y: max radius in full-resolution pixels, z: frame offset 0-1, w: unused
+uniform vec4 fs_ind_params;     // x: radius (m), y: max radius in full-resolution pixels, z: frame offset 0-1, w: 1 fixed 4x4 pattern
 // FSRenderSSGIDisocclusionSlices: last frame's blended result (a: its view depth) and how many slices a pixel takes where
 // it has no history to blend with (newly uncovered, or brought in at the edge as the camera turns), so it settles in a
 // frame or two instead of showing the two-slice noise. 0 history: none this frame (every pixel takes the boost).
@@ -126,6 +126,17 @@ float fsIndArc(float h, float n_ang, float cos_n, float sin_n)
 float fsIndNoise(vec2 frag)
 {
     return fract(52.9829189 * fract(0.06711056 * frag.x + 0.00583715 * frag.y));
+}
+
+// A 4x4 ordered (Bayer) offset, (0.5 .. 15.5) / 16: every 4x4 block holds all 16, so the temporal pass's 5x5
+// spatial filter averages the fixed pattern evenly where interleaved gradient noise left a residual grain
+float fsIndBayer4(ivec2 p)
+{
+    int x = p.x & 3;
+    int y = p.y & 3;
+    int xy = x ^ y;
+    int idx = ((xy & 1) << 3) | ((y & 1) << 2) | (((xy >> 1) & 1) << 1) | ((y >> 1) & 1);
+    return (float(idx) + 0.5) / 16.0;
 }
 
 // View-space position of a neighbour, false for sky (which unprojects to infinity under reverse-Z)
@@ -278,6 +289,12 @@ void main()
     vec2 frag_px = gl_FragCoord.xy;
     float slice_noise = fract(fsIndNoise(frag_px) + fs_ind_params.z);
     float step_noise = fract(fsIndNoise(frag_px.yx + 17.0) + fs_ind_params.z * 1.618034);
+    if (fs_ind_params.w > 0.5)
+    {   // fixed: two 4x4 ordered patterns, the step's turned and shifted so it doesn't follow the slice's
+        ivec2 ip = ivec2(frag_px);
+        slice_noise = fsIndBayer4(ip);
+        step_noise = fsIndBayer4(ivec2(ip.y + 2, ip.x + 1));
+    }
     float min_s = 2.0 / radius_px;
 
     vec3 bend = vec3(0.0);

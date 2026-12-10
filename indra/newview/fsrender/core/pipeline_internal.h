@@ -276,6 +276,9 @@ void fs_bind_indirect(LLGLSLShader& soften, LLRenderTarget* indirect);
 void fs_bind_shadow_slope_bias(LLGLSLShader& shader);
 void fs_bind_sun_shadow_extras(LLGLSLShader& shader, const glm::mat4& modelview);
 void fs_bind_water_caustics(LLGLSLShader& shader);
+// The agent space origin's global x, y wrapped at 4096 m: added to agent space positions, it keeps
+// hashed patterns (caustics, underwater shafts) to the world across region crossings
+glm::vec2 fs_agent_origin_wrapped();
 void fs_bind_wet_shore(LLGLSLShader& shader);
 bool fs_light_map_blurred();
 LLRenderTarget* fs_render_gtao_half(LLRenderTarget* light_map);
