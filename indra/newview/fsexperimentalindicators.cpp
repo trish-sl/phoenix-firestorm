@@ -344,6 +344,7 @@ namespace
         { "FSRenderGTAOIntensity", CL, VM },
         { "FSRenderGTAOSlices", CM, VM },
         { "FSRenderGTAOHalfRes", CS, VN },
+        { "FSRenderGTAOFromSSGI", CS, VN },
         { "FSRenderCreaseAO", CM, VM },
         { "FSRenderCreaseAORadius", CL, VM },
         { "FSRenderCreaseAOStrength", CL, VM },

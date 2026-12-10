@@ -3735,6 +3735,19 @@ bool LLViewerShaderMgr::loadShadersDeferred()
             {
                 gFSIndirectHalfProgram.addPermutation("FS_SSGI", "1");
             }
+            // FSRenderGTAOFromSSGI: the walk also writes the half-resolution GTAO the sun program's upsample reads, in
+            // place of the separate pass (fs_render_gtao_from_indirect). Only when the sun program was built with that
+            // upsample (FSRenderGTAO, FSRenderGTAOHalfRes), whose pass then stays built as the fallback. The walk takes
+            // at least GTAO's slice count.
+            static LLCachedControl<bool> gtao_from_ssgi(gSavedSettings, "FSRenderGTAOFromSSGI", true);
+            static LLCachedControl<S32> gtao_slices(gSavedSettings, "FSRenderGTAOSlices", 2);
+            const bool gtao_fold = gtao_from_ssgi && gDeferredSunProgram.isComplete() && gDeferredSunProgram.mDefines.count("FS_GTAO") &&
+                                   gFSGTAOHalfProgram.isComplete();
+            if (gtao_fold)
+            {
+                gFSIndirectHalfProgram.addPermutation("FS_IND_AO", "1");
+                gFSIndirectHalfProgram.addPermutation("FS_IND_SLICES", llformat("%d", llclamp((S32)gtao_slices, 2, 4)));
+            }
             gFSIndirectHalfProgram.mShaderLevel = gDeferredSoftenProgram.mShaderLevel;
 
             gFSIndirectTemporalProgram.mName = "FS Indirect Temporal";
@@ -3746,7 +3759,24 @@ bool LLViewerShaderMgr::loadShadersDeferred()
             gFSIndirectTemporalProgram.mShaderLevel = mShaderLevel[SHADER_DEFERRED];
 
             add_bicubic(&gFSIndirectTemporalProgram);
-            if (gFSIndirectHalfProgram.createShader() && gFSIndirectTemporalProgram.createShader())
+            // unload() clears the files, defines and features, so the retry below puts them back
+            const auto indirect_files = gFSIndirectHalfProgram.mShaderFiles;
+            const auto indirect_defines = gFSIndirectHalfProgram.mDefines;
+            const LLShaderFeatures indirect_features = gFSIndirectHalfProgram.mFeatures;
+            bool indirect_built = gFSIndirectHalfProgram.createShader();
+            if (!indirect_built && gtao_fold)
+            {
+                // without the GTAO output, which the separate GTAO pass then makes
+                LL_WARNS("ShaderLoading") << "FS indirect half resolution failed to build with GTAO, retrying without it" << LL_ENDL;
+                gFSIndirectHalfProgram.unload();
+                gFSIndirectHalfProgram.mShaderFiles = indirect_files;
+                gFSIndirectHalfProgram.mDefines = indirect_defines;
+                gFSIndirectHalfProgram.mFeatures = indirect_features;
+                gFSIndirectHalfProgram.removePermutation("FS_IND_AO");
+                gFSIndirectHalfProgram.removePermutation("FS_IND_SLICES");
+                indirect_built = gFSIndirectHalfProgram.createShader();
+            }
+            if (indirect_built && gFSIndirectTemporalProgram.createShader())
             {
                 gDeferredSoftenProgram.addPermutation("FS_INDIRECT", "1");
             }

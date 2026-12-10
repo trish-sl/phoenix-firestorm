@@ -271,7 +271,7 @@ extern bool sFSTonemapVignette;
 
 // ---- from fsrender/lighting/pipeline_bindshaders.cpp ----
 void fs_bind_foliage(LLGLSLShader& shader);
-void fs_bind_gtao_half(LLGLSLShader& sun_shader, LLRenderTarget* gtao_half);
+void fs_bind_gtao_half(LLGLSLShader& sun_shader, LLRenderTarget* gtao_half, U32 index = 0);
 void fs_bind_indirect(LLGLSLShader& soften, LLRenderTarget* indirect);
 void fs_bind_shadow_slope_bias(LLGLSLShader& shader);
 void fs_bind_sun_shadow_extras(LLGLSLShader& shader, const glm::mat4& modelview);
@@ -280,6 +280,7 @@ void fs_bind_wet_shore(LLGLSLShader& shader);
 bool fs_light_map_blurred();
 LLRenderTarget* fs_render_gtao_half(LLRenderTarget* light_map);
 LLRenderTarget* fs_render_indirect(LLRenderTarget* screen);
+LLRenderTarget* fs_render_gtao_from_indirect(LLRenderTarget* light_map, LLRenderTarget* screen, LLRenderTarget*& indirect);
 void fs_render_skin_sss(LLRenderTarget* screen, bool tiled);
 LLVector3 fs_shadow_matrix_eye(const glm::mat4& m);
 void fs_unbind_sun_shadow_extras(LLGLSLShader& shader);
