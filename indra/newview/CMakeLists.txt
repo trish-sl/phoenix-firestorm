@@ -1033,6 +1033,7 @@ set(viewer_FSRENDER_SOURCE_FILES
     fsrender/geometry/fsmeshlodrebuild.cpp
     fsrender/geometry/fsparallelcull.cpp
     fsrender/geometry/fsparallelgeometry.cpp
+    fsrender/geometry/fssceneimpostors.cpp
     fsrender/geometry/fsspatialpartition.cpp
     fsrender/geometry/fsskinpalettebuffer.cpp
     fsrender/geometry/fsvoavatar.cpp
@@ -2074,6 +2075,7 @@ set(viewer_FSRENDER_HEADER_FILES
     fsrender/geometry/fsmeshlodrebuild.h
     fsrender/geometry/fsparallelcull.h
     fsrender/geometry/fsparallelgeometry.h
+    fsrender/geometry/fssceneimpostors.h
     fsrender/geometry/fsspatialpartition.h
     fsrender/geometry/fsskinpalettebuffer.h
     fsrender/geometry/fsvoavatar.h

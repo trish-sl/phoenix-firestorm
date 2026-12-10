@@ -1699,6 +1699,12 @@ static void fs_upload_shading_occlusion(LLGLSLShader& shader)
     shader.uniform1f(sDiffuseAA, diffuse_aa ? llclamp((F32)diffuse_aa_strength, 0.f, 1.f) : 0.f);
 
     // FSRenderEONDiffuse (deferredUtil.glsl fsDiffuseBase, fsEONAmbientScale): the energy-preserving
+    // Oren-Nayar diffuse of Portsmouth, Kutz and Hill 2025. 0 is off, and the diffuse is then exactly as before.
+    static LLCachedControl<bool> eon_diffuse(gSavedSettings, "FSRenderEONDiffuse", false);
+    static LLCachedControl<F32> eon_diffuse_strength(gSavedSettings, "FSRenderEONDiffuseStrength", 1.f);
+    static LLStaticHashedString sEONDiffuse("fs_eon_diffuse");
+    shader.uniform1f(sEONDiffuse, eon_diffuse ? llclamp((F32)eon_diffuse_strength, 0.f, 1.f) : 0.f);
+
     // FSRenderAOFullRange (softenLightF.glsl): how far the ambient occlusion may darken, 0 as standard
     static LLCachedControl<F32> ao_full_range(gSavedSettings, "FSRenderAOFullRange", 0.f);
     static LLStaticHashedString sAOFullRange("fs_ao_full_range");
