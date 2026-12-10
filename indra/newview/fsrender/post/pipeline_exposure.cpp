@@ -28,6 +28,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/core/pipeline_internal.h"
+#include "fsrender/post/fsfsr.h"
 
 // ---- pipeline.cpp lines 10334-10854 (from apply_cube_face_rotation) ----
 
@@ -504,7 +505,7 @@ void LLPipeline::tonemap(LLRenderTarget* src, LLRenderTarget* dst, bool gamma_co
             shader->uniform1f(s_night_vision, night);
         }
         // </FS:Trish>
-        fs_set_deband(*shader, gamma_correct && dst == &mPostPingMap && fs_post_chain_8bit() && !isAvatarOnlyRender()); // <FS:Trish/> Debanding dither, not under the avatars only matte
+        fs_set_deband(*shader, gamma_correct && dst == &mPostPingMap && fs_post_chain_8bit() && !isAvatarOnlyRender() && !FSFSR::frameActive()); // <FS:Trish/> Debanding dither, not under the avatars only matte, nor ahead of FSR (the present dithers its output)
         // <FS:Trish> FSRenderVignetteInTonemap: the vignette before the dither, so the darkened corners
         // are dithered too instead of quantised again by every 8 bit pass after this one
         {
@@ -542,7 +543,7 @@ void LLPipeline::gammaCorrect(LLRenderTarget* src, LLRenderTarget* dst)
         shader.bind();
         shader.bindTexture(LLShaderMgr::DEFERRED_DIFFUSE, src, false, LLTexUnit::TFO_POINT);
         shader.uniform2f(LLShaderMgr::DEFERRED_SCREEN_RES, (GLfloat)src->getWidth(), (GLfloat)src->getHeight());
-        fs_set_deband(shader, dst == &mPostPingMap && fs_post_chain_8bit()); // <FS:Trish/> Debanding dither
+        fs_set_deband(shader, dst == &mPostPingMap && fs_post_chain_8bit() && !FSFSR::frameActive()); // <FS:Trish/> Debanding dither, not ahead of FSR (the present dithers its output)
 
         mScreenTriangleVB->setBuffer();
         mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
