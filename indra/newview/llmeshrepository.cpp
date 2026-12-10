@@ -1024,18 +1024,21 @@ LLMeshRepoThread::~LLMeshRepoThread()
         mSkinInfoQ.pop_front();
     }
 
-    // <FS:Trish> Replies still in flight would otherwise call wake() on a deleted thread
+    // <FS:Trish> The queues own their decompositions (unique_ptr) now
     //while (!mDecompositionQ.empty())
     //{
-        //delete mDecompositionQ.front();
-        //mDecompositionQ.pop_front();
+    //    delete mDecompositionQ.front();
+    //    mDecompositionQ.pop_front();
     //}
-//
+    //
     //while (!mPhysicsQ.empty())
     //{
-        //delete mPhysicsQ.front();
-        //mPhysicsQ.pop_front();
+    //    delete mPhysicsQ.front();
+    //    mPhysicsQ.pop_front();
     //}
+    // </FS:Trish>
+
+    // <FS:Trish> Replies still in flight would otherwise call wake() on a deleted thread
     mHttpRequest->setReplyNotifier(nullptr);
     // </FS:Trish>
     delete mHttpRequest;
@@ -1145,6 +1148,8 @@ void LLMeshRepoThread::run()
                     // header spent them all (127 s) and the mesh then drew unrigged for good.
                     else if (!hasHeader(req.mId) && fsHeaderPending(req.mId))
                     {
+                        // Checked again a little later, not on every reply this thread wakes for (no retry spent)
+                        req.fsDelayFor(0.1f);
                         incomplete.emplace_back(req);
                     }
                     //else if (!fetchMeshSkinInfo(req.mId))
@@ -1282,11 +1287,11 @@ void LLMeshRepoThread::run()
                         // </FS:Trish>
                         LL_WARNS() << "mHeaderReqQ failed too many times: " << req.mMeshParams << " , skip" << LL_ENDL;
                         // <FS:Trish> Vulkanstorm 7aaa6d2e6f: asked again a few times before it is given up
-//
+                        //
                         //LLMutexLock lock(mLoadedMutex);
                         //for (int i = 0; i < LLVolumeLODGroup::NUM_LODS; ++i)
                         //{
-                            //mUnavailableQ.push_back(LODRequest(req.mMeshParams, i));
+                        //    mUnavailableQ.push_back(LODRequest(req.mMeshParams, i));
                         //}
                         //headerUnavailable(req.mMeshParams);
                         fsHeaderFailed(req.mMeshParams, false);
@@ -1344,6 +1349,7 @@ void LLMeshRepoThread::run()
                     // <FS:Trish> Vulkanstorm d8e9037be0: wait for a header on its way without using up the retries
                     else if (!hasHeader(req.mId) && fsHeaderPending(req.mId))
                     {
+                        req.fsDelayFor(0.1f); // as for skins: checked again a little later, no retry spent
                         incomplete.insert(req);
                     }
                     // </FS:Trish>
@@ -1390,6 +1396,7 @@ void LLMeshRepoThread::run()
                     // <FS:Trish> Vulkanstorm d8e9037be0: wait for a header on its way without using up the retries
                     else if (!hasHeader(req.mId) && fsHeaderPending(req.mId))
                     {
+                        req.fsDelayFor(0.1f); // as for skins: checked again a little later, no retry spent
                         incomplete.insert(req);
                     }
                     // </FS:Trish>
