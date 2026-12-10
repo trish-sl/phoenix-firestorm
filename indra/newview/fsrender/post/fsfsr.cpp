@@ -461,7 +461,9 @@ namespace
                                               fsr3gl::Tunable::VelocityFactor };
             for (int i = 0; i < 3; ++i)
             {
-                if (s_tuned != sContext || s_values[i] != values[i])
+                // sReset too: a resize (createResources) puts the library defaults back in the same context, and a
+                // recreated context can land at the old address
+                if (sReset || s_tuned != sContext || s_values[i] != values[i])
                 {
                     fsr3gl::setTunable(sContext, keys[i], values[i]);
                     s_values[i] = values[i];

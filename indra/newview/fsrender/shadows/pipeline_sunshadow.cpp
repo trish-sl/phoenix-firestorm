@@ -1974,6 +1974,7 @@ bool LLPipeline::generateProbeSunShadow(LLCamera& camera, const LLVector3& light
     static LLCachedControl<bool> shared_probe_shadows(gSavedSettings, "RenderReflectionProbeSharedShadows", false);
     if (!shared_probe_shadows || mRT != &mAuxillaryRT || !mRT->shadow[0].isComplete() || !mRT->shadow[1].isComplete())
     {
+        mProbeShadowCache.mValid = false; // the per-face path draws into these maps with its own matrices
         return false;
     }
 
