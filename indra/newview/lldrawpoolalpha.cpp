@@ -617,7 +617,9 @@ void LLDrawPoolAlpha::setWBOITOutput(S32 output)
     static LLStaticHashedString fs_wboit("fs_wboit");
     const bool vboit = output == FSVBOIT::OUTPUT_SPLAT || output == FSVBOIT::OUTPUT_VBOIT; // <FS:Trish/>
 
-    std::vector<LLGLSLShader*> shaders = { simple_shader, fullbright_shader, pbr_shader };
+    // kept between calls (cleared, not freed): these run several times per alpha pass
+    static std::vector<LLGLSLShader*> shaders;
+    shaders.assign({ simple_shader, fullbright_shader, pbr_shader });
     for (U32 i = 0; i < LLMaterial::SHADER_COUNT; ++i)
     {
         if ((i & 0x3) == LLMaterial::DIFFUSE_ALPHA_MODE_BLEND)
@@ -633,7 +635,8 @@ void LLDrawPoolAlpha::setWBOITOutput(S32 output)
 
     // <FS:Trish> FSRenderAlphaVBOIT: FSPerfGPUDrivenAlpha's copies, of the splat programs for the splat (the rigged ones
     // only in the hybrid OIT, whose fringe they may draw, as the stock rigged variants above)
-    std::vector<LLGLSLShader*> gdd;
+    static std::vector<LLGLSLShader*> gdd;
+    gdd.clear();
     if (splat)
     {
         fsGDDAlphaSplatPrograms(gdd);
@@ -768,7 +771,9 @@ void LLDrawPoolAlpha::setGlassUniforms(S32 mode)
     static LLStaticHashedString fs_glass_zproj("fs_glass_zproj");
     static LLStaticHashedString fs_glass_scene_depth("fs_glass_scene_depth");
 
-    std::vector<LLGLSLShader*> shaders = { simple_shader, fullbright_shader, pbr_shader };
+    // kept between calls (cleared, not freed): these run several times per alpha pass
+    static std::vector<LLGLSLShader*> shaders;
+    shaders.assign({ simple_shader, fullbright_shader, pbr_shader });
     for (U32 i = 0; i < LLMaterial::SHADER_COUNT; ++i)
     {
         if ((i & 0x3) == LLMaterial::DIFFUSE_ALPHA_MODE_BLEND)
@@ -776,7 +781,8 @@ void LLDrawPoolAlpha::setGlassUniforms(S32 mode)
             shaders.push_back(&gDeferredMaterialProgram[i]);
         }
     }
-    std::vector<LLGLSLShader*> programs;
+    static std::vector<LLGLSLShader*> programs;
+    programs.clear();
     for (LLGLSLShader* shader : shaders)
     {
         programs.push_back(shader);
@@ -1081,7 +1087,9 @@ void LLDrawPoolAlpha::setHairUniforms(F32 threshold, bool reset)
     static LLStaticHashedString fs_hair_pass("fs_hair_pass");
     static LLStaticHashedString fs_hair_cut("fs_hair_cut");
 
-    std::vector<LLGLSLShader*> shaders = { simple_shader, fullbright_shader, pbr_shader };
+    // kept between calls (cleared, not freed): these run several times per alpha pass
+    static std::vector<LLGLSLShader*> shaders;
+    shaders.assign({ simple_shader, fullbright_shader, pbr_shader });
     for (U32 i = 0; i < LLMaterial::SHADER_COUNT; ++i)
     {
         if ((i & 0x3) == LLMaterial::DIFFUSE_ALPHA_MODE_BLEND)
@@ -1113,7 +1121,8 @@ void LLDrawPoolAlpha::setHairUniforms(F32 threshold, bool reset)
 
     // FSPerfGPUDrivenAlpha: its copies of all of these, rigged or not, and of their splat programs. A run sets the
     // pass at its program's bind (renderAlpha); here the threshold, and back to stock output.
-    std::vector<LLGLSLShader*> gdd;
+    static std::vector<LLGLSLShader*> gdd;
+    gdd.clear();
     fsGDDAlphaPrograms(gdd);
     fsGDDAlphaSplatPrograms(gdd);
     for (LLGLSLShader* variant : gdd)
@@ -1736,11 +1745,12 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
     // and SSR uniforms again (and rebind the probe uniform buffer); they don't change within a
     // pass, so a program gets them once here and only its textures afterwards. The switch back after
     // a group's glow pass waits for the next draw, which often wants another program anyway.
-    std::vector<LLGLSLShader*> fs_pass_programs;    // fully bound in this pass
+    static std::vector<LLGLSLShader*> fs_pass_programs;    // fully bound in this pass (kept between passes, cleared)
+    fs_pass_programs.clear();
     LLGLSLShader* fs_glow_return = nullptr;         // the program the glow pass interrupted
-    // The glow pass of a soft particle group put the scene depth on the first unit past the glow
-    // program's own (FSSoftParticles::apply), which the interrupted program samples too: its
-    // textures must go back on their units, not only the program
+    // The glow pass of a soft particle group puts the scene depth on the last texture unit (FSSoftParticles::apply),
+    // past every alpha program's own samplers. Only an interrupted program whose samplers reach that unit would need
+    // its textures back on their units, not only the program (set where the glow pass ends).
     bool fs_glow_rebind = false;
     auto fs_bind_program = [&](LLGLSLShader& shader)
     {
@@ -2570,7 +2580,11 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                 if (lastShader && rebind)
                 {
                     fs_glow_return = lastShader;
-                    fs_glow_rebind = sFSSoftGroup && !emissives.empty(); // renderEmissives bound the soft particle depth
+                    // renderEmissives bound the soft particle depth, on the last unit (as FSSoftParticles::apply
+                    // picks it): a full rebind only when the interrupted program's own samplers reach that unit
+                    //fs_glow_rebind = sFSSoftGroup && !emissives.empty();
+                    const S32 fs_soft_unit = llmin(gGLManager.mNumTextureImageUnits, (S32)LL_NUM_TEXTURE_LAYERS) - 1;
+                    fs_glow_rebind = sFSSoftGroup && !emissives.empty() && lastShader->mActiveTextureChannels > fs_soft_unit;
                 }
                 // </FS:Trish>
                 } // <FS:Trish/>
