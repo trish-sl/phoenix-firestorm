@@ -40,8 +40,9 @@
 //    main view's G-buffer draws them (noteAvatarPalette, noteAvatarDraw) and drawn again with last frame's
 //    palette of the same mesh. Its palettes hold the view, so last frame's lands in last frame's eye space.
 //  - blended draws (the culled alpha groups' PASS_ALPHA and PASS_ALPHA_RIGGED lists: hair, sheer clothing, blended
-//    leaves) that moved, last: not in the depth, so where their diffuse alpha is at least half and they aren't
-//    behind the G-buffer's surface (FS_MVO_ALPHA).
+//    leaves), every frame whether they moved or not, last: not in the depth, so the camera motion under them is the
+//    background's. Where their diffuse alpha is at least half and they aren't behind the G-buffer's surface
+//    (FS_MVO_ALPHA).
 //  - flexible prims (LLDrawInfo::mFSFlexi): their vertices are rebuilt on the CPU as they sway, under a model matrix
 //    that needn't change. After each motion pass their position range is copied into a buffer of their own; the
 //    next frame reads it by gl_VertexID as last frame's positions (FS_MVO_FLEXI). The first frame a flexi draw is
@@ -659,14 +660,20 @@ namespace
         shader.bind();
         set_common(shader, mx, gbuffer);
         const LLMatrix4* last_matrix = nullptr;
+        bool have_matrix = false;
         for_each_draw(pipe, false, alpha, [&](LLDrawInfo& params)
         {
-            if (!params.mCount || !params.mVertexBuffer || !params.mModelMatrix || (skip_flexi && params.mFSFlexi))
+            if (!params.mCount || !params.mVertexBuffer || (skip_flexi && params.mFSFlexi))
             {
-                return;     // no model matrix: static, its vertices are where they were (flexi: draw_flexis)
+                return;     // flexi: draw_flexis
             }
-            const ModelState& model = visit_model(params.mModelMatrix, params.mFSOwner, frame);
-            if (!model_moved(model))
+            // Opaque draws that didn't move (no model matrix: static, its vertices are where they were) have the
+            // camera motion of their own depth already. Blended draws aren't in that depth: the camera motion under
+            // them is the surface behind's, which differs from theirs whenever the camera moves sideways (turning
+            // around your avatar), and frame generation's in-between frame then swung blended leaves and alpha
+            // attachments with the background and back. So every blended draw writes its own, moved or not.
+            const ModelState* model = params.mModelMatrix ? &visit_model(params.mModelMatrix, params.mFSOwner, frame) : nullptr;
+            if (!alpha && (!model || !model_moved(*model)))
             {
                 return;
             }
@@ -675,10 +682,11 @@ namespace
             {
                 return;
             }
-            if (params.mModelMatrix != last_matrix)
+            if (!have_matrix || params.mModelMatrix != last_matrix)
             {
+                have_matrix = true;
                 last_matrix = params.mModelMatrix;
-                set_model(shader, mx, &model);
+                set_model(shader, mx, model);
             }
             if (tex)
             {
