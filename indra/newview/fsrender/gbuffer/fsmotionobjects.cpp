@@ -653,6 +653,18 @@ namespace
         return nullptr;
     }
 
+    // Whether the camera moved since the last frame (not only turned): then a point's motion on screen depends on its
+    // depth. A tenth of a millimetre: below that the difference is far under a pixel.
+    bool camera_translated()
+    {
+        const FSFrameData& f = FSFrameData::get();
+        if (!f.mHasPrevCamera || f.mOriginShifted || f.mCameraCut)
+        {
+            return true;
+        }
+        return dist_vec_squared(f.mCamera.mOrigin, f.mPrevCamera.mOrigin) > 1e-8f;
+    }
+
     void draw_objects(LLPipeline& pipe, Program& prog, bool alpha, bool skip_flexi, const FSMotionVectors::Matrices& mx,
                       LLRenderTarget& gbuffer, U32 frame)
     {
@@ -661,6 +673,9 @@ namespace
         set_common(shader, mx, gbuffer);
         const LLMatrix4* last_matrix = nullptr;
         bool have_matrix = false;
+        // Only a camera that moved makes the motion depend on depth: turning on the spot (or holding still) moves
+        // every point on screen the same, so the camera motion under a blended draw is its own then
+        const bool camera_moved = alpha && camera_translated();
         for_each_draw(pipe, false, alpha, [&](LLDrawInfo& params)
         {
             if (!params.mCount || !params.mVertexBuffer || (skip_flexi && params.mFSFlexi))
@@ -671,9 +686,11 @@ namespace
             // camera motion of their own depth already. Blended draws aren't in that depth: the camera motion under
             // them is the surface behind's, which differs from theirs whenever the camera moves sideways (turning
             // around your avatar), and frame generation's in-between frame then swung blended leaves and alpha
-            // attachments with the background and back. So every blended draw writes its own, moved or not.
+            // attachments with the background and back. So a blended draw writes its own, moved or not, whenever
+            // the camera moved.
             const ModelState* model = params.mModelMatrix ? &visit_model(params.mModelMatrix, params.mFSOwner, frame) : nullptr;
-            if (!alpha && (!model || !model_moved(*model)))
+            const bool moved = model && model_moved(*model);
+            if (!moved && !(alpha && camera_moved))
             {
                 return;
             }
