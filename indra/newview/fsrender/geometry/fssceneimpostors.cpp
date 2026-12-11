@@ -51,6 +51,13 @@
 
 namespace
 {
+    // The states of a group being rebuilt: no card is made from it or drawn for it. Not IMAGE_DIRTY: LLSpatialGroup sets
+    // it whenever a drawable over a metre joins the group, and nothing clears it (what used to, the image queue, is
+    // gone), so it ruled out nearly every group for good. A rebuild changes the draw map, which the card's signature
+    // follows, and the textures are taken again by the refresh (FSRenderSceneImpostorRefresh).
+    constexpr U32 FS_SI_REBUILDING = LLSpatialGroup::GEOM_DIRTY | LLSpatialGroup::MESH_DIRTY | LLSpatialGroup::NEW_DRAWINFO |
+                                     LLSpatialGroup::ALPHA_DIRTY;
+
     // A card is kept while it is wanted; one not drawn for this long is freed
     constexpr U32 FS_SI_UNUSED_FRAMES = 300;
     // Resolution of a card, in pixels on each side
@@ -73,6 +80,8 @@ namespace
         U32 mCaptures = 0;
         U32 mWantedFrame = 0;       // the last frame the main view drew it or asked for it
         U32 mDrawnFrame = 0;        // the frame it is in the draw list for
+        F32 mCost = 0.f;            // what the card saves (fs_si_signature), as of the last frame it was wanted
+        glm::mat3 mViewRot{ 1.f };  // the capture's rotation from agent space to its eye space, the normals' space
         bool mValid = false;
     };
 
@@ -102,7 +111,7 @@ namespace
         U64 mPending = 0;       // no card yet, or one made from older geometry
         U64 mTurned = 0;        // the card is too far off the current view and its new one waits
         U64 mMade = 0;          // cards made
-        U64 mFull = 0;          // a card wanted but every kept one still in use
+        U64 mFull = 0;          // frames a new card found every kept one in use by a group costing about as much
         F32 mSince = 0.f;
     };
     Stats sStats;
@@ -182,11 +191,17 @@ namespace
     // The covered part of the draw map's shape, and whether the group can have a card at all (something covered,
     // nothing blocking). mixed: it has faces the card does not carry. Any rebuild of the group's geometry gives
     // new draw infos, so a card made from an older map is not used.
-    bool fs_si_signature(LLSpatialGroup* group, U64& signature, bool& mixed)
+    // What a draw call costs, in triangles: the state changes and the driver's work per call. A far group of many
+    // small faces costs more than its triangles alone
+    constexpr F32 FS_SI_DRAW_COST = 1000.f;
+
+    // Also what a card saves: the triangles and draws of the faces it covers
+    bool fs_si_signature(LLSpatialGroup* group, U64& signature, bool& mixed, F32& cost)
     {
         U64 sig = 1469598103934665603ULL;
         bool any = false;
         mixed = false;
+        cost = 0.f;
         for (LLSpatialGroup::draw_map_t::const_iterator it = group->mDrawMap.begin(); it != group->mDrawMap.end(); ++it)
         {
             if (it->second.empty())
@@ -209,6 +224,7 @@ namespace
             {
                 sig = (sig ^ (U64)(uintptr_t)info.get()) * 1099511628211ULL;
                 sig = (sig ^ (U64)info->mCount) * 1099511628211ULL;
+                cost += (F32)info->mCount / 3.f + FS_SI_DRAW_COST;
             }
         }
         signature = sig;
@@ -365,6 +381,7 @@ namespace
         entry.mRadius = radius;
         entry.mDepthA = depth_proj[2][2];
         entry.mDepthB = depth_proj[3][2];
+        entry.mViewRot = glm::mat3(mat);
         entry.mSignature = signature;
         entry.mMadeAt = gFrameTimeSeconds;
         ++entry.mCaptures;
@@ -426,8 +443,7 @@ FSSceneImpostors::Passes FSSceneImpostors::passes(LLSpatialGroup* group, LLCamer
         ++sStats.mNear;
         return Passes::All;
     }
-    if (group->hasState(LLSpatialGroup::GEOM_DIRTY | LLSpatialGroup::MESH_DIRTY | LLSpatialGroup::NEW_DRAWINFO |
-                        LLSpatialGroup::ALPHA_DIRTY | LLSpatialGroup::IMAGE_DIRTY))
+    if (group->hasState(FS_SI_REBUILDING))
     {
         ++sStats.mDirty;
         return Passes::All;
@@ -447,14 +463,15 @@ FSSceneImpostors::Passes FSSceneImpostors::passes(LLSpatialGroup* group, LLCamer
 
     U64 signature = 0;
     bool mixed = false;
-    if (!fs_si_signature(group, signature, mixed))
+    F32 cost = 0.f;
+    if (!fs_si_signature(group, signature, mixed, cost))
     {
         ++sStats.mBlocked;
         return Passes::All;
     }
 
-    // larger on screen first
-    const F32 priority = radius / distance;
+    // the groups that cost the most to draw first: the cards are few, and the far groups many
+    const F32 priority = cost;
 
     auto found = sEntries.find(group);
     Entry* entry = found != sEntries.end() ? found->second.get() : nullptr;
@@ -464,6 +481,7 @@ FSSceneImpostors::Passes FSSceneImpostors::passes(LLSpatialGroup* group, LLCamer
         {
             entry->mValid = entry->mValid && entry->mSignature == signature;
             entry->mWantedFrame = frame;
+            entry->mCost = cost;
         }
         fs_si_want(group, priority);
         ++sStats.mPending;
@@ -483,6 +501,7 @@ FSSceneImpostors::Passes FSSceneImpostors::passes(LLSpatialGroup* group, LLCamer
     const bool usable = cos_turn >= cosf(llmin(angle * 2.f, F_PI_BY_TWO)) && ratio >= 0.8f && ratio <= 1.25f;
 
     entry->mWantedFrame = frame;
+    entry->mCost = cost;
     if (stale)
     {
         fs_si_want(group, priority);
@@ -550,6 +569,7 @@ void FSSceneImpostors::update()
     std::sort(sWanted.begin(), sWanted.end(), [](const Want& a, const Want& b) { return a.mPriority > b.mPriority; });
 
     const LLVector3 origin = LLViewerCamera::getInstance()->getOrigin();
+    bool full = false;      // no room for another new card this frame: only the kept ones are made again
     for (const Want& want : sWanted)
     {
         if (budget == 0)
@@ -557,44 +577,58 @@ void FSSceneImpostors::update()
             break;
         }
         LLSpatialGroup* group = want.mGroup.get();
-        if (!group || group->isDead() || group->hasState(LLSpatialGroup::GEOM_DIRTY | LLSpatialGroup::MESH_DIRTY |
-                                                         LLSpatialGroup::NEW_DRAWINFO | LLSpatialGroup::ALPHA_DIRTY |
-                                                         LLSpatialGroup::IMAGE_DIRTY))
+        if (!group || group->isDead() || group->hasState(FS_SI_REBUILDING))
+        {
+            continue;
+        }
+        auto found = sEntries.find(group);
+        if (found == sEntries.end() && full)
         {
             continue;
         }
         U64 signature = 0;
         bool mixed = false;
-        if (!fs_si_signature(group, signature, mixed))
+        F32 cost = 0.f;
+        if (!fs_si_signature(group, signature, mixed, cost))
         {
             continue;
         }
 
-        auto found = sEntries.find(group);
         if (found == sEntries.end())
         {
             if (sEntries.size() >= cap)
             {
-                // the card wanted longest ago makes room, if it was not wanted this frame or the last
-                auto oldest = sEntries.end();
+                // Room from a card not wanted this frame or the last (the one wanted longest ago), else from the
+                // cheapest group's, if this one costs clearly more: by a quarter, so two near alike don't take
+                // turns. Wanted in cost order, so once that fails, no later group's does: the kept cards are still
+                // made again (break stopped those too, and the cards went stale on screen).
+                auto victim = sEntries.end();
+                bool unwanted = false;
                 for (auto it = sEntries.begin(); it != sEntries.end(); ++it)
                 {
-                    if (oldest == sEntries.end() || it->second->mWantedFrame < oldest->second->mWantedFrame)
+                    const Entry& e = *it->second;
+                    const bool idle = frame - e.mWantedFrame >= 2;
+                    if (victim == sEntries.end() || (idle && !unwanted) ||
+                        (idle == unwanted && (idle ? e.mWantedFrame < victim->second->mWantedFrame
+                                                   : e.mCost < victim->second->mCost)))
                     {
-                        oldest = it;
+                        victim = it;
+                        unwanted = idle;
                     }
                 }
-                if (oldest == sEntries.end() || frame - oldest->second->mWantedFrame < 2)
+                if (victim == sEntries.end() || (!unwanted && cost < victim->second->mCost * 1.25f))
                 {
                     ++sStats.mFull;
-                    break;
+                    full = true;
+                    continue;
                 }
-                fs_si_release(*oldest->second);
-                sEntries.erase(oldest);
+                fs_si_release(*victim->second);
+                sEntries.erase(victim);
             }
             std::unique_ptr<Entry> created = std::make_unique<Entry>();
             created->mGroup = group;
             created->mWantedFrame = frame;
+            created->mCost = cost;
             found = sEntries.emplace(group, std::move(created)).first;
         }
 
@@ -637,6 +671,7 @@ void FSSceneImpostors::render(LLCamera& camera)
     static LLStaticHashedString s_imp_depth("fs_imp_depth");
     static LLStaticHashedString s_keep("fs_imp_keep_gbuffer");
     static LLStaticHashedString s_fade("fs_impostor_fade");
+    static LLStaticHashedString s_normal_rot("fs_imp_normal_rot");
 
     const S32 specular_channel = shader.enableTexture(LLViewerShaderMgr::SPECULAR_MAP);
     const S32 normal_channel = shader.enableTexture(LLViewerShaderMgr::NORMAL_MAP);
@@ -665,6 +700,8 @@ void FSSceneImpostors::render(LLCamera& camera)
         const LLVector3 origin = viewer_camera->getOrigin();
         const LLVector3 up_axis = viewer_camera->getUpAxis();
         gGL.color4f(1.f, 1.f, 1.f, 1.f);
+        const glm::mat3 view_rot = glm::mat3(glm::make_mat4(gGLModelView));
+        const GLint normal_rot_loc = shader.getUniformLocation(s_normal_rot);
 
         for (Entry* entry : sDrawList)
         {
@@ -683,12 +720,19 @@ void FSSceneImpostors::render(LLCamera& camera)
             left *= entry->mRadius;
             up *= entry->mRadius;
 
-            gGL.getTexUnit(diffuse_channel)->bind(&target);
+            // point sampled like the others: about a texel a pixel, and filtered, the edges took in the black around
+            target.bindTexture(0, diffuse_channel, LLTexUnit::TFO_POINT);
             target.bindTexture(1, specular_channel, LLTexUnit::TFO_POINT);
             target.bindTexture(2, normal_channel, LLTexUnit::TFO_POINT);
             gGL.getTexUnit(depth_unit)->bindManual(LLTexUnit::TT_TEXTURE, target.getDepth());
             // the depth offsets reach as far as the group's radius (avatars keep impostorF.glsl's 4 m)
             shader.uniform4f(s_imp_depth, entry->mDepthA, entry->mDepthB, entry->mDistance, llmax(entry->mRadius, 1.01f));
+            if (normal_rot_loc >= 0)
+            {
+                // capture eye space to agent space, then into this view's (rotations: the transpose inverts)
+                const glm::mat3 rot = view_rot * glm::transpose(entry->mViewRot);
+                glUniformMatrix3fv(normal_rot_loc, 1, GL_FALSE, glm::value_ptr(rot));
+            }
 
             gGL.begin(LLRender::TRIANGLES);
             {

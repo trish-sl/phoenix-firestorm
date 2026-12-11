@@ -53,6 +53,13 @@ in float vary_fs_eye_z;
 // G-buffer as it was, material flags and all (PBR, legacy, fullbright masks), and takes its coverage from its depth,
 // as the albedo's alpha in the G-buffer is not coverage. 0 for avatars.
 uniform float fs_imp_keep_gbuffer;
+// Its normals are in the eye space of the camera that captured it, which looked straight at the group: this turns them
+// into the current view's (the camera turns freely while a card stays in use, and the light found them facing away)
+uniform mat3 fs_imp_normal_rot;
+vec2 octEncode(vec3 n);
+vec3 octDecode(vec2 f);
+float packGeoNormal(vec3 g);
+vec3 unpackGeoNormal(float v);
 // </FS:Trish>
 
 vec3 linear_to_srgb(vec3 c);
@@ -123,11 +130,27 @@ void main()
     vec4 norm = texture(normalMap,   vary_texcoord0.xy);
     vec4 spec = texture(specularMap, vary_texcoord0.xy);
 
-    frag_data[0] = vec4(col.rgb, 0.0);
-    frag_data[1] = spec;
-    // <FS:Trish> FSRenderSceneImpostors: the captured material flags
+    // <FS:Trish> FSRenderSceneImpostors: the captured G-buffer as it was: the albedo's alpha (legacy materials' emissive
+    // mask), the material flags, and the normals turned into this view
+    //frag_data[0] = vec4(col.rgb, 0.0);
+    //frag_data[1] = spec;
     //frag_data[2] = vec4(norm.xyz, GBUFFER_FLAG_HAS_ATMOS);
-    frag_data[2] = vec4(norm.xyz, fs_imp_keep_gbuffer > 0.0 ? norm.w : GBUFFER_FLAG_HAS_ATMOS);
+    frag_data[1] = spec;
+    if (fs_imp_keep_gbuffer > 0.0)
+    {
+        frag_data[0] = col;
+        norm.xy = octEncode(fs_imp_normal_rot * octDecode(norm.xy));
+        if (GET_GBUFFER_FLAG(norm.w, GBUFFER_FLAG_HAS_PBR))
+        {
+            norm.z = packGeoNormal(fs_imp_normal_rot * unpackGeoNormal(norm.z));   // PBR: the geometric normal
+        }
+        frag_data[2] = norm;
+    }
+    else
+    {
+        frag_data[0] = vec4(col.rgb, 0.0);
+        frag_data[2] = vec4(norm.xyz, GBUFFER_FLAG_HAS_ATMOS);
+    }
     // </FS:Trish>
 
 #if defined(HAS_EMISSIVE)
