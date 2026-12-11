@@ -45,6 +45,8 @@ uniform sampler2D fs_rx_motion; // the motion vectors (RG16F, UV), when fs_rx_us
 uniform float fs_rx_use_motion;
 uniform sampler2D fs_rx_hair;   // FSMotionVectors::riggedAlphaMask, when fs_rx_use_hair
 uniform float fs_rx_use_hair;
+uniform sampler2D fs_rx_media;  // <FS:Trish/> where media plays (fsfsr.cpp build_media_mask), when fs_rx_media_reactive > 0
+uniform float fs_rx_media_reactive;
 
 vec3 tonemap(vec3 c)
 {
@@ -157,5 +159,11 @@ void main()
         float cover = texelFetch(fs_rx_hair, p, 0).r;
         r = min(r, mix(1.0, 0.15, smoothstep(0.5, 0.9, cover)));
     }
+    // <FS:Trish> Media playing on a prim: its picture changes without moving, which the history can't follow
+    if (fs_rx_media_reactive > 0.0)
+    {
+        r = max(r, texelFetch(fs_rx_media, p, 0).r * fs_rx_media_reactive);
+    }
+    // </FS:Trish>
     imageStore(fs_rx_out, p, vec4(clamp(r, 0.0, 0.9)));
 }

@@ -48,6 +48,12 @@
 #include "llviewercamera.h"
 #include "llviewercontrol.h"
 #include "llviewerdisplay.h"
+#include "lldrawable.h"
+#include "llface.h"
+#include "llviewermedia.h"
+#include "llviewerregion.h"
+#include "llviewershadermgr.h"
+#include "llviewertexture.h"
 #include "llviewerwindow.h"
 #include "llwindow.h"
 #include "pipeline.h"
@@ -103,6 +109,12 @@ namespace
     GLint sRxLocUseMotion = -1;
     GLint sRxLocHair = -1;          // FSMotionVectors::riggedAlphaMask
     GLint sRxLocUseHair = -1;
+    GLint sRxLocMedia = -1;         // sMediaMask
+    GLint sRxLocMediaReactive = -1;
+
+    // ---- media mask (FSRenderFSRMediaMask) ----
+    LLRenderTarget* sMediaMask = nullptr;   // R8, render resolution: 1 where media plays
+    U32 sMediaMaskFrame = 0;                // LLFrameTimer frame it was drawn in
     U32 sReactiveFrame = 0;                 // LLFrameTimer frame it was built in
     GLuint sReactiveProgram = 0;
     bool sReactiveTried = false;
@@ -467,6 +479,11 @@ namespace
         {
             d.reactive = { sReactive->getTexture(), rw, rh };
         }
+        // FSRenderFSRMediaMask: media playing on a prim, an animated texture
+        if (sMediaMask && sMediaMaskFrame == LLFrameTimer::getFrameCount() && sMediaMask->getWidth() == rw && sMediaMask->getHeight() == rh)
+        {
+            d.transparencyAndComposition = { sMediaMask->getTexture(), rw, rh };
+        }
         d.output = { sOutput->getTexture(), dw, dh };
         d.renderWidth = rw;
         d.renderHeight = rh;
@@ -582,6 +599,7 @@ namespace
         fsDeleteTarget(sOutput);
         fsDeleteTarget(sOutputPair);
         fsDeleteTarget(sReactive);
+        fsDeleteTarget(sMediaMask);
         fsDeleteTarget(sContrib[0]);
         fsDeleteTarget(sContrib[1]);
         sContribFrame = 0;
@@ -667,6 +685,8 @@ namespace
             sRxLocUseMotion = glGetUniformLocation(sReactiveProgram, "fs_rx_use_motion");
             sRxLocHair = glGetUniformLocation(sReactiveProgram, "fs_rx_hair");
             sRxLocUseHair = glGetUniformLocation(sReactiveProgram, "fs_rx_use_hair");
+            sRxLocMedia = glGetUniformLocation(sReactiveProgram, "fs_rx_media");
+            sRxLocMediaReactive = glGetUniformLocation(sReactiveProgram, "fs_rx_media_reactive");
         }
         glUseProgram(LLGLSLShader::sCurBoundShader);
         return sReactiveProgram != 0;
@@ -712,6 +732,11 @@ namespace
         const S32 unit_prev = unit_pre + 2;
         const S32 unit_motion = unit_pre + 3;
         const S32 unit_hair = unit_pre + 4;
+        const S32 unit_media = unit_pre + 5;
+        static LLCachedControl<F32> media_reactive(gSavedSettings, "FSRenderFSRMediaReactive", 0.8f);
+        const bool use_media = sMediaMask && sMediaMaskFrame == LLFrameTimer::getFrameCount() && sMediaMask->getWidth() == w &&
+                               sMediaMask->getHeight() == h && media_reactive > 0.f;
+        gGL.getTexUnit(unit_media)->bindManual(LLTexUnit::TT_TEXTURE, use_media ? sMediaMask->getTexture() : prev->getTexture());
         LLRenderTarget* motion = FSMotionVectors::current();
         const bool use_motion = motion && motion->getWidth() == w && motion->getHeight() == h;
         LLRenderTarget* hair = FSMotionVectors::riggedAlphaMask();
@@ -734,6 +759,8 @@ namespace
         glUniform1f(sRxLocUseMotion, use_motion ? 1.f : 0.f);
         glUniform1i(sRxLocHair, unit_hair);
         glUniform1f(sRxLocUseHair, use_hair ? 1.f : 0.f);
+        glUniform1i(sRxLocMedia, unit_media);
+        glUniform1f(sRxLocMediaReactive, use_media ? llclamp((F32)media_reactive, 0.f, 0.9f) : 0.f);
         glBindImageTexture(0, sReactive->getTexture(), 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R8);
         glBindImageTexture(1, next->getTexture(), 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R16F);
         glDispatchCompute((w + 7) / 8, (h + 7) / 8, 1);
@@ -745,6 +772,7 @@ namespace
         gGL.getTexUnit(unit_prev)->unbind(LLTexUnit::TT_TEXTURE);
         gGL.getTexUnit(unit_motion)->unbind(LLTexUnit::TT_TEXTURE);
         gGL.getTexUnit(unit_hair)->unbind(LLTexUnit::TT_TEXTURE);
+        gGL.getTexUnit(unit_media)->unbind(LLTexUnit::TT_TEXTURE);
         gGL.getTexUnit(0)->activate();
         glUseProgram(LLGLSLShader::sCurBoundShader);
         sContribIndex = 1 - sContribIndex;
@@ -755,6 +783,123 @@ namespace
     {
         return FSFSR::reactiveWanted();
     }
+
+    // PostHDRScene, before the reactive mask: where media on a prim plays this frame. FSR takes a pixel that doesn't
+    // move for one whose picture stays, so a video's frames were blended into each other and it looked blocky; FSR 3.1
+    // wants animated textures in its transparency and composition mask, and reactive. The faces of the media whose
+    // picture changed in the last half second (a still page keeps the history, which keeps it sharp) are drawn again,
+    // jittered like the scene and tested against its depth, into an R8 mask at the render resolution.
+    void build_media_mask(FSFrameHookContext& ctx)
+    {
+        LLRenderTarget* scene = ctx.mSource ? *ctx.mSource : nullptr;
+        LLRenderTarget& depth = gPipeline.mRT->deferredScreen;
+        if (!scene || !depth.getDepth() || !gDebugProgram.isComplete() || !LLViewerMedia::instanceExists())
+        {
+            return;
+        }
+        const U32 w = scene->getWidth();
+        const U32 h = scene->getHeight();
+        if (depth.getWidth() != w || depth.getHeight() != h)
+        {
+            return;
+        }
+
+        constexpr F64 PLAYING_WITHIN = 0.5;
+        const F64 now = LLTimer::getTotalSeconds();
+        std::vector<LLFace*> faces;
+        for (LLViewerMediaImpl* impl : LLViewerMedia::getInstance()->getPriorityList())
+        {
+            if (!impl || impl->isMediaDisabled() || !impl->hasMedia() || now - impl->fsPictureChangedAt() > PLAYING_WITHIN)
+            {
+                continue;
+            }
+            LLViewerMediaTexture* tex = LLViewerTextureManager::findMediaTexture(impl->getMediaTextureID());
+            if (!tex || !tex->isPlaying())
+            {
+                continue;
+            }
+            const LLViewerTexture::ll_face_list_t* list = tex->getFaceList(LLRender::DIFFUSE_MAP);
+            const S32 count = tex->getNumFaces(LLRender::DIFFUSE_MAP);
+            for (S32 i = 0; list && i < count && i < (S32)list->size(); ++i)
+            {
+                LLFace* face = (*list)[i];
+                LLDrawable* drawable = face ? face->getDrawable() : nullptr;
+                if (drawable && !drawable->isDead() && !drawable->isState(LLDrawable::RIGGED) && face->getVertexBuffer() &&
+                    face->getIndicesCount() > 0 && face->getGeomCount() > 0 && (drawable->isActive() || drawable->getRegion()))
+                {
+                    faces.push_back(face);
+                }
+            }
+        }
+        if (faces.empty())
+        {
+            return;
+        }
+        if (fsEnsureTarget(sMediaMask, w, h, GL_R8) == FSTargetResult::Failed)
+        {
+            return;
+        }
+
+        LLVertexBuffer::unbind();
+        sMediaMask->bindTarget();
+        glClearColor(0.f, 0.f, 0.f, 0.f);
+        sMediaMask->clear(GL_COLOR_BUFFER_BIT);
+        // the scene's depth, as the held overlays test against it under FSR (fs_render_taa_overlays)
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, depth.getDepth(), 0);
+        {
+            FSTAA::JitterScope jitter(true);
+            LLGLDepthTest depth_test(GL_TRUE, GL_FALSE, GL_LEQUAL);
+            LLGLDisable blend(GL_BLEND);
+            LLGLDisable cull(GL_CULL_FACE);
+            LLGLEnable offset(GL_POLYGON_OFFSET_FILL);
+            FSReverseZ::polygonOffset(-1.f, -4.f);  // the face is the surface in that depth: toward the camera
+            gGL.setColorMask(true, false);
+
+            gGL.matrixMode(LLRender::MM_PROJECTION);
+            gGL.pushMatrix();
+            gGL.loadMatrix(gGLProjection);
+            gGL.matrixMode(LLRender::MM_MODELVIEW);
+            gGL.pushMatrix();
+            gGLLastMatrix = NULL;
+            gGL.loadMatrix(gGLModelView);
+
+            gDebugProgram.bind();
+            gGL.diffuseColor4f(1.f, 1.f, 1.f, 1.f);
+            for (LLFace* face : faces)
+            {
+                LLDrawable* drawable = face->getDrawable();
+                gGL.pushMatrix();
+                gGL.multMatrix((GLfloat*)(drawable->isActive() ? drawable->getRenderMatrix().mMatrix
+                                                               : drawable->getRegion()->mRenderMatrix.mMatrix));
+                LLVertexBuffer* vb = face->getVertexBuffer();
+                vb->setBuffer();
+                vb->draw(LLRender::TRIANGLES, face->getIndicesCount(), face->getIndicesStart());
+                gGL.popMatrix();
+            }
+            gDebugProgram.unbind();
+
+            gGL.matrixMode(LLRender::MM_PROJECTION);
+            gGL.popMatrix();
+            gGL.matrixMode(LLRender::MM_MODELVIEW);
+            gGL.popMatrix();
+            gGLLastMatrix = NULL;
+            FSReverseZ::polygonOffset(0.f, 0.f);
+            gGL.setColorMask(true, true);
+        }
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
+        sMediaMask->flush();
+        LLVertexBuffer::unbind();
+        sMediaMaskFrame = LLFrameTimer::getFrameCount();
+    }
+    bool media_mask_active()
+    {
+        static LLCachedControl<bool> media_mask(gSavedSettings, "FSRenderFSRMediaMask", true);
+        return media_mask && FSFSR::frameActive();
+    }
+
+    LLTrace::BlockTimerStatHandle FTM_FS_FSR_MEDIA_MASK("FS FSR Media Mask");
+    FSFrameHooks::Registration sMediaMaskHook(FSFramePoint::PostHDRScene, -100, "FS FSR Media Mask", FTM_FS_FSR_MEDIA_MASK,
+                                              &build_media_mask, &media_mask_active);
 
     LLTrace::BlockTimerStatHandle FTM_FS_FSR_REACTIVE("FS FSR Reactive Mask");
     FSFrameHooks::Registration sReactiveMask(FSFramePoint::PostHDRScene, 0, "FS FSR Reactive Mask", FTM_FS_FSR_REACTIVE,
@@ -863,6 +1008,7 @@ namespace FSFSR
             fsDeleteTarget(sOutput);
             fsDeleteTarget(sOutputPair);
             fsDeleteTarget(sReactive);
+            fsDeleteTarget(sMediaMask);
             fsDeleteTarget(sContrib[0]);
             fsDeleteTarget(sContrib[1]);
             sContribFrame = 0;

@@ -30414,6 +30414,28 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <real>1.5</real>
     </map>
+    <key>FSRenderFSRMediaMask</key>
+    <map>
+      <key>Comment</key>
+      <string>With FSRenderFSR on: tells FSR where media on a prim is playing (its picture changed in the last half second), as its transparency and composition mask and in the reactive mask (FSRenderFSRMediaReactive). FSR otherwise takes a video for a still surface and blends its earlier frames into the new one, which left it blocky. Still web pages are left to FSR's history, which keeps them sharp.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSRenderFSRMediaReactive</key>
+    <map>
+      <key>Comment</key>
+      <string>With FSRenderFSRMediaMask: how far FSR relies on this frame instead of its history where media plays (0 to 0.9). Higher follows the video more closely; lower keeps more of the history's smoothing.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>0.8</real>
+    </map>
     <key>FSRenderFSRRatio</key>
     <map>
       <key>Comment</key>
