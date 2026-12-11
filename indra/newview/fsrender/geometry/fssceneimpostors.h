@@ -28,6 +28,8 @@
 #ifndef FS_SCENEIMPOSTORS_H
 #define FS_SCENEIMPOSTORS_H
 
+#include "stdtypes.h"
+
 class LLCamera;
 class LLSpatialGroup;
 
@@ -35,10 +37,12 @@ class LLSpatialGroup;
 //
 // The unit is a static octree group (LLSpatialGroup of a region's volume partition): the prims and meshes the
 // region keeps together in one node, drawn from that node's own draw map. A group whose nearest point is past
-// FSRenderSceneImpostorDistance, small on screen, opaque (only G-buffer passes, no blended alpha, fullbright,
-// glow or rigged ones) and not being rebuilt, is rendered once from the camera into its own small G-buffer
-// (albedo, specular/ORM, normal with its material flags, emissive, depth), and from then on the main view
-// skips the group's draw infos and puts the card in the G-buffer in their place. The card carries every pixel's
+// FSRenderSceneImpostorDistance, small on screen and not being rebuilt has its lit opaque faces (the G-buffer
+// passes the card covers) rendered once from the camera into its own small G-buffer (albedo, specular/ORM,
+// normal with its material flags, depth), and from then on the main view skips those draw infos and puts the
+// card in the G-buffer in their place. The group's other faces (fullbright, blended alpha, emissive legacy
+// materials) are still drawn as geometry, in front of or behind the card by depth. A group with glow, water
+// exclusion or rigged faces keeps all its geometry: those draw over faces the card would replace. The card carries every pixel's
 // depth, so it is lit by the sun, local lights, shadows, probes and haze like the geometry was, and intersects
 // the terrain and other cards correctly.
 //
@@ -52,9 +56,21 @@ namespace FSSceneImpostors
 {
     bool enabled();
 
-    // postSort's render map loop, the main view only: true when this group is drawn by its card this frame (its
-    // draw infos are then not pushed). Records the groups that want a card made.
-    bool replaces(LLSpatialGroup* group, LLCamera& camera);
+    // Which of a group's draw infos postSort pushes
+    enum class Passes
+    {
+        All,        // the group is drawn as geometry
+        Uncovered,  // the main view draws its card: only the passes the card does not cover
+        Covered     // the group's card is being made: only the passes it covers
+    };
+
+    // postSort's render map loop: what to push for this group. The main view gets Uncovered for a group its card
+    // stands in for this frame; records the groups that want a card made.
+    Passes passes(LLSpatialGroup* group, LLCamera& camera);
+
+    // Whether postSort pushes this pass of a group it was given mode for. Thread safe (postSort's workers).
+    inline bool pushes(Passes mode, U32 pass);
+    bool covers(U32 pass);
 
     // Before the main view's state sort, next to the avatar impostors (llviewerdisplay.cpp): makes the cards
     // the last frame asked for, frees those no longer wanted. Saves and restores the matrices it changes.
@@ -65,6 +81,11 @@ namespace FSSceneImpostors
 
     // Frees every card (setting off, GL release)
     void releaseAll();
+
+    inline bool pushes(Passes mode, U32 pass)
+    {
+        return mode == Passes::All || covers(pass) == (mode == Passes::Covered);
+    }
 }
 
 #endif // FS_SCENEIMPOSTORS_H

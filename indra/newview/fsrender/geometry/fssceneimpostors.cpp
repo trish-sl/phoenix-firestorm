@@ -87,11 +87,62 @@ namespace
     U32 sDrawListFrame = 0;
     std::vector<Want> sWanted;                  // groups the last main view wanted a card made for
     std::unordered_set<LLSpatialGroup*> sWantedSet;
+    LLSpatialGroup* sCapturing = nullptr;       // the group whose card fs_si_capture is making
 
-    // The passes the G-buffer pools draw from a group's draw map. A group with anything else (blended alpha,
-    // fullbright, emissive legacy materials, glow, invisible water exclusion, rigged) keeps its geometry: those are
-    // drawn after the lighting or need what the card does not carry.
-    bool fs_si_pass_allowed(U32 pass)
+    // What the main view did with the far groups it was given, summed and logged every few seconds
+    struct Stats
+    {
+        U64 mFrames = 0;
+        U64 mDrawn = 0;         // drawn by their card
+        U64 mMixed = 0;         //   of which some faces were still drawn as geometry
+        U64 mNear = 0;          // nearer than the distance
+        U64 mDirty = 0;         // being rebuilt
+        U64 mLarge = 0;         // too large on screen for a card that turns around its centre
+        U64 mBlocked = 0;       // glow, water exclusion or rigged faces, or nothing the card covers
+        U64 mPending = 0;       // no card yet, or one made from older geometry
+        U64 mTurned = 0;        // the card is too far off the current view and its new one waits
+        U64 mMade = 0;          // cards made
+        U64 mFull = 0;          // a card wanted but every kept one still in use
+        F32 mSince = 0.f;
+    };
+    Stats sStats;
+    constexpr F32 FS_SI_LOG_PERIOD = 10.f;
+
+    void fs_si_log_stats()
+    {
+        if (sStats.mSince <= 0.f)
+        {
+            sStats.mSince = gFrameTimeSeconds;
+            return;
+        }
+        if (gFrameTimeSeconds - sStats.mSince < FS_SI_LOG_PERIOD || sStats.mFrames == 0)
+        {
+            return;
+        }
+        const F64 f = (F64)sStats.mFrames;
+        LL_INFOS("FSSceneImpostors") << "Per frame over " << sStats.mFrames << " frames: groups drawn by a card "
+                                     << sStats.mDrawn / f << " (" << sStats.mMixed / f << " with some geometry kept), "
+                                     << "cards made " << sStats.mMade / f << ", cards kept " << sEntries.size()
+                                     << "; drawn as geometry: nearer than the distance " << sStats.mNear / f
+                                     << ", being rebuilt " << sStats.mDirty / f << ", too large on screen "
+                                     << sStats.mLarge / f << ", glow/water exclusion/rigged faces " << sStats.mBlocked / f
+                                     << ", waiting for a card " << sStats.mPending / f << ", card turned too far "
+                                     << sStats.mTurned / f << ", no room for a card " << sStats.mFull / f << LL_ENDL;
+        sStats = Stats();
+        sStats.mSince = gFrameTimeSeconds;
+    }
+
+    enum PassKind
+    {
+        PASS_COVERED,   // a lit opaque G-buffer pass: drawn into the card, and not drawn by the main view with it
+        PASS_KEPT,      // faces of their own the card does not carry, still drawn as geometry beside it
+        PASS_BLOCKING   // drawn over faces the card replaces, or not a static volume's: the group keeps its geometry
+    };
+
+    // Fullbright, blended alpha and the legacy emissive and blend materials are faces of their own, depth tested
+    // against the card as against the geometry. Glow and the bump overlay draw over the same faces as their lit
+    // pass, which the card no longer has at that exact depth; water exclusion surfaces cut the water.
+    PassKind fs_si_pass_kind(U32 pass)
     {
         switch (pass)
         {
@@ -109,27 +160,48 @@ namespace
         case LLRenderPass::PASS_ALPHA_MASK:
         case LLRenderPass::PASS_GLTF_PBR:
         case LLRenderPass::PASS_GLTF_PBR_ALPHA_MASK:
-            return true;
+            return PASS_COVERED;
+        case LLRenderPass::PASS_FULLBRIGHT:
+        case LLRenderPass::PASS_FULLBRIGHT_SHINY:
+        case LLRenderPass::PASS_FULLBRIGHT_ALPHA_MASK:
+        case LLRenderPass::PASS_ALPHA:
+        case LLRenderPass::PASS_MATERIAL_ALPHA:
+        case LLRenderPass::PASS_MATERIAL_ALPHA_EMISSIVE:
+        case LLRenderPass::PASS_SPECMAP_BLEND:
+        case LLRenderPass::PASS_SPECMAP_EMISSIVE:
+        case LLRenderPass::PASS_NORMMAP_BLEND:
+        case LLRenderPass::PASS_NORMMAP_EMISSIVE:
+        case LLRenderPass::PASS_NORMSPEC_BLEND:
+        case LLRenderPass::PASS_NORMSPEC_EMISSIVE:
+            return PASS_KEPT;
         default:
-            return false;
+            return PASS_BLOCKING;
         }
     }
 
-    // The draw map's shape, and whether every pass in it is one the card can stand in for. Any rebuild of the
-    // group's geometry gives new draw infos, so a card made from an older map is not used.
-    bool fs_si_signature(LLSpatialGroup* group, U64& signature)
+    // The covered part of the draw map's shape, and whether the group can have a card at all (something covered,
+    // nothing blocking). mixed: it has faces the card does not carry. Any rebuild of the group's geometry gives
+    // new draw infos, so a card made from an older map is not used.
+    bool fs_si_signature(LLSpatialGroup* group, U64& signature, bool& mixed)
     {
         U64 sig = 1469598103934665603ULL;
         bool any = false;
+        mixed = false;
         for (LLSpatialGroup::draw_map_t::const_iterator it = group->mDrawMap.begin(); it != group->mDrawMap.end(); ++it)
         {
             if (it->second.empty())
             {
                 continue;
             }
-            if (!fs_si_pass_allowed(it->first))
+            const PassKind kind = fs_si_pass_kind(it->first);
+            if (kind == PASS_BLOCKING)
             {
                 return false;
+            }
+            if (kind == PASS_KEPT)
+            {
+                mixed = true;
+                continue;
             }
             any = true;
             sig = (sig ^ (U64)it->first) * 1099511628211ULL;
@@ -240,7 +312,9 @@ namespace
         LLPipeline::sImpostorRender = true;
 
         result.pushVisibleGroup(group);
+        sCapturing = group; // postSort pushes only the passes the card covers
         pipe.stateSort(*viewer_camera, result);
+        sCapturing = nullptr;
 
         LLCamera camera = *viewer_camera;
         camera.lookAt(origin, centre, viewer_camera->getUpAxis());
@@ -307,11 +381,20 @@ bool FSSceneImpostors::enabled()
     return scene_impostors && LLPipeline::sRenderDeferred;
 }
 
-bool FSSceneImpostors::replaces(LLSpatialGroup* group, LLCamera& camera)
+bool FSSceneImpostors::covers(U32 pass)
 {
+    return fs_si_pass_kind(pass) == PASS_COVERED;
+}
+
+FSSceneImpostors::Passes FSSceneImpostors::passes(LLSpatialGroup* group, LLCamera& camera)
+{
+    if (sCapturing && group == sCapturing)
+    {
+        return Passes::Covered;
+    }
     if (!enabled() || !FSFrameData::isMainView(gPipeline, camera) || LLViewerCamera::sCurCameraID != LLViewerCamera::CAMERA_WORLD)
     {
-        return false;
+        return Passes::All;
     }
 
     const U32 frame = LLFrameTimer::getFrameCount();
@@ -319,17 +402,13 @@ bool FSSceneImpostors::replaces(LLSpatialGroup* group, LLCamera& camera)
     {
         sDrawList.clear();
         sDrawListFrame = frame;
+        ++sStats.mFrames;
     }
 
     LLSpatialPartition* part = group->getSpatialPartition();
     if (!part || part->isBridge() || part->mPartitionType != LLViewerRegion::PARTITION_VOLUME)
     {
-        return false;
-    }
-    if (group->hasState(LLSpatialGroup::GEOM_DIRTY | LLSpatialGroup::MESH_DIRTY | LLSpatialGroup::NEW_DRAWINFO |
-                        LLSpatialGroup::ALPHA_DIRTY | LLSpatialGroup::IMAGE_DIRTY))
-    {
-        return false;
+        return Passes::All;
     }
 
     // the nearest point of the group's objects must be past the distance
@@ -344,7 +423,14 @@ bool FSSceneImpostors::replaces(LLSpatialGroup* group, LLCamera& camera)
     const F32 near_dist = nearest.getLength3().getF32();
     if (near_dist < llmax((F32)min_distance, 32.f))
     {
-        return false;
+        ++sStats.mNear;
+        return Passes::All;
+    }
+    if (group->hasState(LLSpatialGroup::GEOM_DIRTY | LLSpatialGroup::MESH_DIRTY | LLSpatialGroup::NEW_DRAWINFO |
+                        LLSpatialGroup::ALPHA_DIRTY | LLSpatialGroup::IMAGE_DIRTY))
+    {
+        ++sStats.mDirty;
+        return Passes::All;
     }
 
     const LLVector4a* bounds = group->getObjectBounds();
@@ -355,13 +441,16 @@ bool FSSceneImpostors::replaces(LLSpatialGroup* group, LLCamera& camera)
     // a card turns with the camera around its centre: only for groups small on screen
     if (radius < 0.25f || radius > distance * 0.3f || radius > 256.f)
     {
-        return false;
+        ++sStats.mLarge;
+        return Passes::All;
     }
 
     U64 signature = 0;
-    if (!fs_si_signature(group, signature))
+    bool mixed = false;
+    if (!fs_si_signature(group, signature, mixed))
     {
-        return false;
+        ++sStats.mBlocked;
+        return Passes::All;
     }
 
     // larger on screen first
@@ -377,7 +466,8 @@ bool FSSceneImpostors::replaces(LLSpatialGroup* group, LLCamera& camera)
             entry->mWantedFrame = frame;
         }
         fs_si_want(group, priority);
-        return false;
+        ++sStats.mPending;
+        return Passes::All;
     }
 
     static LLCachedControl<F32> angle_deg(gSavedSettings, "FSRenderSceneImpostorAngle", 2.f);
@@ -399,14 +489,17 @@ bool FSSceneImpostors::replaces(LLSpatialGroup* group, LLCamera& camera)
     }
     if (!usable)
     {
-        return false;
+        ++sStats.mTurned;
+        return Passes::All;
     }
     if (entry->mDrawnFrame != frame)
     {
         entry->mDrawnFrame = frame;
         sDrawList.push_back(entry);
+        ++sStats.mDrawn;
+        sStats.mMixed += mixed ? 1 : 0;
     }
-    return true;
+    return Passes::Uncovered;
 }
 
 void FSSceneImpostors::update()
@@ -424,6 +517,8 @@ void FSSceneImpostors::update()
 
     LL_PROFILE_ZONE_SCOPED_CATEGORY_PIPELINE;
     LL_PROFILE_GPU_ZONE("FS scene impostors");
+
+    fs_si_log_stats();
 
     const U32 frame = LLFrameTimer::getFrameCount();
 
@@ -469,7 +564,8 @@ void FSSceneImpostors::update()
             continue;
         }
         U64 signature = 0;
-        if (!fs_si_signature(group, signature))
+        bool mixed = false;
+        if (!fs_si_signature(group, signature, mixed))
         {
             continue;
         }
@@ -490,6 +586,7 @@ void FSSceneImpostors::update()
                 }
                 if (oldest == sEntries.end() || frame - oldest->second->mWantedFrame < 2)
                 {
+                    ++sStats.mFull;
                     break;
                 }
                 fs_si_release(*oldest->second);
@@ -511,6 +608,7 @@ void FSSceneImpostors::update()
         if (fs_si_capture(*found->second, group, centre, radius, signature))
         {
             --budget;
+            ++sStats.mMade;
         }
     }
 
