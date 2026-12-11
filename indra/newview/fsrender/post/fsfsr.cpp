@@ -68,6 +68,7 @@ namespace
     bool sFrameWanted = false;      // FSR runs this frame (decided in beginFrame, before FSTAA's)
     F32 sAppliedScale = 1.f;        // the main view's targets were last (re)allocated at this scale
     U32 sJitterIndex = 0;
+    U32 sJitterPhases = 8;
     F32 sLodBias = 0.f;
 
     bool setting_on()
@@ -952,6 +953,7 @@ namespace FSFSR
         const U32 out = FSFrameData::get().mOutputWidth;
         const U32 display_width = out ? out : (U32)std::lround((F32)render_width / llmax(sAppliedScale, 0.1f));
         const S32 phases = llmax(fsr3gl::getJitterPhaseCount(render_width, display_width), 1);
+        sJitterPhases = (U32)phases;
         sJitterIndex = (sJitterIndex + 1) % (U32)phases;
         fsr3gl::getJitterOffset((S32)sJitterIndex, phases, &px_x, &px_y);
         static LLCachedControl<F32> taa_bias(gSavedSettings, "FSRenderTAATextureBias", -0.5f);
@@ -963,6 +965,11 @@ namespace FSFSR
     F32 lodBias()
     {
         return sLodBias;
+    }
+
+    U32 jitterPhases()
+    {
+        return sJitterPhases;
     }
 
     bool frameGenWanted()

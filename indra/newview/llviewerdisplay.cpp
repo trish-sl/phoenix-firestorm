@@ -1902,7 +1902,15 @@ void render_ui(F32 zoom_factor, int subfield)
         {
             LL_PROFILE_ZONE_NAMED_CATEGORY_UI("UI 2D"); //LL_RECORD_BLOCK_TIME(FTM_RENDER_UI_2D);
             FS_RECORD_BLOCK_TIME(FTM_FS_RENDER_UI_2D); // <FS:Trish/>
-            LLHUDObject::renderAll();
+            // <FS:Trish> FSRenderTAA, FSRenderFSR: name tags test against the conservative depth, as the outlines and
+            // parcel lines do (render_hud_elements), not the jittered one the present wrote: where something stood in
+            // front of a tag, its edge moved by a pixel with the jitter every frame
+            //LLHUDObject::renderAll();
+            {
+                FSTAA::PresentedDepthScope fs_taa_depth(!gPipeline.hasRenderDebugMask(LLPipeline::RENDER_DEBUG_PHYSICS_SHAPES));
+                LLHUDObject::renderAll();
+            }
+            // </FS:Trish>
             render_ui_2d();
         }
         // <FS:Beq> FIRE-33239 - particles do not sie when UI is disabled
