@@ -467,6 +467,7 @@ void LLMaterialMgr::onGetAllResponse(bool success, const LLSD& content, const LL
     {
         // *TODO: is there any kind of error handling we can do here?
         LL_WARNS("Materials")<< "failed"<<LL_ENDL;
+        onGetAllFailed(region_id); // <FS:Trish/>
         return;
     }
 
@@ -484,6 +485,7 @@ void LLMaterialMgr::onGetAllResponse(bool success, const LLSD& content, const LL
     if (uzip_result != LLUZipHelper::ZR_OK)
     {
         LL_WARNS("Materials") << "Cannot unzip LLSD binary content: " << uzip_result << LL_ENDL;
+        onGetAllFailed(region_id); // <FS:Trish/>
         return;
     }
 
@@ -529,6 +531,16 @@ void LLMaterialMgr::onGetAllResponse(bool success, const LLSD& content, const LL
     mGetAllRequested.insert(region_id); // prevents subsequent getAll requests for this region
     mGetAllPending.erase(region_id);    // Invalidates region_id
 }
+
+// <FS:Trish> processGetQueue holds a region's per-object requests back until its getAll is done, so a getAll that keeps
+// failing (an error reply, a list over its unzip cap) left every material of the region unloaded. Count it as done: the
+// per-object requests fetch what is in view, in batches that fit their own cap.
+void LLMaterialMgr::onGetAllFailed(const LLUUID& region_id)
+{
+    mGetAllRequested.insert(region_id);
+    mGetAllPending.erase(region_id);
+}
+// </FS:Trish>
 
 void LLMaterialMgr::onPutResponse(bool success, const LLSD& content)
 {
