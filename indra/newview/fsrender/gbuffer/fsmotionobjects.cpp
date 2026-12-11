@@ -600,8 +600,12 @@ namespace
     {
         if (alpha)
         {
+            // postSort lists the groups with rigged blended draws apart (pushRiggedAlphaGroup): the alpha groups hold
+            // only those that also have unrigged ones, and hair in any other group wrote no motion of its own
             const U32 type = rigged ? LLRenderPass::PASS_ALPHA_RIGGED : LLRenderPass::PASS_ALPHA;
-            for (LLCullResult::sg_iterator i = pipe.beginAlphaGroups(), end = pipe.endAlphaGroups(); i != end; ++i)
+            const LLCullResult::sg_iterator first = rigged ? pipe.beginRiggedAlphaGroups() : pipe.beginAlphaGroups();
+            const LLCullResult::sg_iterator last = rigged ? pipe.endRiggedAlphaGroups() : pipe.endAlphaGroups();
+            for (LLCullResult::sg_iterator i = first, end = last; i != end; ++i)
             {
                 LLSpatialGroup* group = *i;
                 if (!group || group->isDead())

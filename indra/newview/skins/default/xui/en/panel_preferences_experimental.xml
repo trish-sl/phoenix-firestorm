@@ -5015,7 +5015,7 @@
                              width="120">
                                 <button.commit_callback
                                  function="FSExperimental.ResetSection"
-                                 parameter="FSRenderAlphaCoverage,FSRenderAlphaCoverageStrength,FSRenderAlphaHash" />
+                                 parameter="FSRenderAlphaCoverage,FSRenderAlphaCoverageStrength,FSRenderAlphaHash,FSRenderFSRAlphaHash" />
                             </button>
                             <check_box
                              control_name="FSRenderAlphaCoverage"
@@ -5060,10 +5060,10 @@
                              layout="topleft"
                              left="35"
                              name="fs_fsrenderalphahash_label"
-                             tool_tip="EXPERIMENTAL. With TAA or FSR: alpha masked surfaces (wire, fences, leaves) test against a cutoff that varies a little per pixel and frame, so the frames average into a steady, smooth edge. 0 is the hard test, 0.5 varies it by a quarter either way, 1 by half. Shadows always use the hard test."
+                             tool_tip="EXPERIMENTAL. With TAA (FSR has its own, FSRenderFSRAlphaHash, off by default): alpha masked surfaces (wire, fences, leaves) test against a cutoff that varies a little per pixel and frame, so the frames average into a steady, smooth edge. 0 is the hard test, 0.5 varies it by a quarter either way, 1 by half. Shadows always use the hard test."
                              top="538"
                              width="285">
-                                Alpha hash (soft masked edges with TAA/FSR)
+                                Alpha hash (soft masked edges with TAA)
                             </text>
                             <spinner
                              control_name="FSRenderAlphaHash"
@@ -5077,7 +5077,7 @@
                              max_val="1"
                              min_val="0"
                              name="fs_fsrenderalphahash"
-                             tool_tip="EXPERIMENTAL. With TAA or FSR: alpha masked surfaces (wire, fences, leaves) test against a cutoff that varies a little per pixel and frame, so the frames average into a steady, smooth edge. 0 is the hard test, 0.5 varies it by a quarter either way, 1 by half. Shadows always use the hard test."
+                             tool_tip="EXPERIMENTAL. With TAA (FSR has its own, FSRenderFSRAlphaHash, off by default): alpha masked surfaces (wire, fences, leaves) test against a cutoff that varies a little per pixel and frame, so the frames average into a steady, smooth edge. 0 is the hard test, 0.5 varies it by a quarter either way, 1 by half. Shadows always use the hard test."
                              top="536"
                              width="100" />
                             <text

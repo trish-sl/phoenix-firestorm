@@ -40,6 +40,7 @@ uniform sampler2D fs_rx_prev;   // last frame's alpha contribution (fs_rx_contri
 uniform ivec2 fs_rx_size;
 uniform float fs_rx_scale;
 uniform float fs_rx_still;      // 1: the camera didn't move since last frame and fs_rx_prev is valid
+uniform float fs_rx_history;    // <FS:Trish/> 1: fs_rx_prev is last frame's (the camera may have moved): reprojected by the motion vectors
 uniform sampler2D fs_rx_motion; // the motion vectors (RG16F, UV), when fs_rx_use_motion
 uniform float fs_rx_use_motion;
 uniform sampler2D fs_rx_hair;   // FSMotionVectors::riggedAlphaMask, when fs_rx_use_hair
@@ -67,11 +68,16 @@ void main()
         contrib = 0.0;
     }
     imageStore(fs_rx_contrib_out, p, vec4(contrib));
-    // <FS:Trish> Where the camera is still, only as far as the contribution changed since last frame: a pane of glass
+    // <FS:Trish> Only as far as the contribution changed since last frame, where last frame's is found: a pane of glass
     // or still water that stays put is part of the picture FSR can accumulate, and marking it let the raw jittered
     // scene behind it through every frame. Particles, moving alpha and animated water still change it.
+    // Not only while the camera stands still: every blended draw writes its own motion now (fsmotionobjects.cpp), so
+    // last frame's contribution is fetched where the motion vectors say this pixel was. Turning or walking marked every
+    // blended pixel fully reactive instead, and FSR showed trees and hair from the raw jittered frame: they jumped by
+    // the jitter every frame the camera moved.
     float r = contrib;
-    if (fs_rx_still > 0.5)
+    bool reproject = fs_rx_history > 0.5 && fs_rx_use_motion > 0.5;   // a still camera's pixels have no motion
+    if (fs_rx_still > 0.5 || reproject)
     {
         // A change counts only past what the jitter alone moves it by: alpha over alpha (leaves, hair cards, a pane in
         // front of foliage) has fine detail each jitter position samples differently, so its contribution changes a
@@ -92,25 +98,52 @@ void main()
                 hi = max(hi, qc);
             }
         }
-        float prev = texelFetch(fs_rx_prev, p, 0).r;
-        float beyond = max(max(lo - prev, prev - hi), 0.0);
-        r = min(contrib, beyond * 4.0);
-        // Something moving by itself here or a pixel away (an avatar turning, its blended hair): fully reactive as
-        // before. Blended draws write their motion only where at least half opaque, so the soft tips around them carry
-        // what is behind (nothing moving) and FSR's history trailed them: the hair jumped as the avatar turned.
+        float prev = -1.0;
+        if (!reproject)
+        {
+            prev = texelFetch(fs_rx_prev, p, 0).r;
+        }
+        else
+        {
+            // where this pixel was last frame (the vectors: previous UV - current UV), bilinear over the texels
+            vec2 mv = texelFetch(fs_rx_motion, p, 0).rg * vec2(fs_rx_size);
+            vec2 q = vec2(p) + mv;
+            if (all(greaterThanEqual(q, vec2(0.0))) && all(lessThanEqual(q, vec2(fs_rx_size - 1))))
+            {
+                ivec2 t = ivec2(floor(q));
+                vec2 w = q - vec2(t);
+                ivec2 t1 = min(t + 1, fs_rx_size - 1);
+                float c00 = texelFetch(fs_rx_prev, t, 0).r;
+                float c10 = texelFetch(fs_rx_prev, ivec2(t1.x, t.y), 0).r;
+                float c01 = texelFetch(fs_rx_prev, ivec2(t.x, t1.y), 0).r;
+                float c11 = texelFetch(fs_rx_prev, t1, 0).r;
+                prev = mix(mix(c00, c10, w.x), mix(c01, c11, w.x), w.y);
+            }
+        }
+        if (prev >= 0.0)
+        {
+            float beyond = max(max(lo - prev, prev - hi), 0.0);
+            r = min(contrib, beyond * 4.0);
+        }
+        // Where the motion differs across the pixel's neighbours (the outline of something moving otherwise than what
+        // is behind it: an avatar turning, its blended hair, a leaf against the sky while walking): fully reactive as
+        // before. Blended draws write their motion only where mostly opaque, so the soft tips around them carry what is
+        // behind and FSR's history trailed them: the hair jumped as the avatar turned. Not where everything moves alike
+        // (the camera turning, or the inside of one moving thing): their history follows them.
+        // As far as the motion differs: the trail a wrong vector leaves is that long, and under half a pixel it is less
+        // than the jitter the raw frame shakes by. Walking or orbiting moves every leaf a little otherwise than the sky
+        // behind it, and a whole tree of leaf outlines went fully reactive and shook; an avatar turning is pixels apart.
         if (fs_rx_use_motion > 0.5)
         {
-            float moving = 0.0;
+            vec2 centre_mv = texelFetch(fs_rx_motion, p, 0).rg * vec2(fs_rx_size);
+            float spread = 0.0;
             for (int i = 0; i < 9; ++i)
             {
                 ivec2 q = clamp(p + ivec2(i % 3, i / 3) - 1, ivec2(0), fs_rx_size - 1);
                 vec2 mv = texelFetch(fs_rx_motion, q, 0).rg * vec2(fs_rx_size);
-                moving = max(moving, length(mv));
+                spread = max(spread, length(mv - centre_mv));
             }
-            if (moving > 0.25)
-            {
-                r = contrib;
-            }
+            r = max(r, contrib * smoothstep(0.5, 2.0, spread));
         }
     }
     r *= fs_rx_scale;

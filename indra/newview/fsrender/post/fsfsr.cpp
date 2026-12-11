@@ -97,6 +97,7 @@ namespace
     U32 sContribFrame = 0;                  // FSFrameData::mFrame it was written in
     GLint sRxLocPrev = -1;
     GLint sRxLocStill = -1;
+    GLint sRxLocHistory = -1;
     GLint sRxLocMotion = -1;
     GLint sRxLocUseMotion = -1;
     GLint sRxLocHair = -1;          // FSMotionVectors::riggedAlphaMask
@@ -660,6 +661,7 @@ namespace
             sRxLocScale = glGetUniformLocation(sReactiveProgram, "fs_rx_scale");
             sRxLocPrev = glGetUniformLocation(sReactiveProgram, "fs_rx_prev");
             sRxLocStill = glGetUniformLocation(sReactiveProgram, "fs_rx_still");
+            sRxLocHistory = glGetUniformLocation(sReactiveProgram, "fs_rx_history");
             sRxLocMotion = glGetUniformLocation(sReactiveProgram, "fs_rx_motion");
             sRxLocUseMotion = glGetUniformLocation(sReactiveProgram, "fs_rx_use_motion");
             sRxLocHair = glGetUniformLocation(sReactiveProgram, "fs_rx_hair");
@@ -695,10 +697,11 @@ namespace
             fresh |= made != FSTargetResult::Reused;
         }
         const FSFrameData& frame = FSFrameData::get();
-        // last frame's contribution is comparable when the camera stood still since (and it is last frame's)
-        const bool still = !fresh && sContribFrame != 0 && sContribFrame + 1 == frame.mFrame && frame.mHistoryValid &&
-                           frame.mHasPrevCamera && frame.mCamera.mView == frame.mPrevCamera.mView &&
-                           frame.mCamera.mProj == frame.mPrevCamera.mProj;
+        // last frame's contribution is there to compare with (no teleport, cut or resize since), reprojected by the
+        // motion vectors; at the same pixel when the camera stood still
+        const bool history = !fresh && sContribFrame != 0 && sContribFrame + 1 == frame.mFrame && frame.mHistoryValid &&
+                             frame.mHasPrevCamera;
+        const bool still = history && frame.mCamera.mView == frame.mPrevCamera.mView && frame.mCamera.mProj == frame.mPrevCamera.mProj;
         LLRenderTarget* prev = sContrib[sContribIndex];
         LLRenderTarget* next = sContrib[1 - sContribIndex];
         // Three units of fsr3gl's range (compute shaders see 32 texture units on some drivers; the 46 and 47 used before
@@ -725,6 +728,7 @@ namespace
         glUniform2i(sRxLocSize, (GLint)w, (GLint)h);
         glUniform1f(sRxLocScale, llclamp((F32)scale, 0.f, 10.f));
         glUniform1f(sRxLocStill, still ? 1.f : 0.f);
+        glUniform1f(sRxLocHistory, history ? 1.f : 0.f);
         glUniform1i(sRxLocMotion, unit_motion);
         glUniform1f(sRxLocUseMotion, use_motion ? 1.f : 0.f);
         glUniform1i(sRxLocHair, unit_hair);
