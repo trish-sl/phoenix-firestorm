@@ -63,6 +63,11 @@
 #define MATERIALS_PUT_MAX_ENTRIES                 50
 
 static constexpr size_t MATERIALS_MAX_UNZIPPED_SIZE = 1024 * 1024; // 1 MB (sanity check, only need 1KB per material)
+// <FS:Trish> 1 MB fits the batched get and put replies, not getAll: that is the region's whole material list, over
+// 1 MB unzipped where a region has a few thousand legacy materials, and every getAll there failed with ZR_SIZE_ERROR.
+// Still a cap against a runaway unzip.
+static constexpr size_t MATERIALS_GET_ALL_MAX_UNZIPPED_SIZE = 32 * 1024 * 1024;
+// </FS:Trish>
 
 
 
@@ -472,7 +477,10 @@ void LLMaterialMgr::onGetAllResponse(bool success, const LLSD& content, const LL
     const LLSD::Binary& content_binary = content[MATERIALS_CAP_ZIP_FIELD].asBinary();
 
     LLSD response_data;
-    U32 uzip_result = LLUZipHelper::unzip_llsd(response_data, content_binary.data(), static_cast<S32>(content_binary.size()), MATERIALS_MAX_UNZIPPED_SIZE);
+    // <FS:Trish> The region's whole list: its own cap
+    //U32 uzip_result = LLUZipHelper::unzip_llsd(response_data, content_binary.data(), static_cast<S32>(content_binary.size()), MATERIALS_MAX_UNZIPPED_SIZE);
+    U32 uzip_result = LLUZipHelper::unzip_llsd(response_data, content_binary.data(), static_cast<S32>(content_binary.size()), MATERIALS_GET_ALL_MAX_UNZIPPED_SIZE);
+    // </FS:Trish>
     if (uzip_result != LLUZipHelper::ZR_OK)
     {
         LL_WARNS("Materials") << "Cannot unzip LLSD binary content: " << uzip_result << LL_ENDL;
@@ -815,7 +823,11 @@ void LLMaterialMgr::processGetAllQueue()
         LLCoros::instance().launch("LLMaterialMgr::processGetAllQueueCoro", boost::bind(&LLMaterialMgr::processGetAllQueueCoro,
             this, region_id));
 
-        mGetAllPending.insert(std::pair<LLUUID, F64>(region_id, LLFrameTimer::getTotalSeconds()));
+        // <FS:Trish> insert() kept the first request's time: once it was MATERIALS_GET_TIMEOUT old, a getAll that never
+        // succeeded (its pending entry only goes on success) was launched again on every material lookup, without end
+        //mGetAllPending.insert(std::pair<LLUUID, F64>(region_id, LLFrameTimer::getTotalSeconds()));
+        mGetAllPending[region_id] = LLFrameTimer::getTotalSeconds();
+        // </FS:Trish>
         mGetAllQueue.erase(itRegion);   // Invalidates region_id
     }
 }
