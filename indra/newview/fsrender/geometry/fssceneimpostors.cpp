@@ -252,6 +252,22 @@ namespace
         entry.mValid = false;
     }
 
+    // Entries taken out of sEntries this frame: postSort already handed this frame's draw list their cards (and left
+    // their groups' own geometry out), and the cards are drawn after update, so they live until the next update
+    std::vector<std::unique_ptr<Entry>> sRetired;
+
+    void fs_si_retire(std::unique_ptr<Entry> entry)
+    {
+        if (std::find(sDrawList.begin(), sDrawList.end(), entry.get()) != sDrawList.end())
+        {
+            sRetired.push_back(std::move(entry));
+        }
+        else
+        {
+            fs_si_release(*entry);
+        }
+    }
+
     void fs_si_want(LLSpatialGroup* group, F32 priority)
     {
         if (sWantedSet.insert(group).second)
@@ -523,6 +539,12 @@ FSSceneImpostors::Passes FSSceneImpostors::passes(LLSpatialGroup* group, LLCamer
 
 void FSSceneImpostors::update()
 {
+    for (std::unique_ptr<Entry>& entry : sRetired)
+    {
+        fs_si_release(*entry);
+    }
+    sRetired.clear();
+
     if (!enabled())
     {
         if (!sEntries.empty())
@@ -547,7 +569,7 @@ void FSSceneImpostors::update()
         Entry& entry = *it->second;
         if (entry.mGroup.isNull() || entry.mGroup->isDead() || frame - entry.mWantedFrame > FS_SI_UNUSED_FRAMES)
         {
-            fs_si_release(entry);
+            fs_si_retire(std::move(it->second));
             it = sEntries.erase(it);
         }
         else
@@ -622,7 +644,7 @@ void FSSceneImpostors::update()
                     full = true;
                     continue;
                 }
-                fs_si_release(*victim->second);
+                fs_si_retire(std::move(victim->second));
                 sEntries.erase(victim);
             }
             std::unique_ptr<Entry> created = std::make_unique<Entry>();
@@ -773,6 +795,11 @@ void FSSceneImpostors::releaseAll()
         fs_si_release(*it.second);
     }
     sEntries.clear();
+    for (std::unique_ptr<Entry>& entry : sRetired)
+    {
+        fs_si_release(*entry);
+    }
+    sRetired.clear();
     sDrawList.clear();
     sWanted.clear();
     sWantedSet.clear();
