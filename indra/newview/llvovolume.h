@@ -468,7 +468,14 @@ public:
     // computes for a rigged mesh, and that level itself (-1 until calcLOD computed one)
     S32 mFSLODBias = 0;
     S32 mFSUnbiasedLOD = -1;
+    // FSRenderEffectiveDrawDistance (fsvovolume.cpp), kept on a linkset's root: the sphere around the whole linkset,
+    // when it was last measured, the frame its verdict was last worked out and that verdict
+    LLVector3 mFSLinksetCenter;
+    F32 mFSLinksetRadius = 0.f;
+    F32 mFSLinksetMeasured = -1.f;
+    U32 mFSLinksetFrame = 0;
     LLVector3 mFSLinksetCamera; // where the camera was for that verdict
+    bool mFSLinksetHidden = false;
     // FSRenderVerticalCullDistance: the lowest and highest point of the linkset, measured with the sphere, and
     // whether it is hidden for being too far above or below the camera
     F32 mFSLinksetMinZ = 0.f;

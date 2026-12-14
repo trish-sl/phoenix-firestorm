@@ -957,6 +957,7 @@ void LLVOVolume::updateTextureVirtualSize(bool forced)
     {
         if(!isVisible())
         //if(!isVisible())
+        // FSRenderEffectiveDrawDistance: an object past its distance isn't drawn either
         // </FS:Trish>
         { //don't load textures for non-visible faces
             const S32 num_faces = mDrawable->getNumFaces();
@@ -2046,6 +2047,7 @@ bool LLVOVolume::updateLOD()
     //}
     lod_changed = calcLOD();
     // </FS:Trish>
+    fs_update_distance_cull(this); // <FS:Trish/> FSRenderEffectiveDrawDistance
 
     if (lod_changed)
     {
@@ -6292,6 +6294,21 @@ void LLVolumeGeometryManager::rebuildGeom(LLSpatialGroup* group)
             {
                 continue;
             }
+
+            // <FS:Trish> FSRenderEffectiveDrawDistance: past the distance its linkset's size earns it, out of the
+            // batches. Its faces let go of the buffers they had, so a mesh refresh (rebuildMesh) doesn't fill them.
+            if (drawablep->mFSDistanceHidden)
+            {
+                for (S32 i = 0; i < drawablep->getNumFaces(); ++i)
+                {
+                    if (LLFace* facep = drawablep->getFace(i))
+                    {
+                        facep->clearVertexBuffer();
+                    }
+                }
+                continue;
+            }
+            // </FS:Trish>
 
             LLVOVolume* vobj = drawablep->getVOVolume();
 

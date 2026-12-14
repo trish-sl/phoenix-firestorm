@@ -28,6 +28,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/core/pipeline_internal.h"
+#include "fsrender/geometry/fsvovolume.h" // FSRenderEffectiveDrawDistance
 #include <algorithm> // <FS:Trish/> FSPerfInViewRebuildBudgetMs
 #include <sstream> // <FS:Trish/> the rebuild spike log
 
@@ -896,6 +897,8 @@ void LLPipeline::updateGeom(F32 max_dtime)
     }
 
     assertInitialized();
+
+    fs_flush_distance_cull(); // <FS:Trish/> FSRenderEffectiveDrawDistance: groups of objects that went past their distance or came back
 
     // <FS:Trish> Avatars only snapshot: the preview session's selected linksets go back to static
     // once it is over, before this frame's rebuilds

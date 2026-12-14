@@ -35,6 +35,7 @@
 
 #include <unordered_map>
 
+#include "llagentcamera.h" // gAgentCamera (FSRenderEffectiveDrawDistance)
 #include "llappviewer.h" // gFrameTimeSeconds
 #include "llavatarappearancedefines.h"
 #include "llcallbacklist.h"
@@ -46,8 +47,11 @@
 #include "llmeshrepository.h" // gMeshRepo
 #include "lltextureentry.h"
 #include "llviewercontrol.h"
+#include "llviewerobjectlist.h"
+#include "llviewercamera.h" // FSRenderEffectiveDrawDistance
 #include "llviewerregion.h"
 #include "llviewertexture.h"
+#include "llvoavatarself.h" // FSRenderEffectiveDrawDistance: the object the agent sits on
 #include "message.h"
 #include "pipeline.h"
 
@@ -372,27 +376,128 @@ bool fs_texture_anim_skipped(LLVOVolume* vol, bool& mTextureAnimWasVisible, bool
     }
 }
 
+// ---- FSRenderEffectiveDrawDistance ----
+extern bool gCubeSnapshot;
+
+namespace
+{
+    // drawables whose verdict changed since the last LLPipeline::updateGeom. The groups are marked there and not
+    // where the verdict changes: updateLOD also runs inside a group rebuild (an object first found rigged), while
+    // the group rebuild queue is locked
+    std::vector<LLPointer<LLDrawable> >& fs_distance_changed()
+    {
+        static std::vector<LLPointer<LLDrawable> >* s = new std::vector<LLPointer<LLDrawable> >(); // never freed: no destructors at exit
+        return *s;
+    }
+
+    constexpr F32 FS_LINKSET_REMEASURE = 2.f;   // seconds between two measurements of a linkset's sphere
+    constexpr F32 FS_SHOW_MARGIN = 0.9f;        // a hidden linkset shows again once 10% inside its distance
+
+    // Whether the linkset of root may be hidden: not avatars or what they wear, animated objects, HUDs, what is
+    // being edited or what the agent sits on
+    bool fs_distance_cullable(LLVOVolume* root)
+    {
+        if (root->isAttachment() || root->isHUDAttachment() || root->isAnimatedObject() || root->getAvatar() ||
+            root->isSelected())
+        {
+            return false;
+        }
+        if (isAgentAvatarValid())
+        {
+            const LLViewerObject* seat = static_cast<const LLViewerObject*>(gAgentAvatarp->getParent()); // a viewer object's parent is one too
+            if (seat && seat->getRootEdit() == root)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // The sphere around the whole linkset, from each prim's position and scale, so a building of small prims counts
+    // as one building and goes as a whole
+    void fs_measure_linkset(LLVOVolume* root)
+    {
+        LLVector3 lo, hi;
+        bool any = false;
+        auto add = [&](const LLViewerObject* obj)
+        {
+            if (!obj || obj->isDead() || obj->isAvatar())
+            {
+                return;
+            }
+            const LLVector3 c = obj->getPositionAgent();
+            const F32 r = obj->getScale().length() * 0.5f;
+            for (U32 i = 0; i < 3; ++i)
+            {
+                lo.mV[i] = any ? llmin(lo.mV[i], c.mV[i] - r) : c.mV[i] - r;
+                hi.mV[i] = any ? llmax(hi.mV[i], c.mV[i] + r) : c.mV[i] + r;
+            }
+            any = true;
+        };
+        add(root);
+        for (const LLViewerObject* child : root->getChildren())
+        {
+            add(child);
+        }
+        root->mFSLinksetCenter = (lo + hi) * 0.5f;
+        root->mFSLinksetRadius = any ? (hi - lo).length() * 0.5f : 0.f;
         root->mFSLinksetMinZ = lo.mV[VZ];
         root->mFSLinksetMaxZ = hi.mV[VZ];
+    }
+}
+
+void fs_update_distance_cull(LLVOVolume* vol)
+{
+    LLDrawable* drawable = vol->mDrawable;
+    if (!drawable || drawable->isDead())
+    {
+        return;
+    }
+    static LLCachedControl<F32> near_dist(gSavedSettings, "FSRenderEffectiveDrawDistance", 0.f);
+    static LLCachedControl<F32> scale(gSavedSettings, "FSRenderEffectiveDrawDistanceScale", 128.f);
     // FSRenderVerticalCullDistance: a linkset wholly this far above or below the camera is hidden the same way, so a
     // long draw distance doesn't bring in the skyboxes overhead (or, from a skybox, the ground)
     static LLCachedControl<F32> vertical_dist(gSavedSettings, "FSRenderVerticalCullDistance", 400.f);
+    const F32 far_dist = gAgentCamera.mDrawDistance;
     const bool by_distance = near_dist > 0.f && near_dist < far_dist;
     const bool by_height = vertical_dist > 0.f && vertical_dist < far_dist;
+    bool hide = false;
     // A child prim whose drawable isn't linked to its parent's yet counts as its own root, and its position is still its
     // offset in the linkset: in a high skybox that reads as near the ground, far below the camera. Shown until linked.
     const bool unlinked_child = drawable->isRoot() && vol->getParent();
     if ((by_distance || by_height) && !unlinked_child && !gCubeSnapshot && !drawable->isState(LLDrawable::RIGGED) &&
         !vol->isSelected())
+    {
+        LLDrawable* root_drawable = drawable->getRoot();
+        LLVOVolume* root = root_drawable ? root_drawable->getVOVolume() : nullptr;
+        if (root && !root->isDead() && fs_distance_cullable(root))
+        {
             // once a frame per linkset, by whichever of its prims comes first; again when the camera has moved since.
             // Objects are created and updated before the camera moves, so on the frame of a teleport a linkset was
             // judged from where the camera had been, and its prims in view took that verdict and kept it.
+            const U32 frame = LLFrameTimer::getFrameCount();
             const LLVector3 camera = LLViewerCamera::getInstance()->getOrigin();
             if (root->mFSLinksetFrame != frame || root->mFSLinksetCamera != camera)
+            {
+                root->mFSLinksetFrame = frame;
                 root->mFSLinksetCamera = camera;
+                const F32 now = (F32)gFrameTimeSeconds;
+                if (root->mFSLinksetMeasured < 0.f || now - root->mFSLinksetMeasured > FS_LINKSET_REMEASURE)
+                {
+                    fs_measure_linkset(root);
+                    root->mFSLinksetMeasured = now;
+                }
                 const F32 limit = by_distance ? llclamp(root->mFSLinksetRadius * (F32)scale, (F32)near_dist, far_dist)
                                               : far_dist;
+                if (limit >= far_dist)
+                {
+                    root->mFSLinksetHidden = false; // big enough for the whole draw distance
+                }
+                else
+                {
                     const F32 dist = (root->mFSLinksetCenter - camera).length() - root->mFSLinksetRadius;
+                    root->mFSLinksetHidden = dist > (root->mFSLinksetHidden ? limit * FS_SHOW_MARGIN : limit);
+                }
                 if (by_height)
                 {
                     // the gap between the camera's height and the linkset's box; negative while the camera is
@@ -405,7 +510,17 @@ bool fs_texture_anim_skipped(LLVOVolume* vol, bool& mTextureAnimWasVisible, bool
                 {
                     root->mFSLinksetHeightHidden = false;
                 }
+            }
             hide = root->mFSLinksetHidden || root->mFSLinksetHeightHidden;
+        }
+    }
+    if (hide != drawable->mFSDistanceHidden)
+    {
+        drawable->mFSDistanceHidden = hide;
+        fs_distance_changed().push_back(drawable);
+    }
+}
+
 // The hidden objects are judged again once, 3 seconds after something was hidden, the camera jumped or a setting changed:
 // updateLOD only runs when the group's distance changes enough, so one hidden on a position that was wrong for a moment
 // stayed so until the camera had moved well away or closer. Nothing is walked the rest of the time.
@@ -467,7 +582,22 @@ static void fs_recheck_distance_hidden()
     }
 }
 
+void fs_flush_distance_cull()
+{
     fs_recheck_distance_hidden();
+    std::vector<LLPointer<LLDrawable> >& list = fs_distance_changed();
+    if (list.empty())
+    {
+        return;
+    }
+    std::vector<LLPointer<LLDrawable> > work;
+    work.swap(list);
+    for (LLPointer<LLDrawable>& drawable : work)
+    {
+        if (drawable.isNull() || drawable->isDead())
+        {
+            continue;
+        }
         if (drawable->mFSDistanceHidden && drawable->getVObj())
         {
             if (!drawable->mFSDistanceListed)
@@ -477,6 +607,15 @@ static void fs_recheck_distance_hidden()
             }
             fs_ask_distance_recheck();
         }
+        LLSpatialGroup* group = drawable->getSpatialGroup();
+        if (!group || group->isDead())
+        {
+            continue;
+        }
+        group->dirtyGeom();
+        gPipeline.markRebuild(group);
+    }
+}
 
 namespace
 {

@@ -64,9 +64,16 @@ bool fs_face_skin_bake(bool rigged, const LLGLTFMaterial* gltf_mat, const LLText
 bool fs_texture_anim_skipped(LLVOVolume* vol, bool& mTextureAnimWasVisible, bool& mTextureAnimPrepared);
 
 
+// FSRenderEffectiveDrawDistance: past the effective draw distance, an object shows only as far as its linkset's size
+// earns it (FSRenderEffectiveDrawDistanceScale metres per metre of radius, up to the draw distance). A linkset past
+// its distance is left out of its groups' batches (LLVolumeGeometryManager::rebuildGeom skips mFSDistanceHidden), so
 // no pass draws it, shadows included, and its textures are not requested. FSRenderVerticalCullDistance hides a linkset
 // the same way when its whole box is that many metres above or below the camera (skyboxes under a long draw distance).
 // LLVOVolume::updateLOD: works out whether vol is hidden; a change is queued for fs_flush_distance_cull
+void fs_update_distance_cull(LLVOVolume* vol);
+// LLPipeline::updateGeom: the groups of the objects whose verdict changed are marked for a rebuild
+void fs_flush_distance_cull();
+
 // LLVOVolume::calcLOD: a dead band on the detail thresholds. Once an object has switched level, it switches again only
 // when the level still differs 5% further along the distance (nearer for a rise, farther for a drop). An object right at
 // a threshold flipped level every time the camera bobbed in and out, and every flip rebuilt its whole group, moved it
