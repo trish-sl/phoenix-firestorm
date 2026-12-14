@@ -495,6 +495,9 @@ void LLViewerShaderMgr::finalizeShaderList()
     mShaderList.push_back(&gDeferredNonIndexedDiffuseAlphaMaskProgram);
     mShaderList.push_back(&gDeferredTreeProgram);
     mShaderList.push_back(&gFSSkinSSSProgram); // <FS:Trish/> Skin SSS reads the sky's sun and ambient
+    mShaderList.push_back(&gFSPrecipitationProgram); // <FS:Trish/> Weather: lit by the sky's sun and ambient
+    mShaderList.push_back(&gFSPrecipitationDisplayProgram); // <FS:Trish/> Weather under FSR: the same, after it
+    mShaderList.push_back(&gFSWhiteoutProgram); // <FS:Trish/> Weather: the whiteout, lit the same way
 
     // make sure there are no redundancies
     llassert(no_redundant_shaders(mShaderList));
@@ -1062,6 +1065,11 @@ std::string LLViewerShaderMgr::loadBasicShaders()
     {
         index_channels.push_back(-1);    shaders.push_back( make_pair( "deferred/fsAerialPerspectiveF.glsl",        1) );
     }
+    // Weather: the haze for the forward alpha, attached next to waterFogF.glsl while the weather is loaded
+    if (attribs.count("FS_WEATHER"))
+    {
+        index_channels.push_back(-1);    shaders.push_back( make_pair( "deferred/fsWeatherHazeF.glsl",              1) );
+    }
     // </FS:Trish>
     index_channels.push_back(-1);    shaders.push_back( make_pair( "deferred/deferredUtil.glsl",                    1) );
     index_channels.push_back(-1);    shaders.push_back( make_pair( "deferred/gbufferUtil.glsl",                    1) );
@@ -1110,6 +1118,7 @@ bool LLViewerShaderMgr::loadShadersWater()
         gWaterProgram.unload();
         gUnderWaterProgram.unload();
         FSWaterRipples::loadShaders(0); // <FS:Trish/> nothing to ripple
+        FSPuddleRipples::loadShaders(0); // <FS:Trish/> Weather: nor the puddles
         return true;
     }
 
@@ -1171,6 +1180,7 @@ bool LLViewerShaderMgr::loadShadersWater()
     if (success)
     {
         FSWaterRipples::loadShaders(mShaderLevel[SHADER_WATER]);
+        FSPuddleRipples::loadShaders(mShaderLevel[SHADER_WATER]); // <FS:Trish/> Weather: the puddle trails
     }
     // </FS:Trish>
 
@@ -1430,6 +1440,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         gDeferredDiffuseProgram.mFeatures.mIndexedTextureChannels = LLGLSLShader::sIndexedTextureChannels;
         gDeferredDiffuseProgram.mShaderLevel = mShaderLevel[SHADER_DEFERRED];
         add_common_permutations(&gDeferredDiffuseProgram);
+        fs_attach_avatar_weather(gDeferredDiffuseProgram); // <FS:Trish/> Weather
         success = make_rigged_variant(gDeferredDiffuseProgram, gDeferredSkinnedDiffuseProgram);
         success = success && gDeferredDiffuseProgram.createShader();
     }
@@ -1443,6 +1454,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         gDeferredDiffuseAlphaMaskProgram.mFeatures.mIndexedTextureChannels = LLGLSLShader::sIndexedTextureChannels;
         gDeferredDiffuseAlphaMaskProgram.mShaderLevel = mShaderLevel[SHADER_DEFERRED];
         add_common_permutations(&gDeferredDiffuseAlphaMaskProgram);
+        fs_attach_avatar_weather(gDeferredDiffuseAlphaMaskProgram); // <FS:Trish/> Weather
         success = make_rigged_variant(gDeferredDiffuseAlphaMaskProgram, gDeferredSkinnedDiffuseAlphaMaskProgram);
         success = success && gDeferredDiffuseAlphaMaskProgram.createShader();
     }
@@ -1455,6 +1467,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         gDeferredNonIndexedDiffuseAlphaMaskProgram.mShaderFiles.push_back(make_pair("deferred/diffuseAlphaMaskF.glsl", GL_FRAGMENT_SHADER));
         gDeferredNonIndexedDiffuseAlphaMaskProgram.mShaderLevel = mShaderLevel[SHADER_DEFERRED];
         add_common_permutations(&gDeferredNonIndexedDiffuseAlphaMaskProgram);
+        fs_attach_avatar_weather(gDeferredNonIndexedDiffuseAlphaMaskProgram); // <FS:Trish/> Weather
         success = gDeferredNonIndexedDiffuseAlphaMaskProgram.createShader();
         llassert(success);
     }
@@ -1467,6 +1480,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         gDeferredNonIndexedDiffuseAlphaMaskNoColorProgram.mShaderFiles.push_back(make_pair("deferred/diffuseAlphaMaskNoColorF.glsl", GL_FRAGMENT_SHADER));
         gDeferredNonIndexedDiffuseAlphaMaskNoColorProgram.mShaderLevel = mShaderLevel[SHADER_DEFERRED];
         add_common_permutations(&gDeferredNonIndexedDiffuseAlphaMaskNoColorProgram);
+        fs_attach_avatar_weather(gDeferredNonIndexedDiffuseAlphaMaskNoColorProgram); // <FS:Trish/> Weather
         success = gDeferredNonIndexedDiffuseAlphaMaskNoColorProgram.createShader();
         llassert(success);
     }
@@ -1480,6 +1494,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         gDeferredBumpProgram.mShaderLevel = mShaderLevel[SHADER_DEFERRED];
         add_common_permutations(&gDeferredBumpProgram);
         add_specular_aa(&gDeferredBumpProgram); // <FS:Trish/>
+        fs_attach_avatar_weather(gDeferredBumpProgram); // <FS:Trish/> Weather
         success = make_rigged_variant(gDeferredBumpProgram, gDeferredSkinnedBumpProgram);
         success = success && gDeferredBumpProgram.createShader();
         llassert(success);
@@ -1518,6 +1533,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
             gDeferredMaterialProgram[i].mShaderLevel = mShaderLevel[SHADER_DEFERRED];
 
             gDeferredMaterialProgram[i].clearPermutations();
+            fs_attach_avatar_weather(gDeferredMaterialProgram[i]); // <FS:Trish/> Weather
 
             bool has_normal_map   = (i & 0x8) > 0;
             bool has_specular_map = (i & 0x4) > 0;
@@ -1598,6 +1614,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         add_common_permutations(&gDeferredPBROpaqueProgram);
         add_specular_aa(&gDeferredPBROpaqueProgram); // <FS:Trish/>
 
+        fs_attach_avatar_weather(gDeferredPBROpaqueProgram); // <FS:Trish/> Weather
         success = make_rigged_variant(gDeferredPBROpaqueProgram, gDeferredSkinnedPBROpaqueProgram);
         if (success)
         {
@@ -1644,6 +1661,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         gPBRGlowProgram.mShaderLevel = mShaderLevel[SHADER_DEFERRED];
 
         add_common_permutations(&gPBRGlowProgram);
+        fs_attach_avatar_weather(gPBRGlowProgram); // <FS:Trish/> Weather: glow goes dark under snow
 
         success = make_rigged_variant(gPBRGlowProgram, gPBRGlowSkinnedProgram);
         if (success)
@@ -1709,6 +1727,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
 
         shader->mShaderLevel = mShaderLevel[SHADER_DEFERRED];
         add_specular_aa(shader); // <FS:Trish/>
+        fs_attach_avatar_weather(*shader); // <FS:Trish/> Weather: the rigged and hair split variants take it too
         //success = make_rigged_variant(*shader, gDeferredSkinnedPBRAlphaProgram);
         success = make_rigged_variant_fs_hair(*shader, gDeferredSkinnedPBRAlphaProgram);
         // </FS:Trish>
@@ -2110,11 +2129,18 @@ bool LLViewerShaderMgr::loadShadersDeferred()
             }
 
             add_common_permutations(shader);
+            // <FS:Trish> Weather: snow and wetness on avatars' blended surfaces
+            if (!hud)
+            {
+                fs_attach_avatar_weather(*shader);
+            }
+            // </FS:Trish>
 
             if (rigged)
             {
                 shader->addPermutation("HAS_SKIN", "1");
             }
+            fs_add_alpha_split_permutations(shader, rigged, hud, no_discard); // <FS:Trish/> the hair split (hybrid OIT, core prepass) (fsviewershaders.cpp)
 
             if (hud)
             {
@@ -2426,6 +2452,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         gDeferredEmissiveProgram.mShaderLevel = mShaderLevel[SHADER_DEFERRED];
 
         add_common_permutations(&gDeferredEmissiveProgram);
+        fs_attach_avatar_weather(gDeferredEmissiveProgram); // <FS:Trish/> Weather: glow goes dark under snow
 
         success = make_rigged_variant(gDeferredEmissiveProgram, gDeferredSkinnedEmissiveProgram);
         add_soft_particles(&gDeferredEmissiveProgram); // <FS:Trish/>
@@ -2711,6 +2738,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         add_common_permutations(&gDeferredAvatarProgram);
         gDeferredAvatarProgram.addPermutation("AVATAR_CLOTH", LLPipeline::RenderAvatarCloth ? "1" : "0");
 
+        fs_attach_avatar_weather(gDeferredAvatarProgram); // <FS:Trish/> Weather
         success = gDeferredAvatarProgram.createShader();
         llassert(success);
     }
@@ -2737,6 +2765,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         gDeferredAvatarAlphaProgram.clearPermutations();
         gDeferredAvatarAlphaProgram.addPermutation("USE_DIFFUSE_TEX", "1");
         gDeferredAvatarAlphaProgram.addPermutation("IS_AVATAR_SKIN", "1");
+        fs_attach_avatar_weather(gDeferredAvatarAlphaProgram); // <FS:Trish/> Weather: the system hair and clothes
         if (use_sun_shadow)
         {
             gDeferredAvatarAlphaProgram.addPermutation("HAS_SUN_SHADOW", "1");

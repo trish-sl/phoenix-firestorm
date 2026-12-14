@@ -17,8 +17,14 @@ layout(std140) uniform FSAvatarCapsules
 };
 
 uniform vec4 fs_cap_params; // x: avatars in the block, yzw unused
+
+// Weather: lying snow. 1 on and right around the nearby avatars' capsules (eye space pos),
+// 0 elsewhere: the roof map leaves avatars out, so a seated avatar's lap or a foot can sit in the
+// band of the surface under it. The margin takes in the body around the bone; the snow stays off.
+float fsAvatarCapsuleInside(vec3 pos)
 {
     int avatars = int(fs_cap_params.x);
+    float inside = 0.0;
     for (int av = 0; av < FS_CAP_AVATARS; ++av)
     {
         if (av >= avatars)
@@ -39,4 +45,11 @@ uniform vec4 fs_cap_params; // x: avatars in the block, yzw unused
             {
                 continue;
             }
+            vec3 ab = fs_cap_b[i].xyz - a.xyz;
             float t = clamp(dot(pos - a.xyz, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
+            float dist = length(pos - (a.xyz + ab * t));
+            inside = max(inside, 1.0 - smoothstep(a.w * 1.6 + 0.03, a.w * 1.6 + 0.08, dist));
+        }
+    }
+    return inside;
+}

@@ -357,6 +357,7 @@ namespace
         {
             return false;
         }
+        LLRenderPass::fsApplyAvatarWeatherView(); // weather: the slots are in the records, the view isn't
         if (!sInputsReady[index])
         {
             sInputsReady[index] = bind_inputs(shader, is_rigged(index), sRecordAttrib[index]) ? 1 : -1;
@@ -599,6 +600,7 @@ namespace
         cache = cache && !rigged;
         if (cache)
         {
+            hash = FSGDDBuildCache::hash((const uintptr_t*)begin, (size_t)(end - begin)) ^ fsGDDWeatherCacheSalt();
             FSGDDKeptPass* kept = sCache.find(key, (const uintptr_t*)begin, (size_t)(end - begin), hash);
             const bool used = kept && use_kept(*kept, arena, frame, proj, view);
             if (kept && !used)
@@ -762,7 +764,11 @@ namespace
             ++sStatDrawn;
             const U32 command = (U32)sCommands.size();
             sCommands.push_back({ params.mCount, 1, entry->mIndex + params.mOffset, (GLint)entry->mVertex, command });
+            // skin SSS: the skin exclusion rides in the palette offset's top bit, the wearer's weather slot in bits
+            // 24-29 (assign_palettes keeps both)
             sRecords.push_back({ model_matrix, texture_matrix, material,
+                                 (rigged && LLRenderPass::fsSkinExcluded(params) ? FS_GDD_SKIN_EXCLUDE_BIT : 0) |
+                                     fsGDDWeatherSlotBits(params) });
             sCommandParams.push_back(&params);
             sCommandSources.push_back(entry->mSource);
             if (palette)
@@ -822,9 +828,13 @@ namespace
             {
                 const LLVOAvatar::MatrixPaletteCache& mpc = *sCommandPalettes[c];
                 const U32 offset = FSSkinPaletteBuffer::offsetOf(mpc.mFSBuildSerial, mpc.mGLMp.data(),
+                                                                 (U32)mpc.mMatrixPalette.size(), mpc.mSkinOrigin);
+                llassert(offset == U32_MAX || offset / 16 <= FS_GDD_PALETTE_OFFSET_MASK);
+                if (offset == U32_MAX || offset / 16 > FS_GDD_PALETTE_OFFSET_MASK)
                 {
                     return false;
                 }
+                sRecords[c].mSkin = (sRecords[c].mSkin & FS_GDD_SKIN_KEPT_BITS) | (offset / 16);
             }
             // so the stock fallbacks' binds find theirs in the same storage rather than fill it up mid pass
             for (const LLVOAvatar::MatrixPaletteCache* mpc : sStockPalettes)

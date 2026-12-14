@@ -568,6 +568,7 @@ void LLRenderPass::applyModelMatrix(const LLDrawInfo& params)
 {
     applyModelMatrix(params.mModelMatrix);
     fsApplySkinExclude(params); // <FS:Trish/>
+    fsApplyAvatarWeather(params); // <FS:Trish/>
 }
 
 void LLRenderPass::applyModelMatrix(const LLMatrix4* model_matrix)

@@ -1216,6 +1216,7 @@ void fsGDDAlphaFlush(const fs_gdd_alpha_bind_t& bind)
                                    << "is left out" << LL_ENDL;
         return;
     }
+    LLRenderPass::fsApplyAvatarWeatherView(); // weather: the slots are in the records, the view isn't
     if (slot_family(slot) == F_FULLBRIGHT)
     {   // as the stock loop does when it switches to a fullbright program: the exposure map, if the program reads it
         LLGLSLShader::sFSLazyTextureEnable = true;

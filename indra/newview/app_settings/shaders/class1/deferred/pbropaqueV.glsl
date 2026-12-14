@@ -119,6 +119,19 @@ out vec2 base_color_texcoord;
 out vec2 normal_texcoord;
 out vec2 metallic_roughness_texcoord;
 out vec2 emissive_texcoord;
+// <FS:Trish> Weather: the raw texture coordinates, for the snow patches (fsAvatarWeatherF.glsl)
+#ifdef FS_AVATAR_WEATHER
+out vec3 fs_av_rest_n; // the rest pose normal of a rigged or system mesh, 0 for anything else (fsAvatarWeatherF.glsl)
+out vec3 fs_av_rest_p; // with fs_av_rest_n: the rest pose position (object space), for the snow's patches
+#ifdef HAS_SKIN
+vec3 fsAvatarRestNormal(vec3 n); // objectSkinV.glsl
+#endif
+out vec2 fs_av_uv;
+#ifdef FS_GDD
+flat out int fs_av_slot_v; // the draw record's weather slot, bits 24-29 of its w, + 64 for a face (bit 30, fsskinpalettebuffer.h)
+#endif
+#endif
+// </FS:Trish>
 
 out vec4 vertex_color;
 
@@ -170,10 +183,25 @@ void main()
     normal_texcoord = texture_transform(texcoord0, texture_normal_transform, texture_matrix0);
     metallic_roughness_texcoord = texture_transform(texcoord0, texture_metallic_roughness_transform, texture_matrix0);
     emissive_texcoord = texture_transform(texcoord0, texture_emissive_transform, texture_matrix0);
+    // <FS:Trish> Weather
+#ifdef FS_AVATAR_WEATHER
+#if defined(HAS_SKIN)
+    fs_av_rest_n = fsAvatarRestNormal(normal); // objectSkinV.glsl: 0 for vertices skinned earlier this frame
+    fs_av_rest_p = position;
+#else
+    fs_av_rest_n = vec3(0.0); // a rigid attachment: placed by its normal as drawn
+    fs_av_rest_p = vec3(0.0);
+#endif
+    fs_av_uv = texcoord0;
+#ifdef FS_GDD
+    fs_av_slot_v = int((fs_gdd_draw.w >> 24u) & 0x7Fu);
+#endif
+#endif
+    // </FS:Trish>
 
 #ifdef HAS_SKIN
-    vec3 n = (mat*vec4(normal.xyz+position.xyz,1.0)).xyz-pos.xyz;
-    vec3 t = (mat*vec4(tangent.xyz+position.xyz,1.0)).xyz-pos.xyz;
+    vec3 n = skinNormal(skin, position.xyz, normal.xyz, modelview_matrix);
+    vec3 t = skinNormal(skin, position.xyz, tangent.xyz, modelview_matrix);
 #else //HAS_SKIN
     vec3 n = normal_matrix * normal;
     vec3 t = normal_matrix * tangent.xyz;
@@ -182,7 +210,10 @@ void main()
     n = normalize(n);
 
     vec4 transformed_tangent = tangent_space_transform(vec4(t, tangent.w), n, texture_normal_transform, texture_matrix0);
-    vary_tangent = normalize(transformed_tangent.xyz);
+    // <FS:Trish> never NaN for a zero tangent (textureUtilV.glsl)
+    //vary_tangent = normalize(transformed_tangent.xyz);
+    vary_tangent = fsSafeTangent(transformed_tangent.xyz, n);
+    // </FS:Trish>
     vary_sign = transformed_tangent.w;
     vary_normal = n;
 

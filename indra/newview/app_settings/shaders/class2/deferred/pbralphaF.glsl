@@ -223,7 +223,18 @@ void calcAtmosphericVarsLinear(vec3 inPositionEye, vec3 norm, vec3 light_dir, ou
 // </FS:Trish>
 vec4 applySkyAndWaterFog(vec3 pos, vec3 additive, vec3 atten, vec4 color);
 vec4 fsApplySkyAndWaterFog(vec3 pos, vec3 additive, vec3 atten, vec4 color); // <FS:Trish/> FSRenderAerialPerspectiveLUT (waterFogF.glsl)
+// <FS:Trish> Weather: the haze of rain, snow, fog and dust on this surface at its own distance (fsWeatherHazeF.glsl,
+// attached with waterFogF.glsl while the weather is loaded); the full screen haze pass before the alpha hazes only
+// what is behind it
+#ifdef FS_WEATHER
+bool fsWeatherHazeAbove(vec3 pos);
+void fsWeatherHazeLightFrom(vec3 ray, vec3 sky_sunlit, vec3 amb_srgb, out vec3 light_dir, out vec3 sunlit, out vec3 amblit);
+void fsCalcAtmosphericVarsLinear(vec3 inPositionEye, vec3 norm, vec3 light_dir, out vec3 sunlit, out vec3 amblit,
+                                 out vec3 additive, out vec3 atten, out vec3 amb_srgb); // atmosphericsFuncs.glsl
+vec3 fsWeatherHazeOver(vec3 color, vec3 pos, vec3 light_dir, vec3 sunlit, vec3 amblit);
 vec3 fsSampleProbeAmbientCheap(vec3 pos, vec3 norm, vec3 amblit); // reflectionProbeF.glsl
+#endif
+// </FS:Trish>
 
 void calcHalfVectors(vec3 lv, vec3 n, vec3 v, out vec3 h, out vec3 l, out float nh, out float nl, out float nv, out float vh, out float lightDist);
 float calcLegacyDistanceAttenuation(float distance, float falloff);
@@ -243,6 +254,15 @@ vec3 pbrEnergyCompensation(vec3 specularColor, float perceptualRoughness, float 
 vec3 clampRadiance(vec3 c);
 vec3 clampHDRRange(vec3 color);
 vec3 fsScrubNaN(vec3 c); // <FS:Trish/> deferredUtil.glsl
+// <FS:Trish> Weather: snow and wetness on avatars (fsAvatarWeatherF.glsl)
+#ifdef FS_AVATAR_WEATHER
+uniform int fs_av_slot; // the avatar's slot, LLRenderPass::fsApplyAvatarWeather
+in vec2 fs_av_uv;
+bool fs_avatar_weather_skin();
+void fs_avatar_weather(inout vec3 base, inout float rough, inout float metal, inout vec3 emissive, inout vec3 n, vec3 pos, vec2 uv, int slot, bool skin, out float cover);
+void fs_avatar_weather_derivs(vec3 pos, vec2 uv);
+#endif
+// </FS:Trish>
 float horizonOcclusion(vec3 r, vec3 geometricNormal);
 
 vec3 pbrBaseLight(vec3 diffuseColor,
@@ -306,7 +326,14 @@ const float FS_FROXEL_LOCAL_PBR = PUNCTUAL_LIGHT_SCALE * 0.5 / 3.14159265;
 
 void main()
 {
-    mirrorClip(vary_position);
+    // <FS:Trish> Weather: the avatar snow's derivatives, before any clip or alpha discard
+#ifdef FS_AVATAR_WEATHER
+    if (fs_av_slot > 0)
+    {
+        fs_avatar_weather_derivs(vary_position, fs_av_uv);
+    }
+#endif
+    // </FS:Trish>
 
     vec3 color = vec3(0,0,0);
 
@@ -534,6 +561,13 @@ void main()
     // </FS:Trish>
 #endif
 
+    // <FS:Trish> Weather: snow and wetness on avatars, the alpha kept (a veil stays a veil, just whiter)
+#ifdef FS_AVATAR_WEATHER
+    float fs_av_cover;
+    fs_avatar_weather(col, perceptualRoughness, metallic, colorEmissive, norm, vary_position, fs_av_uv, fs_av_slot, fs_avatar_weather_skin(), fs_av_cover);
+#endif
+    // </FS:Trish>
+
     bool fs_cheap = (fs_particle & 2) != 0; // <FS:Trish/> cheap avatar alpha
     // <FS:Trish> FSPerfAlphaVBOITCheapHidden
 #ifdef FS_VBOIT
@@ -564,11 +598,22 @@ void main()
     vec3 amblit;
     vec3 additive;
     vec3 atten;
+    // <FS:Trish> Weather: the sky's sunlight and its ambient before the normal's part kept for the haze below, which
+    // lights itself from them instead of working the sky's light out a second time (fsWeatherHazeLightFrom)
+#ifdef FS_WEATHER
+    vec3 fs_amb_srgb;
+    fsCalcAtmosphericVarsLinear(pos.xyz, norm, light_dir, sunlit, amblit, additive, atten, fs_amb_srgb);
+    vec3 fs_sky_sunlit = sunlit;
+#else
     calcAtmosphericVarsLinear(pos.xyz, norm, light_dir, sunlit, amblit, additive, atten);
+#endif
+    // </FS:Trish>
     if (classic_mode > 0)
         sunlit *= 1.35;
     vec3 sunlit_linear = sunlit;
 
+    // <FS:Trish> The screen position from the window position: vary_fragcoord is clip space with z
+    // in place of w, about twice too far out at 1 m. It feeds the sun shadow's jitter and the
     // screen-space reflection's edge fade and start. materialF already does this.
     //vec2 frag = vary_fragcoord.xy/vary_fragcoord.z*0.5+0.5;
     vec2 frag = gl_FragCoord.xy / screen_res;
@@ -666,10 +711,23 @@ void main()
 
     color.rgb += light.rgb;
 
-    color.rgb = applySkyAndWaterFog(pos.xyz, additive, atten, vec4(color, 1.0)).rgb;
     // <FS:Trish> FSRenderAerialPerspectiveLUT: the haze from the main view's table where it applies
     //color.rgb = applySkyAndWaterFog(pos.xyz, additive, atten, vec4(color, 1.0)).rgb;
     color.rgb = fsApplySkyAndWaterFog(pos.xyz, additive, atten, vec4(color, 1.0)).rgb;
+    // </FS:Trish>
+    // <FS:Trish> Weather: the haze at this surface's distance, lit as the haze pass lights it
+#ifdef FS_WEATHER
+    if (fsWeatherHazeAbove(pos.xyz))
+    {
+        vec3 fs_haze_ray = normalize(pos.xyz);
+        vec3 fs_haze_light_dir;
+        vec3 fs_haze_sunlit;
+        vec3 fs_haze_amblit;
+        fsWeatherHazeLightFrom(fs_haze_ray, fs_sky_sunlit, fs_amb_srgb, fs_haze_light_dir, fs_haze_sunlit, fs_haze_amblit);
+        fs_haze_amblit = fsSampleProbeAmbientCheap(fs_haze_ray * 20.0, -fs_haze_ray, fs_haze_amblit);
+        color.rgb = fsWeatherHazeOver(color.rgb, pos.xyz, fs_haze_light_dir, fs_haze_sunlit, fs_haze_amblit);
+    }
+#endif
     // </FS:Trish>
 
     float a = basecolor.a*vertex_color.a;

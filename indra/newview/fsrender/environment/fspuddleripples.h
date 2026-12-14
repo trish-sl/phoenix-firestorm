@@ -1,3 +1,6 @@
+/**
+ * @file fspuddleripples.h
+ * @brief Weather: puddle trails, ripples on the rain's puddles where avatars step and objects pass
  *
  * $LicenseInfo:firstyear=2026&license=viewerlgpl$
  * Phoenix Firestorm Viewer Source Code
@@ -22,3 +25,42 @@
  * $/LicenseInfo$
  */
 
+#ifndef FS_PUDDLERIPPLES_H
+#define FS_PUDDLERIPPLES_H
+
+#include "stdtypes.h"
+
+class LLGLSLShader;
+class LLRenderTarget;
+class LLVertexBuffer;
+
+// simulation (fsWaterRippleSimF.glsl built with FS_WATER_RIPPLE_PUDDLE) on a fine grid around the
+// camera, where non-puddle cells and steps in the surface are walls.
+namespace FSPuddleRipples
+{
+    // (FSWeatherPuddles is checked each frame, so the puddles coming and going never rebuild it)
+    bool wanted();
+
+    // Builds the simulation program while wanted() at a shader level of 3 or more (the roof map's
+    // helpers are class3 only), otherwise unloads it. 0: unload.
+    void loadShaders(S32 shader_level);
+
+    // Once a frame for the main view, after the roof map is drawn and the avatars are posed: gathers the
+    // feet and moving objects in puddles, steps the simulation, and releases the maps 6 s after the last
+    // source or at once when the weather, the puddles or the option stop. Two RGBA32F maps of 512 x 512
+    // cells of 5 cm, allocated at the first source.
+    void update(LLVertexBuffer* screen_triangle);
+
+    // The map holding the latest state (r height, g height a step earlier, a the cell's surface agent z,
+    // -1e9 for a wall), or nullptr while idle
+    LLRenderTarget* map();
+
+    // fs_puddle_ripple_map on unit, fs_puddle_ripple_rect: xy the grid's corner (agent space), z its side
+    // (25.6 m), w 1. Without a map w is 0 and the sampler names the depth map's unit.
+    void bind(LLGLSLShader& shader, S32 unit);
+
+    // The GL buffers and every track (context loss, shader reload, the feature off)
+    void release();
+}
+
+#endif // FS_PUDDLERIPPLES_H

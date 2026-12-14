@@ -109,6 +109,12 @@ void fsPbrPunctualSphere(vec3 diffuseColor, vec3 specularColor, float perceptual
 // </FS:Trish>
 
 GBufferInfo getGBuffer(vec2 screenpos);
+// <FS:Trish> Weather: the rain's wetness and puddles and the lying snow or sand, from the weather pass's layer
+// (fsWeatherLayerF.glsl, fssnowpass.cpp), applied to the G-buffer read: the surface as the sun pass lights it
+#ifdef FS_WEATHER
+void fs_weather_gbuffer(inout GBufferInfo gb, vec2 tc);
+#endif
+// </FS:Trish>
 // <FS:Trish> Avatar skin lighting (fsSkinUtil.glsl)
 #ifdef FS_SKIN_LIGHTING
 float fsSkinWeightGB(GBufferInfo gb, vec2 tc);
@@ -154,7 +160,22 @@ void main()
         shadow = clamp(shadow, 0.0, 1.0);
     }
 
+    // <FS:Trish> Weather: the distance cull moved up from after the G-buffer read, so a pixel past the light's reach
+    // discards before reading the G-buffer and the weather's layer
+    float dist_atten = calcLegacyDistanceAttenuation(dist, falloff);
+    if (dist_atten <= 0.0)
+    {
+        discard;
+    }
+    // </FS:Trish>
+
+
     GBufferInfo gb = getGBuffer(tc);
+    // <FS:Trish> Weather: the wet, puddled or covered surface (fsWeatherLayerF.glsl)
+#ifdef FS_WEATHER
+    fs_weather_gbuffer(gb, tc);
+#endif
+    // </FS:Trish>
     // <FS:Trish> How much of this pixel is avatar skin (fsSkinUtil.glsl), 0 elsewhere
 #ifdef FS_SKIN_LIGHTING
     float fs_skin = fsSkinWeightGB(gb, tc);
@@ -163,8 +184,14 @@ void main()
 
     vec3 n = gb.normal;
 
-    float dist_atten = calcLegacyDistanceAttenuation(dist, falloff);
-    if (dist_atten <= 0.0)
+    // <FS:Trish> Weather: moved above the G-buffer read
+    //float dist_atten = calcLegacyDistanceAttenuation(dist, falloff);
+    //if (dist_atten <= 0.0)
+    //{
+    //    discard;
+    //}
+    // </FS:Trish>
+
 #if defined(FS_SPOT_SHADOW_EXTRA)
     // Shadow slots past the first two aren't in lightMap: sample this light's own map
     if (proj_shadow_idx >= 2)

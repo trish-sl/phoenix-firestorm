@@ -36,12 +36,17 @@
 
 #include "fsrender/core/pipeline_internal.h"
 #include "fsrender/core/fsrenderlifecycle.h" // render-architecture: registered modules
+#include "fsrender/environment/fspuddleripples.h" // Weather: puddle ripples
+#include "fsrender/lighting/fssnowpass.h" // Weather: lying snow
 #include "fsrender/budget/fsvrampaging.h" // FSVRAMSupersampleGuard
 #include "fsrender/post/fsuicap.h" // FSRenderUICap: fs_release_ui_buffer
 #include "fsrender/geometry/fsspatialpartition.h" // fs_terrain_catch_up
 
 // ---- pipeline.cpp: the fork's cached settings and static members ----
 LLVector3 LLPipeline::sShadowDistanceOrigin;
+F32     LLPipeline::sShadowMinCasterSize = 0.f;
+bool    LLPipeline::sShelterRender = false; // Weather
+S32     LLPipeline::sAvatarOnlyPass = LLPipeline::AVATAR_ONLY_OFF;
 // Avatars only snapshot: include options
 bool    LLPipeline::sAvatarOnlyAnimesh = true;
 bool    LLPipeline::sAvatarOnlySitObjects = false;
@@ -197,6 +202,13 @@ void fs_pipeline_cleanup()
     gFSPointLightBatch.release();
     gFSClusteredLights.release();
     gFSPointLightShadows.release();
+    if (FSShelterMap::instanceExists()) FSShelterMap::instance().release(); // Weather
+    if (FSSnowMemory::instanceExists()) FSSnowMemory::instance().release(); // Weather: lying snow
+    if (FSDeepSnow::instanceExists()) FSDeepSnow::instance().release(); // Weather: deep snow
+    if (FSSnowPass::instanceExists()) FSSnowPass::instance().release(); // Weather: lying snow
+    if (FSAvatarWeather::instanceExists()) FSAvatarWeather::instance().release(); // Weather: avatars
+    FSPrecipitation::release(); // Weather: the drops' quad and the bolts' buffer, before the context goes
+    fs_release_snow_textures(); // Weather: lying snow
     gFSSpotLightBatch.release();
     FSAvatarOcclusion::release();
 }
@@ -367,6 +379,19 @@ void fs_release_dust_points()
 void fs_release_gl_resources()
 {
     LLDrawPoolWater::fsReleaseFoamDepth(); // shoreline foam depth
+    FSWaterRipples::release(); // interactive ripples
+    FSPuddleRipples::release(); // Weather: puddle ripples, allocated again at the next source
+    FSShoreSwells::release(); // shore swells' field
+    fs_release_dust_points(); // dust motes
+    fs_release_ui_buffer(); // FSRenderUICap
+    FSGPUTimers::releaseGL(); // FSRenderGPUTimings: query names die with the context
+    gFSPointLightShadows.release(); // FSRenderLocalLightShadows, allocated again when next drawn
+    if (FSShelterMap::instanceExists()) FSShelterMap::instance().release(); // Weather, allocated again when next drawn
+    if (FSSnowMemory::instanceExists()) FSSnowMemory::instance().release(); // Weather: lying snow, new cells when next drawn
+    if (FSDeepSnow::instanceExists()) FSDeepSnow::instance().release(); // Weather: deep snow, allocated again when next drawn
+    if (FSSnowPass::instanceExists()) FSSnowPass::instance().release(); // Weather: lying snow, allocated again when next drawn
+    if (FSAvatarWeather::instanceExists()) FSAvatarWeather::instance().release(); // Weather: the avatars' block, its buffer name dies with the context
+    FSPrecipitation::release(); // Weather
 }
 
 void fs_release_gl_modules()

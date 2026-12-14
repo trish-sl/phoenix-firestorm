@@ -41,6 +41,8 @@
 #include "llcallbacklist.h"
 #include "lldatapacker.h"
 #include "lldrawable.h"
+#include "llface.h" // Weather: fs_face_weather_avatar
+#include "llvoavatar.h"
 #include "llfetchedgltfmaterial.h"
 #include "llframetimer.h"
 #include "llgltfmaterial.h"
@@ -349,7 +351,113 @@ bool fs_face_skin_bake(bool rigged, const LLGLTFMaterial* gltf_mat, const LLText
     return skin_bake;
 }
 
+// Weather (FSWeatherOnAvatars): a rigged mesh face that belongs to the face, which takes no snow: mesh eyes, teeth, a
+// tongue, a lips or make-up layer. Snow on them looked wrong (snow on the tongue and teeth), and the patches, sized to
+// the whole mesh, came out as blotches on features that small. A face here is moved only by the face rig's bones
+// (mFace*, which include the jaw, lips, teeth and tongue) and the eye bones, with the head (mHead, mSkull) allowed too,
+// and most of its vertices follow a face or eye bone more than any other: hair moved by the head with a few forehead
+// bones for its fringe keeps its snow. Meshes are often exported with a joint list padded with bones they carry no
+// weight on, so when the names alone don't settle it, the weights of this face's vertices do. A body stops at its first
+// vertex on another bone. A skin or volume face not loaded yet counts as not a face.
+static bool fs_face_only_skin(const LLViewerObject* obj, const LLFace* facep)
+{
+    const LLVOVolume* vol = obj ? dynamic_cast<const LLVOVolume*>(obj) : nullptr;
+    const LLMeshSkinInfo* skin = vol ? vol->getSkinInfo() : nullptr;
+    if (!skin || skin->mJointNames.empty())
+    {
+        return false;
+    }
+    enum : U8 { OTHER, HEAD, FACE };
+    std::vector<U8> kind(skin->mJointNames.size(), OTHER);
+    bool all_face = true;
+    bool any_face = false;
+    for (size_t j = 0; j < skin->mJointNames.size(); ++j)
+    {
+        const std::string& joint = skin->mJointNames[j];
+        if (joint.compare(0, 5, "mFace") == 0 || joint == "mEyeLeft" || joint == "mEyeRight")
+        {
+            kind[j] = FACE;
+        }
+        else if (joint == "mHead" || joint == "mSkull")
+        {
+            kind[j] = HEAD;
+        }
+        all_face = all_face && kind[j] == FACE;
+        any_face = any_face || kind[j] == FACE;
+    }
+    if (all_face || !any_face)
+    {
+        return all_face;
+    }
+
+    const LLVolume* volume = vol->getVolume();
+    const S32 te = facep ? facep->getTEOffset() : -1;
+    if (!volume || te < 0 || te >= volume->getNumVolumeFaces())
+    {
+        return false;
+    }
+    const LLVolumeFace& vf = volume->getVolumeFace(te);
+    if (!vf.mWeights || vf.mNumVertices <= 0)
+    {
+        return false;
+    }
+    constexpr F32 TRACE_WEIGHT = 0.01f;
+    const S32 joints = (S32)kind.size();
+    S32 face_led = 0; // vertices that follow a face or eye bone the most
+    for (S32 v = 0; v < vf.mNumVertices; ++v)
+    {
+        const F32* w = vf.mWeights[v].getF32ptr();
+        F32 best = -1.f;
+        bool best_face = false;
+        for (U32 k = 0; k < 4; ++k)
+        {
+            const S32 i = llfloor(w[k]);
+            const F32 weight = w[k] - (F32)i;
+            if (weight <= TRACE_WEIGHT)
+            {
+                continue;
+            }
+            if (i < 0 || i >= joints || kind[i] == OTHER)
+            {
+                return false;
+            }
+            if (weight > best)
+            {
+                best = weight;
+                best_face = kind[i] == FACE;
+            }
+        }
+        face_led += best_face ? 1 : 0;
+    }
+    return face_led * 2 > vf.mNumVertices;
+}
+
+// Weather (FSWeatherOnAvatars): a prim or unrigged mesh worn on the mouth (teeth, a tongue, a cigarette's filter): no
+// snow inside the mouth
+constexpr S32 FS_ATTACH_MOUTH = 11;
+
+// Weather (FSWeatherOnAvatars): FSAvatarWeather::slot maps a worn animesh's control avatar to its wearer
+LLVOAvatar* fs_face_weather_avatar(bool rigged, const LLGLTFMaterial* gltf_mat, const LLTextureEntry* te, LLFace* facep,
+                                   const LLViewerObject* pObj, bool& face)
+{
+    face = false;
+    if (rigged)
+    {
+        // no snow on the face (the head bake), the eyes bake, or a mesh of the face: eyes, teeth, tongue, lips
         const LLUUID& bake_id = gltf_mat ? gltf_mat->mTextureId[LLGLTFMaterial::GLTF_TEXTURE_INFO_BASE_COLOR] : te->getID();
+        face = bake_id == IMG_USE_BAKED_HEAD || bake_id == IMG_USE_BAKED_EYES || fs_face_only_skin(pObj, facep);
+    }
+    else if (pObj->isAttachment() && ATTACHMENT_ID_FROM_STATE(pObj->getRootEdit()->getAttachmentState()) == FS_ATTACH_MOUTH)
+    {
+        face = true;
+    }
+    if (pObj->isHUDAttachment())
+    {
+        return nullptr;
+    }
+    return facep->mAvatar ? facep->mAvatar : pObj->isAttachment() ? pObj->getAvatar() : nullptr;
+}
+
 // LLVOVolume::animateTextures, in place of its test for a live drawable: true when this call animates nothing. The
 // texture matrix and render batch are prepared once even while off-screen, the animation runs only while visible.
 bool fs_texture_anim_skipped(LLVOVolume* vol, bool& mTextureAnimWasVisible, bool& mTextureAnimPrepared)

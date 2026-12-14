@@ -59,6 +59,13 @@ bool fs_is_internal_media_url(const std::string& url);
 // LLVolumeGeometryManager::registerFace: whether a rigged face shows one of the avatar's bakes (skin SSS)
 bool fs_face_skin_bake(bool rigged, const LLGLTFMaterial* gltf_mat, const LLTextureEntry* te);
 
+// LLVolumeGeometryManager::registerFace: the avatar whose weather a face shows (FSWeatherOnAvatars), null for the world
+// and HUDs; face: a rigged face showing the head bake, where no snow settles
+class LLFace;
+class LLVOAvatar;
+LLVOAvatar* fs_face_weather_avatar(bool rigged, const LLGLTFMaterial* gltf_mat, const LLTextureEntry* te, LLFace* facep,
+                                   const LLViewerObject* pObj, bool& face);
+
 // LLVOVolume::animateTextures: true when this call animates nothing (no faces or animation, or off-screen once
 // prepared); the object's mTextureAnimWasVisible and mTextureAnimPrepared kept up to date
 bool fs_texture_anim_skipped(LLVOVolume* vol, bool& mTextureAnimWasVisible, bool& mTextureAnimPrepared);

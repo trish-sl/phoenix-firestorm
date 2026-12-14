@@ -68,6 +68,26 @@ uniform float sun_moon_glow_factor;
 uniform vec3 cloud_color;
 
 uniform float fs_silver_lining; // strength, 0 is off
+// <FS:Trish> Weather: thunder, the lightning flash's glow (pipeline.cpp fs_bind_flash): fs_flash xyz toward the strike
+// (sky space, y up), w its strength, 0 none; fs_flash_h the sine of its cloud base's height. Brightest on the cloud base
+// toward the strike, a faint wash over the rest; faded at the horizon.
+#ifdef FS_WEATHER // the flash only while the weather is loaded; otherwise strength 0, dropped by the compiler
+uniform vec4 fs_flash;
+#else
+#define fs_flash vec4(0.0)
+#endif
+uniform vec3 fs_flash_color;
+uniform float fs_flash_h;
+vec3 fsFlashGlow(vec3 dir)
+{
+    float above = smoothstep(-0.02, 0.08, dir.y);
+    vec2 v = dir.xz;
+    vec2 f = fs_flash.xz;
+    float toward = (dot(v, v) > 1e-8 && dot(f, f) > 1e-8) ? max(dot(normalize(v), normalize(f)), 0.0) : 0.0;
+    float k = (dir.y - fs_flash_h) / 0.3;
+    return fs_flash_color * (fs_flash.w * above * (toward * toward * toward * exp(-k * k) * 1.6 + 0.15));
+}
+// </FS:Trish>
 
 vec4 cloudNoise(vec2 uv)
 {
@@ -242,6 +262,13 @@ void main()
         color.rgb += light * lining * fs_silver_lining;
     }
 
+    // <FS:Trish> Weather: thunder, the clouds a little brighter than the sky: lit from inside
+    if (fs_flash.w > 0.0)
+    {
+        color.rgb += fsFlashGlow(rel_pos_norm) * 1.3;
+    }
+    // </FS:Trish>
+
     /// Gamma correct for WL (soft clip effect).
 
     frag_data[1] = vec4(0.0,0.0,0.0,0.0);
@@ -254,4 +281,3 @@ void main()
     frag_data[0] = vec4(color.rgb, alpha1);
 #endif
 }
-

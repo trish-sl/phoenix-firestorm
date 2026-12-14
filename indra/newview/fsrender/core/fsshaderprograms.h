@@ -44,6 +44,22 @@ extern LLGLSLShader         gFSSpotVolumetricCompositeProgram;
 extern LLGLSLShader         gFSVolumetricCompositeProgram; // FSRenderMergePostPasses: rays and projector light in one pass
 extern LLGLSLShader         gFSSpotVolumetricTemporalProgram; // FSRenderSpotVolumetricTemporal
 extern LLGLSLShader         gFSDustMotesProgram; // Dust motes
+extern LLGLSLShader         gFSPrecipitationProgram; // Weather
+extern LLGLSLShader         gFSPrecipitationDisplayProgram; // Weather under FSR: the drops after it, tone mapped
+extern LLGLSLShader         gFSLightningProgram; // Weather: lightning bolts
+extern LLGLSLShader         gFSWhiteoutProgram; // Weather: the haze (rain's and snow's whiteout, fog and dust)
+extern LLGLSLShader         gFSLensDropsProgram; // Weather: drops on the camera lens
+extern LLGLSLShader         gFSPuddleMaskProgram; // Weather under FSR: the moving puddles, for its media mask
+extern LLGLSLShader         gFSSnowMemoryProgram; // Weather: lying snow
+extern LLGLSLShader         gFSShelterCombineProgram; // Weather: the roof map's combine pass
+extern LLGLSLShader         gFSShelterLeeProgram; // Weather: the roof map's lee pass
+extern LLGLSLShader         gFSSnowTrailProgram; // Weather: snow trails
+extern LLGLSLShader         gFSDeepSnowNodeProgram; // Weather: deep snow, the node pass
+extern LLGLSLShader         gFSDeepSnowVertProgram; // Weather: deep snow, the grid's per-node work
+extern LLGLSLShader         gFSDeepSnowProgram; // Weather: deep snow, the grid
+extern LLGLSLShader         gFSSnowPassProgram; // Weather: lying snow, the cover before the lighting
+extern LLGLSLShader         gFSSnowPassRainProgram; // the same with the rain's code alone, for wet ground with no snow
+extern LLGLSLShader         gFSSnowPassSnowProgram; // and with the snow's alone, for snow on dry ground
 extern LLGLSLShader         gFSBloomPrefilterProgram;
 extern LLGLSLShader         gFSBloomDownProgram;
 extern LLGLSLShader         gFSBloomUpProgram;

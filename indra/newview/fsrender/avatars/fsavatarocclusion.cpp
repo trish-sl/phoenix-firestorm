@@ -30,6 +30,8 @@
 #include "fsrender/avatars/fsavatarocclusion.h"
 #include "fsrender/core/fsgpu.h"
 
+#include "fsweather.h" // Weather: the lying snow
+
 #include "llcharacter.h"
 #include "llglheaders.h"
 #include "llglslshader.h"
@@ -175,6 +177,13 @@ namespace
     }
 }
 
+// Weather
+bool FSAvatarOcclusion::linked()
+{
+    static LLCachedControl<bool> lying_snow(gSavedSettings, "FSWeatherLyingSnow", true);
+    return FSWeather::instance().loaded() && lying_snow;
+}
+
 void FSAvatarOcclusion::bind(LLGLSLShader& shader)
 {
     if (!shader.mDefines.count("FS_AVATAR_OCCLUSION") || !shader.mProgramObject)
@@ -202,6 +211,8 @@ void FSAvatarOcclusion::bind(LLGLSLShader& shader)
     // No capsules in reflection probe captures: too rare to follow moving avatars. Only while snow lies
     // (fsAvatarCapsuleInside).
     const glm::mat4 mv = get_current_modelview();
+    const bool snow = FSWeather::instance().snowLying() && FSWeather::instance().lyingSnow();
+    const U32 count = (gCubeSnapshot || !snow) ? 0 : build(mv);
     if (count > 0)
     {
         // Only the slots in use: the shader reads no further

@@ -54,6 +54,7 @@
 #include "llenvironment.h"
 #include "fsrender/environment/fsfoginterior.h" // <FS:Trish/> height fog kept out of interiors
 #include "fsrender/environment/fsaerialperspective.h" // <FS:Trish/> FSRenderAerialPerspectiveLUT
+#include "fsprecipitation.h" // <FS:Trish/> Weather: the forward alpha's haze
 #include "fsrender/gpudriven/fsgpudrivenalpha.h" // <FS:Trish/> the GPU-driven alpha pass
 #include "fsrender/transparency/fsparticlerender.h" // <FS:Trish/> particle draws: cheap lighting, early-out, GPU timings
 #include "fsrender/transparency/fsavataralpha.h" // <FS:Trish/> FSRenderCheapAvatarAlpha
@@ -134,6 +135,7 @@ void prepare_alpha_shader(LLGLSLShader* shader, bool deferredEnvironment, F32 wa
     }
     FSFogInterior::uploadUniforms(*shader); // <FS:Trish/> height fog kept out of the rooms around the main camera
     FSAerialPerspective::uploadUniforms(*shader); // <FS:Trish/> FSRenderAerialPerspectiveLUT: the haze table, main view only
+    FSPrecipitation::uploadHazeUniforms(*shader); // <FS:Trish/> Weather: the haze of rain, snow, fog and dust, main view only
 
     if (LLPipeline::sImpostorRender)
     {
@@ -661,6 +663,7 @@ void LLDrawPoolAlpha::RestoreTexSetup(bool tex_setup)
 void LLDrawPoolAlpha::drawEmissive(LLDrawInfo* draw)
 {
     LLGLSLShader::sCurBoundShaderPtr->uniform1f(LLShaderMgr::EMISSIVE_BRIGHTNESS, 1.f);
+    LLRenderPass::fsApplyAvatarWeather(*draw); // <FS:Trish/> Weather: the glow programs read the slot too
     draw->mVertexBuffer->setBuffer();
     draw->mVertexBuffer->drawRange(LLRender::TRIANGLES, draw->mStart, draw->mEnd, draw->mCount, draw->mOffset);
 }
@@ -710,6 +713,7 @@ void LLDrawPoolAlpha::renderPbrEmissives(std::vector<LLDrawInfo*>& emissives)
         fs_double_sided_cull(draw, double_sided_cull);
         // </FS:Trish>
         draw->mGLTFMaterial->bind(draw->mTexture);
+        LLRenderPass::fsApplyAvatarWeather(*draw); // <FS:Trish/> Weather: the glow programs read the slot too
         draw->mVertexBuffer->setBuffer();
         draw->mVertexBuffer->drawRange(LLRender::TRIANGLES, draw->mStart, draw->mEnd, draw->mCount, draw->mOffset);
     }
@@ -764,6 +768,7 @@ void LLDrawPoolAlpha::renderRiggedPbrEmissives(std::vector<LLDrawInfo*>& emissiv
         fs_double_sided_cull(draw, double_sided_cull);
         // </FS:Trish>
         draw->mGLTFMaterial->bind(draw->mTexture);
+        LLRenderPass::fsApplyAvatarWeather(*draw); // <FS:Trish/> Weather: the glow programs read the slot too
         draw->mVertexBuffer->setBuffer();
         draw->mVertexBuffer->drawRange(LLRender::TRIANGLES, draw->mStart, draw->mEnd, draw->mCount, draw->mOffset);
     }
@@ -1235,6 +1240,10 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                         reset_minimum_alpha = true;
                     }
 
+                    // <FS:Trish> Weather: applyModelMatrix set the avatar's slot before this batch's program was bound. The batch's own wearer, not fs_avatar: that one
+                    // also names a HUD's wearer, and a worn prim's only while FSRenderCheapAvatarAlpha is on.
+                    LLRenderPass::fsApplyAvatarWeather(params);
+                    // </FS:Trish>
 
                     // <FS:Trish> Soft particles: additive draws (source factor one) fade their colour too
                     if (sFSSoftOn)

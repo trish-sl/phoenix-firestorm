@@ -41,6 +41,16 @@ in vec3 vary_position;
 
 void mirrorClip(vec3 pos);
 vec4 encodeNormal(vec3 n, float env, float gbuffer_flag);
+// <FS:Trish> Weather: snow and wetness on avatars (fsAvatarWeatherF.glsl)
+#ifdef FS_AVATAR_WEATHER
+uniform int fs_av_slot; // the avatar's slot, LLRenderPass::fsApplyAvatarWeather
+in vec2 fs_av_uv;
+bool fs_avatar_weather_skin();
+float fs_avatar_weather_flag(float flag, float cover);
+void fs_avatar_weather_legacy(inout vec4 diffuse, inout vec4 spec, inout float env, inout vec3 n, vec3 pos, vec2 uv, int slot, bool skin, out float cover);
+void fs_avatar_weather_derivs(vec3 pos, vec2 uv);
+#endif
+// </FS:Trish>
 float filterSpecularRoughness(float perceptualRoughness, vec3 n);
 #ifdef FS_SPECULAR_AA
 float fsSpecularAARoughness(float perceptualRoughness, vec3 n, vec3 mapNormal);
@@ -48,15 +58,15 @@ float fsSpecularAARoughness(float perceptualRoughness, vec3 n, vec3 mapNormal);
 
 void main()
 {
-    mirrorClip(vary_position);
-
-    vec4 col = texture(diffuseMap, vary_texcoord0.xy);
-
-    if(col.a < minimum_alpha)
+    // <FS:Trish> Weather: the avatar snow's derivatives, before any clip or alpha discard
+#ifdef FS_AVATAR_WEATHER
+    if (fs_av_slot > 0)
     {
-        discard;
+        fs_avatar_weather_derivs(vary_position, fs_av_uv);
     }
-    col *= vertex_color;
+#endif
+    // </FS:Trish>
+    vec4 col = texture(diffuseMap, vary_texcoord0.xy);
 
     vec3 norm = texture(bumpMap, vary_texcoord0.xy).rgb * 2.0 - 1.0;
 
@@ -93,9 +103,18 @@ void main()
     frag_data[0] = vec4(col.rgb, 0.0);
     frag_data[1] = vec4(vertex_color.aaa, glossiness); // spec
     //frag_data[1] = vec4(vec3(vertex_color.a), vertex_color.a+(1.0-vertex_color.a)*vertex_color.a); // spec - from former class3 - maybe better, but not so well tested
-    vec3 nvn = normalize(tnorm);
-    frag_data[2] = encodeNormal(nvn, vertex_color.a, GBUFFER_FLAG_HAS_ATMOS);
     // <FS:Trish> Marked like the other alpha masked writers, so masked shiny-bump leaves are backlit too (FSRenderFoliage)
+    //frag_data[2] = encodeNormal(nvn, vertex_color.a, GBUFFER_FLAG_HAS_ATMOS);
+    // Weather: snow and wetness on avatars, onto the legacy G-buffer values
+    float fs_av_env = vertex_color.a;
+    float fs_av_flag = FS_MASK_FLAG(GBUFFER_FLAG_HAS_ATMOS, minimum_alpha > 0.0);
+#ifdef FS_AVATAR_WEATHER
+    float fs_av_cover;
+    fs_avatar_weather_legacy(frag_data[0], frag_data[1], fs_av_env, nvn, vary_position, fs_av_uv, fs_av_slot, fs_avatar_weather_skin(), fs_av_cover);
+    fs_av_flag = fs_avatar_weather_flag(fs_av_flag, fs_av_cover);
+#endif
+    frag_data[2] = encodeNormal(nvn, fs_av_env, fs_av_flag);
+    // </FS:Trish>
 
 #if defined(HAS_EMISSIVE)
     frag_data[3] = vec4(0, 0, 0, 0);

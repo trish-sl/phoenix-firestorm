@@ -69,6 +69,10 @@
 #include "fsrender/transparency/fssoftparticles.h"
 #include "fsrender/transparency/fslowresparticles.h"
 #include "fsrender/avatars/fsavatarocclusion.h"
+#include "fssnowmemory.h" // Weather: lying snow
+#include "fsshelter.h" // Weather: the roof map
+#include "fsweather.h" // Weather: FS_AVATAR_WEATHER while loaded
+#include "fsprecipitation.h" // Weather: the forward alpha's haze
 
 using std::make_pair;
 
@@ -91,6 +95,23 @@ LLGLSLShader            gFSSpotVolumetricCompositeProgram;
 LLGLSLShader            gFSVolumetricCompositeProgram; // FSRenderMergePostPasses
 LLGLSLShader            gFSSpotVolumetricTemporalProgram; // FSRenderSpotVolumetricTemporal
 LLGLSLShader            gFSDustMotesProgram; // Dust motes
+LLGLSLShader            gFSPrecipitationProgram; // Weather
+LLGLSLShader            gFSPrecipitationDisplayProgram; // Weather under FSR
+LLGLSLShader            gFSLightningProgram; // Weather: lightning bolts
+LLGLSLShader            gFSWhiteoutProgram; // Weather: the haze (rain's and snow's whiteout, fog and dust)
+LLGLSLShader            gFSLensDropsProgram; // Weather: drops on the camera lens
+LLGLSLShader            gFSPuddleMaskProgram; // Weather under FSR: the moving puddles, for its media mask
+LLGLSLShader            gFSSnowMemoryProgram; // Weather: lying snow
+LLGLSLShader            gFSShelterCombineProgram; // Weather: the roof map's combine pass
+LLGLSLShader            gFSShelterLeeProgram; // Weather: the roof map's lee pass
+LLGLSLShader            gFSSnowTrailProgram; // Weather: snow trails
+LLGLSLShader            gFSDeepSnowNodeProgram; // Weather: deep snow
+LLGLSLShader            gFSDeepSnowVertProgram; // Weather: deep snow, the grid's per-node work
+LLGLSLShader            gFSDeepSnowProgram; // Weather: deep snow
+LLGLSLShader            gFSDeepSnowCarveProgram; // Weather: deep snow, carving the prints per pixel
+LLGLSLShader            gFSSnowPassProgram; // Weather: lying snow, the cover before the lighting
+LLGLSLShader            gFSSnowPassRainProgram;
+LLGLSLShader            gFSSnowPassSnowProgram;
 LLGLSLShader            gFSBloomPrefilterProgram;
 LLGLSLShader            gFSBloomDownProgram;
 LLGLSLShader            gFSBloomUpProgram;
@@ -271,7 +292,35 @@ void add_terrain_anti_tiling(LLGLSLShader* shader)
 {
     if (LLGLSLShader::sGlobalDefines.count("FS_TERRAIN_ANTI_TILING"))
     {
+        // The program's own shader files only see its mDefines, not the global ones (those reach the basic objects)
+        shader->addPermutation("FS_TERRAIN_ANTI_TILING", LLGLSLShader::sGlobalDefines["FS_TERRAIN_ANTI_TILING"]);
         shader->mShaderFiles.push_back(make_pair("deferred/fsTerrainAntiTilingF.glsl", GL_FRAGMENT_SHADER));
+        shader->mShaderFiles.push_back(make_pair("deferred/fsHexTileF.glsl", GL_FRAGMENT_SHADER)); // Weather: the hex cells and hashes, shared with the lying snow
+    }
+}
+
+// Weather: the lying snow's cover (fsSnowCoverF.glsl and the files it calls); a runtime branch, as in the sun pass,
+// so the weather never rebuilds the program
+void fs_add_snow_cover(LLGLSLShader& shader)
+{
+    shader.mShaderFiles.push_back(make_pair("deferred/fsSnowCoverF.glsl", GL_FRAGMENT_SHADER));
+    shader.mShaderFiles.push_back(make_pair("environment/fsRainNoiseF.glsl", GL_FRAGMENT_SHADER)); // the puddle noise it shares
+    shader.mShaderFiles.push_back(make_pair("deferred/fsShelterF.glsl", GL_FRAGMENT_SHADER));
+    shader.mShaderFiles.push_back(make_pair("deferred/fsDeepSnowUtilF.glsl", GL_FRAGMENT_SHADER));
+    shader.mShaderFiles.push_back(make_pair("deferred/fsHexTileF.glsl", GL_FRAGMENT_SHADER));
+    shader.mShaderFiles.push_back(make_pair("deferred/fsWeatherLayerF.glsl", GL_FRAGMENT_SHADER)); // the layer's packing
+}
+
+// Weather: snow and wetness on avatars (fsAvatarWeatherF.glsl), in the programs that draw avatars' opaque
+// surfaces, while weather is on (FS_AVATAR_WEATHER, which the global defines don't carry into a program's own
+// files: it is the program's permutation too); otherwise the program is built as before. Call it after
+// clearPermutations and before make_rigged_variant, which copies the files and defines (so do the GPU-driven builds).
+void fs_attach_avatar_weather(LLGLSLShader& shader)
+{
+    if (LLGLSLShader::sGlobalDefines.count("FS_AVATAR_WEATHER"))
+    {
+        shader.addPermutation("FS_AVATAR_WEATHER", "1");
+        shader.mShaderFiles.push_back(make_pair("deferred/fsAvatarWeatherF.glsl", GL_FRAGMENT_SHADER));
     }
 }
 
@@ -363,6 +412,15 @@ void add_fs_vboit(LLGLSLShader& shader)
 // Hybrid order-independent transparency (FSRenderAlphaHybridOIT, see LLDrawPoolAlpha::renderHybridOIT)
 // needs both on every world alpha shader, rigged and not: FS_HAIR for the core and fringe split,
 // FS_WBOIT for the fringe accumulation.
+// FSRenderAlphaPlainCorePrepass (LLDrawPoolAlpha::renderPlainCorePrepass) needs FS_HAIR on every world alpha shader
+// too, rigged and not, for its depth only pass (fs_hair_pass 4).
+bool fs_plain_core_prepass_shaders()
+{
+    static LLCachedControl<bool> plain(gSavedSettings, "FSRenderAlphaPlainCorePrepass", false);
+    return plain;
+}
+
+// gFSAlphaHybridOITShaders is set by fsBeginDeferredShaders, before any program that asks is built
 bool fs_use_fs_hair()
 {
     return gFSAlphaHybridOITShaders || fs_plain_core_prepass_shaders(); // FSRenderAlphaVBOIT on its own: the hybrid's shaders
@@ -397,6 +455,12 @@ bool make_rigged_variant_fs_hair(LLGLSLShader& shader, LLGLSLShader& riggedShade
 // built exactly as before. Tunables are uniforms (fs_bind_skin_lighting in pipeline.cpp).
 void fs_add_skin_lighting(LLGLSLShader& shader, bool sun)
 {
+    // Weather: the local lights read the weather layer the snow pass wrote (fsWeatherLayerF.glsl), so they light
+    // the wet, puddled or covered ground. Only while weather is loaded (FS_WEATHER); the sun program adds it itself.
+    if (!sun && LLGLSLShader::sGlobalDefines.count("FS_WEATHER"))
+    {
+        shader.mShaderFiles.push_back(make_pair("deferred/fsWeatherLayerF.glsl", GL_FRAGMENT_SHADER));
+    }
     static LLCachedControl<bool> dual_spec(gSavedSettings, "FSRenderSkinDualSpecular", false);
     static LLCachedControl<bool> warm_shadows(gSavedSettings, "FSRenderSkinWarmShadows", false);
     static LLCachedControl<bool> trans_local(gSavedSettings, "FSRenderSkinTranslucencyLocal", false);
@@ -625,6 +689,16 @@ void fsAddGlobalDefines(std::map<std::string, std::string>& attribs)
     {
         attribs["FS_SKIN_SSS"] = "1";
     }
+    // Weather: avatars gather snow and get wet, the avatar programs read it
+    if (FSWeather::instance().loaded())
+    {
+        attribs["FS_AVATAR_WEATHER"] = "1";
+        attribs["FS_WEATHER"] = "1"; // the soften, sky and cloud programs' rain, snow and flash; without it they compile away
+    }
+    FSPrecipitation::setHazeCompiled(attribs.count("FS_WEATHER") != 0); // the forward alpha's haze (fsWeatherHazeF.glsl)
+    // Backlit foliage: the sun light pass lights alpha masked pixels from behind. Every alpha masked
+    // g-buffer writer marks its pixels (FS_MASK_FLAG, LLShaderMgr::loadShaderFile) whatever this
+    // setting, the lying snow finds foliage by the mark too
     static LLCachedControl<bool> fs_foliage(gSavedSettings, "FSRenderFoliage", false);
     if (fs_foliage)
     {
@@ -740,6 +814,8 @@ void fs_add_water_features(LLGLSLShader& shader, bool underwater)
     const bool water_foam = water_foam_setting && LLPipeline::sRenderTransparentWater;
     static LLCachedControl<bool> water_glints(gSavedSettings, "FSRenderSunGlints", false); // Sun glints
     // Interactive ripples
+    // Weather: or the weather's rain rings
+    const bool water_ripples = FSWaterRipples::wanted();
     static LLCachedControl<bool> shore_swells(gSavedSettings, "FSRenderShoreSwells", false); // Shore swells
 
     // Shoreline foam
@@ -834,6 +910,23 @@ void fsUnloadDeferredPrograms()
     gFSSpotVolumetricTemporalProgram.unload();
     gFSPointLightScatterProgram.unload(); // point lights glowing in fog
     gFSDustMotesProgram.unload(); // Dust motes
+    gFSPrecipitationProgram.unload(); // Weather
+    gFSPrecipitationDisplayProgram.unload();
+    gFSLightningProgram.unload(); // Weather: lightning bolts
+    gFSWhiteoutProgram.unload(); // Weather
+    gFSLensDropsProgram.unload(); // Weather: lens drops
+    gFSPuddleMaskProgram.unload(); // Weather under FSR
+    gFSSnowMemoryProgram.unload(); // Weather: lying snow
+    gFSShelterCombineProgram.unload(); // Weather
+    gFSShelterLeeProgram.unload(); // Weather
+    gFSSnowTrailProgram.unload(); // Weather: snow trails
+    gFSDeepSnowNodeProgram.unload(); // Weather: deep snow
+    gFSDeepSnowVertProgram.unload(); // Weather: deep snow
+    gFSDeepSnowProgram.unload(); // Weather: deep snow
+    gFSDeepSnowCarveProgram.unload(); // Weather: deep snow carving
+    gFSSnowPassProgram.unload(); // Weather: lying snow
+    gFSSnowPassRainProgram.unload();
+    gFSSnowPassSnowProgram.unload();
     gFSBloomPrefilterProgram.unload();
     gFSBloomDownProgram.unload();
     gFSBloomUpProgram.unload();
@@ -1144,6 +1237,20 @@ bool fsCreateSoftenProgram(LLViewerShaderMgr& mgr)
         gDeferredSoftenProgram.mShaderFiles.push_back(make_pair("deferred/fsWetShoreF.glsl", GL_FRAGMENT_SHADER));
         gDeferredSoftenProgram.addPermutation("FS_WET_SHORE", "1");
     }
+    // Weather: rain on the ground, the roof map's helpers (fsShelterF.glsl); a runtime
+    // branch, not a permutation, so the weather never rebuilds the program. Before the coloured
+    // shadow file, which the fallback below pops.
+    gDeferredSoftenProgram.mShaderFiles.push_back(make_pair("deferred/fsShelterF.glsl", GL_FRAGMENT_SHADER));
+    // Weather: deep snow's rules and the region water lookup the lying snow shares with it, likewise
+    gDeferredSoftenProgram.mShaderFiles.push_back(make_pair("deferred/fsDeepSnowUtilF.glsl", GL_FRAGMENT_SHADER));
+    // Weather: the lying snow's detail without a visible repeat, hex tiled (shared with the terrain anti-tiling)
+    gDeferredSoftenProgram.mShaderFiles.push_back(make_pair("deferred/fsHexTileF.glsl", GL_FRAGMENT_SHADER));
+    // Weather: the lying snow's surface (fs_snow_surface, for the lightning's wet look)
+    gDeferredSoftenProgram.mShaderFiles.push_back(make_pair("deferred/fsSnowCoverF.glsl", GL_FRAGMENT_SHADER));
+    // Weather: the layer the snow pass wrote (fs_wx_fetch and the material change it carries)
+    gDeferredSoftenProgram.mShaderFiles.push_back(make_pair("deferred/fsWeatherLayerF.glsl", GL_FRAGMENT_SHADER));
+    // Weather: the puddle noise, shared with the lying snow and the puddle ripples
+    gDeferredSoftenProgram.mShaderFiles.push_back(make_pair("environment/fsRainNoiseF.glsl", GL_FRAGMENT_SHADER));
 
     // Bent normals and screen-space indirect light: found at half resolution
     // beforehand (fsIndirectHalfF.glsl), blended with the last frames (fsIndirectTemporalF.glsl),
@@ -1513,6 +1620,329 @@ void fsLoadPostPrograms(LLViewerShaderMgr& mgr, bool success, bool use_wboit)
         }
     }
 
+    // The weather's own programs build only while the weather shaders are loaded (FSWeather::loaded(): the weather
+    // on, kept ready, or held by a script). With the weather off and not kept ready, no compile time is spent on them
+    // at login or on a shader reload; turning it on reloads the shaders.
+    const bool weather = success && FSWeather::instance().loaded();
+
+    // Weather: rain and snow (fsprecipitation.cpp). The shelter helpers are linked into the
+    // vertex stage, where the drops are tested. Optional: without it there is no rain or snow.
+    gFSPrecipitationProgram.unload();
+    if (weather)
+    {
+        gFSPrecipitationProgram.mName = "FS Precipitation";
+        gFSPrecipitationProgram.mFeatures.isDeferred = true; // sky lighting (atmosphericsFuncs), srgb
+        gFSPrecipitationProgram.mFeatures.hasReflectionProbes = true; // the sky probe's ambient, as the ground's
+        gFSPrecipitationProgram.mShaderFiles.clear();
+        gFSPrecipitationProgram.clearPermutations();
+        gFSPrecipitationProgram.mShaderFiles.push_back(make_pair("deferred/fsPrecipitationV.glsl", GL_VERTEX_SHADER));
+        gFSPrecipitationProgram.mShaderFiles.push_back(make_pair("deferred/fsShelterF.glsl", GL_VERTEX_SHADER));
+        gFSPrecipitationProgram.mShaderFiles.push_back(make_pair("deferred/fsPrecipitationF.glsl", GL_FRAGMENT_SHADER));
+        gFSPrecipitationProgram.mShaderLevel = mgr.mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED];
+        if (!gFSPrecipitationProgram.createShader())
+        {
+            LL_WARNS("ShaderLoading") << "FS Precipitation failed to build, no rain or snow" << LL_ENDL;
+            gFSPrecipitationProgram.unload();
+        }
+    }
+
+    // Weather under FSR: the same drops drawn after it into the tone mapped, window sized image, tone mapping
+    // themselves. Optional: without it FSR gets them in the scene, as without FSR.
+    gFSPrecipitationDisplayProgram.unload();
+    if (weather && gFSPrecipitationProgram.isComplete())
+    {
+        gFSPrecipitationDisplayProgram.mName = "FS Precipitation Display";
+        gFSPrecipitationDisplayProgram.mFeatures = gFSPrecipitationProgram.mFeatures;
+        gFSPrecipitationDisplayProgram.mFeatures.hasTonemap = true;
+        gFSPrecipitationDisplayProgram.mShaderFiles = gFSPrecipitationProgram.mShaderFiles;
+        gFSPrecipitationDisplayProgram.clearPermutations();
+        gFSPrecipitationDisplayProgram.addPermutation("FS_PRECIP_DISPLAY", "1");
+        gFSPrecipitationDisplayProgram.mShaderLevel = gFSPrecipitationProgram.mShaderLevel;
+        if (!gFSPrecipitationDisplayProgram.createShader())
+        {
+            LL_WARNS("ShaderLoading") << "FS Precipitation Display failed to build, FSR takes the rain and snow in the scene" << LL_ENDL;
+            gFSPrecipitationDisplayProgram.unload();
+        }
+    }
+
+    // Weather: lightning bolts, drawn in the rain pass (fsprecipitation.cpp). Optional: without it
+    // there are no bolts (the flash still lights the world).
+    gFSLightningProgram.unload();
+    if (weather)
+    {
+        gFSLightningProgram.mName = "FS Lightning";
+        gFSLightningProgram.mShaderFiles.clear();
+        gFSLightningProgram.clearPermutations();
+        gFSLightningProgram.mShaderFiles.push_back(make_pair("deferred/fsLightningV.glsl", GL_VERTEX_SHADER));
+        gFSLightningProgram.mShaderFiles.push_back(make_pair("deferred/fsLightningF.glsl", GL_FRAGMENT_SHADER));
+        gFSLightningProgram.mShaderLevel = mgr.mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED];
+        if (!gFSLightningProgram.createShader())
+        {
+            LL_WARNS("ShaderLoading") << "FS Lightning failed to build, no lightning bolts" << LL_ENDL;
+            gFSLightningProgram.unload();
+        }
+    }
+
+    // Weather: the whiteout under the rain or snow (fsprecipitation.cpp). Optional: without it
+    // the weather draws no haze.
+    gFSWhiteoutProgram.unload();
+    if (weather)
+    {
+        gFSWhiteoutProgram.mName = "FS Whiteout";
+        gFSWhiteoutProgram.mFeatures.isDeferred = true; // sky lighting (atmosphericsFuncs), srgb
+        gFSWhiteoutProgram.mFeatures.hasReflectionProbes = true; // the sky probe's ambient, as the flakes'
+        gFSWhiteoutProgram.mShaderFiles.clear();
+        gFSWhiteoutProgram.clearPermutations();
+        gFSWhiteoutProgram.mShaderFiles.push_back(make_pair("deferred/postDeferredNoTCV.glsl", GL_VERTEX_SHADER));
+        gFSWhiteoutProgram.mShaderFiles.push_back(make_pair("deferred/fsWhiteoutF.glsl", GL_FRAGMENT_SHADER));
+        gFSWhiteoutProgram.mShaderFiles.push_back(make_pair("deferred/fsWeatherHazeF.glsl", GL_FRAGMENT_SHADER)); // Weather: the hazes, shared with the forward alpha
+        gFSWhiteoutProgram.mShaderLevel = mgr.mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED];
+        if (!gFSWhiteoutProgram.createShader())
+        {
+            LL_WARNS("ShaderLoading") << "FS Whiteout failed to build, no weather haze" << LL_ENDL;
+            gFSWhiteoutProgram.unload();
+        }
+    }
+
+    // Weather: drops on the camera lens (fsprecipitation.cpp, FSWeatherLensDrops). Optional: without it no lens drops.
+    gFSLensDropsProgram.unload();
+    if (weather)
+    {
+        gFSLensDropsProgram.mName = "FS Lens Drops";
+        gFSLensDropsProgram.mShaderFiles.clear();
+        gFSLensDropsProgram.clearPermutations();
+        gFSLensDropsProgram.mShaderFiles.push_back(make_pair("deferred/postDeferredNoTCV.glsl", GL_VERTEX_SHADER));
+        gFSLensDropsProgram.mShaderFiles.push_back(make_pair("deferred/fsLensDropsF.glsl", GL_FRAGMENT_SHADER));
+        gFSLensDropsProgram.mShaderLevel = mgr.mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED];
+        if (!gFSLensDropsProgram.createShader())
+        {
+            LL_WARNS("ShaderLoading") << "FS Lens Drops failed to build, no drops on the lens" << LL_ENDL;
+            gFSLensDropsProgram.unload();
+        }
+    }
+
+    // Weather under FSR: where the puddles' rings and trails move, for its media mask (fsfsr.cpp). Without it FSR
+    // blends them into its history as before.
+    gFSPuddleMaskProgram.unload();
+    if (weather)
+    {
+        gFSPuddleMaskProgram.mName = "FS Puddle Mask";
+        gFSPuddleMaskProgram.mFeatures.isDeferred = true; // getPosition (deferredUtil)
+        gFSPuddleMaskProgram.mShaderFiles.clear();
+        gFSPuddleMaskProgram.clearPermutations();
+        gFSPuddleMaskProgram.mShaderFiles.push_back(make_pair("deferred/postDeferredNoTCV.glsl", GL_VERTEX_SHADER));
+        gFSPuddleMaskProgram.mShaderFiles.push_back(make_pair("deferred/fsPuddleMaskF.glsl", GL_FRAGMENT_SHADER));
+        gFSPuddleMaskProgram.mShaderFiles.push_back(make_pair("deferred/fsShelterF.glsl", GL_FRAGMENT_SHADER));
+        gFSPuddleMaskProgram.mShaderFiles.push_back(make_pair("environment/fsRainNoiseF.glsl", GL_FRAGMENT_SHADER));
+        gFSPuddleMaskProgram.mShaderLevel = mgr.mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED];
+        if (!gFSPuddleMaskProgram.createShader())
+        {
+            LL_WARNS("ShaderLoading") << "FS Puddle Mask failed to build, FSR blends the puddles' rings as before" << LL_ENDL;
+            gFSPuddleMaskProgram.unload();
+        }
+    }
+
+    // Weather: the roof map's combine pass (fsshelter.cpp): solid depth, foliage top, foliage cover. Without
+    // it there is no roof map, so no rain or snow is kept off anything.
+    if (FSShelterMap::instanceExists())
+    {
+        FSShelterMap::instance().release();
+    }
+    gFSShelterCombineProgram.unload();
+    if (weather)
+    {
+        gFSShelterCombineProgram.mName = "FS Shelter Combine";
+        gFSShelterCombineProgram.mShaderFiles.clear();
+        gFSShelterCombineProgram.clearPermutations();
+        gFSShelterCombineProgram.mShaderFiles.push_back(make_pair("deferred/postDeferredNoTCV.glsl", GL_VERTEX_SHADER));
+        gFSShelterCombineProgram.mShaderFiles.push_back(make_pair("deferred/fsShelterCombineF.glsl", GL_FRAGMENT_SHADER));
+        gFSShelterCombineProgram.mShaderLevel = mgr.mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED];
+        if (!gFSShelterCombineProgram.createShader())
+        {
+            LL_WARNS("ShaderLoading") << "FS Shelter Combine failed to build, no roof map" << LL_ENDL;
+            gFSShelterCombineProgram.unload();
+        }
+    }
+
+    // Weather: the roof map's lee pass (fsshelter.cpp FSShelterMap::updateLee), the slanted shelter baked per texel.
+    // Optional: without it the drops and the snow memory march the roof map themselves, as before.
+    gFSShelterLeeProgram.unload();
+    if (weather)
+    {
+        gFSShelterLeeProgram.mName = "FS Shelter Lee";
+        gFSShelterLeeProgram.mShaderFiles.clear();
+        gFSShelterLeeProgram.clearPermutations();
+        gFSShelterLeeProgram.mShaderFiles.push_back(make_pair("deferred/postDeferredNoTCV.glsl", GL_VERTEX_SHADER));
+        gFSShelterLeeProgram.mShaderFiles.push_back(make_pair("deferred/fsShelterLeeF.glsl", GL_FRAGMENT_SHADER));
+        gFSShelterLeeProgram.mShaderFiles.push_back(make_pair("deferred/fsShelterF.glsl", GL_FRAGMENT_SHADER));
+        gFSShelterLeeProgram.mShaderLevel = mgr.mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED];
+        if (!gFSShelterLeeProgram.createShader())
+        {
+            LL_WARNS("ShaderLoading") << "FS Shelter Lee failed to build, the drops march the roof map" << LL_ENDL;
+            gFSShelterLeeProgram.unload();
+        }
+    }
+
+    // Weather: lying snow, the snow memory's update pass (fssnowmemory.cpp). The memory
+    // starts over after a reload. Optional: without it no snow lies in the memory.
+    if (FSSnowMemory::instanceExists())
+    {
+        FSSnowMemory::instance().release();
+    }
+    gFSSnowMemoryProgram.unload();
+    if (weather)
+    {
+        gFSSnowMemoryProgram.mName = "FS Snow Memory";
+        gFSSnowMemoryProgram.mShaderFiles.clear();
+        gFSSnowMemoryProgram.clearPermutations();
+        gFSSnowMemoryProgram.mShaderFiles.push_back(make_pair("deferred/postDeferredNoTCV.glsl", GL_VERTEX_SHADER));
+        gFSSnowMemoryProgram.mShaderFiles.push_back(make_pair("deferred/fsSnowMemoryF.glsl", GL_FRAGMENT_SHADER));
+        gFSSnowMemoryProgram.mShaderFiles.push_back(make_pair("deferred/fsShelterF.glsl", GL_FRAGMENT_SHADER));
+        gFSSnowMemoryProgram.mShaderLevel = mgr.mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED];
+        if (!gFSSnowMemoryProgram.createShader())
+        {
+            LL_WARNS("ShaderLoading") << "FS Snow Memory failed to build, no lying snow" << LL_ENDL;
+            gFSSnowMemoryProgram.unload();
+        }
+    }
+
+    // Weather: snow trails, the trail map's draw (fssnowtrails.cpp). Its GL buffers went with
+    // the snow memory's above. Optional: without it no prints are drawn.
+    gFSSnowTrailProgram.unload();
+    if (weather)
+    {
+        gFSSnowTrailProgram.mName = "FS Snow Trail";
+        gFSSnowTrailProgram.mShaderFiles.clear();
+        gFSSnowTrailProgram.clearPermutations();
+        gFSSnowTrailProgram.mShaderFiles.push_back(make_pair("deferred/fsSnowTrailV.glsl", GL_VERTEX_SHADER));
+        gFSSnowTrailProgram.mShaderFiles.push_back(make_pair("deferred/fsSnowTrailF.glsl", GL_FRAGMENT_SHADER));
+        gFSSnowTrailProgram.mShaderFiles.push_back(make_pair("deferred/fsShelterF.glsl", GL_FRAGMENT_SHADER));
+        gFSSnowTrailProgram.mShaderLevel = mgr.mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED];
+        if (!gFSSnowTrailProgram.createShader())
+        {
+            LL_WARNS("ShaderLoading") << "FS Snow Trail failed to build, no snow trails" << LL_ENDL;
+            gFSSnowTrailProgram.unload();
+        }
+    }
+
+    // Weather: lying snow, the cover worked out once before the lighting (fssnowpass.cpp, fsSnowPassF.glsl), with the
+    // capsules the sun pass keeps it off when the sun pass has them. Optional: without it no snow lies.
+    // The pass is built with both the rain's and the snow's code, and with each alone (FSSnowPass::render picks): the
+    // code of the other costs a third of the pass even when its branch is never taken. Without one of the last two
+    // the first is drawn, which gives the same picture.
+    const auto build_ground_pass = [&](LLGLSLShader& shader, const char* name, const char* without, const char* missing)
+    {
+        shader.unload();
+        if (!weather)
+        {
+            return;
+        }
+        shader.mName = name;
+        shader.mFeatures.isDeferred = true;
+        shader.mFeatures.hasFullGBuffer = true;
+        shader.mFeatures.hasSrgb = true;
+        shader.mShaderFiles.clear();
+        shader.clearPermutations();
+        shader.mShaderFiles.push_back(make_pair("deferred/postDeferredNoTCV.glsl", GL_VERTEX_SHADER));
+        shader.mShaderFiles.push_back(make_pair("deferred/fsSnowPassF.glsl", GL_FRAGMENT_SHADER));
+        fs_add_snow_cover(shader);
+        if (FSAvatarOcclusion::linked())
+        {
+            shader.mShaderFiles.push_back(make_pair("deferred/fsAvatarOcclusionF.glsl", GL_FRAGMENT_SHADER));
+            shader.addPermutation("FS_AVATAR_OCCLUSION", "1");
+        }
+        if (without)
+        {
+            shader.addPermutation(without, "1");
+        }
+        shader.mShaderLevel = mgr.mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED];
+        add_common_permutations(&shader); // HAS_EMISSIVE: the G-buffer's emissive attachment
+        fs_create_optional(mgr, shader, [&shader, name, missing](bool built)
+        {
+            if (!built)
+            {
+                LL_WARNS("ShaderLoading") << name << " failed to build, " << missing << LL_ENDL;
+                shader.unload();
+            }
+            return true;
+        });
+    };
+    build_ground_pass(gFSSnowPassProgram, "FS Snow Pass", nullptr, "no lying snow");
+    build_ground_pass(gFSSnowPassRainProgram, "FS Snow Pass (rain)", "FS_GROUND_NO_SNOW", "the full one is drawn");
+    build_ground_pass(gFSSnowPassSnowProgram, "FS Snow Pass (snow)", "FS_GROUND_NO_RAIN", "the full one is drawn");
+
+    // Weather: deep snow, the node pass and the grid (fsdeepsnow.cpp). Optional: without either the layer
+    // is not drawn and the flat cover shows.
+    gFSDeepSnowNodeProgram.unload();
+    gFSDeepSnowVertProgram.unload();
+    gFSDeepSnowProgram.unload();
+    if (weather)
+    {
+        gFSDeepSnowNodeProgram.mName = "FS Deep Snow Nodes";
+        gFSDeepSnowNodeProgram.mShaderFiles.clear();
+        gFSDeepSnowNodeProgram.clearPermutations();
+        gFSDeepSnowNodeProgram.mShaderFiles.push_back(make_pair("deferred/postDeferredNoTCV.glsl", GL_VERTEX_SHADER));
+        gFSDeepSnowNodeProgram.mShaderFiles.push_back(make_pair("deferred/fsDeepSnowNodeF.glsl", GL_FRAGMENT_SHADER));
+        gFSDeepSnowNodeProgram.mShaderFiles.push_back(make_pair("deferred/fsDeepSnowUtilF.glsl", GL_FRAGMENT_SHADER));
+        gFSDeepSnowNodeProgram.mShaderFiles.push_back(make_pair("deferred/fsShelterF.glsl", GL_FRAGMENT_SHADER));
+        gFSDeepSnowNodeProgram.mShaderLevel = mgr.mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED];
+
+        // the grid's per-node work (the normal, the smoothed heights, the morph), once per node at each bake, so the
+        // grid's vertex shader only reads it
+        gFSDeepSnowVertProgram.mName = "FS Deep Snow Vertices";
+        gFSDeepSnowVertProgram.mShaderFiles.clear();
+        gFSDeepSnowVertProgram.clearPermutations();
+        gFSDeepSnowVertProgram.mShaderFiles.push_back(make_pair("deferred/postDeferredNoTCV.glsl", GL_VERTEX_SHADER));
+        gFSDeepSnowVertProgram.mShaderFiles.push_back(make_pair("deferred/fsDeepSnowVertF.glsl", GL_FRAGMENT_SHADER));
+        gFSDeepSnowVertProgram.mShaderFiles.push_back(make_pair("deferred/fsDeepSnowUtilF.glsl", GL_FRAGMENT_SHADER));
+        gFSDeepSnowVertProgram.mShaderLevel = mgr.mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED];
+
+        gFSDeepSnowProgram.mName = "FS Deep Snow";
+        gFSDeepSnowProgram.mShaderFiles.clear();
+        gFSDeepSnowProgram.clearPermutations();
+        gFSDeepSnowProgram.mShaderFiles.push_back(make_pair("deferred/fsDeepSnowV.glsl", GL_VERTEX_SHADER));
+        gFSDeepSnowProgram.mShaderFiles.push_back(make_pair("deferred/fsDeepSnowUtilF.glsl", GL_VERTEX_SHADER));
+        gFSDeepSnowProgram.mShaderFiles.push_back(make_pair("deferred/fsDeepSnowF.glsl", GL_FRAGMENT_SHADER));
+        gFSDeepSnowProgram.mShaderFiles.push_back(make_pair("deferred/fsDeepSnowUtilF.glsl", GL_FRAGMENT_SHADER));
+        gFSDeepSnowProgram.mShaderFiles.push_back(make_pair("deferred/fsShelterF.glsl", GL_FRAGMENT_SHADER)); // what stands above the layer
+        gFSDeepSnowProgram.mShaderLevel = mgr.mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED];
+        add_common_permutations(&gFSDeepSnowProgram); // HAS_EMISSIVE: the G-buffer's emissive attachment
+        // The conservative gl_FragDepth layout, which keeps early depth rejection. Not on AMD: its linker wants the
+        // layout in every fragment file of the program, the shared G-buffer files too, and refuses it otherwise
+        // ("Contradictory depth layouts"). There the depth is written the plain way.
+        if (!gGLManager.mIsAMD)
+        {
+            gFSDeepSnowProgram.addPermutation("FS_DEEP_DEPTH_OUT", "1");
+        }
+
+        if (!gFSDeepSnowNodeProgram.createShader() || !gFSDeepSnowVertProgram.createShader()
+            || !gFSDeepSnowProgram.createShader())
+        {
+            LL_WARNS("ShaderLoading") << "FS Deep Snow failed to build, no deep snow" << LL_ENDL;
+            gFSDeepSnowNodeProgram.unload();
+            gFSDeepSnowVertProgram.unload();
+            gFSDeepSnowProgram.unload();
+        }
+    }
+
+    // optional: without it the nodes press the prints as before. Ideas from i-doll's weather work
+    // (https://github.com/i-doll/phoenix-firestorm, feat/weather), done our own way.
+    gFSDeepSnowCarveProgram.unload();
+    if (success && gFSDeepSnowProgram.isComplete())
+    {
+        gFSDeepSnowCarveProgram.mName = "FS Deep Snow Carve";
+        gFSDeepSnowCarveProgram.mShaderFiles = gFSDeepSnowProgram.mShaderFiles;
+        gFSDeepSnowCarveProgram.clearPermutations();
+        gFSDeepSnowCarveProgram.addPermutation("FS_DEEP_CARVE", "1");
+        gFSDeepSnowCarveProgram.mShaderLevel = mgr.mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED];
+        add_common_permutations(&gFSDeepSnowCarveProgram); // HAS_EMISSIVE: the G-buffer's emissive attachment
+        if (!gFSDeepSnowCarveProgram.createShader())
+        {
+            LL_WARNS("ShaderLoading") << "FS Deep Snow Carve failed to build, deep snow prints stay on the grid" << LL_ENDL;
+            gFSDeepSnowCarveProgram.unload();
+        }
+    }
+
     // WBOIT composite. Optional like the post effects: without it, alpha stays sorted.
     gFSWBOITCompositeProgram.unload();
     if (success && use_wboit)
@@ -1576,6 +2006,12 @@ void fsLoadSSRAndOnDemandPrograms(LLViewerShaderMgr& mgr, bool success)
             gScreenSpaceReflTraceProgram.mShaderFiles.clear();
             gScreenSpaceReflTraceProgram.mShaderFiles.push_back(make_pair("deferred/screenSpaceReflPostV.glsl", GL_VERTEX_SHADER));
             gScreenSpaceReflTraceProgram.mShaderFiles.push_back(make_pair("deferred/screenSpaceReflTraceF.glsl", GL_FRAGMENT_SHADER));
+            // Weather: puddles and wet ground trace along the normal and roughness the weather pass's layer gives them
+            // (FS_WEATHER only, as the local lights take it)
+            if (LLGLSLShader::sGlobalDefines.count("FS_WEATHER"))
+            {
+                gScreenSpaceReflTraceProgram.mShaderFiles.push_back(make_pair("deferred/fsWeatherLayerF.glsl", GL_FRAGMENT_SHADER));
+            }
             gScreenSpaceReflTraceProgram.mFeatures.hasScreenSpaceReflections = true;
             gScreenSpaceReflTraceProgram.mFeatures.isDeferred                = true;
             gScreenSpaceReflTraceProgram.mFeatures.hasFullGBuffer            = true;
@@ -1875,6 +2311,8 @@ void fs_add_material_permutations(LLGLSLShader& shader, U32 alpha_mode, bool use
                     shader.addPermutation("FS_WBOIT", "1");
                     add_fs_vboit(shader); // FSRenderAlphaVBOIT
                 }
+                // Hybrid OIT: in-world alpha gets the core and fringe split too (and FSRenderAlphaPlainCorePrepass)
+                if ((gFSAlphaHybridOITShaders || fs_plain_core_prepass_shaders()) && alpha_mode == LLMaterial::DIFFUSE_ALPHA_MODE_BLEND)
                 {
                     shader.addPermutation("FS_HAIR", "1");
                 }
@@ -1896,6 +2334,8 @@ void fs_add_alpha_split_permutations(LLGLSLShader* shader, bool rigged, bool hud
                     shader->addPermutation("FS_HAIR", "1");
                 }
             }
+            // Hybrid OIT: in-world alpha gets the core and fringe split too (and FSRenderAlphaPlainCorePrepass)
+            else if ((gFSAlphaHybridOITShaders || fs_plain_core_prepass_shaders()) && !hud)
             {
                 shader->addPermutation("FS_HAIR", "1");
             }

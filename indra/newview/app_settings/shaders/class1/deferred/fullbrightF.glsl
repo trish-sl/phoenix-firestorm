@@ -112,6 +112,15 @@ void waterClip(vec3 pos);
 void calcAtmosphericVars(vec3 inPositionEye, vec3 light_dir, float ambFactor, out vec3 sunlit, out vec3 amblit, out vec3 additive,
                          out vec3 atten);
 vec4 applySkyAndWaterFog(vec3 pos, vec3 additive, vec3 atten, vec4 color);
+// <FS:Trish> Weather: the haze of rain, snow, fog and dust (fsWeatherHazeF.glsl), as class2 alphaF.glsl applies it.
+// This program has no reflection probes, so the haze keeps the sky's ambient.
+#ifdef FS_WEATHER
+bool fsWeatherHazeAbove(vec3 pos);
+void fsWeatherHazeLightFrom(vec3 ray, vec3 sky_sunlit, vec3 amb_srgb, out vec3 light_dir, out vec3 sunlit, out vec3 amblit);
+vec3 fsWeatherSunlitLinear(vec3 sunlit_srgb);
+vec3 fsWeatherHazeOver(vec3 color, vec3 pos, vec3 light_dir, vec3 sunlit, vec3 amblit);
+#endif
+// </FS:Trish>
 #endif
 
 void mirrorClip(vec3 pos);
@@ -199,10 +208,27 @@ void main()
 
     color.rgb = applySkyAndWaterFog(pos, additive, atten, color).rgb;
 
+    // <FS:Trish> Weather: fullbright alpha fades into the haze like the rest of the scene instead of glowing through it
+#ifdef FS_WEATHER
+    if (fsWeatherHazeAbove(pos.xyz))
+    {
+        vec3 fs_haze_ray = normalize(pos.xyz);
+        vec3 fs_haze_light_dir;
+        vec3 fs_haze_sunlit;
+        vec3 fs_haze_amblit;
+        // calcAtmosphericVars above gave the sky's sunlight (sRGB) and its ambient before the normal's part
+        fsWeatherHazeLightFrom(fs_haze_ray, fsWeatherSunlitLinear(sunlit), amblit, fs_haze_light_dir, fs_haze_sunlit, fs_haze_amblit);
+        color.rgb = fsWeatherHazeOver(color.rgb, pos.xyz, fs_haze_light_dir, fs_haze_sunlit, fs_haze_amblit);
+    }
 #endif
+    // </FS:Trish>
 
 #endif
 
+#endif
+
+    // <FS:Trish> NaN to 0 and infinity to the half float maximum (max() alone lets a NaN through on AMD),
+    // and a NaN alpha counts as clear: neither reaches the sorted blend or the WBOIT sums. Inline, as not
     // every fullbright program links deferredUtil.glsl's fsScrubNaN.
     //frag_color = max(color, vec4(0));
     color.rgb = min(mix(color.rgb, vec3(0.0), fsIsNaN(color.rgb)), vec3(65504.0));

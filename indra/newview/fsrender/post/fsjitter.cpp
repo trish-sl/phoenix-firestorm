@@ -389,6 +389,9 @@ namespace FSJitter
     void capturePreAlpha(LLRenderTarget& screen, bool main_view)
     {
         if (!main_view || !sFrameActive || !FSFSR::reactiveWanted())
+        {
+            return;
+        }
         const U32 width = screen.getWidth();
         const U32 height = screen.getHeight();
         LL_PROFILE_GPU_ZONE("fsr pre alpha copy");

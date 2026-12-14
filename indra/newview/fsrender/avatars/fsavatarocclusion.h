@@ -49,6 +49,10 @@ namespace FSAvatarOcclusion
     constexpr U32 CAPSULES_PER_AVATAR = 14;
 
     // Weather: whether the snow pass program gets the permutation: for the lying snow
+    // (FSWeather::loaded() and FSWeatherLyingSnow), which keeps off the capsules
+    bool linked();
+
+    // Builds this view's capsules and binds them for the bound program, which must have
     // been built with FS_AVATAR_OCCLUSION (a no-op otherwise). The eye space is the current
     // modelview's.
     void bind(LLGLSLShader& shader);

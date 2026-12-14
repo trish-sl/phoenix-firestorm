@@ -86,6 +86,11 @@ void fsPbrPunctualSphere(vec3 diffuseColor, vec3 specularColor, float perceptual
 
 GBufferInfo getGBuffer(vec2 screenpos);
 vec4 getNormRaw(vec2 screenpos); // the frustum discard
+// Weather: the rain's wetness and puddles and the lying snow or sand, from the weather pass's layer
+// (fsWeatherLayerF.glsl, fssnowpass.cpp), applied to the G-buffer read: the surface as the sun pass lights it
+#ifdef FS_WEATHER
+void fs_weather_gbuffer(inout GBufferInfo gb, vec2 tc);
+#endif
 // Avatar skin lighting (fsSkinUtil.glsl)
 #ifdef FS_SKIN_LIGHTING
 float fsSkinWeightGB(GBufferInfo gb, vec2 tc);
@@ -208,6 +213,9 @@ vec4 fsSpotTexture2DLodSpecular(vec2 tc, float lod, float light_proj_lod)
 }
 
     GBufferInfo gb = getGBuffer(tc);
+#ifdef FS_WEATHER
+    fs_weather_gbuffer(gb, tc); // Weather: the wet, puddled or covered surface
+#endif
 void main()
 {
     // This light's values, in place of spotLightF's uniforms
@@ -257,6 +265,9 @@ void main()
 
 
     GBufferInfo gb = getGBuffer(tc);
+#ifdef FS_WEATHER
+    fs_weather_gbuffer(gb, tc); // Weather: the wet, puddled or covered surface
+#endif
 #ifdef FS_SKIN_LIGHTING
     float fs_skin = fsSkinWeightGB(gb, tc); // how much of this pixel is avatar skin, 0 elsewhere
 #endif

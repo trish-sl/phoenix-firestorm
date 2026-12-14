@@ -283,6 +283,8 @@ public:
 
     const LLDrawable::ordered_drawable_set_t& getLights() const { return mLights; } // probe light signatures
 
+    static bool             sShelterRender; // Weather: renderShadow draws the overhead shelter map (FSShelterMap)
+    // Smallest caster size, in meters, worth drawing into the shadow map being
     // culled (0 = no limit), see RenderShadowMinCasterTexels
     static F32              sShadowMinCasterSize;
     static bool             isShadowCasterTooSmall(LLSpatialGroup* group, F32 min_size);

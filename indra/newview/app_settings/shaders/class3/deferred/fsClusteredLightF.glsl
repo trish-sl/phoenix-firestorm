@@ -53,6 +53,10 @@ vec4 getPositionWithDepth(vec2 pos_screen, float depth);
 vec2 getScreenCoord(vec4 clip);
 GBufferInfo getGBuffer(vec2 screenpos);
 // Weather: the rain's wetness and puddles and the lying snow or sand, from the weather pass's layer
+// (fsWeatherLayerF.glsl, fssnowpass.cpp), applied to the G-buffer read: the surface as the sun pass lights it
+#ifdef FS_WEATHER
+void fs_weather_gbuffer(inout GBufferInfo gb, vec2 tc);
+#endif
 
 // fsClusteredLightUtilF.glsl
 ivec2 fsClusterListOf(vec2 tc, vec3 pos);
@@ -95,6 +99,9 @@ void main()
     vec3 heat = fs_cl_debug != 0 ? heatColor(float(count) / 32.0) * 0.25 : vec3(0.0);
 
     GBufferInfo gb = getGBuffer(tc);
+#ifdef FS_WEATHER
+    fs_weather_gbuffer(gb, tc); // Weather: the wet, puddled or covered surface
+#endif
     vec3 final_color = fsClusteredLightSum(tc, pos, gb, first, count);
 
     frag_color.rgb = fsClusteredLightScale(final_color, classic_mode) + heat;

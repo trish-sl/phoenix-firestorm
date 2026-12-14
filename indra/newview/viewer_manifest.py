@@ -121,6 +121,10 @@ class ViewerManifest(LLManifest,FSViewerManifest):
                 # ... and the default camera position settings
                 self.path("camera")
 
+                # <FS:Trish> Weather: the rain loops and thunder clips, with their credits
+                self.path("weather_sounds")
+                # </FS:Trish>
+
                 # ... and the entire windlight directory
                 self.path("windlight")
 

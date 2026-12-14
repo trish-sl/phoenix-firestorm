@@ -41,10 +41,20 @@ class LLVertexBuffer;
 // field.
 //
 // Everything is off and nothing is allocated or gathered unless FSRenderWaterRipples is on.
+// Weather
+// cell and step in the simulation shader and skipped under cover (the roof map, fsshelter.h), with
+// no wakes or wind. Its maps go once the rain has stopped and the rings have died down.
 namespace FSWaterRipples
 {
     // FSRenderWaterRipples
     bool enabled();
+
+    // Weather: FSRenderWaterRipples, or the weather with rain rings on (FSWeather::loaded() and
+    bool wanted();
+
+    // Once a frame (FSWeather::update), water in view or not: frees the maps when the ripples are
+    // off and the rain rings have died down, or the weather is off. False while the simulation is off.
+    bool idle();
 
     // Builds the simulation program (call from the water shader load). It stays unloaded while
     // the feature is off.

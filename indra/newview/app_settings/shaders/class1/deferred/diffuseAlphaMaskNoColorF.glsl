@@ -34,9 +34,27 @@ uniform sampler2D diffuseMap;
 in vec3 vary_normal;
 in vec2 vary_texcoord0;
 vec4 encodeNormal(vec3 n, float env, float gbuffer_flag);
+// <FS:Trish> Weather: snow and wetness on avatars (fsAvatarWeatherF.glsl)
+#ifdef FS_AVATAR_WEATHER
+uniform int fs_av_slot; // the avatar's slot, LLRenderPass::fsApplyAvatarWeather
+in vec2 fs_av_uv;
+in vec3 fs_av_pos;
+float fs_avatar_weather_flag(float flag, float cover);
+void fs_avatar_weather_legacy(inout vec4 diffuse, inout vec4 spec, inout float env, inout vec3 n, vec3 pos, vec2 uv, int slot, bool skin, out float cover);
+void fs_avatar_weather_derivs(vec3 pos, vec2 uv);
+#endif
+// </FS:Trish>
 
 void main()
 {
+    // <FS:Trish> Weather: the avatar snow's derivatives, before any clip or alpha discard
+#ifdef FS_AVATAR_WEATHER
+    if (fs_av_slot > 0)
+    {
+        fs_avatar_weather_derivs(fs_av_pos, fs_av_uv);
+    }
+#endif
+    // </FS:Trish>
     vec4 col = texture(diffuseMap, vary_texcoord0.xy);
 
     // <FS:Trish> FSRenderAlphaCoverage: distant leaves keep their coverage (FS_ALPHA_SCALE, LLShaderMgr::loadShaderFile)
@@ -53,7 +71,17 @@ void main()
     frag_data[0] = vec4(col.rgb, 0.0);
     frag_data[1] = vec4(0,0,0,0); // spec
     vec3 nvn = normalize(vary_normal);
-    frag_data[2] = encodeNormal(nvn.xyz, 0, GBUFFER_FLAG_HAS_ATMOS);
+    float fs_av_env = 0.0; // <FS:Trish/> Weather
+    float fs_av_flag = FS_MASK_FLAG(GBUFFER_FLAG_HAS_ATMOS, minimum_alpha > 0.0); // <FS:Trish/> Weather
+    // <FS:Trish> Weather: snow and wetness on avatars, onto the legacy G-buffer values
+#ifdef FS_AVATAR_WEATHER
+    float fs_av_cover;
+    fs_avatar_weather_legacy(frag_data[0], frag_data[1], fs_av_env, nvn, fs_av_pos, fs_av_uv, fs_av_slot, true, fs_av_cover);
+    fs_av_flag = fs_avatar_weather_flag(fs_av_flag, fs_av_cover);
+#endif
+    //frag_data[2] = encodeNormal(nvn.xyz, 0, GBUFFER_FLAG_HAS_ATMOS);
+    frag_data[2] = encodeNormal(nvn.xyz, fs_av_env, fs_av_flag);
+    // </FS:Trish>
 
 #if defined(HAS_EMISSIVE)
     frag_data[3] = vec4(0);

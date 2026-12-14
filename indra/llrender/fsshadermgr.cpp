@@ -64,6 +64,8 @@ void fsAddGlobalShaderDefines(GLchar** extra_code_text, GLuint& extra_code_count
     // objects. Supply the test defines to both without changing the scope of
     // the other global defines used to load basic shader dependencies.
     // FSRenderReverseZ: the depth convention reaches every object too (fsreversez.h)
+    // Weather: FS_WEATHER too, so a program's own files (the soften, light, sky, cloud and alpha programs) see it; it is
+    // a global define only, which the program files would not get otherwise
     {
         auto global = LLGLSLShader::sGlobalDefines.find(name);
         if (global != LLGLSLShader::sGlobalDefines.end() && (!defines || defines->count(name) == 0))
@@ -104,8 +106,10 @@ void fsAddFeatureShaderCode(GLchar** extra_code_text, GLuint& extra_code_count, 
     // Backlit foliage (FSRenderFoliage): alpha masked g-buffer writers (leaves, grass) bias their
     // flag by -0.05 through FS_MASK_FLAG so softenLightF.glsl can find them. Avatars keep the
     // skin marking above. Still within GET_GBUFFER_FLAG's 0.1 tolerance for every other reader.
+    // Weather: also while the weather is loaded (FS_WEATHER): the lying snow finds foliage by it too
     if (type == GL_FRAGMENT_SHADER)
     {
+        if (LLGLSLShader::sGlobalDefines.count("FS_FOLIAGE") || LLGLSLShader::sGlobalDefines.count("FS_WEATHER"))
         {
             extra_code_text[extra_code_count++] = strdup("#if defined(HAS_SKIN) || defined(AVATAR_CLOTH)\n"
                                                          "#define FS_MASK_FLAG(f, masked) (f)\n"
@@ -116,6 +120,20 @@ void fsAddFeatureShaderCode(GLchar** extra_code_text, GLuint& extra_code_count, 
         else
         {
             extra_code_text[extra_code_count++] = strdup("#define FS_MASK_FLAG(f, masked) (f)\n");
+        }
+        // Weather: the legacy terrain marks its flag 0.33 (FS_TERRAIN_FLAG, terrainF.glsl), so the lying snow and the
+        // rain take its G-buffer normal, the smooth vertex normal with no normal map in it, for their slope decisions
+        // (fsSnowPassF.glsl fs_weather_lie_n). Within 0.02 of 0.34 (the tightest test for a plain legacy surface:
+        // sunLightSSAOF.glsl, fsDeepSnowF.glsl) and clear of the foliage (0.29) and skin (0.39) marks. Only in the HDR
+        // G-buffer, whose normal alpha has 16 bits (in the 2 bits of RGB10_A2 0.33 and 0.34 read the same). Without the
+        // weather or without it the terrain writes 0.34 as before.
+        if (LLGLSLShader::sGlobalDefines.count("FS_WEATHER") && LLRender::sGBufferNormHDR)
+        {
+            extra_code_text[extra_code_count++] = strdup("#define FS_TERRAIN_FLAG 0.33\n");
+        }
+        else
+        {
+            extra_code_text[extra_code_count++] = strdup("#define FS_TERRAIN_FLAG GBUFFER_FLAG_HAS_ATMOS\n");
         }
     }
     // Alpha test that holds up at a distance (FSRenderAlphaCoverage): mip filtering averages a
@@ -143,13 +161,36 @@ void fsAddFeatureShaderCode(GLchar** extra_code_text, GLuint& extra_code_count, 
                                                      "#define FS_ALPHA_SCALE(lod) (1.0 + fs_alpha_coverage * max((lod), 0.0))\n");
     }
 
+    // Weather: the shelter map's alpha tests sample the texture this many levels finer
+    // than the map's texel asks for (fs_shelter_lod_bias, set by FSShelterMap for its pass, 0 for
+    // every other one): the hardware's mip filtering averages a canopy's leaf alpha below the cutoff
+    // over a 15.6 cm texel, a point sample keeps the leaves' true coverage. Before the indexed
+    // diffuseLookup below, which takes it too. Only while the weather is loaded (FS_WEATHER); otherwise
+    // the names are constants the compiler folds away, and the shadow programs are as before.
     if (type == GL_FRAGMENT_SHADER)
     {
+        const bool weather = LLGLSLShader::sGlobalDefines.count("FS_WEATHER") > 0;
+        static const char* const shelter[] = { "deferred/shadowAlphaMaskF.glsl", "deferred/treeShadowF.glsl",
+                                               "deferred/pbrShadowAlphaMaskF.glsl" };
+        for (const char* name : shelter)
         {
             const size_t len = strlen(name);
             if (filename.size() >= len && filename.compare(filename.size() - len, len, name) == 0 &&
                 (filename.size() == len || filename[filename.size() - len - 1] == '/'))
             {
+                // fs_shelter_bias_add: raised by the shader to read a texture's mean alpha (its last mip) in the pass
+                extra_code_text[extra_code_count++] = weather ?
+                    strdup("uniform float fs_shelter_lod_bias;\n"
+                           "float fs_shelter_bias_add = 0.0;\n"
+                           "#define texture(s, c) texture((s), (c), fs_shelter_lod_bias + fs_shelter_bias_add)\n") :
+                    strdup("#define fs_shelter_lod_bias 0.0\n"
+                           "float fs_shelter_bias_add = 0.0;\n");
+                break;
+            }
+        }
+    }
+
+    // FSRenderFSR: the material shaders sample their textures with the jitter's texture LOD
     // bias (fs_jitter_lod_bias, which LLRender::syncMatrices sets: FSFSR::lodBias while FSR's
     // jitter is on, 0 for every other pass, see fstaajitter.h). Only these files: each samples only
     // 2D textures and cube maps with texture(sampler, coord), which takes a bias in a fragment shader,
@@ -583,6 +624,13 @@ bool fsAttachFogFails(LLGLSLShader* shader)
     // FSRenderAerialPerspectiveLUT: the haze from the main view's table, used by the haze pass and
     // the forward alpha in place of applySkyAndWaterFog's haze (LLViewerShaderMgr::loadBasicShaders)
     if (LLGLSLShader::sGlobalDefines.count("FS_AERIAL_LUT") && !shader->attachFragmentObject("deferred/fsAerialPerspectiveF.glsl"))
+    {
+        return true;
+    }
+
+    // Weather: the haze, applied by the forward alpha shaders under FS_WEATHER (fsWeatherHazeF.glsl), while the
+    // weather is loaded (LLViewerShaderMgr::loadBasicShaders)
+    if (LLGLSLShader::sGlobalDefines.count("FS_WEATHER") && !shader->attachFragmentObject("deferred/fsWeatherHazeF.glsl"))
     {
         return true;
     }

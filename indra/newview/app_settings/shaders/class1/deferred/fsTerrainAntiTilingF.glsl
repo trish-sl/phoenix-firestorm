@@ -10,6 +10,7 @@
 //     laid out on a grid of hexagonal cells, each with its own random offset (and rotation), and
 //     three cells are blended at every pixel with weights sharpened by the colour's contrast, so
 //     the seams follow the texture's features. Base colour and normal only, within a distance of
+//     the camera; macro variation beyond it. The hex cells are fsHexTileF.glsl's, shared with the lying snow.
 // Every fetch uses the derivatives of the original coordinate (textureGrad, rotated with the cell),
 // so the mip level is the one the plain fetch would have picked and nothing seams at cell borders.
 // The callers branch per fragment (terrain layers, triplanar axes, this distance), which is fine for
@@ -27,6 +28,11 @@ struct FSAntiTile
     float hex;          // 1 near the camera: hex tiling, 0: macro variation, in between: both blended
 };
 
+// fsHexTileF.glsl
+float fsATHash12(vec2 p);
+void fsHexFetch(sampler2D tex, vec2 uv, vec2 ddx, vec2 ddy, float strength, float rotate, vec2 st_scale, vec2 period,
+                out vec4 c0, out vec4 c1, out vec4 c2, out mat2 rot0, out mat2 rot1, out mat2 rot2, out vec3 bary);
+vec3 fsHexWeights(vec3 bary, vec3 steer);
 
 // Smooth value noise, 0-1
 float fsATNoise(vec2 p)
@@ -98,7 +104,12 @@ vec4 fsAntiTileColor(sampler2D tex, FSAntiTile at, out vec3 hex_w)
 #if FS_TERRAIN_ANTI_TILING == 2
     if (at.hex > 0.0)
     {
+        vec4 c0, c1, c2;
+        mat2 r0, r1, r2;
+        vec3 bary;
+        fsHexFetch(tex, at.uv, at.ddx, at.ddy, fs_terrain_anti_tiling.x, fs_terrain_anti_tiling.z, vec2(2.0 * sqrt(3.0)), vec2(0.0), c0, c1, c2, r0, r1, r2, bary);
         const vec3 lum = vec3(0.299, 0.587, 0.114);
+        vec3 w = fsHexWeights(bary, vec3(dot(c0.rgb, lum), dot(c1.rgb, lum), dot(c2.rgb, lum)));
         hex_w = w;
         hex = c0 * w.x + c1 * w.y + c2 * w.z;
     }
@@ -131,7 +142,17 @@ vec3 fsAntiTileNormal(sampler2D tex, FSAntiTile at, vec3 hex_w)
 #if FS_TERRAIN_ANTI_TILING == 2
     if (at.hex > 0.0)
     {
+        vec4 c0, c1, c2;
+        mat2 r0, r1, r2;
+        vec3 bary;
+        fsHexFetch(tex, at.uv, at.ddx, at.ddy, fs_terrain_anti_tiling.x, fs_terrain_anti_tiling.z, vec2(2.0 * sqrt(3.0)), vec2(0.0), c0, c1, c2, r0, r1, r2, bary);
+        vec3 n0 = fsATUnpackNormal(c0.xyz);
+        vec3 n1 = fsATUnpackNormal(c1.xyz);
+        vec3 n2 = fsATUnpackNormal(c2.xyz);
         // texture space to surface space: the inverse (transpose) of the cell's rotation
+        n0.xy = n0.xy * r0;
+        n1.xy = n1.xy * r1;
+        n2.xy = n2.xy * r2;
         hex = n0 * hex_w.x + n1 * hex_w.y + n2 * hex_w.z;
     }
 #endif
@@ -151,6 +172,10 @@ vec3 fsAntiTileData(sampler2D tex, FSAntiTile at, vec3 hex_w)
 #if FS_TERRAIN_ANTI_TILING == 2
     if (at.hex > 0.0)
     {
+        vec4 c0, c1, c2;
+        mat2 r0, r1, r2;
+        vec3 bary;
+        fsHexFetch(tex, at.uv, at.ddx, at.ddy, fs_terrain_anti_tiling.x, fs_terrain_anti_tiling.z, vec2(2.0 * sqrt(3.0)), vec2(0.0), c0, c1, c2, r0, r1, r2, bary);
         hex = c0.xyz * hex_w.x + c1.xyz * hex_w.y + c2.xyz * hex_w.z;
     }
 #endif

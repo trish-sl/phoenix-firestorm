@@ -5151,6 +5151,7 @@ void process_sound_trigger(LLMessageSystem *msg, void **)
     {
     }
 
+    // </FS:Trish>
     // <FS:AO> Hack for legacy radar script interface compatibility. Interpret certain
     // sound assets as a request for a full radar update to a channel
     if ((owner_id == gAgentID) && (sound_id.asString() == gSavedSettings.getString("RadarLegacyChannelAlertRefreshUUID")))
