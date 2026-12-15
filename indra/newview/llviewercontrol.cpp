@@ -111,6 +111,7 @@
 #include "llsdutil.h" // <FS:Trish/> coalesced shader reloads: llsd_equals
 #include "fsweather.h" // <FS:Trish/> Weather: shaders reload when FSWeather::loaded changes
 #include "fsweatherscript.h" // <FS:Trish/> Weather: a failed load drops an RLV hold
+#include "fsrender/core/fsviewerdisplay.h" // <FS:Trish/> FSRenderShaderReloadBanner
 #include "fsradar.h"
 #include "llavataractions.h"
 #include "lldiskcache.h"
@@ -367,6 +368,7 @@ void process_deferred_shader_reload()
     // the viewer for seconds, and the value it was let go at reloaded a second time
     if (gFocusMgr.getMouseCapture() && sShaderReloadSince.getElapsedTimeF32() < SHADER_RELOAD_MAX_HOLD_SECONDS)
     {
+        FSViewerDisplay::shaderReloadWaiting(); // FSRenderShaderReloadBanner
         return;
     }
     const bool unnoted = sShaderReloadUnnoted;
@@ -380,8 +382,13 @@ void process_deferred_shader_reload()
         LL_INFOS("Shader") << "Shader reload skipped: the settings that asked for it are back at their loaded values"
                            << (changes.empty() ? std::string() : " (" + changes + ")") << LL_ENDL;
         fs_shader_load_succeeded();
+        FSViewerDisplay::shaderReloadCancelled(); // FSRenderShaderReloadBanner
         return;
     }
+    // FSRenderShaderReloadBanner: the first frame it is due draws the "reloading" notice and presents it; the
+    // reload runs on a later frame, with the notice on screen through the stall. Still pending meanwhile, so a
+    // further change in between restarts the quiet time as before.
+    if (!FSViewerDisplay::shaderReloadReady())
     {
         return;
     }
@@ -389,9 +396,11 @@ void process_deferred_shader_reload()
     sShaderReloadUnnoted = false;
     LL_INFOS("Shader") << "Reloading shaders for: " << (changes.empty() ? std::string("a reload asked for directly") : changes)
                        << (unnoted && !changes.empty() ? ", and a reload asked for directly" : "") << LL_ENDL;
+    LLTimer reload_time;
     sShaderReloadRunning = true;
     handleSetShaderChanged(LLSD());
     sShaderReloadRunning = false;
+    FSViewerDisplay::shaderReloadDone(reload_time.getElapsedTimeF32()); // FSRenderShaderReloadBanner
 }
 // </FS:Trish>
 
@@ -738,6 +747,8 @@ static bool handleRenderDynamicLODChanged(const LLSD& newvalue)
 }
 
         sShaderReloadUnnoted = false;
+        LLTimer reload_time;
+        FSViewerDisplay::shaderReloadDone(reload_time.getElapsedTimeF32()); // FSRenderShaderReloadBanner
 static bool handleReflectionProbeDetailChanged(const LLSD& newvalue)
 {
     gPipeline.mReflectionMapManager.refreshSettings();
