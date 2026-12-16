@@ -196,6 +196,7 @@ set(viewer_SOURCE_FILES
     fsmaniptranslatejoint.cpp
     fsmassobjectedit.cpp
     fsmoneytracker.cpp
+    fsmouselookcursor.cpp
     fsregionluascripts.cpp
     fsregionobjectscanner.cpp
     fsscriptrepos.cpp
@@ -1255,6 +1256,7 @@ set(viewer_HEADER_FILES
     fsmassobjectedit.h
     fsmeshretry.h
     fsmoneytracker.h
+    fsmouselookcursor.h
     fsmaniprotatejoint.h
     fsmaniptranslatejoint.h
     fsregionluascripts.h
