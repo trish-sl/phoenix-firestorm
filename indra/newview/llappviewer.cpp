@@ -28,6 +28,7 @@
 
 #include "llappviewer.h"
 #include "fsrender/core/fsrenderthread.h" // <FS:Trish/> FSRenderThread
+#include "fsrender/core/fsworkerpriority.h" // <FS:Trish/> FSPerfWorkersNormalPriority
 #include "fsrender/post/fsfsr.h" // <FS:Trish/> FSRenderFSRFrameGenHalveLimit
 #include "fsrender/budget/fsvrampaging.h" // <FS:Trish/> FSVRAMPagingRecovery
 #include "fsdiskthread.h" // <FS:Trish/> FSPerfDiskThread
@@ -3250,10 +3251,24 @@ bool LLAppViewer::initThreads()
     // CPU, applied live when the setting changes. Not the texture cache thread: it mostly waits for the
     // disk, and shares its queue's lock with the main thread, which froze for as long as the cache thread
     // held it and got no CPU time.
+    // FSPerfWorkersNormalPriority (A/B test, fsworkerpriority.h): the render worker pools run at
     // normal priority instead of above it, and texture decodes go below normal as well
+    auto apply_texture_thread_priority = []()
     {
+        const bool workers_normal = gSavedSettings.getBOOL("FSPerfWorkersNormalPriority");
+        FSWorkerPriority::sNormalPriority.store(workers_normal, std::memory_order_relaxed);
+        const bool background = workers_normal || gSavedSettings.getBOOL("FSLowPriorityTextureThreads");
         LLImageDecodeThread::setBackgroundPriority(background);
     };
+    apply_texture_thread_priority();
+    for (const char* setting : { "FSLowPriorityTextureThreads", "FSPerfWorkersNormalPriority" })
+    {
+        gSavedSettings.getControl(setting)->getSignal()->connect(
+            [apply_texture_thread_priority](LLControlVariable*, const LLSD&, const LLSD&)
+            {
+                apply_texture_thread_priority();
+            });
+    }
     // </FS:Trish>
 
     // <FS:Trish> FSPerfDiskThread: asset cache lookups and access time updates on a disk thread

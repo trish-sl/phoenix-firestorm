@@ -63,6 +63,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/geometry/fsparallelgeometry.h"
+#include "fsrender/core/fsworkerpriority.h"
 
 #include "lldrawable.h"
 #include "lldrawpoolbump.h"
@@ -205,6 +206,9 @@ namespace
         void workerLoop()
         {
             LL_PROFILER_SET_THREAD_NAME("FS Geometry Fill");
+            // Above normal, or normal with FSPerfWorkersNormalPriority (fsworkerpriority.h)
+            int applied_priority = -1;
+            FSWorkerPriority::apply(applied_priority);
             U64 seen = 0;
             while (true)
             {
@@ -213,6 +217,7 @@ namespace
                     mCV.wait(lock, [&] { return mGeneration != seen; });
                     seen = mGeneration;
                 }
+                FSWorkerPriority::apply(applied_priority);
 
                 // Increment before testing mOpen, the main thread clears mOpen before testing
                 // mActive (both sequentially consistent): either we see it closed, or it sees us.

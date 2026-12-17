@@ -66,6 +66,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/geometry/fsparallelcull.h"
+#include "fsrender/core/fsworkerpriority.h"
 
 #include "fsrender/shadows/fsshadowcasterculling.h"
 
@@ -188,6 +189,9 @@ namespace
         {
             std::string name = "FS Cull " + std::to_string(index);
             LL_PROFILER_SET_THREAD_NAME(name.c_str());
+            // Above normal, or normal with FSPerfWorkersNormalPriority (fsworkerpriority.h)
+            int applied_priority = -1;
+            FSWorkerPriority::apply(applied_priority);
             U64 seen = 0;
             while (true)
             {
@@ -204,6 +208,7 @@ namespace
                     ++batch->mUsers;
                 }
 
+                FSWorkerPriority::apply(applied_priority);
                 batch->drain();
 
                 {

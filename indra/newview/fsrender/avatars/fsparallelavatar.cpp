@@ -57,6 +57,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/avatars/fsparallelavatar.h"
+#include "fsrender/core/fsworkerpriority.h"
 
 #include "llapp.h"
 #include "llcriticaldamp.h"
@@ -223,6 +224,9 @@ namespace
         void threadLoop()
         {
             LL_PROFILER_SET_THREAD_NAME("FSAvatarPose");
+            // Above normal, or normal with FSPerfWorkersNormalPriority (fsworkerpriority.h)
+            int applied_priority = -1;
+            FSWorkerPriority::apply(applied_priority);
             U64 seen = 0;
             std::unique_lock<std::mutex> lock(mMutex);
             while (true)
@@ -235,6 +239,7 @@ namespace
                 seen = mGeneration;
                 ++mActive;
                 lock.unlock();
+                FSWorkerPriority::apply(applied_priority);
                 work();
                 lock.lock();
                 if (--mActive == 0)
