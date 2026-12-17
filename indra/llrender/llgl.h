@@ -102,6 +102,8 @@ public:
     bool mHasDebugOutput = false;
     bool mHasTransformFeedback = false;
     bool mHasAnisotropic = false;
+    bool mHasDSA = false; // <FS:Trish/> OpenGL DSA
+    bool mFSAllowAMDDSA = false; // <FS:Trish/> FSExperimentalAMDDSA: keep OpenGL DSA on AMD/Windows, set before the window is made
     bool mHasParallelShaderCompile = false; // <FS:Trish/> GL_KHR/ARB_parallel_shader_compile
     bool mHasNVRepresentativeFragmentTest = false; // <FS:Trish/> GL_NV_representative_fragment_test (FSPerfRepresentativeFragmentTest)
     S32 mFSVertexViewportIndex = 0; // <FS:Trish/> gl_ViewportIndex from the vertex shader (FSPerfShadowSinglePass): 0 none, 1 ARB, 2 NV, 3 AMD
