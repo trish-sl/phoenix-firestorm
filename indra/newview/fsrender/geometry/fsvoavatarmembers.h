@@ -101,6 +101,13 @@ public:
     F32         mFSImpostorAgeCheckTime = 0.f;  // gFrameTimeSeconds of the next unchanged pose check
 
 public:
+    // The render position when the extents last moved: an impostor's extents follow it between its (throttled)
+    // skeleton updates, as the pelvis they otherwise follow only moves on those
+    LLVector3   mFSExtentRenderPos;
+    // Where the pelvis was when the attachments were last moved, which only happens in view: a hidden avatar's box
+    // takes their boxes along from there
+    LLVector3   mFSAttachmentsMovedPos;
+    bool        mFSAttachmentsMoved = false;
     // half its width and height along the camera-facing axes (texcoord (u, v) is at centre + left (1 - 2u) + up (2v - 1))
     void        fsImpostorCard(LLVector3& centre, LLVector3& left, LLVector3& up) const;
 
@@ -141,6 +148,8 @@ private:
     void        fsReRankAfterMarkDead();
     LLVector3   fsParentedRenderPosition() const;
     void        fsExtentsFollowRenderPos();
+    void        fsNoteAttachmentsMoved();
+    bool        fsAttachmentExtents(const LLVector4a* current, LLVector4a* extents);
     void        fsKeepSelfDetailedUpdate(bool& detailed_update);
     void        fsCalcNameTagPosition(bool voice_enabled, LLVector3& hud_name_pos);
     void        fsIdleUpdateTimedParts(bool detailed_update, bool voice_enabled, const LLVector3& hud_name_pos);

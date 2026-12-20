@@ -1572,6 +1572,8 @@ void LLVOAvatar::onShift(const LLVector4a& shift_vector)
     const LLVector3& shift = reinterpret_cast<const LLVector3&>(shift_vector);
     mLastAnimExtents[0] += shift;
     mLastAnimExtents[1] += shift;
+    mFSExtentRenderPos += shift; // <FS:Trish/> the origin moved under both: no motion of its own
+    mFSAttachmentsMovedPos += shift; // <FS:Trish/>
 }
 
 void LLVOAvatar::updateSpatialExtents(LLVector4a& newMin, LLVector4a &newMax)
@@ -1581,6 +1583,7 @@ void LLVOAvatar::updateSpatialExtents(LLVector4a& newMin, LLVector4a &newMax)
         return;
     }
 
+    bool fs_followed_render_pos = false; // <FS:Trish/>
     if (mNeedsExtentUpdate)
     {
         calculateSpatialExtents(newMin,newMax);
@@ -1749,7 +1752,15 @@ void LLVOAvatar::calculateSpatialExtents(LLVector4a& newMin, LLVector4a& newMax)
                             LLSpatialBridge* bridge = drawable->getSpatialBridge();
                             if (bridge)
                             {
-                                const LLVector4a* ext = bridge->getSpatialExtents();
+                                // <FS:Trish> A hidden avatar's attachments are not moved: their boxes are brought along to
+                                // where it is now, or its own box would reach back to where they were left
+                                //const LLVector4a* ext = bridge->getSpatialExtents();
+                                LLVector4a ext[2];
+                                if (!fsAttachmentExtents(bridge->getSpatialExtents(), ext))
+                                {
+                                    continue;
+                                }
+                                // </FS:Trish>
                                 LLVector4a distance;
                                 distance.setSub(ext[1], ext[0]);
                                 LLVector4a max_span(max_attachment_span);
@@ -3678,6 +3689,8 @@ void LLVOAvatar::idleUpdateMisc(bool detailed_update)
                 }
             }
         }
+        fsNoteAttachmentsMoved(); // <FS:Trish/> where the avatar was, for its box while it is hidden
+    }
 
     // <FS:Trish> FSPerfParallelAvatarUpdate: only the deferred attachment moves
     if (mFSAttachMovesOnly)

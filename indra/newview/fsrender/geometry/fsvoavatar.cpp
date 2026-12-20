@@ -112,6 +112,48 @@ void LLVOAvatar::fsExtentsFollowRenderPos()
     mLastAnimBasePos = mPelvisp->getWorldPosition();
 }
 
+// Called by idleUpdateMisc() each time it has moved the attachments
+void LLVOAvatar::fsNoteAttachmentsMoved()
+{
+    mFSAttachmentsMovedPos = mPelvisp->getWorldPosition();
+    mFSAttachmentsMoved = true;
+}
+
+// Called by calculateSpatialExtents() for each attachment that isn't rigged: the box to stretch the avatar's box
+// over, false for none. Attachments only move while their avatar is visible, so the box of a hidden avatar that
+// moved on reached back to where they were left: it stuck out from behind a wall and the avatar was drawn, or its
+// centre was past the avatar draw distance and the avatar was never drawn again.
+bool LLVOAvatar::fsAttachmentExtents(const LLVector4a* current, LLVector4a* extents)
+{
+    extents[0] = current[0];
+    extents[1] = current[1];
+    if (isVisible() || isSelf())
+    {
+        return true;
+    }
+    if (!mFSAttachmentsMoved)
+    {
+        // Never in view yet, so never put in place. They are on the first frame it is.
+        return false;
+    }
+
+    const LLVector3 pelvis = mPelvisp->getWorldPosition();
+    const LLVector3 shift = pelvis - mFSAttachmentsMovedPos;
+    LLVector4a centre;
+    centre.setAdd(extents[0], extents[1]);
+    centre.mul(0.5f);
+    const LLVector3 box_centre(centre.getF32ptr());
+    // One put on or updated since is already in place: keep whichever box is nearer to the avatar
+    if (dist_vec_squared(box_centre + shift, pelvis) < dist_vec_squared(box_centre, pelvis))
+    {
+        LLVector4a offset;
+        offset.load3(shift.mV);
+        extents[0].add(offset);
+        extents[1].add(offset);
+    }
+    return true;
+}
+
 //------------------------------------------------------------------------
 // idleUpdate()
 //------------------------------------------------------------------------
