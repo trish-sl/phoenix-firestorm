@@ -1,5 +1,6 @@
 /**
  * @file class1/deferred/fsCreaseAOF.glsl
+ * Modified 2026-12-20 to simplify horizon updates and open-arc normalization.
  *
  * $LicenseInfo:firstyear=2026&license=viewerlgpl$
  * Phoenix Firestorm Viewer Source Code
@@ -113,6 +114,8 @@ float fsCreaseHorizon(vec2 tc, vec3 pos, vec3 v, float radius, float low_cos, fl
     // the depth buffer has no back faces, so a thin rail would otherwise count as a wall. Only
     // one that lies below it in the depth buffer too: a surface standing in front but out of
     // range (an avatar before the wall) would wear the crease away around its outline.
+    float decayed = max(mix(horizon_cos, sample_cos, 0.1), low_cos);
+    return valid && raw_cos > horizon_cos ? max(horizon_cos, sample_cos) : decayed;
 }
 
 // Visibility (1 open, 0 closed) of the crease around view space position pos at screen position
@@ -195,6 +198,9 @@ float fsCreaseAO(vec3 pos, vec3 norm, vec2 tc)
         float arc1 = cos_n + 2.0 * h1 * sin_n - cos(2.0 * h1 - n_ang);
         visibility += proj_n_len * 0.25 * (arc0 + arc1);
         // the same slice with nothing in the way: horizons on the tangent plane
+        // At the open limits both cosines equal -cos(n_ang).
+        // Use the angle from fast acos, just as in fsGTAOF.glsl.
+        open_sum += proj_n_len * (0.5 * (cos_n + cos(n_ang)) + n_ang * sin_n);
     }
     // As the share of what these slices would see unoccluded: two slices of a surface seen at an angle add up to
     // more or less than 1 depending on how they are turned, so an open floor came out as a fine grain, and with

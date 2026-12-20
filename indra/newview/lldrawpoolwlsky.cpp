@@ -285,6 +285,10 @@ void LLDrawPoolWLSky::renderStarsDeferred(const LLVector3& camPosLocal) const
     //{
     //    // Bind current and next sun textures
     //    gGL.getTexUnit(0)->bind(tex_a);
+    //    gGL.getTexUnit(1)->unbind(LLTexUnit::TT_TEXTURE);
+    //    blend_factor = 0;
+    //}
+    //else if (tex_b && !tex_a)
     //{
     //    gGL.getTexUnit(0)->bind(tex_b);
     //    gGL.getTexUnit(1)->unbind(LLTexUnit::TT_TEXTURE);

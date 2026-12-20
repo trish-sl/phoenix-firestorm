@@ -25,6 +25,7 @@
  * $/LicenseInfo$
  */
 
+// Modified 2026-12-20: fade unsupported contact shadows at silhouettes.
 /*[EXTRA_CODE_HERE]*/
 
 // Drawn over the light map with a multiplying blend (destination times source): the output is (visibility, 1, 1, 1),
@@ -98,6 +99,7 @@ uniform sampler2D diffuseRect;      // the compute pass's visibility (R8)
 // and specularRect holds the view distance each of its texels was traced from (the nearest of its 2x2 block,
 // fsScreenSpaceShadowsDownC.glsl). A pixel blends the 6x6 half-size texels around it, the near ones most, but only
 // those at its own distance (with the four around it, single texels switching on and off showed as the camera moved): across a silhouette the other side's texels drop out, so neither side's shadow
+// bleeds onto the other. With no support the existing sun shadow is left alone.
 
 uniform sampler2D specularRect;     // the half-size view distances (R32F)
 float fsSSSDistanceAt(ivec2 p);     // fsScreenSpaceShadowsUtil.glsl: the full-size depth here
@@ -136,7 +138,9 @@ float fsSSSUpsample(ivec2 px)
         acc += dot(w, vis);
         sum += dot(w, vec4(1.0));
     }
+    // Renormalizing a vanishing tap made it cast a full shadow until
     // the depth cutoff. The full kernel adds up to about 4.
+    return mix(1.0, acc / max(sum, 1e-6), smoothstep(0.0, 0.0625, sum));
 }
 
 #endif

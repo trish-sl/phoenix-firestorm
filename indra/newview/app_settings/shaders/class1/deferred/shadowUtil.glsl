@@ -122,6 +122,17 @@ float pcfShadow(sampler2DShadow shadowMap, vec3 norm, vec4 stc, float bias_mul, 
         vec4 fs_dl = m * vec4(light_dir, 0.0);
         float fs_zm = abs(fs_dl.z * fs_w - stc.z * fs_dl.w) / (fs_w * fs_w);                // depth units per metre along the light
         float fs_mu = abs(fs_w) / max(length(vec3(m[0][0], m[1][0], m[2][0])), 1.0e-12); // metres across per uv
+        // A grazing tangent starts at the rim. Elsewhere the surface has
+        // already risen r*cos(theta) toward the light. Measure only the
+        // remaining rise, stopping at the top of the arc. A three-texel
+        // reach includes the outer bilinear footprint in either PCF kernel.
+        float reach = 3.0 * fs_mu / float(textureSize(shadowMap, 0).x);
+        float cosine = min(abs(dot(norm, light_dir)), 1.0);
+        float height = fs_rpdb_radius * cosine;
+        float across = fs_rpdb_radius * sqrt(max(1.0 - cosine * cosine, 0.0));
+        float d = min(across, reach);
+        float rise2 = d * (2.0 * across - d);
+        fs_rpdb_max = min(rise * fs_zm, 1.0);
     }
     // </FS:Trish>
     stc.xyz /= stc.w;
@@ -186,13 +197,16 @@ float pcfShadow(sampler2DShadow shadowMap, vec3 norm, vec4 stc, float bias_mul, 
     }
 #endif
     float cs = texture(shadowMap, vec3(stc.xy, FS_PCF_REF(centre)));
+#ifdef FS_SHADOW_SMOOTH_PCF
 #define FS_PCF_TAP(o) texture(shadowMap, vec3(stc.xy + (o) * texel, FS_PCF_REF(centre + dot(slope, o))))
     float corners = FS_PCF_TAP(vec2(1.0, 1.0)) + FS_PCF_TAP(vec2(-1.0, -1.0))
                   + FS_PCF_TAP(vec2(1.0, -1.0)) + FS_PCF_TAP(vec2(-1.0, 1.0));
     float tent = cs * 4.0 + corners
                + 2.0 * (FS_PCF_TAP(vec2(1.0, 0.0)) + FS_PCF_TAP(vec2(-1.0, 0.0)) +
                         FS_PCF_TAP(vec2(0.0, 1.0)) + FS_PCF_TAP(vec2(0.0, -1.0)));
+#undef FS_PCF_TAP
     return tent * 0.0625;
+#else
     float outer = dot(slope, corner - fract(f + 0.5));
 #define FS_ROTATED_TAP(o) texture(shadowMap, vec3(stc.xy + (o) * texel, FS_PCF_REF(outer + dot(slope, o))))
     float shadow = 2.0 * cs + FS_ROTATED_TAP(vec2(1.5, 0.5)) + FS_ROTATED_TAP(vec2(-1.5, -0.5))

@@ -1,4 +1,5 @@
 // Joint bilateral upsample of the half-resolution GTAO (FSRenderGTAOHalfRes)
+// Modified 2026-12-20 to reuse tent weights and select sky and folded normals without branching.
 
 // Linked into the deferred sun program in place of fsGTAOF.glsl when the half-resolution pass
 // is on, so sunLightSSAOF.glsl's FS_GTAO hook calls this fsCalcGTAO unchanged and the result
@@ -10,6 +11,7 @@
 // jitter, which otherwise only the light-map blur removes (and that blur can be turned off). A
 // texel from the other side of a silhouette or a crease carries almost no weight, so occlusion
 // does not bleed across edges. If none of them matches (a thin feature that fell between the
+// half-resolution samples), fade to unoccluded rather than copying an unrelated surface.
 
 uniform sampler2D occlusionMap; // half-resolution GTAO: r visibility, g view depth, ba normal
 uniform float fs_gtao_up_phase;   // full pixel offset of each texel's sample in its block: 1 GTAO pass, 0.5 indirect walk
@@ -22,6 +24,8 @@ uniform float fs_gtao_up_phase;   // full pixel offset of each texel's sample in
 vec3 fsGTAOOctDecode(vec2 e)
 {
     vec3 n = vec3(e, 1.0 - abs(e.x) - abs(e.y));
+    vec2 folded = mix(abs(n.yx) - 1.0, 1.0 - abs(n.yx), greaterThanEqual(n.xy, vec2(0.0)));
+    n.xy = n.z < 0.0 ? folded : n.xy;
     return normalize(n);
 }
 
@@ -44,6 +48,10 @@ float fsCalcGTAO(vec3 pos, vec3 norm, vec2 pos_screen)
     float facing = clamp(dot(n, normalize(-pos)), 0.0, 1.0);
     float inv_tol = 1.0 / (z * mix(FS_GTAO_UP_DEPTH_TOL_GRAZING, FS_GTAO_UP_DEPTH_TOL_FACING, facing));
 
+    // Each axis repeats four weights across the 4x4 window. Since f
+    // is in [0,1), none of these tent weights can be negative.
+    vec4 wx = 1.0 - abs(vec4(-1.0, 0.0, 1.0, 2.0) - f.x) * 0.5;
+    vec4 wy = 1.0 - abs(vec4(-1.0, 0.0, 1.0, 2.0) - f.y) * 0.5;
     float sum_w = 0.0;
     float sum_ao = 0.0;
 
@@ -56,7 +64,14 @@ float fsCalcGTAO(vec3 pos, vec3 norm, vec2 pos_screen)
         float w_n = nd * nd;
         w_n *= w_n; // nd^4: legacy surfaces' normal carries their normal map, so not stricter
 
+        // 2026-12-19: normalization gave a distant wall full weight when a
+        // thin foreground feature missed every sample. Reject unrelated depths.
+        float support = 1.0 - smoothstep(3.0, 6.0, rel);
+        float w = s.g < 0.0 ? 0.0 : wx[i & 3] * wy[i >> 2] * w_n * support / (1.0 + rel * rel);
         sum_w += w;
+        sum_ao += w * (s.g < 0.0 ? 0.0 : s.r);
     }
 
+    // Ease out the last weak tap without a jump at zero weight.
+    return mix(1.0, sum_ao / max(sum_w, 1e-5), smoothstep(0.0, 0.02, sum_w));
 }

@@ -240,8 +240,16 @@ ivec2 fsClusterListOf(vec2 tc, vec3 pos)
 #ifdef FS_SKIN_TRANS_LOCAL
             else if (fs_thick > 0.0 && dist <= 1.0) // skin: light through it from behind
             {
+                vec3 transmitted = fsSkinLocalTranslucency(fs_albedo, n, lv / max(lightDist, 1e-8), fs_thick, fs_skin, pos) *
                                lightColor * calcLegacyDistanceAttenuation(dist, falloff);
 #ifdef FS_POINT_SHADOW_MAP
+                // 2026-12-19: shadow the light incident on the far side as in pointLightF.
+                if (dot(transmitted, transmitted) > 0.0)
+                {
+                    transmitted *= fsLocalShadow(idx, fs_pos_agent, -fs_n_agent, light.xyz);
+                }
+#endif
+                final_color += transmitted;
             }
 #endif
         }
@@ -313,8 +321,16 @@ ivec2 fsClusterListOf(vec2 tc, vec3 pos)
 #ifdef FS_SKIN_TRANS_LOCAL
                 else if (fs_thick > 0.0) // skin: light through it from behind
                 {
+                    vec3 transmitted = fsSkinLocalTranslucency(fs_albedo, n, normalize(lv), fs_thick, fs_skin, pos) *
                                    light_col.rgb * calcLegacyDistanceAttenuation(dist, light_col.a);
 #ifdef FS_POINT_SHADOW_MAP
+                    // 2026-12-19: shadow the light incident on the far side as in pointLightF.
+                    if (dot(transmitted, transmitted) > 0.0)
+                    {
+                        transmitted *= fsLocalShadow(idx, fs_pos_agent, -fs_n_agent, light.xyz);
+                    }
+#endif
+                    final_color += transmitted;
                 }
 #endif
             }

@@ -161,6 +161,7 @@ vec2 gltf_texture_transform(vec2 texcoord, vec4[2] p)
 }
 
 #ifndef UNLIT
+vec3 fsSafeTangent(vec3 t, vec3 n); // <FS:Trish/> textureUtilV.glsl
 vec3 gltf_tangent_space_transform(vec4 vertex_tangent, vec3 vertex_normal, vec4[2] khr_gltf_transform)
 { //derived from tangent_space_transform in textureUtilV.glsl
     vec2 weights = vec2(0, 1);

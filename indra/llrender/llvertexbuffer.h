@@ -307,6 +307,7 @@ protected:
 
     std::vector<MappedRegion> mMappedVertexRegions;  // list of mMappedData byte ranges that must be sent to GL
     std::vector<MappedRegion> mMappedIndexRegions;   // list of mMappedIndexData byte ranges that must be sent to GL
+    U32     mFSContentSerial;   // <FS:Trish/> see getFSContentSerial()
 
 private:
     // DEPRECATED

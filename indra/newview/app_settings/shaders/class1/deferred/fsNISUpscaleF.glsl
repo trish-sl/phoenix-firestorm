@@ -46,6 +46,7 @@
 // IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 // CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+// Modified 2026-12-20: use the shared present dither.
 /*[EXTRA_CODE_HERE]*/
 
 // NIS present: replaces postDeferredNoDoFF.glsl (noise variant) when the post-processed scene
@@ -314,6 +315,7 @@ float AddDirFilters(float p[36], float phase_x_frac, float phase_y_frac, int pha
     return f;
 }
 
+vec3 fsPresentNoise(vec3 c); // fsDebandF.glsl
 
 void main()
 {
@@ -373,6 +375,7 @@ void main()
     }
     else
     {
+        color = fsPresentNoise(color);
     }
 
     // Same guard as clampHDRRange in the stock present

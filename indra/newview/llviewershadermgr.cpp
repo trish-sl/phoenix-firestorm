@@ -3820,6 +3820,7 @@ bool LLViewerShaderMgr::loadShadersInterface()
         success = gCopyProgram.createShader();
     }
 
+    // <FS:Trish>
     // if (success)
     // {
     //     gCopyDepthProgram.mName = "Copy Depth Shader";

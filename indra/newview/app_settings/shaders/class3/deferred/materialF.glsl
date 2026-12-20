@@ -334,6 +334,28 @@ uniform vec2 light_deferred_attenuation[8];
 //        }
 //
 //        // spotlight coefficient.
+//        float spot = max(dot(-ln, lv), is_pointlight);
+//        da *= spot*spot; // GL_SPOT_EXPONENT=2
+//
+//        //angular attenuation
+//        da *= dot(n, lv);
+//
+//        float lit = 0.0f;
+//
+//        float amb_da = ambiance;
+//        if (da >= 0)
+//        {
+//            lit = clamp(da * dist_atten, 0.0, 1.0);
+//            col = lit * light_col * diffuse;
+//            amb_da += (da*0.5 + 0.5) * ambiance;
+//        }
+//        amb_da += (da*da*0.5 + 0.5) * ambiance;
+//        amb_da *= dist_atten;
+//        amb_da = min(amb_da, 1.0f - lit);
+//
+//        // SL-10969 need to see why these are blown out
+//        //col.rgb += amb_da * light_col * diffuse;
+//
 //        if (spec.a > 0.0)
 //        {
 //            //vec3 ref = dot(pos+lv, norm);

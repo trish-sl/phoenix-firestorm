@@ -135,5 +135,7 @@ void main()
         }
     }
     else if (imageLoad(fs_ppr_key, target).r == key)
+    {   // 2026-12-19: tied depths can have different colours. Make their winner stable.
+        imageAtomicMin(fs_ppr_source, target, uint(px.x) | (uint(px.y) << 16));
     }
 }

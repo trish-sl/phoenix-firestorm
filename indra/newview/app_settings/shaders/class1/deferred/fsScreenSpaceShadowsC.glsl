@@ -44,6 +44,8 @@
 // the sector's fraction (pixel centres), and a line is a slope q: minor offset = q m, |q| <= 1. Lines step one
 // pixel along the major axis. The sector is cut into bands of 64 along m; in a band, the lines' (one per group)
 // slopes are 1 / m_far apart, m_far being the band's far end from the light's point: there they
+// are a pixel apart, nearer the light closer together, so every pixel of the band lies on one (some on several,
+// of which the line nearest the pixel centre owns the write).
 //
 // No temporal filtering: every frame stands alone, and the light map blur that follows softens its edges.
 //
@@ -140,6 +142,11 @@ void main()
     float q_lo = max(n_lo < 0.0 ? n_lo / m_near : n_lo / tail_m, -1.0);
     float q_hi = min(n_hi > 0.0 ? n_hi / m_near : n_hi / tail_m, 1.0);
     // Lines a whole pixel apart at the band's far end left a texel there unwritten now and then (the float rounding of
+    // floor(light + q m) put two neighbouring lines on one pixel), and the image is not cleared each frame, so it kept an
+    // old frame's shadow. Allow at least 1% extra lines. Near the horizon, q and q*m
+    // can each lose about one float epsilon times the distance in pixels.
+    // Keep this in sync with make_sector in fsscreenspaceshadows.cpp.
+    float ray_scale = max(tail_m * max(1.01, 1.0 + tail_m * 2.4e-7) + 1.0, 1.0);
     float j = floor(q_lo * ray_scale) + float(line_in_band);
     bool group_live = group_in && q_lo <= q_hi && j <= ceil(q_hi * ray_scale);   // the same for the whole group
     float q = j / ray_scale;
@@ -176,6 +183,26 @@ void main()
         return;     // a line runs past the screen's minor edge
     }
 
+    // 2026-12-19: several lines can land on this pixel yet see different blockers farther
+    // along the ray. Give it one sector (X wins diagonals) and one line in that sector.
+    vec2 delta_px = vec2(px) + 0.5 - fs_sss_light.xy;
+    int major = abs(delta_px.x) >= abs(delta_px.y) ? 0 : 1;
+    if (major != fs_sss_axis.x || (delta_px[major] < 0.0 ? -1 : 1) != fs_sss_axis.y)
+    {
+        return;
+    }
+    // Choose the closest line among those that really hit, including at a rounded
+    // band boundary. Projection along the minor axis is monotonic in j.
+    float minor = delta_px[1 - major];
+    float nearest = m_px > 0.0 ? floor(minor * ray_scale / m_px + 0.5) : 0.0;
+    if ((j > nearest && line_in_band > 0 && all(equal(fsSSSPixel(m_px, (j - 1.0) / ray_scale), px))) ||
+        (j < nearest && j < ceil(q_hi * ray_scale) && all(equal(fsSSSPixel(m_px, (j + 1.0) / ray_scale), px))))
+    {
+        return;
+    }
+
+    // The ray starts where the line crosses this pixel, at the line's distance there, so it runs along the line
+    // and meets the samples on it: from the pixel's centre, up to half a pixel beside the line, it missed them by
     // that much and a surface seen at an angle shadowed itself
     float visibility = 1.0;
     vec4 c0;

@@ -2450,6 +2450,31 @@ bool LLImageGL::analyzeAlphaData(
                 //const U32 s2 = current[w * alpha_stride];
                 //alphatotal += s2;
                 //current += alpha_stride;
+                //const U32 s3 = current[0];
+                //alphatotal += s3;
+                //const U32 s4 = current[w * alpha_stride];
+                //alphatotal += s4;
+                //current += alpha_stride;
+//
+                //++sample[s1 / 16];
+                //++sample[s2 / 16];
+                //++sample[s3 / 16];
+                //++sample[s4 / 16];
+//
+                //const U32 asum = (s1 + s2 + s3 + s4);
+                //alphatotal += asum;
+                //sample[asum / (16 * 4)] += 4;
+            //}
+//
+            //rowstart += 2 * w * alpha_stride;
+        //}
+        //length *= 2; // we sampled everything twice, essentially
+    //}
+    //else
+    //{
+        //const unsigned char* current = ((const unsigned char*)data_in) + alpha_offset;
+        //for (U32 i = 0; i < length; i++)
+        //{
             //const U32 s1 = *current;
             //alphatotal += s1;
             //++sample[s1 / 16];

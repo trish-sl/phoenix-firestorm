@@ -9,6 +9,7 @@
 //   row 1  rgb its colour, largest channel 1
 // The select pass then keeps the strongest few.
 
+// Modified 2026-12-20: stabilize peak placement, contrast and energy at frame edges.
 /*[EXTRA_CODE_HERE]*/
 
 out vec4 frag_color;
@@ -60,16 +61,25 @@ float lumInside(sampler2D tex, ivec2 p, ivec2 size)
 vec2 refine(sampler2D tex, vec2 uv, const int r)
 {
     ivec2 size = textureSize(tex, 0);
+    ivec2 c = clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1);
     ivec2 best = c;
+    float best_l = lumAt(tex, c, size);
     for (int y = -r; y <= r; ++y)
     {
         for (int x = -r; x <= r; ++x)
         {
+            ivec2 p = c + ivec2(x, y);
             float l = lumInside(tex, p, size);
             bool better = l > best_l;
             best_l = better ? l : best_l;
             best = better ? p : best;
         }
+    }
+    // An empty level supplies no position. For equal peaks keep the
+    // centre candidate instead of drifting toward the first scan row.
+    if (best_l <= 0.0)
+    {
+        return uv;
     }
     vec2 sum = vec2(0.0);
     float w_sum = 0.0;
@@ -77,6 +87,7 @@ vec2 refine(sampler2D tex, vec2 uv, const int r)
     {
         for (int x = -1; x <= 1; ++x)
         {
+            ivec2 p = best + ivec2(x, y);
             float l = max(lumInside(tex, p, size), 0.0);
             float w = l * l;
             sum += (vec2(p) + 0.5) * w;
@@ -103,6 +114,7 @@ bool pickAt(ivec2 best, float peak, ivec2 size, out vec4 pick, out vec3 color)
     {
         for (int x = -1; x <= 1; ++x)
         {
+            // Count each on-screen texel once, including at corners.
             energy += max(lumInside(diffuseRect, best + ivec2(x, y), size), 0.0);
         }
     }
@@ -132,9 +144,11 @@ float scanTile(ivec2 lo, ivec2 hi, ivec2 size, ivec2 skip, out ivec2 best, out f
             // The block and the two texels around it, without the corners
             float lum[64];
             for (int i = 0; i < 64; ++i)
+            {
                 ivec2 o = ivec2(i & 7, i >> 3) - 2;
                 bool corner = (o.x < 0 || o.x > 3) && (o.y < 0 || o.y > 3);
                 lum[i] = corner ? -1.0 : lumInside(diffuseRect, ivec2(bx, by) + o, size);
+            }
             for (int i = 0; i < 16; ++i)
             {
                 ivec2 o = ivec2(i & 3, i >> 2);

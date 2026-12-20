@@ -1,5 +1,6 @@
 /**
  * @file fsSpotVolumetricTemporalF.glsl
+ * Modified 2026-12-20: bound cubic history and fade it at depth edges.
  * @brief Blends the projector volumetric light with the last frames' (FSRenderSpotVolumetricTemporal)
  *
  * $LicenseInfo:firstyear=2026&license=viewerlgpl$
@@ -123,6 +124,58 @@ void main()
     // first made a near and a far surface average to one that was never there, and history from
     // neither was taken at full weight across a depth edge.
     vec2 hp = prev_tc * vec2(size) - 0.5;
+    ivec2 h0 = ivec2(floor(hp));
+    vec2 f = hp - vec2(h0);
+    vec3 sum = vec3(0.0);
+    float wsum = 0.0;
+#ifdef FS_BICUBIC
+    float confidence = 1.0;
+    vec3 hist_lo = vec3(1e30);
+    vec3 hist_hi = vec3(-1e30);
+#endif
+    for (int i = 0; i < 4; ++i)
+    {
+        ivec2 o = ivec2(i & 1, i >> 1);
+        vec4 h = texelFetch(specularRect, clamp(h0 + o, ivec2(0), size - ivec2(1)), 0);
+        if (!fsFinite4(h))
+        {   // a bad history texel is no history
+#ifdef FS_BICUBIC
+            confidence = 0.0;
+#endif
+            continue;
+        }
+        float bw = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y);
+        float rel = abs(h.a - prev_dist) / max(prev_dist, 0.1);
+        float m = 1.0 - smoothstep(0.05, 0.2, rel);
+#ifdef FS_BICUBIC
+        confidence = min(confidence, m);
+        hist_lo = min(hist_lo, h.rgb);
+        hist_hi = max(hist_hi, h.rgb);
+#endif
+        sum += h.rgb * (bw * m);
+        wsum += bw * m;
+    }
+    if (wsum <= 1e-4)
+    {   // the history saw another surface there (disocclusion): start over
+        frag_color = cur;
+        return;
+    }
+    vec3 hist_rgb = sum / wsum;
+#ifdef FS_BICUBIC
+    // Fade the sharpening out as the weakest inner tap loses depth support.
+    // The cubic's negative outer lobes can see another surface even when all
+    // four inner taps match. Keep the result inside the inner colour range.
+    if (confidence > 0.0)
+    {
+        vec3 sharp = fsCatmullRom(specularRect, prev_tc).rgb;
+        if (fsFinite4(vec4(sharp, 0.0)))
+        {
+            hist_rgb = mix(hist_rgb, clamp(sharp, hist_lo, hist_hi), confidence);
+        }
+    }
+#endif
+    // full weight where the matching texels carry the whole footprint, less where only a part
+    // of it is this surface
     float w = fs_vol_history * wsum;
 
     vec3 clamped = clamp(hist_rgb, lo, hi);

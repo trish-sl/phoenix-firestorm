@@ -36,6 +36,12 @@ uniform sampler2D diffuseRect;
 uniform sampler2D emissiveRect;
 uniform sampler2D normalMap;
 uniform float diffuse_luminance_scale;
+uniform float fs_log_luminance; // <FS:Trish/> FSRenderExposureLogMetering: > 0 writes log2 luminance, floored at this
+
+// <FS:Trish> NaN and Inf tests that AMD keeps (it may compile isnan and isinf out)
+bool fsIsNaN(float v); bvec2 fsIsNaN(vec2 v); bvec3 fsIsNaN(vec3 v); bvec4 fsIsNaN(vec4 v); // globalF.glsl: isnan that AMD keeps
+bool fsIsInf(float v); bvec2 fsIsInf(vec2 v); bvec3 fsIsInf(vec3 v); bvec4 fsIsInf(vec4 v); // globalF.glsl: isinf that AMD keeps
+// </FS:Trish>
 
 float lum(vec3 col)
 {
@@ -43,10 +49,11 @@ float lum(vec3 col)
     return dot(l, col);
 }
 
-void main()
+// <FS:Trish> One texel of the 256x256 luminance map (LLPipeline::allocateScreenBuffer) covers
+// several screen pixels: four taps in a rotated grid across it, each with its own sky test,
+// instead of one, so small highlights do not make the exposure shimmer as they cross taps.
+float fsLumTap(vec2 tc)
 {
-    vec2 tc = vary_fragcoord*0.6+0.2;
-    tc.y -= 0.1; // HACK - nudge exposure sample down a little bit to favor ground over sky
     vec3 c = texture(diffuseRect, tc).rgb;
 
     vec4  norm         = texture(normalMap, tc);

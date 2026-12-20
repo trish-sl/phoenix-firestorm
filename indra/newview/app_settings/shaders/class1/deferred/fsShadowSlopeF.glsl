@@ -39,6 +39,7 @@ bool isFarDepth(float d);
 vec4 getPositionWithDepth(vec2 pos_screen, float depth);
 vec3 getGeoNorm(vec2 pos_screen);
 vec4 getNormRaw(vec2 pos_screen); // deferredUtil.glsl
+vec3 fsShadowLightDir(); // shadowUtil.glsl
 
 #define FS_SLOPE_CURVE_RANGE 50.0   // metres from the camera: past this the depth buffer is too coarse to tell
 
@@ -50,10 +51,51 @@ vec3 fsSlopeNeighbour(vec2 tc, out bool sky)
     return getPositionWithDepth(tc, d).xyz;
 }
 
+// 2026-12-19: a cylinder curves across its axis but not along it. Measure the
+// normal turn along the light tangent, requiring convex depth as well. Limit
+// the normal turn to the bend supported by the depth chord (legacy shading
+// normals may contain a normal map). Planar chords need no normal reads.
+float fsSlopeTurn(vec3 pos, vec3 n, vec3 tangent, vec3 pa, vec3 pb, vec2 ta, vec2 tb)
 {
     float h = dot(pos - 0.5 * (pa + pb), n);
+    if (!(h > 0.0))
     {
+        return 0.0;
     }
+    vec3 dp = pb - pa;
+    vec3 dn = getGeoNorm(tb) - getGeoNorm(ta);
+    float turn = dot(dn, dp);
+    if (!(turn > 0.0))
+    {
+        return 0.0;
+    }
+    return dot(dn, tangent) * min(1.0, 8.0 * h / turn);
+}
+
+// At a silhouette one neighbour is sky or another surface. Use the next
+// point inward so the last pixel measures curvature along the same axis.
+float fsSlopeAxis(vec2 tc, vec2 step_uv, vec3 pos, vec3 n, vec3 tangent,
+                  vec3 a, vec3 b, float ea, float eb, float limit, out vec3 chord)
+{
+    if (max(ea, eb) <= limit)
+    {
+        chord = b - a;
+        return fsSlopeTurn(pos, n, tangent, a, b, tc - step_uv, tc + step_uv);
+    }
+    bool forward = eb < ea;
+    vec3 mid = forward ? b : a;
+    chord = forward ? 2.0 * (b - pos) : 2.0 * (pos - a);
+    vec2 far_uv = tc + (forward ? 2.0 : -2.0) * step_uv;
+    bool sky;
+    vec3 other = fsSlopeNeighbour(far_uv, sky);
+    if (sky || abs(other.z - mid.z) > limit || any(lessThan(far_uv, vec2(0.0))) ||
+        any(greaterThanEqual(far_uv, vec2(1.0))))
+    {
+        return 0.0;
+    }
+    chord = forward ? other - pos : pos - other;
+    float turn = fsSlopeTurn(mid, n, tangent, pos, other, tc, far_uv);
+    return forward ? turn : -turn;
 }
 
 // Geometric normal (view space, facing the camera) of the surface at tc, view space position pos.
@@ -61,6 +103,7 @@ vec3 fsSlopeNeighbour(vec2 tc, out bool sky)
 // is used, so a pixel at an object's edge takes the slope of its own surface. A pixel with no
 // such neighbour on an axis (a sliver one pixel wide, sky around) keeps fallback.
 // radius: the surface's radius of curvature in metres for the sun shadow's bias
+// (fsSampleDirectionalShadowCurved), along the light tangent on the
 // surface; 0 where flat, concave or unknown.
 vec3 fsDepthSlopeNormal(vec2 tc, vec3 pos, vec3 fallback, out float radius)
 {
@@ -102,7 +145,27 @@ vec3 fsDepthSlopeNormal(vec2 tc, vec3 pos, vec3 fallback, out float radius)
 
     if (-pos.z < FS_SLOPE_CURVE_RANGE)
     {
+        vec3 light = fsShadowLightDir();
+        float nl = dot(n, light);
+        vec3 tangent = light - nl * n;
+        // Express the unit tangent in the two screen chords. Their lengths
+        // and skew change with perspective. Never span a silhouette or use
+        // a missing chord to extrapolate the perpendicular curvature.
+        float t2 = dot(tangent, tangent);
+        if (t2 > 1.0e-4)
         {
+            tangent *= inversesqrt(t2);
+            vec3 side = cross(n, tangent);
+            vec3 u, v;
+            float ku = fsSlopeAxis(tc, vec2(px.x, 0.0), pos, n, tangent, pl, pr, el, er, limit, u);
+            float kv = fsSlopeAxis(tc, vec2(0.0, px.y), pos, n, tangent, pd, pu, ed, eu, limit, v);
+            float det = dot(cross(u, v), n);
+            float bend = dot(v, side) * ku - dot(u, side) * kv;
+            // Extremely large radii are indistinguishable from a plane here.
+            if (det > 1.0e-12 && bend > det / FS_SLOPE_CURVE_RANGE)
+            {
+                radius = max(det / bend, 0.01);
+            }
 
             // 2026-12-19: a brow or nose can be planar for several pixels
             // while its extrapolated slope rises through a nearby blocker.

@@ -21,6 +21,7 @@
  * $/LicenseInfo$
  */
 
+// Modified 2026-12-20: match edge support and use the shared present dither.
 /*[EXTRA_CODE_HERE]*/
 
 // Dynamic resolution present: replaces postDeferredNoDoFF.glsl (noise variant) when the
@@ -44,6 +45,7 @@ bool fsIsInf(float v); bvec2 fsIsInf(vec2 v); bvec3 fsIsInf(vec3 v); bvec4 fsIsI
 
 vec3 fsDeband(vec3 c);      // fsDebandF.glsl
 
+vec3 fsPresentNoise(vec3 c); // fsDebandF.glsl
 
 vec3 catmullRom(vec2 uv)
 {
@@ -87,6 +89,15 @@ void main()
 
     // The four source texels around this output pixel
     ivec2 size = ivec2(screen_res);
+    // Clamp both endpoints separately. At a border the sampler can
+    // repeat the edge texel and the clamp must not include an extra row.
+    ivec2 base = ivec2(floor(uv * screen_res - 0.5));
+    ivec2 a = clamp(base, ivec2(0), size - 1);
+    ivec2 b = clamp(base + 1, ivec2(0), size - 1);
+    vec3 t00 = texelFetch(diffuseRect, a, 0).rgb;
+    vec3 t10 = texelFetch(diffuseRect, ivec2(b.x, a.y), 0).rgb;
+    vec3 t01 = texelFetch(diffuseRect, ivec2(a.x, b.y), 0).rgb;
+    vec3 t11 = texelFetch(diffuseRect, b, 0).rgb;
     vec3 mn = min(min(t00, t10), min(t01, t11));
     vec3 mx = max(max(t00, t10), max(t01, t11));
 
@@ -108,6 +119,7 @@ void main()
     }
     else
     {
+        color = fsPresentNoise(color);
     }
 
     // Same guard as clampHDRRange in the stock present

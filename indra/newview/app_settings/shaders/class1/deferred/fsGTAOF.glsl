@@ -1,4 +1,5 @@
 // Ground-truth ambient occlusion: horizon-based visibility for the sun light map's AO channel
+// Modified 2026-12-20 to defer normal reconstruction and simplify horizon updates.
 
 // Jimenez, Wu, Pesce and Jarabo 2016, "Practical Real-Time Strategies for Accurate Indirect
 // Occlusion". Linked as an extra fragment object into the deferred sun program when FS_GTAO is
@@ -85,6 +86,10 @@ float fsGTAOHorizon(vec2 tc, vec3 pos, vec3 v, float low_cos, float falloff_mul,
     float weight = valid ? clamp(dist * falloff_mul + falloff_add, 0.0, 1.0) : 0.0;
     float sample_cos = mix(low_cos, raw_cos, weight);
 
+    // Only a sample below the horizon in the depth buffer can
+    // erode it. A foreground surface faded by distance cannot.
+    float decay = valid && raw_cos > horizon_cos ? 0.0 : FS_GTAO_THICKNESS;
+    return max(max(mix(horizon_cos, sample_cos, decay), low_cos), sample_cos);
 }
 
 // View-space position of a neighbour, false for sky (which unprojects to infinity)
@@ -158,8 +163,10 @@ float fsCalcGTAO(vec3 pos, vec3 norm, vec2 pos_screen)
         return 1.0;
     }
 
+    // The search covers at least a pixel. Only now fetch the normal neighbours.
     vec3 v = normalize(-pos);
     vec3 n = fsGTAODepthNormal(pos_screen, pos, normalize(norm));
+
     // Falloff on the radius actually searched once the pixel ceiling has shrunk it
     float radius = fs_gtao_radius * clamp_scale;
     float falloff_range = FS_GTAO_FALLOFF * radius;

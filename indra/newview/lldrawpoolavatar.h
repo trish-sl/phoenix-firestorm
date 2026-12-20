@@ -114,6 +114,7 @@ typedef enum
     /*virtual*/ LLColor3 getDebugColor() const; // For AGP debug display
 
     void renderAvatars(LLVOAvatar *single_avatar, S32 pass = -1); // renders only one avatar if single_avatar is not null.
+    static void fsRenderImpostor(LLVOAvatar* avatarp); // <FS:Trish/> fsdrawpool.cpp: an impostor with its depth (Impostor depth)
 
     static bool sSkipOpaque;
     static bool sSkipTransparent;
