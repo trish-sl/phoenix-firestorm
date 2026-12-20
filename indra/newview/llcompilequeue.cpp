@@ -412,6 +412,10 @@ bool LLFloaterCompileQueue::handleHTTPFailureResponse(std::string pumpName, LLSD
 void LLFloaterCompileQueue::handleScriptRetrieval(const LLUUID& assetId,
     LLAssetType::EType type, void* userData, S32 status, LLExtStat extStatus)
 {
+    // <FS:Trish> The request's user data is allocated by processScript and belongs to this callback, which the asset
+    // system calls once per request. processScript can stop waiting (timeout) before it runs.
+    std::unique_ptr<HandleScriptUserData> request_data(static_cast<HandleScriptUserData*>(userData));
+    // </FS:Trish>
     LLSD result(LLSD::emptyMap());
 
     result["asset_id"] = assetId;
@@ -473,8 +477,7 @@ void LLFloaterCompileQueue::handleScriptRetrieval(const LLUUID& assetId,
     }
     // </FS:KC> LSL Preprocessor
 
-    LLEventPumps::instance().post(((HandleScriptUserData *)userData)->getPumpName(), result);
-
+    LLEventPumps::instance().post(((HandleScriptUserData *)userData)->getPumpName(), result); // a pump that is gone ignores it
 }
 
 /*static*/
@@ -640,6 +643,8 @@ bool LLFloaterCompileQueue::processScript(LLHandle<LLFloaterCompileQueue> hfloat
     {
         // <FS:Ansariel> [LSL PreProc]
         //HandleScriptUserData    userData(pump.getName());
+        // <FS:Trish> On the heap and handed over to handleScriptRetrieval, which deletes it: the callback can come
+        // after the timeout below gave up on it
         //HandleScriptUserData userData;
         LLScriptQueueData* datap = nullptr; // for the preprocessor only
         // </FS:Trish>
@@ -671,6 +676,7 @@ bool LLFloaterCompileQueue::processScript(LLHandle<LLFloaterCompileQueue> hfloat
             item->getAssetUUID(),
             item->getType(),
             &LLFloaterCompileQueue::handleScriptRetrieval,
+            // <FS:Trish> handed over, see above
             //&userData);
             new HandleScriptUserData(pump.getName(), datap));
             // </FS:Trish>

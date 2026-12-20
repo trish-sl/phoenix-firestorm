@@ -2088,6 +2088,8 @@ void LLViewerObjectList::killObjects(LLViewerRegion *regionp)
     LL_PROFILE_ZONE_SCOPED;
     LLViewerObject *objectp;
 
+    fsMoveAgentAvatarOut(regionp); // <FS:Trish/> with its attachments, before they are met in the list
+
 
     for (vobj_list_t::iterator iter = mObjects.begin(); iter != mObjects.end(); ++iter)
     {
@@ -2147,6 +2149,18 @@ void LLViewerObjectList::fsCollectRegionObjects(LLViewerRegion* regionp, std::ve
         {
             out.push_back(objectp);
         }
+    }
+}
+
+// The agent's avatar never dies with a region: killObject moves it, and everything attached to it, to the agent's
+// region. But an attachment met before the avatar while a region's objects are killed still names the old region and
+// dies, so the user's own attachment vanishes after a crossing or teleport. Moving the avatar first takes its
+// attachments along with it.
+void LLViewerObjectList::fsMoveAgentAvatarOut(LLViewerRegion* regionp)
+{
+    if (isAgentAvatarValid() && gAgentAvatarp->getRegion() == regionp && gAgent.getRegion() && gAgent.getRegion() != regionp)
+    {
+        killObject(gAgentAvatarp);
     }
 }
 // </FS:Trish>

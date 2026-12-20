@@ -229,6 +229,7 @@ public:
         DEFERRED_SHADOW3,                   //  "shadowMap3"
         DEFERRED_SHADOW4,                   //  "shadowMap4"
         DEFERRED_SHADOW5,                   //  "shadowMap5"
+        // <FS:Trish> Sun cascades 0 and 1 read as depth values, not compared (skin translucency)
         FS_SUN_DEPTH_VALUES0,               //  "fsSunDepthValues0"
         FS_SUN_DEPTH_VALUES1,               //  "fsSunDepthValues1"
         // </FS:Trish>

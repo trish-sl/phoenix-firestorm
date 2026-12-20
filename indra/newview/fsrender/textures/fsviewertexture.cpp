@@ -1121,17 +1121,72 @@ void LLViewerFetchedTexture::fsOnTransientFetchFailure()
     }
 }
 
+// ---- fetches that end without data (LLViewerFetchedTexture::processFetchResults, updateFetch) ----
+// Stock gives up on a texture the first time a fetch ends with no data: one with nothing yet is greyed out as
+// missing until Refresh Textures, one with a level is held there for the session. Many such endings pass by
+// themselves (a 403 while a cap refreshes, an empty or cut off reply, a cancelled request), so the texture is
+// asked for again after a pause first (FSTextureFetchRetry), and only the failures that can't change give up
+// at once. Transient HTTP errors don't come here at all: they have their own path (fsOnTransientFetchFailure).
+
+bool LLViewerFetchedTexture::fsEmptyFetchIsFinal() const
 {
+    if (getDiscardLevel() >= 0)
     {
+        return false; // a texture with a level only ever gets held there, which a later fetch may still lift
     }
+    switch (getFTType())
+    {
+    case FTT_LOCAL_FILE:  // nothing to fetch again
+    case FTT_SERVER_BAKE: // bakes are asked for again by the avatar code
+    case FTT_MAP_TILE:    // a region with no tile answers with an error every time; map tiles back off on their own
         return true;
     default:
         break;
     }
+    if (mLastHttpGetStatus == LLCore::HttpStatus(HTTP_NOT_FOUND))
     {
+        return true; // the asset server says it doesn't exist
     }
+    if (FSAssetBlacklist::getInstance()->isBlacklisted(getID(), LLAssetType::AT_TEXTURE))
     {
+        return true;
     }
+    // Data that arrived and would not decode: the fetcher has already asked again for that
+    S32 requested_discard = -1;
+    S32 decoded_discard = -1;
+    bool decoded = false;
+    LLAppViewer::getTextureFetch()->getLastFetchState(getID(), requested_discard, decoded_discard, decoded);
+    return decoded && decoded_discard < 0;
+}
+
+bool LLViewerFetchedTexture::fsScheduleFetchRetry()
+{
+    if (fsEmptyFetchIsFinal() || !mFSFetchRetry.failed(sCurrentTime))
+    {
+        return false;
+    }
+    // The finished worker would answer the next request with the same empty result: drop it, so the request
+    // after the pause starts over
+    if (mHasFetcher)
+    {
+        LLAppViewer::getTextureFetch()->deleteRequest(getID(), true);
+        mHasFetcher = false;
+    }
+    LL_DEBUGS("Texture") << mID << " fetch ended without data (http " << mLastHttpGetStatus.toHex() << ", worker state "
+                         << mFetchState << "), asking again at " << mFSFetchRetry.notBefore() << ", try "
+                         << mFSFetchRetry.attempts() << " of " << FSTextureFetchRetry::ATTEMPTS << LL_ENDL;
+    return true;
+}
+
+bool LLViewerFetchedTexture::fsFetchRetryPending() const
+{
+    return !mFSFetchRetry.ready(sCurrentTime);
+}
+
+void LLViewerFetchedTexture::fsResetFetchFailures()
+{
+    mFSFetchRetry.clear();
+    mMinDiscardLevel = 0;
 }
 
 // FSDecodedTextureCacheSkipAvatars: a texture of an avatar type (bakes, what is worn), or one

@@ -49,6 +49,7 @@ public:
         mLoadSize = 0;
         mTotalBits = 0;
         mBufferSize = 0;
+        mFSExhausted = false; // <FS:Trish/>
     }
 
     U32 bitPack(U8 *total_data, U32 total_dsize)
@@ -162,18 +163,18 @@ public:
             {
                 if (mLoadSize == 0)
                 {
-#ifdef _DEBUG
-                    if (mBufferSize > mMaxSize)
-                    {
-                        LL_ERRS() << "mBufferSize exceeding mMaxSize" << LL_ENDL;
-                        LL_ERRS() << mBufferSize << " > " << mMaxSize << LL_ENDL;
-                    }
-#endif
-                    mLoad = *(mBuffer + mBufferSize++);
+// <FS:Trish> The buffer holds network data, so its end is checked in every build, not only in debug ones (where
+// it also read one byte too far before stopping). Past the end the reader gives zero bits and notes it: see exhausted().
 //#ifdef _DEBUG
 //                    if (mBufferSize > mMaxSize)
+//                    {
+//                        LL_ERRS() << "mBufferSize exceeding mMaxSize" << LL_ENDL;
+//                        LL_ERRS() << mBufferSize << " > " << mMaxSize << LL_ENDL;
+//                    }
 //#endif
 //                    mLoad = *(mBuffer + mBufferSize++);
+                    mFSExhausted = mFSExhausted || mBufferSize >= mMaxSize;
+                    mLoad = mFSExhausted ? 0 : mBuffer[mBufferSize++];
 // </FS:Trish>
                     mLoadSize = MAX_DATA_BITS;
                 }
@@ -187,7 +188,11 @@ public:
         return mBufferSize;
     }
 
+    // <FS:Trish> True once bitUnpack() ran past the end of the buffer and gave zeros. A decoder that loops until a
+    // marker in the data must stop on it: zeros never make that marker.
+    bool exhausted() const { return mFSExhausted; }
     // </FS:Trish>
+
     U32 flushBitPack()
     {
         if (mLoadSize)
@@ -209,6 +214,7 @@ public:
     U32     mLoadSize;
     U32     mTotalBits;
     U32     mMaxSize;
+    bool    mFSExhausted = false; // <FS:Trish/> exhausted()
 };
 
 #endif

@@ -39,6 +39,16 @@
 // Globals
 LLLandmarkList gLandmarkList;
 
+// <FS:Trish> fsOnLandmarkLoaded
+static boost::signals2::signal<void()> sFSLandmarkLoaded;
+
+// static
+boost::signals2::connection LLLandmarkList::fsOnLandmarkLoaded(const std::function<void()>& cb)
+{
+    return sFSLandmarkLoaded.connect(cb);
+}
+// </FS:Trish>
+
 ////////////////////////////////////////////////////////////////////////////
 // LLLandmarkList
 
@@ -270,4 +280,6 @@ void LLLandmarkList::makeCallbacks(const LLUUID& landmark_id)
 
         mLoadedCallbackMap.erase(it);
     }
+
+    sFSLandmarkLoaded(); // <FS:Trish/> fsOnLandmarkLoaded
 }

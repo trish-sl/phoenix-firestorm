@@ -29,6 +29,7 @@
 
 #include <functional>
 #include <map>
+#include <boost/signals2.hpp> // <FS:Trish/> fsOnLandmarkLoaded
 #include "lllandmark.h"
 #include "lluuid.h"
 #include "llassetstorage.h"
@@ -61,6 +62,12 @@ public:
     // Returns true if loading the landmark with given asset_uuid has been requested
     // but is not complete yet.
     bool isAssetInLoadedCallbackMap(const LLUUID& asset_uuid);
+
+    // <FS:Trish> Main thread, each time a landmark has finished loading (makeCallbacks). A landmark asked for
+    // without a callback, as the location bar's scans do, can finish frames later: with FSPerfDiskThread the
+    // disk cache is looked up on the disk thread, and one that isn't cached comes from the network.
+    static boost::signals2::connection fsOnLandmarkLoaded(const std::function<void()>& cb);
+    // </FS:Trish>
 
 protected:
     void onRegionHandle(const LLUUID& landmark_id);

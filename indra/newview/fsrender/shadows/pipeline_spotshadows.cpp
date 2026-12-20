@@ -1322,6 +1322,7 @@ bool LLPipeline::fsSpotDynamicHeld(U32 slot, LLCamera& shadow_cam, const glm::ma
     return true;
 }
 
+// Whether a projector program can take fs_spot_shadow_map on a unit
 // past its own, the same test fsBeginExtraSpotShadows makes at draw time.
 bool LLPipeline::fsExtraSpotShadowUnitsFree() const
 {
@@ -1334,6 +1335,7 @@ bool LLPipeline::fsExtraSpotShadowUnitsFree() const
         {
             continue;
         }
+        if (shader->mActiveTextureChannels + 1 <= limit)
         {
             return true;
         }
@@ -1360,6 +1362,7 @@ void LLPipeline::fsBeginExtraSpotShadows(LLGLSLShader& shader)
 
     if (fsSpotShadowCount() > 2 && shader.getUniformLocation(s_spot_shadow_map) >= 0 && mSpotShadow[0].isComplete())
     {
+        if (next + 1 > limit)
         {
             LL_WARNS_ONCE("Shadow") << "No texture unit left for projector shadows past the first two" << LL_ENDL;
         }
@@ -1399,6 +1402,7 @@ bool LLPipeline::fsBindExtraSpotShadow(LLGLSLShader& shader, U32 slot)
 
     gGL.getTexUnit(mFSSpotShadowUnit)->bind(&mSpotShadow[slot], true);
     shader.uniformMatrix4fv(s_spot_shadow_matrix, 1, GL_FALSE, glm::value_ptr(mFSSpotShadowMatrix[slot]));
+    // The receiver plane's matrix (shadowUtil.glsl fsReceiverDepthSlope), as fs_upload_shadow_plane_matrices
     // gives the first two slots theirs; a projector's matrix is a perspective one, invertible
     {
         static LLStaticHashedString s_spot_plane("fs_spot_shadow_plane_matrix");

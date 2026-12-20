@@ -38,6 +38,7 @@
 #include "httpcommon.h"
 #include "workqueue.h"
 #include "gltf/common.h"
+#include "fstexturefetchretry.h" // <FS:Trish/> FSTextureFetchRetry, a member of LLViewerFetchedTexture
 
 #include <map>
 #include <list>

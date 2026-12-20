@@ -120,6 +120,9 @@ namespace
         sFSDyingRegions.emplace_back();
         FSDyingRegion& dying = sFSDyingRegions.back();
         dying.mRegion = regionp;
+        // the agent's avatar, if it still names this region, moves to the agent's region with its attachments first:
+        // killed deepest first, the attachments would otherwise die before the avatar is moved
+        gObjectList.fsMoveAgentAvatarOut(regionp);
         gObjectList.fsCollectRegionObjects(regionp, dying.mObjects);
         dying.mTotal = (U32)dying.mObjects.size();
         // Killed from the back of the list: the deepest first (attachments' and linksets' child prims, then

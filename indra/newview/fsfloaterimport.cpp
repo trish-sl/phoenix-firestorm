@@ -1899,6 +1899,8 @@ void FSCreateItemCallback::fire(const LLUUID& inv_item)
     }
 }
 
+// Marks an upload in progress on the floater for as long as the upload coroutine runs. The coroutine suspends
+// on HTTP, and the floater can close meanwhile, so everything here goes through the handle.
 class UploadFlag
 {
     LLHandle<FSFloaterImport> mFloater;

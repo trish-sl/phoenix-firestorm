@@ -929,7 +929,11 @@ void LLSurface::decompressDCTPatch(LLBitPack &bitpack, LLGroupHeader *gopp, bool
 
 
         decode_patch(bitpack, patch);
+        // <FS:Trish> A packet cut short: its end reads as zeros, which never give the end-of-patches marker this loop
+        // stops on. The patch that ran out is dropped with the rest.
+        if (bitpack.exhausted())
         {
+            LL_WARNS_ONCE("Terrain") << "Terrain layer data ended part way through a patch, the rest is dropped" << LL_ENDL;
             return;
         }
         // </FS:Trish>

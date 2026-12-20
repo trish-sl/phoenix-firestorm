@@ -32,6 +32,7 @@
 #include "apr_dso.h"
 #include "llhttpconstants.h"
 #include "llmeshrepository.h"
+#include "fsmeshretry.h" // <FS:Trish/> failed requests asked again
 
 #include "llagent.h"
 #include "llappviewer.h"
@@ -1080,6 +1081,8 @@ void LLMeshRepoThread::run()
             break;
         }
 
+        FSMeshRetry::requeueDue(*this); // <FS:Trish/> failed requests whose pause is over (fsmeshretry.cpp)
+
         // run mWorkQueue for up to 8ms
         static std::chrono::nanoseconds WorkTimeNanoSec{std::chrono::nanoseconds::rep(8 * 1000000) };
         mWorkQueue.runFor(WorkTimeNanoSec);
@@ -1113,6 +1116,7 @@ void LLMeshRepoThread::run()
                     {
                         incomplete.emplace_back(req);
                     }
+                    else if (FSMeshRetry::holdForHeader(*this, FSMeshRetry::Ask::skin(req.mId))) {} // <FS:Trish/> header on its way or given up (fsmeshretry.cpp)
                     else if (!fetchMeshSkinInfo(req.mId))
                     {
                         if (req.canRetry())
@@ -1222,12 +1226,7 @@ void LLMeshRepoThread::run()
                         // be available either. headerUnavailable() tells every object
                         // waiting on it, so none keeps its placeholder shape forever.
                         LL_WARNS() << "mHeaderReqQ failed too many times: " << req.mMeshParams << " , skip" << LL_ENDL;
-
-                        LLMutexLock lock(mLoadedMutex);
-                        for (int i = 0; i < LLVolumeLODGroup::NUM_LODS; ++i)
-                        {
-                            mUnavailableQ.push_back(LODRequest(req.mMeshParams, i));
-                        }
+                        headerUnavailable(req.mMeshParams);
                     }
                 }
             }
@@ -1272,6 +1271,7 @@ void LLMeshRepoThread::run()
                     {
                         incomplete.insert(req);
                     }
+                    else if (FSMeshRetry::holdForHeader(*this, FSMeshRetry::Ask::decomposition(req.mId))) {} // <FS:Trish/> header on its way or given up (fsmeshretry.cpp)
                     else if (!fetchMeshDecomposition(req.mId))
                     {
                         if (req.canRetry())
@@ -1282,6 +1282,7 @@ void LLMeshRepoThread::run()
                         else
                         {
                             LL_DEBUGS(LOG_MESH) << "mDecompositionRequests failed: " << req.mId << LL_ENDL;
+                            FSMeshRetry::noteGivenUp(FSMeshRetry::Ask::decomposition(req.mId)); // <FS:Trish/> so the mesh can be asked for again later
                         }
                     }
                 }
@@ -1308,6 +1309,7 @@ void LLMeshRepoThread::run()
                     {
                         incomplete.insert(req);
                     }
+                    else if (FSMeshRetry::holdForHeader(*this, FSMeshRetry::Ask::physicsShape(req.mId))) {} // <FS:Trish/> header on its way or given up (fsmeshretry.cpp)
                     else if (!fetchMeshPhysicsShape(req.mId))
                     {
                         if (req.canRetry())
@@ -1318,6 +1320,7 @@ void LLMeshRepoThread::run()
                         else
                         {
                             LL_DEBUGS(LOG_MESH) << "mPhysicsShapeRequests failed: " << req.mId << LL_ENDL;
+                            FSMeshRetry::noteGivenUp(FSMeshRetry::Ask::physicsShape(req.mId)); // <FS:Trish/> so the mesh can be asked for again later
                         }
                     }
                 }
@@ -1514,8 +1517,10 @@ void LLMeshRepoThread::constructUrl(LLUUID mesh_id, std::string * url, int * leg
     std::string res_url;
     int res_version(0); // <FS:Ansariel> [UDP Assets]
 
-    if (gAgent.getRegion())
+    // <FS:Trish> this runs on the repo thread, where gAgent and its region must not be read: the capabilities that
+    // notifyLoadedMeshes copied under mMutex are all that is needed, and an empty one means no region to ask
     //if (gAgent.getRegion())
+    // </FS:Trish>
     {
         {
             LLMutexLock lock(mMutex);
@@ -1549,11 +1554,14 @@ void LLMeshRepoThread::constructUrl(LLUUID mesh_id, std::string * url, int * leg
             //LL_WARNS_ONCE(LOG_MESH) << "Current region does not have ViewerAsset capability!  Cannot load meshes. Region id: "
             LL_WARNS_ONCE(LOG_MESH) << "Current region does not have ViewerAsset or GetMesh capability!  Cannot load "
             // </FS:Ansariel> [UDP Assets
-                                    << gAgent.getRegion()->getRegionID() << LL_ENDL;
+            // <FS:Trish> no region id: gAgent belongs to the main thread
             //                        << gAgent.getRegion()->getRegionID() << LL_ENDL;
+                                    << "meshes yet." << LL_ENDL;
+            // </FS:Trish>
             LL_DEBUGS_ONCE(LOG_MESH) << "Cannot load mesh " << mesh_id << " due to missing capability." << LL_ENDL;
         }
     }
+    // <FS:Trish> see above
     //else
     //{
     //    LL_WARNS_ONCE(LOG_MESH) << "Current region is not loaded so there is no capability to load from! Cannot load meshes." << LL_ENDL;
@@ -1783,6 +1791,7 @@ bool LLMeshRepoThread::fetchMeshSkinInfo(const LLUUID& mesh_id)
                                        << ".  Reason:  " << mHttpStatus.toString()
                                        << " (" << mHttpStatus.toTerseString() << ")"
                                        << LL_ENDL;
+                    handler->mProcessed = true; // <FS:Trish/> the caller queues it again, nothing is lost
                     ret = false;
                 }
                 else
@@ -1793,6 +1802,7 @@ bool LLMeshRepoThread::fetchMeshSkinInfo(const LLUUID& mesh_id)
             }
             else
             {
+                if (FSMeshRetry::waitForCapability(FSMeshRetry::Ask::skin(mesh_id))) return true; // <FS:Trish/> no capability yet, asked again shortly
                 LLMutexLock locker(mLoadedMutex);
                 mSkinUnavailableQ.emplace_back(mesh_id);
             }
@@ -1906,8 +1916,11 @@ bool LLMeshRepoThread::fetchMeshDecomposition(const LLUUID& mesh_id)
                     mHttpRequestSet.insert(handler);
                 }
             }
+            // <FS:Trish> no capability yet: asked again shortly; once that wait is over, given up so the mesh can be
+            // asked for again later (stock dropped it and left it loading for the session)
             else
             {
+                FSMeshRetry::waitForCapability(FSMeshRetry::Ask::decomposition(mesh_id));
             }
             // </FS:Trish>
         }
@@ -2016,8 +2029,11 @@ bool LLMeshRepoThread::fetchMeshPhysicsShape(const LLUUID& mesh_id)
                     mHttpRequestSet.insert(handler);
                 }
             }
+            // <FS:Trish> no capability yet: asked again shortly; once that wait is over, given up so the mesh can be
+            // asked for again later (stock dropped it and left it loading for the session)
             else
             {
+                FSMeshRetry::waitForCapability(FSMeshRetry::Ask::physicsShape(mesh_id));
             }
             // </FS:Trish>
         }
@@ -2178,16 +2194,29 @@ bool LLMeshRepoThread::fetchMeshHeader(const LLVolumeParams& mesh_params)
             retval = true;
         }
     }
+    // <FS:Trish> no capability yet: asked again shortly, without spending the request's tries
+    else if (FSMeshRetry::waitForCapability(FSMeshRetry::Ask::header(mesh_params)))
+    {
+        retval = true;
+    }
+    // </FS:Trish>
 
     return retval;
 }
 
 void LLMeshRepoThread::headerUnavailable(const LLVolumeParams& mesh_params)
 {
+    FSMeshRetry::noteHeaderGaveUp(mesh_params.getSculptID()); // <FS:Trish/> the skin, physics shape and decomposition waiting on it are given up too
+    std::array<S32, LLModel::NUM_LODS> pending_lods;
+    {
         LLMutexLock lock(mPendingMutex);
         auto iter = mPendingLOD.find(mesh_params.getSculptID());
+        if (iter == mPendingLOD.end())
         {
+            return;
         }
+        pending_lods = iter->second;
+        mPendingLOD.erase(iter);
     }
 
     LLMutexLock lock(mLoadedMutex);
@@ -2371,6 +2400,7 @@ bool LLMeshRepoThread::fetchMeshLOD(const LLVolumeParams& mesh_params, S32 lod)
                                        << ".  Reason:  " << mHttpStatus.toString()
                                        << " (" << mHttpStatus.toTerseString() << ")"
                                        << LL_ENDL;
+                    handler->mProcessed = true; // <FS:Trish/> the caller queues it again; unprocessed, the handler's destructor would queue a second copy
                     retval = false;
                 }
                 else
@@ -2382,6 +2412,7 @@ bool LLMeshRepoThread::fetchMeshLOD(const LLVolumeParams& mesh_params, S32 lod)
             }
             else
             {
+                if (FSMeshRetry::waitForCapability(FSMeshRetry::Ask::meshLOD(mesh_params, lod))) return true; // <FS:Trish/> no capability yet, asked again shortly
                 LLMutexLock lock(mLoadedMutex);
                 mUnavailableQ.push_back(LODRequest(mesh_params, lod));
             }
@@ -3672,6 +3703,8 @@ void LLMeshRepoThread::notifyLoadedMeshes()
     //        LL_PROFILE_ZONE_NAMED("notify misc meshes");
     //        std::deque<LLPointer<LLMeshSkinInfo>> skin_info_q;
     //        std::deque<UUIDBasedRequest> skin_info_unavail_q;
+    //        std::list<std::unique_ptr<LLModel::Decomposition>> decomp_q;
+    //        std::list<std::unique_ptr<LLModel::Decomposition>> physics_q;
     //
     //        if (! mSkinInfoQ.empty())
     //        {
@@ -3709,11 +3742,13 @@ void LLMeshRepoThread::notifyLoadedMeshes()
     //
     //        while (! decomp_q.empty())
     //        {
+    //            gMeshRepo.notifyDecompositionReceived(std::move(decomp_q.front()), false);
     //            decomp_q.pop_front();
     //        }
     //
     //        while (!physics_q.empty())
     //        {
+    //            gMeshRepo.notifyDecompositionReceived(std::move(physics_q.front()), true);
     //            physics_q.pop_front();
     //        }
     //    }
@@ -4027,17 +4062,13 @@ LLMeshHeaderHandler::~LLMeshHeaderHandler()
 
 void LLMeshHeaderHandler::processFailure(LLCore::HttpStatus status)
 {
+    if (FSMeshRetry::park(FSMeshRetry::Ask::header(mMeshParams), status)) return; // <FS:Trish/> a passing failure is asked again later (fsmeshretry.cpp)
     LL_WARNS(LOG_MESH) << "Error during mesh header handling.  ID:  " << mMeshParams.getSculptID()
                        << ", Reason:  " << status.toString()
                        << " (" << status.toTerseString() << ").  Not retrying."
                        << LL_ENDL;
 
-    // Can't get the header so none of the LODs will be available
-    LLMutexLock lock(gMeshRepo.mThread->mLoadedMutex);
-    for (int i(0); i < LLVolumeLODGroup::NUM_LODS; ++i)
-    {
-        gMeshRepo.mThread->mUnavailableQ.push_back(LLMeshRepoThread::LODRequest(mMeshParams, i));
-    }
+    gMeshRepo.mThread->headerUnavailable(mMeshParams);
 }
 
 void LLMeshHeaderHandler::processData(LLCore::BufferArray * /* body */, S32 /* body_offset */,
@@ -4062,12 +4093,7 @@ void LLMeshHeaderHandler::processData(LLCore::BufferArray * /* body */, S32 /* b
                            << ", Reason: " << res << " Not retrying."
                            << LL_ENDL;
 
-        // Can't get the header so none of the LODs will be available
-        LLMutexLock lock(gMeshRepo.mThread->mLoadedMutex);
-        for (int i(0); i < LLVolumeLODGroup::NUM_LODS; ++i)
-        {
-            gMeshRepo.mThread->mUnavailableQ.push_back(LLMeshRepoThread::LODRequest(mMeshParams, i));
-        }
+        gMeshRepo.mThread->headerUnavailable(mMeshParams);
     }
     else if (data && data_size > 0)
     {
@@ -4164,6 +4190,7 @@ LLMeshLODHandler::~LLMeshLODHandler()
 
 void LLMeshLODHandler::processFailure(LLCore::HttpStatus status)
 {
+    if (FSMeshRetry::park(FSMeshRetry::Ask::meshLOD(mMeshParams, mLOD), status)) return; // <FS:Trish/> a passing failure is asked again later (fsmeshretry.cpp)
     LL_WARNS(LOG_MESH) << "Error during mesh LOD handling.  ID:  " << mMeshParams.getSculptID()
                        << ", Reason:  " << status.toString()
                        << " (" << status.toTerseString() << ").  Not retrying."
@@ -4315,6 +4342,7 @@ LLMeshSkinInfoHandler::~LLMeshSkinInfoHandler()
 
 void LLMeshSkinInfoHandler::processFailure(LLCore::HttpStatus status)
 {
+    if (FSMeshRetry::park(FSMeshRetry::Ask::skin(mMeshID), status)) return; // <FS:Trish/> a passing failure is asked again later (fsmeshretry.cpp)
     LL_WARNS(LOG_MESH) << "Error during mesh skin info handling.  ID:  " << mMeshID
                        << ", Reason:  " << status.toString()
                        << " (" << status.toTerseString() << ").  Not retrying."
@@ -4456,12 +4484,14 @@ LLMeshDecompositionHandler::~LLMeshDecompositionHandler()
 
 void LLMeshDecompositionHandler::processFailure(LLCore::HttpStatus status)
 {
+    if (FSMeshRetry::park(FSMeshRetry::Ask::decomposition(mMeshID), status)) return; // <FS:Trish/> a passing failure is asked again later (fsmeshretry.cpp)
     LL_WARNS(LOG_MESH) << "Error during mesh decomposition handling.  ID:  " << mMeshID
                        << ", Reason:  " << status.toString()
                        << " (" << status.toTerseString() << ").  Not retrying."
                        << LL_ENDL;
     // *TODO:  Mark mesh unavailable on error.  For now, simply leave
     // request unfulfilled rather than retry forever.
+    FSMeshRetry::noteGivenUp(FSMeshRetry::Ask::decomposition(mMeshID)); // <FS:Trish/> so the mesh can be asked for again later
 }
 
 void LLMeshDecompositionHandler::processData(LLCore::BufferArray * /* body */, S32 /* body_offset */,
@@ -4543,6 +4573,7 @@ void LLMeshDecompositionHandler::processData(LLCore::BufferArray * /* body */, S
                            << ", Unknown reason.  Not retrying."
                            << LL_ENDL;
         // *TODO:  Mark mesh unavailable on error
+        FSMeshRetry::noteGivenUp(FSMeshRetry::Ask::decomposition(mMeshID)); // <FS:Trish/> so the mesh can be asked for again later
     }
 }
 
@@ -4556,11 +4587,13 @@ LLMeshPhysicsShapeHandler::~LLMeshPhysicsShapeHandler()
 
 void LLMeshPhysicsShapeHandler::processFailure(LLCore::HttpStatus status)
 {
+    if (FSMeshRetry::park(FSMeshRetry::Ask::physicsShape(mMeshID), status)) return; // <FS:Trish/> a passing failure is asked again later (fsmeshretry.cpp)
     LL_WARNS(LOG_MESH) << "Error during mesh physics shape handling.  ID:  " << mMeshID
                        << ", Reason:  " << status.toString()
                        << " (" << status.toTerseString() << ").  Not retrying."
                        << LL_ENDL;
     // *TODO:  Mark mesh unavailable on error
+    FSMeshRetry::noteGivenUp(FSMeshRetry::Ask::physicsShape(mMeshID)); // <FS:Trish/> so the mesh can be asked for again later
 }
 
 void LLMeshPhysicsShapeHandler::processData(LLCore::BufferArray * /* body */, S32 /* body_offset */,
@@ -4635,6 +4668,7 @@ void LLMeshPhysicsShapeHandler::processData(LLCore::BufferArray * /* body */, S3
                            << ", Unknown reason.  Not retrying."
                            << LL_ENDL;
         // *TODO:  Mark mesh unavailable on error
+        FSMeshRetry::noteGivenUp(FSMeshRetry::Ask::physicsShape(mMeshID)); // <FS:Trish/> so the mesh can be asked for again later
     }
 }
 
@@ -5155,11 +5189,18 @@ void LLMeshRepository::notifyLoadedMeshes()
             // Update capability urls
             static std::string region_name("never name a region this");
 
-            if (gAgent.getRegion()->getName() != region_name && gAgent.getRegion()->capabilitiesReceived())
+            // <FS:Trish> a name compare misses a restarted region or a new seed with the same name, and a region
+            // left and entered again: look again when the agent's region changes, and every 2 s otherwise
             //if (gAgent.getRegion()->getName() != region_name && gAgent.getRegion()->capabilitiesReceived())
+            static LLViewerRegion* caps_region = nullptr;
+            static F64 caps_next_check = 0.0;
+            const F64 caps_now = LLTimer::getTotalSeconds();
+            if (gAgent.getRegion()->capabilitiesReceived() && (gAgent.getRegion() != caps_region || caps_now >= caps_next_check))
             // </FS:Trish>
             {
                 region_name = gAgent.getRegion()->getName();
+                caps_region = gAgent.getRegion(); // <FS:Trish/>
+                caps_next_check = caps_now + 2.0; // <FS:Trish/>
                 // <FS:Ansariel> [UDP Assets]
                 //const std::string mesh_cap(gAgent.getRegion()->getViewerAssetUrl());
                 //mThread->setGetMeshCap(mesh_cap);
@@ -5171,16 +5212,30 @@ void LLMeshRepository::notifyLoadedMeshes()
                 const std::string legacy_mesh1_cap(gAgent.getRegion()->getCapability("GetMesh"));
                 const std::string legacy_mesh2_cap(gAgent.getRegion()->getCapability("GetMesh2"));
                 mLegacyGetMeshVersion = ((mesh_cap.empty() && legacy_mesh2_cap.empty()) || use_v1) ? 1 : (!mesh_cap.empty() ? 0 : 2);
-                mThread->setGetMeshCap(mesh_cap, legacy_mesh1_cap, legacy_mesh2_cap, mLegacyGetMeshVersion);
-                LL_DEBUGS(LOG_MESH) << "Retrieving caps for region '" << region_name
-                                    << "', ViewerAsset cap:  " << mesh_cap
-                                    << ", GetMesh2 cap:  " << legacy_mesh2_cap
-                                    << ", GetMesh cap:  " << legacy_mesh1_cap
-                                    << ", using version:  " << mLegacyGetMeshVersion
-                                    << LL_ENDL;
+                // <FS:Trish> setGetMeshCap needs mMutex held. Handed over and logged only when something changed,
+                // as this now runs every 2 s
                 //mThread->setGetMeshCap(mesh_cap, legacy_mesh1_cap, legacy_mesh2_cap, mLegacyGetMeshVersion);
                 //LL_DEBUGS(LOG_MESH) << "Retrieving caps for region '" << region_name
+                //                    << "', ViewerAsset cap:  " << mesh_cap
+                //                    << ", GetMesh2 cap:  " << legacy_mesh2_cap
+                //                    << ", GetMesh cap:  " << legacy_mesh1_cap
+                //                    << ", using version:  " << mLegacyGetMeshVersion
+                //                    << LL_ENDL;
+                static std::string caps_given;
+                std::string caps_now_given = mesh_cap + "\n" + legacy_mesh1_cap + "\n" + legacy_mesh2_cap + "\n" + std::to_string(mLegacyGetMeshVersion);
+                if (caps_now_given != caps_given)
                 {
+                    caps_given = std::move(caps_now_given);
+                    {
+                        LLMutexLock caps_lock(mThread->mMutex);
+                        mThread->setGetMeshCap(mesh_cap, legacy_mesh1_cap, legacy_mesh2_cap, mLegacyGetMeshVersion);
+                    }
+                    LL_DEBUGS(LOG_MESH) << "Retrieving caps for region '" << region_name
+                                        << "', ViewerAsset cap:  " << mesh_cap
+                                        << ", GetMesh2 cap:  " << legacy_mesh2_cap
+                                        << ", GetMesh cap:  " << legacy_mesh1_cap
+                                        << ", using version:  " << mLegacyGetMeshVersion
+                                        << LL_ENDL;
                 }
                 // </FS:Trish>
                 // <FS:Ansariel> [UDP Assets]
@@ -5189,6 +5244,8 @@ void LLMeshRepository::notifyLoadedMeshes()
 
         //popup queued error messages from background threads
         // <FS:Trish> Upload threads push to mUploadErrorQ under mMeshMutex, take the queue out under it
+        // and show the notifications free of it. Under the same lock, physics shapes and decompositions the repo
+        // thread gave up leave the loading sets, so they can be asked for again (fsmeshretry.cpp)
         //while (!mUploadErrorQ.empty())
         //{
         //    LLSD substitutions(mUploadErrorQ.front());
@@ -5206,6 +5263,7 @@ void LLMeshRepository::notifyLoadedMeshes()
         {
             LLMutexLock lock(mMeshMutex);
             upload_errors.swap(mUploadErrorQ);
+            FSMeshRetry::forgetGivenUp(mLoadingDecompositions, mLoadingPhysicsShapes);
         }
         while (!upload_errors.empty())
         {
@@ -5230,6 +5288,11 @@ void LLMeshRepository::notifyLoadedMeshes()
         //active_count += (S32)(mThread->mLODReqQ.size() + mThread->mHeaderReqQ.size() + mThread->mSkinInfoQ.size());
         {
             LLMutexLock lock(mThread->mMutex);
+            active_count += (S32)(mThread->mLODReqQ.size() + mThread->mHeaderReqQ.size());
+        }
+        {
+            LLMutexLock lock(mThread->mLoadedMutex);
+            active_count += (S32)mThread->mSkinInfoQ.size();
         }
         std::vector<LLUUID> skin_requests;
         // </FS:Trish>

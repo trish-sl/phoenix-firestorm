@@ -2451,6 +2451,7 @@ bool LLViewerFetchedTexture::processFetchResults(S32& desired_discard, S32 curre
                 return false;
             }
 
+            fsResetFetchFailures(); // <FS:Trish/> data arrived: earlier fetches without data are forgotten
 
             mIsRawImageValid = true;
 
@@ -2529,8 +2530,14 @@ bool LLViewerFetchedTexture::processFetchResults(S32& desired_discard, S32 curre
             && mFetchState > 1) // 1 - initial, make sure fetcher did at least something
         {
             // We finished but received no data
-            if (getDiscardLevel() < 0)
+            // <FS:Trish> Unless the failure is final, the texture is asked for again after a pause before it is
+            // marked missing or held at its level below (fsviewertexture.cpp)
             //if (getDiscardLevel() < 0)
+            if (fsScheduleFetchRetry())
+            {
+            }
+            else if (getDiscardLevel() < 0)
+            // </FS:Trish>
             {
                 if (getFTType() != FTT_MAP_TILE)
                 {
@@ -2726,7 +2733,10 @@ bool LLViewerFetchedTexture::updateFetch()
         LL_PROFILE_ZONE_NAMED_CATEGORY_TEXTURE("vftuf - current < min");
         make_request = false;
     }
+    // <FS:Trish> The pause before a fetch that ended without data is asked for again (fsScheduleFetchRetry)
+    else if (!mIsFetching && fsFetchRetryPending())
     {
+        LL_PROFILE_ZONE_NAMED_CATEGORY_TEXTURE("vftuf - retry pause");
         make_request = false;
     }
     // </FS:Trish>
@@ -2902,6 +2912,7 @@ void LLViewerFetchedTexture::clearFetchedResults()
 {
     // <FS:Ansariel> For texture refresh
     mIsMissingAsset = false;
+    fsResetFetchFailures(); // <FS:Trish/> and the level that failed fetches held it at
 
     if(mNeedsCreateTexture || mIsFetching)
     {

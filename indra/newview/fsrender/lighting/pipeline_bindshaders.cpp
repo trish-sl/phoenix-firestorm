@@ -77,16 +77,33 @@ void LLPipeline::bindShadowMaps(LLGLSLShader& shader)
     bindColoredShadowMaps(shader); // <FS:Trish/> coloured shadows, only programs that sample them
 }
 
+// <FS:Trish> Skin translucency (fsSkinSSSF.glsl) measures how thick the skin is from sun cascades 0 and 1 read
 // as stored depth. fsSunDepthValues0 and fsSunDepthValues1 get the same depth textures as shadowMap0 and shadowMap1, on
+// their own units, with the depth value sampler attached there (fsgl.h): those units read values while the
+// shadowMap units keep their hardware comparison. on = false detaches the sampler and frees the units again.
+void LLPipeline::fsBindSunDepthValues(LLGLSLShader& shader, bool on)
 {
+    for (U32 cascade = 0; cascade < 2; ++cascade)
     {
         const S32 uniform = LLShaderMgr::FS_SUN_DEPTH_VALUES0 + cascade;
+        if (!on)
         {
+            const S32 unit = shader.disableTexture(uniform);
+            fsAttachSampler(unit, 0);
+            continue;
         }
+        LLRenderTarget* depth = getSunShadowTarget(cascade);
+        const U32 sampler = fsDepthValueSampler();
+        const S32 unit = (depth && sampler) ? shader.enableTexture(uniform) : -1;
+        if (unit >= 0)
         {
+            gGL.getTexUnit(unit)->bind(depth, true);
+            gGL.flush();
+            fsAttachSampler(unit, sampler);
         }
     }
 }
+// </FS:Trish>
 
 //void LLPipeline::bindDeferredShaderFast(LLGLSLShader& shader)
 void LLPipeline::bindDeferredShaderFast(LLGLSLShader& shader, bool fs_uniforms_set) // <FS:Trish/>
@@ -191,6 +208,11 @@ static void fs_bind_skin_lighting(LLGLSLShader& shader)
 }
 // </FS:Trish>
 
+// <FS:Trish> The receiver plane depth gradient of the shadow PCF (shadowUtil.glsl fsReceiverDepthSlope) in closed
+// form: a surface's plane (n, -n . p) in view space goes through transpose(inverse(shadow_matrix[i]))
+// into the map's texture space, where its depth gradient is read off. The six inverses are taken
+// here, once per change of the matrices (bindDeferredShader binds many times a frame), and uploaded
+// as fs_shadow_plane_matrix next to shadow_matrix. mat4 only: GLM_FORCE_DEFAULT_ALIGNED_GENTYPES
 // pads a vec3 or mat3 to four floats a column, and uploading those packed has gone wrong before.
 // An unused slot's matrix may be singular: its plane is uploaded as zeros, which the shader reads
 // as edge on (the capped gradient).
@@ -421,6 +443,10 @@ void LLPipeline::bindDeferredShader(LLGLSLShader& shader, LLRenderTarget* light_
     shader.uniformMatrix3fv(LLShaderMgr::DEFERRED_SSAO_EFFECT_MAT, 1, GL_FALSE, ssao_effect_mat);
 
     //F32 shadow_offset_error = 1.f + RenderShadowOffsetError * fabsf(LLViewerCamera::getInstance()->getOrigin().mV[2]);
+    F32 shadow_bias_error = RenderShadowBiasError * fabsf(LLViewerCamera::getInstance()->getOrigin().mV[2])/3000.f;
+    // <FS:Trish> FSRenderShadowBiasMetric: no altitude term while the sun bias is set in metres (FSShadowBias::altitudeTermApplies)
+    //F32 shadow_bias       = RenderShadowBias + shadow_bias_error;
+    F32 shadow_bias       = RenderShadowBias + (FSShadowBias::altitudeTermApplies() ? shadow_bias_error : 0.f);
     // </FS:Trish>
 
     shader.uniform2f(LLShaderMgr::DEFERRED_SCREEN_RES, (GLfloat)deferred_target->getWidth(), (GLfloat)deferred_target->getHeight());
@@ -436,6 +462,7 @@ void LLPipeline::bindDeferredShader(LLGLSLShader& shader, LLRenderTarget* light_
     // </FS:Trish>
     shader.uniform1f(LLShaderMgr::DEFERRED_SPOT_SHADOW_OFFSET, RenderSpotShadowOffset);
     shader.uniform1f(LLShaderMgr::DEFERRED_SPOT_SHADOW_BIAS, RenderSpotShadowBias);
+    FSShadowBias::bindSpotFade(shader, RenderFarClip); // <FS:Trish/> where projector shadows fade out (fsshadowbias.cpp)
 
     shader.uniform3fv(LLShaderMgr::DEFERRED_SUN_DIR, 1, mTransformedSunDir.mV);
     shader.uniform3fv(LLShaderMgr::DEFERRED_MOON_DIR, 1, mTransformedMoonDir.mV);
@@ -1069,6 +1096,7 @@ void fs_bind_sun_shadow_extras(LLGLSLShader& shader, const glm::mat4& modelview)
     // every bind, as the probe program also draws probe captures
     {
         static const LLStaticHashedString sCascadeDither("fs_shadow_cascade_dither");
+        const bool blur = LLPipeline::RenderDeferredSSAO && LLPipeline::RenderShadowBlurSize != 0.f;
         shader.uniform1i(sCascadeDither, (smooth_fade && blur && !gCubeSnapshot) ? 1 : 0);
     }
 
@@ -1181,6 +1209,8 @@ void fs_unbind_sun_shadow_extras(LLGLSLShader& shader)
 // is on (see LLShaderMgr::loadShaderFile); a skin-tone weight on the albedo keeps it off most
 // and before alpha, with the screen target bound, and leaves it bound.
 // FSRenderSkinSSSTranslucency adds sunlight transmitted through thin backlit skin in the
+// vertical pass, measuring thickness in sun cascades 0 and 1 read as stored depth (fsBindSunDepthValues, GL 3.3),
+// so it needs sun shadows.
 // FSRenderSkinDetectMaterial adds a material test to the skin weight (fsSkinUtil.glsl), which
 // reads the g-buffer's specular attachment; FSRenderSkinDebug replaces both passes with a tint
 // of the avatar pixels by that weight.
@@ -1359,6 +1389,7 @@ void fs_render_skin_sss(LLRenderTarget* screen, bool tiled)
         shader.uniform1i(s_pass, 1);
         if (translucent)
         {
+            gPipeline.fsBindSunDepthValues(shader, true);
         }
         if (fs_tile_shader)
         {
@@ -1371,6 +1402,7 @@ void fs_render_skin_sss(LLRenderTarget* screen, bool tiled)
         }
         if (translucent)
         {
+            gPipeline.fsBindSunDepthValues(shader, false);
         }
         gGL.setSceneBlendType(LLRender::BT_ALPHA);
         gGL.setColorMask(true, true);

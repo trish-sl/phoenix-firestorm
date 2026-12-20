@@ -1568,6 +1568,7 @@ void LLShaderMgr::initAttribsAndUniforms()
 
     llassert(mReservedUniforms.size() == LLShaderMgr::DEFERRED_SHADOW5+1);
 
+    // <FS:Trish> Sun cascades 0 and 1 read as depth values, not compared (skin translucency)
     mReservedUniforms.push_back("fsSunDepthValues0");
     mReservedUniforms.push_back("fsSunDepthValues1");
 

@@ -76,6 +76,7 @@
 
 #include "llmenuoptionpathfindingrebakenavmesh.h"
 #include "llpathfindingmanager.h"
+#include "llcallbacklist.h" // <FS:Trish/> doOnIdleOneTime
 
 //============================================================================
 /*
@@ -439,10 +440,32 @@ LLLocationInputCtrl::LLLocationInputCtrl(const LLLocationInputCtrl::Params& p)
     gInventory.addObserver(mRemoveLandmarkObserver);
     gInventory.addObserver(mAddLandmarkObserver);
 
+    // <FS:Trish> The star's scan of the landmarks skips those not loaded yet, which load a few frames later
+    // (FSPerfDiskThread) or from the network: check it again after they arrive. A login loads hundreds, so the
+    // check runs once on the next idle, not once per landmark, and only once the inventory is usable (before that
+    // its folder lookups warn; the star is checked again when the inventory loads anyway).
+    mFSLandmarkLoadedConnection = LLLandmarkList::fsOnLandmarkLoaded([this]()
+    {
+        if (mFSStarRecheckQueued)
         {
+            return;
+        }
+        mFSStarRecheckQueued = true;
+        LLHandle<LLView> handle = getHandle();
+        doOnIdleOneTime([handle]()
+        {
+            if (LLLocationInputCtrl* self = static_cast<LLLocationInputCtrl*>(handle.get()))
             {
+                self->mFSStarRecheckQueued = false;
+                if (gInventory.isInventoryUsable())
+                {
+                    self->updateAddLandmarkButton();
+                }
             }
         });
+    });
+    // </FS:Trish>
+
     mParcelChangeObserver = new LLParcelChangeObserver(this);
     LLViewerParcelMgr::getInstance()->addObserver(mParcelChangeObserver);
 
@@ -474,6 +497,7 @@ LLLocationInputCtrl::~LLLocationInputCtrl()
     mParcelPropertiesControlConnection.disconnect();
     mParcelMgrConnection.disconnect();
     mLocationHistoryConnection.disconnect();
+    mFSLandmarkLoadedConnection.disconnect(); // <FS:Trish/>
 }
 
 void LLLocationInputCtrl::setEnabled(bool enabled)

@@ -2022,6 +2022,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         add_sun_shadow_extras(gDeferredSunProgram); // <FS:Trish/> cloud shadows
         fs_add_shadow_slope_bias(gDeferredSunProgram); // <FS:Trish/>
 
+        fs_add_sun_program_extras(*this, use_ao); // <FS:Trish/> GTAO, crease AO
 
         success = gDeferredSunProgram.createShader();
         llassert(success);

@@ -143,6 +143,9 @@ vec3 fsDepthSlopeNormal(vec2 tc, vec3 pos, vec3 fallback, out float radius)
     n /= len;
     n = dot(n, pos) > 0.0 ? -n : n;
 
+    // The sun filter bounds the receiver plane bias by this radius (fs_rpdb_radius, shadowUtil.glsl); without it
+    // the bias went unbounded on every curved receiver, and a head under a hat brim came out lit in patches
+    // inside the brim's shadow, which also changed as the camera moved round.
     if (-pos.z < FS_SLOPE_CURVE_RANGE)
     {
         vec3 light = fsShadowLightDir();

@@ -2492,7 +2492,28 @@ bool LLVolume::unpackVolumeFaces(U8* in_data, S32 size, bool fs_cache_optimize) 
     }
 }
 
-bool LLVolume::unpackVolumeFacesInternal(const LLSD& mdl)
+// <FS:Trish> Whether the arrays of a face from a mesh asset agree with its vertex count. The normals and texture
+// coordinates are read num_verts entries deep with no check of their own, and every index must name one of the
+// vertices; an asset that breaks either made the unpacking read past the end of its data.
+static bool fs_face_arrays_fit(size_t num_verts, size_t norm_bytes, size_t tc_bytes, const U16* indices, S32 num_indices)
+{
+    constexpr size_t NORMAL_BYTES = 3 * sizeof(U16);
+    constexpr size_t TEXCOORD_BYTES = 2 * sizeof(U16);
+    if ((norm_bytes != 0 && norm_bytes < num_verts * NORMAL_BYTES) || (tc_bytes != 0 && tc_bytes < num_verts * TEXCOORD_BYTES))
+    {
+        return false;
+    }
+    for (S32 n = 0; n < num_indices; ++n)
+    {
+        if (indices[n] >= num_verts)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+// </FS:Trish>
+
 //bool LLVolume::unpackVolumeFacesInternal(const LLSD& mdl)
 bool LLVolume::unpackVolumeFacesInternal(const LLSD& mdl, bool fs_cache_optimize) // <FS:Trish/> FSMeshLODRebuild
 {
@@ -2561,7 +2582,12 @@ bool LLVolume::unpackVolumeFacesInternal(const LLSD& mdl, bool fs_cache_optimize
 
             //copy out vertices
             U32 num_verts = static_cast<U32>(pos.size())/(3*2);
+            // <FS:Trish> A face whose arrays don't fit its vertex count (fs_face_arrays_fit) becomes the empty face below
+            if (num_verts > 0 && !fs_face_arrays_fit(num_verts, norm.size(), tc.size(), face.mIndices, face.mNumIndices))
             {
+                LL_WARNS() << "Face index " << i << " has normals, texture coordinates or indices beyond its " << num_verts
+                           << " vertices" << LL_ENDL;
+                num_verts = 0;
             }
             // </FS:Trish>
             if (num_verts == 0)
@@ -2755,7 +2781,10 @@ bool LLVolume::unpackVolumeFacesInternal(const LLSD& mdl, bool fs_cache_optimize
                     U32 joints[4] = {0,0,0,0};
                     LLVector4 joints_with_weights(0,0,0,0);
 
-                    while (joint != END_INFLUENCES && idx < weights.size())
+                    // <FS:Trish> An influence is two bytes: a blob cut short in the middle of one ends the vertex
+                    //while (joint != END_INFLUENCES && idx < weights.size())
+                    while (joint != END_INFLUENCES && idx + 1 < weights.size())
+                    // </FS:Trish>
                     {
                         U16 influence = weights[idx++];
                         influence |= ((U16) weights[idx++] << 8);
@@ -2771,7 +2800,8 @@ bool LLVolume::unpackVolumeFacesInternal(const LLSD& mdl, bool fs_cache_optimize
                         }
                         else
                         {
-                            joint = weights[idx++];
+                            //joint = weights[idx++];
+                            joint = idx < weights.size() ? weights[idx++] : END_INFLUENCES; // <FS:Trish/> the blob may end here
                         }
                     }
                     F32 wsum = wght.mV[VX] + wght.mV[VY] + wght.mV[VZ] + wght.mV[VW];

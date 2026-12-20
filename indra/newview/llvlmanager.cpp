@@ -115,7 +115,12 @@ void LLVLManager::unpackData(const S32 num_packets)
         LLGroupHeader goph;
 
         decode_patch_group_header(bit_pack, &goph);
+        // <FS:Trish> The patch size is read from the packet, and the decoders below write NORMAL_PATCH_SIZE squared
+        // values into buffers of that size (the wind's) and into the region's patches: drop a layer that says otherwise
+        if (goph.patch_size != NORMAL_PATCH_SIZE || bit_pack.exhausted())
         {
+            LL_WARNS_ONCE("Terrain") << "Layer data of type " << (S32)datap->mType << " with patch size " << (S32)goph.patch_size
+                                     << (bit_pack.exhausted() ? " (cut short)" : "") << " dropped" << LL_ENDL;
             continue;
         }
         // </FS:Trish>

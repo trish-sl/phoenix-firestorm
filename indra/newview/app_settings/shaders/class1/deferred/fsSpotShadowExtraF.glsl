@@ -31,12 +31,15 @@
 
 uniform sampler2DShadow fs_spot_shadow_map;
 uniform mat4 fs_spot_shadow_matrix;     // view space to this light's shadow map, [0, 1]
+float fsSpotShadowFade(vec3 pos);         // shadowUtil.glsl: the camera distance fade of projector shadows
 
 // shadowUtil.glsl: the projector PCF with its bias in metres along the receiver's plane, and the normal offset
 // sized to the map's texels at the receiver
 float pcfSpotShadow(sampler2DShadow shadowMap, mat4 m, mat4 pm, vec4 stc, vec3 pos, vec3 norm);
 float fsSpotNormalOffset(mat4 m, vec3 pos);
 // transpose(inverse(fs_spot_shadow_matrix)), for the receiver plane depth gradient in closed form
+// (shadowUtil.glsl fsReceiverDepthSlope), set with the matrix
+uniform mat4 fs_spot_shadow_plane_matrix;
 
 // The same as sampleSpotShadow (shadowUtil.glsl) does for the first two: normal offset (sized to
 // the map's texels), the camera distance fade (fsSpotShadowFade), then the spot PCF.
@@ -44,6 +47,7 @@ float fsSampleSpotShadowExtra(vec3 pos, vec3 norm)
 {
     pos += norm * fsSpotNormalOffset(fs_spot_shadow_matrix, pos);
 
+    float fade = fsSpotShadowFade(pos);
     if (fade <= 0.0)
     {
         return 1.0;

@@ -46,11 +46,14 @@ uniform vec2 proj_shadow_res;
 uniform mat4 shadow_matrix[6];
 // <FS:Trish> transpose(inverse(shadow_matrix[i])) (LLPipeline::bindDeferredShader): takes a plane's
 // coefficients from view space into the map's texture space, for the receiver plane depth gradient
+uniform mat4 fs_shadow_plane_matrix[6];
+// </FS:Trish>
 uniform vec4 shadow_clip;
 uniform float shadow_bias;
 uniform float shadow_offset;
 uniform float spot_shadow_bias;
 uniform float spot_shadow_offset;
+uniform vec2 fs_spot_shadow_fade; // <FS:Trish/> metres from the camera: projector shadows fade out from x to y (FSShadowBias::bindSpotFade)
 uniform mat4 inv_proj;
 uniform vec2 screen_res;
 uniform int sun_up_factor;
@@ -100,7 +103,46 @@ float fsShadowCascadeBand()
 }
 // </FS:Trish>
 
+// <FS:Trish> Receiver plane bias of the sun and projector PCF taps. Each tap reads the map a texel or more away from
+// the pixel, where a receiver slanted to the light is itself nearer the light; one depth bias big enough for that
+// lifted every shadow off its caster. So each tap compares against its own reference: the receiver's depth carried
+// along the receiver's plane to the tap.
+// A projective map takes planes to planes, so in a map's texture space the receiver's depth is linear in uv. The
+// receiver's plane (norm, -norm . pos) taken through pm = transpose(inverse(m)) (fs_shadow_plane_matrix, inverted on
+// the CPU) is pl there, and the depth changes by -pl.x / pl.z per u and -pl.y / pl.z per v. That holds for the
+// orthographic and the warped cascades alike, and the normal's length cancels.
+// A plane edge on to the light (pl.z 0) has no finite slope, and a steep one would push the taps' references far
+// behind the receiver, so the slope is capped at FS_RPDB_SLOPE_MAX metres along the light per metre across it, the
+// same in every map. The caller gives the map's depth units per uv for a slope of 1 at the receiver: for a sun cascade
+// (fsSunDepthPerUV) its width over its depth range, for a projector (pcfSpotShadow) its metres across per uv times its
+// depth per metre there, as both change with the distance from the lamp.
+// A plane is the wrong model where the receiver curves away within the taps' reach. At the edge of a head turned
+// side on to the sun the plane is nearly parallel to the light, and the slope cap alone still lowered the reference
+// by up to 30 times the reach: shadows that close above the receiver were ignored, and the rim came out sunlit
+// inside a shadow. Where the deferred sun pass measured the receiver's curvature (fsSampleDirectionalShadowCurved,
+// fsShadowSlopeF.glsl), the rise is bounded by a circular arc toward the light; flat and unknown receivers keep the
+// plane.
+#define FS_RPDB_SLOPE_MAX 30.0  // metres along the light per metre across it: lit ground down to a 2 degree sun
 float fs_rpdb_radius = 0.0;     // metres: the receiver's radius of curvature, 0 for flat or unknown
+
+// A sun cascade's depth units per uv for a slope of 1, from its plane matrix: row 0 of m is the light's right axis over
+// the width, row 2 the light's axis over the depth range, and pm's rows are their inverses' columns. Orthographic maps
+// only: in a projector's pm those rows hold where the lamp is from the camera, so the cap shrank as the camera left it.
+float fsSunDepthPerUV(mat4 pm)
+{
+    return length(vec3(pm[0][0], pm[1][0], pm[2][0])) / max(length(vec3(pm[0][2], pm[1][2], pm[2][2])), 1.0e-12);
+}
+
+// The receiver's signed depth change per uv in the map that pm belongs to; pos and norm in view space.
+// depth_per_uv: the map's depth units per uv for a slope of 1 at the receiver
+vec2 fsReceiverDepthSlope(mat4 pm, vec3 pos, vec3 norm, float depth_per_uv)
+{
+    vec4 pl = pm * vec4(norm, -dot(norm, pos));
+    float pz = abs(pl.z);
+    // the steepest slope kept, in this map's units (see FS_RPDB_SLOPE_MAX)
+    float g_max = FS_RPDB_SLOPE_MAX * depth_per_uv;
+    if (!(pz >= 1.0e-12)) // also not a number
+    {
         // edge on to the light, or no normal at all (water passes zero): that one gets no slope
         return norm == vec3(0.0) ? vec2(0.0) : vec2(g_max);
     }
@@ -108,13 +150,17 @@ float fs_rpdb_radius = 0.0;     // metres: the receiver's radius of curvature, 0
 }
 // </FS:Trish>
 
-float pcfShadow(sampler2DShadow shadowMap, vec3 norm, vec4 stc, float bias_mul, vec2 pos_screen, vec3 light_dir)
+// <FS:Trish> FSRenderShadowBiasMetric: bias_m, the cascade's fs_shadow_bias_metres; pm: the cascade's
+// fs_shadow_plane_matrix (fsReceiverDepthSlope)
+//float pcfShadow(sampler2DShadow shadowMap, vec3 norm, vec4 stc, float bias_mul, vec2 pos_screen, vec3 light_dir)
 float pcfShadow(sampler2DShadow shadowMap, vec3 norm, vec4 stc, float bias_mul, vec2 pos_screen, vec3 light_dir, mat4 m, vec3 pos, float bias_m, mat4 pm)
 // </FS:Trish>
 {
 #if defined(SUN_SHADOW)
     float offset = shadow_bias * bias_mul;
     float fs_z_offset = fsShadowBiasDepth(bias_m, offset * 2.0, m, stc, light_dir); // <FS:Trish/> FSRenderShadowBiasMetric
+    // <FS:Trish> Each tap's receiver plane bias is capped at a whole depth range (only a guard), or for a curved
+    // receiver at how far the surface can rise toward the light within the taps' reach (see fs_rpdb_radius)
     float fs_rpdb_max = 1.0;
     if (fs_rpdb_radius > 0.0)
     {
@@ -132,10 +178,12 @@ float pcfShadow(sampler2DShadow shadowMap, vec3 norm, vec4 stc, float bias_mul, 
         float across = fs_rpdb_radius * sqrt(max(1.0 - cosine * cosine, 0.0));
         float d = min(across, reach);
         float rise2 = d * (2.0 * across - d);
+        float rise = rise2 / max(sqrt(height * height + rise2) + height, 1.0e-8); // amd-ok: rise2 >= 0 as d <= across
         fs_rpdb_max = min(rise * fs_zm, 1.0);
     }
     // </FS:Trish>
     stc.xyz /= stc.w;
+    // <FS:Trish> FSRenderShadowBiasMetric: the cascade's bias in metres, or the offset as before (always in a probe capture)
     //stc.z += offset * 2.0;
     stc.z += fs_z_offset;
     // </FS:Trish>
@@ -149,6 +197,7 @@ float pcfShadow(sampler2DShadow shadowMap, vec3 norm, vec4 stc, float bias_mul, 
     vec2 texel = 1.0 / res;
     // <FS:Trish> No snap: x was floored onto the texel grid, so the taps filtered nothing across x and
     // the edge came in whole texel steps, which a per screen row jitter then dithered. Only a blur
+    // of the light map (with SSAO) turned that back into a gradient; without it
     // shadow edges and soft shadows were hatched and speckled. Unsnapped, each tap's hardware 2x2
     // comparison interpolates across x as it does across y, and the kernel's result is smooth.
     //float x0 = stc.x;
@@ -179,6 +228,7 @@ float pcfShadow(sampler2DShadow shadowMap, vec3 norm, vec4 stc, float bias_mul, 
     vec2 corner = step(vec2(0.0), slope);
     float centre = dot(slope, corner - f);
     // Never push a tap behind the receiver on an uncertain normal.
+#define FS_PCF_REF(b) (stc.z - clamp((b), 0.0, fs_rpdb_max))
     // 2026-12-19: At texel centres the diagonal probes have zero weight
     // on the axes. Even off-centre, sloped taps use different references.
     // Only combine taps with a common reference. Group the separable tent
@@ -542,6 +592,7 @@ float sampleDirectionalShadow(vec3 pos, vec3 norm, vec2 pos_screen)
 }
 
 // <FS:Trish> sampleDirectionalShadow for a receiver of known curvature: radius in metres, 0 for flat or
+// unknown (fsDepthSlopeNormal measures it). The PCF filter limits the bias on curved sun receivers.
 float fsSampleDirectionalShadowCurved(vec3 pos, vec3 norm, vec2 pos_screen, float radius)
 {
     fs_rpdb_radius = radius;
@@ -610,6 +661,10 @@ float fsSampleDirectionalShadowCheap(vec3 pos, vec3 norm)
 // those once in the lighting pass, rather than once for each occupied shadow slot.
 float fsSpotShadowFade(vec3 pos)
 {
+    // By the distance from the camera, which doesn't change as the camera turns (FSShadowBias::bindSpotFade).
+    // A program that doesn't set the range gets the default one.
+    vec2 range = fs_spot_shadow_fade.y > fs_spot_shadow_fade.x && fs_spot_shadow_fade.x >= 0.0 ? fs_spot_shadow_fade : vec2(96.0, 128.0);
+    return 1.0 - smoothstep(range.x, range.y, length(pos));
 }
 
 float sampleSpotShadow(vec3 pos, vec3 norm, int index, vec2 pos_screen, float fade)

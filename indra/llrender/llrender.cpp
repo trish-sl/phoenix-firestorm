@@ -148,6 +148,8 @@ void LLTexUnit::refreshState(void)
     {
         glBindTexture(GL_TEXTURE_2D, 0);
     }
+
+    fsRestoreSampler(mIndex); // <FS:Trish/> a sampler object a pass left attached to this unit (fsgl.h)
 }
 
 void LLTexUnit::activate(void)
@@ -908,6 +910,8 @@ void LLRender::resetVertexBuffer()
 void LLRender::shutdown()
 {
     resetVertexBuffer();
+
+    fsDeleteSamplers(); // <FS:Trish/> sampler objects (fsgl.h)
 }
 
 void LLRender::refreshState(void)

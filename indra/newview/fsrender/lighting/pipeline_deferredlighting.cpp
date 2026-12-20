@@ -215,6 +215,7 @@ void LLPipeline::fsLightSunShadowAndAO(FSLightingFrame& f)
 
             // The existing shadow-only variant also covers zero-strength SSAO, without
             // adding a per-fragment branch to the normal SSAO shader.
+            const bool skip_ssao = gCubeSnapshot || (RenderDeferredSSAO && RenderSSAOFactor == 0.f);
             LLGLSLShader& sun_shader = skip_ssao ? gDeferredSunProbeProgram : gDeferredSunProgram;
             // <FS:Trish> Half-resolution GTAO; zero-strength SSAO skips it as it skips stock SSAO
             //LLRenderTarget* fs_gtao_half = (skip_ssao || RenderSSAOFactor == 0.f) ? nullptr : fs_render_gtao_half(deferred_light_target);
@@ -314,10 +315,12 @@ void LLPipeline::fsLightSunShadowAndAO(FSLightingFrame& f)
     }
 }
 
+// The light map's blur (SSAO)
 void LLPipeline::fsLightBlurLightMap(FSLightingFrame& f)
 {
     LLRenderTarget*& screen_target = f.screen_target;
     LLRenderTarget*& deferred_light_target = f.deferred_light_target;
+    if (RenderDeferredSSAO && !gCubeSnapshot && RenderShadowBlurSize != 0.f)
     {
         // soften direct lighting lightmap
         LL_PROFILE_ZONE_NAMED_CATEGORY_PIPELINE("renderDeferredLighting - soften shadow");

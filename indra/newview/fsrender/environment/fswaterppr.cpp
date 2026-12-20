@@ -38,6 +38,7 @@
 #include "fsrender/core/fsgpu.h"
 #include "fsrender/core/fsshaderutil.h" // render-architecture: shared compute program build
 
+#include "fsgl.h"
 #include "fsglstream.h"
 
 #include "lldir.h"
@@ -227,6 +228,8 @@ namespace FSWaterPPR
         FSComputePass pass(sProgram);
         pass.texture(FS_PPR_UNIT_DEPTH, depth_tex);
         // Point sampling with compare mode off, whatever the depth texture's own state: on AMD a texelFetch through
+        // a depth texture whose state isn't complete for it returns 0, and every pixel would read as sky
+        glBindSampler(FS_PPR_UNIT_DEPTH, fsDepthValueSampler());
         glUniform1i(sDepthLoc, (GLint)FS_PPR_UNIT_DEPTH);
         glUniform2i(sSizeLoc, (GLint)width, (GLint)height);
         glUniform4fv(sPlaneLoc, 1, plane);
