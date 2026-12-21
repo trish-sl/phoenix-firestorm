@@ -218,6 +218,10 @@ namespace FSShaderUtil
                                const char* fallback)
     {
         if (!compute_supported())
+        {
+            LL_WARNS("ShaderLoading") << feature << ": no compute shaders before OpenGL 4.3, " << fallback << LL_ENDL;
+            return 0;
+        }
         LLGLSLShader cached;
         name_program(cached, source, feature, what);
         Submitted submitted;
