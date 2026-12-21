@@ -930,6 +930,16 @@ void LLViewerRegion::saveObjectCache()
         return;
     }
 
+    // <FS:Trish>
+    if (mVOCacheFlushPending)
+    {
+        // The cache file was removed as bad: don't write these entries back to it
+        mVOCacheFlushPending = false;
+        clearVOCacheFromMemory();
+        return;
+    }
+    // </FS:Trish>
+
     if (mImpl->mCacheMap.empty())
     {
         return;
@@ -1798,19 +1808,21 @@ void LLViewerRegion::idleUpdate(F32 max_update_time)
 
     mLastUpdate = LLViewerOctreeEntryData::getCurrentFrame();
 
-    static LLCachedControl<bool> pbr_terrain_enabled(gSavedSettings, "RenderTerrainPBREnabled", false);
-    static LLCachedControl<bool> pbr_terrain_experimental_normals(gSavedSettings, "RenderTerrainPBRNormalsEnabled", false);
-    bool pbr_material = mImpl->mCompositionp && (mImpl->mCompositionp->getMaterialType() == LLTerrainMaterials::Type::PBR);
-    bool pbr_land = pbr_material && pbr_terrain_enabled && pbr_terrain_experimental_normals;
+    // <FS:Trish>
+    if (mVOCacheFlushPending)
+    {
+        mVOCacheFlushPending = false;
+        clearVOCacheFromMemory();
+    }
+    // </FS:Trish>
 
-    if (!pbr_land)
-    {
-        mImpl->mLandp->idleUpdate</*PBR=*/false>(max_update_time);
-    }
-    else
-    {
-        mImpl->mLandp->idleUpdate</*PBR=*/true>(max_update_time);
-    }
+    // <FS:Trish>
+    // static LLCachedControl<bool> pbr_terrain_enabled(gSavedSettings, "RenderTerrainPBREnabled", false);
+    // static LLCachedControl<bool> pbr_terrain_experimental_normals(gSavedSettings, "RenderTerrainPBRNormalsEnabled", false);
+    // bool pbr_material = mImpl->mCompositionp && (mImpl->mCompositionp->getMaterialType() == LLTerrainMaterials::Type::PBR);
+    // bool pbr_land = pbr_material && pbr_terrain_enabled && pbr_terrain_experimental_normals;
+    //
+    // if (!pbr_land)
     // {
     //     mImpl->mLandp->idleUpdate</*PBR=*/false>(max_update_time);
     // }
