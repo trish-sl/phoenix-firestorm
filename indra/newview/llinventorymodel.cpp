@@ -305,7 +305,13 @@ public:
             {
                 LLViewerInventoryItem* wearable_item;
                 wearable_item = gInventory.getItem(wearable_ids[i]);
-                LLAppearanceMgr::instance().wearItemOnAvatar(wearable_item->getUUID(), true, true);
+                // <FS:Trish> Skip missing items when wearing newly received clothing
+                //LLAppearanceMgr::instance().wearItemOnAvatar(wearable_item->getUUID(), true, true);
+                if (wearable_item)
+                {
+                    LLAppearanceMgr::instance().wearItemOnAvatar(wearable_item->getUUID(), true, true);
+                }
+                // </FS:Trish>
             }
         }
         */
@@ -319,7 +325,13 @@ public:
             {
                 LLViewerInventoryItem* wearable_item;
                 wearable_item = gInventory.getItem(wearable_ids[i]);
-                LLAppearanceMgr::instance().wearItemOnAvatar(wearable_item->getUUID(), true, true);
+                // <FS:Trish> Skip missing items when wearing newly received clothing
+                //LLAppearanceMgr::instance().wearItemOnAvatar(wearable_item->getUUID(), true, true);
+                if (wearable_item)
+                {
+                    LLAppearanceMgr::instance().wearItemOnAvatar(wearable_item->getUUID(), true, true);
+                }
+                // </FS:Trish>
             }
         }
 
@@ -550,7 +562,15 @@ const LLViewerInventoryCategory* LLInventoryModel::getFirstDescendantOf(const LL
 
     if (current_cat == NULL)
     {
-        current_cat = getCategory(getObject(obj_id)->getParentUUID());
+        // <FS:Trish> Return null from getFirstDescendantOf for unknown ids
+        //current_cat = getCategory(getObject(obj_id)->getParentUUID());
+        const LLInventoryObject* obj = getObject(obj_id);
+        if (!obj)
+        {
+            return NULL;
+        }
+        current_cat = getCategory(obj->getParentUUID());
+        // </FS:Trish>
     }
 
     while (current_cat != NULL)
@@ -4476,7 +4496,13 @@ void LLInventoryModel::processBulkUpdateInventory(LLMessageSystem* msg, void**)
         for (const auto& wearable_id : wearable_ids)
         {
             LLViewerInventoryItem* wearable_item = gInventory.getItem(wearable_id);
-            LLAppearanceMgr::instance().wearItemOnAvatar(wearable_item->getUUID(), true, true);
+            // <FS:Trish> Skip missing items when wearing newly received clothing
+            //LLAppearanceMgr::instance().wearItemOnAvatar(wearable_item->getUUID(), true, true);
+            if (wearable_item)
+            {
+                LLAppearanceMgr::instance().wearItemOnAvatar(wearable_item->getUUID(), true, true);
+            }
+            // </FS:Trish>
         }
     }
 
