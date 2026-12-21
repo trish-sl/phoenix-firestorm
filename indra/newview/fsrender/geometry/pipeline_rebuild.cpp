@@ -56,6 +56,9 @@ void LLPipeline::updateGL()
     }
 }
 
+// <FS:Trish> FSPerfRebuildTimeBudget: rebuildPriorityGroups keeps the groups it held back at the front of the queue
+// and scans them once a frame; clearing the queue ends that
+static U32 sFSRebuildQueueClears = 0;
 // The groups held back (out of view) the main camera cull found visible since the last scan (markNotCulled): between
 // the full scans only these are taken out of the held ones and looked at again. Raw pointers, only compared.
 static std::vector<LLSpatialGroup*> sFSRebuildSeen;
@@ -74,6 +77,12 @@ void fsNoteRebuildGroupSeen(LLSpatialGroup* group)
         sFSRebuildSeenOverflow = true;  // the next frame scans them all
     }
 }
+// </FS:Trish>
+
+void LLPipeline::clearRebuildGroups()
+{
+    LL_PROFILE_ZONE_SCOPED_CATEGORY_PIPELINE;
+    ++sFSRebuildQueueClears; // <FS:Trish/>
     LLSpatialGroup::sg_vector_t hudGroups;
 
     mGroupQ1Locked = true;
@@ -749,11 +758,13 @@ void LLPipeline::rebuildPriorityGroups()
     static U32 s_fs_scan_frame = U32_MAX;
     static size_t s_fs_left_queued = 0;
     static size_t s_fs_held = 0;    // of those, the first ones: held back out of view (the rest wait for the budget)
+    static U32 s_fs_clears = 0;
     const U32 fs_frame = LLFrameTimer::getFrameCount();
     // the queue still starts with what the last call left (markRebuild only appends, clearRebuildGroups counts)
     const bool fs_intact = rebuild_budget && s_fs_scan_frame != U32_MAX && s_fs_clears == sFSRebuildQueueClears &&
                            mGroupQ1.size() >= s_fs_left_queued;
     const bool fs_scanned = fs_intact && fs_frame == s_fs_scan_frame;
+    if (fs_scanned && mGroupQ1.size() == s_fs_left_queued)
     {
         return;
     }
@@ -767,9 +778,14 @@ void LLPipeline::rebuildPriorityGroups()
     // catches a group seen only by another camera.
     LLSpatialGroup::sg_vector_t fs_held;
     LLSpatialGroup::sg_vector_t deferred_groups;
+    if (fs_scanned && s_fs_left_queued)
+    {
         fs_held.assign(std::make_move_iterator(mGroupQ1.begin()),
                        std::make_move_iterator(mGroupQ1.begin() + s_fs_held));
         deferred_groups.assign(std::make_move_iterator(mGroupQ1.begin() + s_fs_held),
+                               std::make_move_iterator(mGroupQ1.begin() + s_fs_left_queued));
+        mGroupQ1.erase(mGroupQ1.begin(), mGroupQ1.begin() + s_fs_left_queued);
+    }
     else if (fs_intact && s_fs_held && (fs_frame & 7) != 0 && !sFSRebuildSeenOverflow)
     {
         std::sort(sFSRebuildSeen.begin(), sFSRebuildSeen.end());
@@ -804,7 +820,28 @@ void LLPipeline::rebuildPriorityGroups()
     const F32 fs_now = (F32)gFrameTimeSeconds;
     if (fs_budgeted)
     {
+        // FSPerfRebuildTimeBudget: the groups out of view wait whatever their order (the loop below), and there are
+        // thousands of them: set aside first, so only the rest are ordered. Ordering them all cost about 1 ms a frame.
+        if (rebuild_budget)
+        {
+            size_t kept = 0;
+            for (size_t i = 0; i < mGroupQ1.size(); ++i)
+            {
+                if (fs_can_defer_group_rebuild(mGroupQ1[i]))
+                {
                     fs_held.push_back(std::move(mGroupQ1[i]));
+                }
+                else
+                {
+                    if (kept != i)
+                    {
+                        mGroupQ1[kept] = std::move(mGroupQ1[i]);
+                    }
+                    ++kept;
+                }
+            }
+            mGroupQ1.resize(kept);
+        }
         fs_order_for_rebuild(mGroupQ1, fs_now);
     }
     FSRebuildPass fs_pass("priority groups");
@@ -881,6 +918,7 @@ void LLPipeline::rebuildPriorityGroups()
     // <FS:Trish>
     s_fs_scan_frame = fs_frame;
     s_fs_left_queued = mGroupQ1.size();
+    s_fs_clears = sFSRebuildQueueClears;
     // </FS:Trish>
 
 }
