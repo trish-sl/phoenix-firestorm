@@ -611,7 +611,10 @@ void dumpAttachObject(const char* func_name, GLuint program_object, const std::s
     GLint      info_len_expect = 0;
     GLint      info_len_actual = 0;
 
-    glGetShaderiv(program_object, GL_INFO_LOG_LENGTH, , &info_len_expect);
+    // <FS:Trish> Make the DEBUG_SHADER_INCLUDES log dump compile
+    //glGetShaderiv(program_object, GL_INFO_LOG_LENGTH, , &info_len_expect);
+    glGetProgramiv(program_object, GL_INFO_LOG_LENGTH, &info_len_expect);
+    // </FS:Trish>
     fprintf(stderr, " * %-20s(), log size: %d, %s\n", func_name, info_len_expect, object_path.c_str());
 
     if (info_len_expect > 0)
@@ -1410,7 +1413,10 @@ void LLGLSLShader::fastUniform1f(U32 index, GLfloat x)
     LL_PROFILE_ZONE_SCOPED_CATEGORY_SHADER;
     llassert(sCurBoundShaderPtr == this);
     llassert(mProgramObject);
-    llassert(mUniform.size() <= index);
+    // <FS:Trish> Fix inverted bounds assert in LLGLSLShader::fastUniform1f
+    //llassert(mUniform.size() <= index);
+    llassert(index < mUniform.size());
+    // </FS:Trish>
     llassert(mUniform[index] >= 0);
     glUniform1f(mUniform[index], x);
 }
