@@ -54,6 +54,7 @@ public:
 
     // Gets the validity of this joint
     bool getValid() { return mValid; }
+    bool fsIsVisible() const { return mVisible; } // <FS:Trish/> Matrix world: false when a mesh body replaces this part
 
     // Sets the validity of this joint
     virtual void setValid( bool valid, bool recursive=false );
