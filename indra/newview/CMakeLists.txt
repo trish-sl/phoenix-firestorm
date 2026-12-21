@@ -183,6 +183,7 @@ set(viewer_SOURCE_FILES
     fsfloaterwearablefavorites.cpp
     fsfloaterwhitelisthelper.cpp
     fsfriendslastseen.cpp
+    fsgpubandwidth.cpp
     fshovermanager.cpp
     fsjointpose.cpp
     fskeywords.cpp
@@ -1246,6 +1247,7 @@ set(viewer_HEADER_FILES
     fsfloaterwearablefavorites.h
     fsfloaterwhitelisthelper.h
     fsfriendslastseen.h
+    fsgpubandwidth.h
     fshovermanager.h
     fsjointpose.h
     fsgridhandler.h
