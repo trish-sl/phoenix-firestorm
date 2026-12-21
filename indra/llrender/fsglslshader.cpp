@@ -36,6 +36,27 @@
 #include "llshadermgr.h"
 #include "llrender.h"
 
+void LLGLSLShader::fsBuildUniformTable()
+{
+    size_t size = 16;
+    while (size < mUniformMap.size() * 2 + 2)
+    {
+        size *= 2;
+    }
+    mFSUniformTable.assign(size, std::make_pair((size_t)0, FS_UNIFORM_EMPTY));
+    const size_t mask = size - 1;
+    for (const auto& entry : mUniformMap)
+    {
+        const size_t hash = entry.first.Hash();
+        size_t i = (hash ^ (hash >> 17)) & mask;
+        while (mFSUniformTable[i].second != FS_UNIFORM_EMPTY)
+        {
+            i = (i + 1) & mask;
+        }
+        mFSUniformTable[i] = std::make_pair(hash, entry.second);
+    }
+}
+
 bool LLGLSLShader::sFSLazyTextureEnable = false;
 bool LLGLSLShader::sFSHeightFog = false;
 
@@ -360,3 +381,4 @@ void LLGLSLShader::fsApplyDeferred()
     }
     mFSDeferred.clear();
 }
+
