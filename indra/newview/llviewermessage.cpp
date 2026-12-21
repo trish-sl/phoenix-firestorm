@@ -8710,7 +8710,23 @@ bool callback_script_dialog(const LLSD& notification, const LLSD& response)
         msg->addS32("ChatChannel", notification["payload"]["chat_channel"].asInteger());
         msg->addS32("ButtonIndex", button_idx);
         msg->addString("ButtonLabel", rtn_text);
-        msg->sendReliable(LLHost(notification["payload"]["sender"].asString()));
+        // <FS:Trish> The script listens in the region its object is in. A vehicle or worn object that crossed a border
+        // with the avatar after sending its dialog is no longer in the region that sent it, and the reply was lost
+        // there. While the object is in view, reply to the region it is in now, which is not always the avatar's: it
+        // may be just across a border. Otherwise (after a teleport, say) reply to the sender as before.
+        //msg->sendReliable(LLHost(notification["payload"]["sender"].asString()));
+        LLHost reply_host(notification["payload"]["sender"].asString());
+        LLViewerObject* dialog_object = gObjectList.findObject(notification["payload"]["object_id"].asUUID());
+        LLViewerRegion* object_region = dialog_object && !dialog_object->isDead() ? dialog_object->getRootEdit()->getRegion() : nullptr;
+        if (object_region && object_region->getHost() != reply_host)
+        {
+            LL_INFOS("Messaging") << "Sending script dialog reply for " << dialog_object->getID()
+                                  << " to the region it is in now, " << object_region->getName()
+                                  << ", instead of " << reply_host << LL_ENDL;
+            reply_host = object_region->getHost();
+        }
+        msg->sendReliable(reply_host);
+        // </FS:Trish>
     }
 
     return false;
