@@ -2132,6 +2132,13 @@ void LLViewerFetchedTexture::scheduleCreateTexture()
                     // </FS:Trish>
                     {
 #endif
+                        // <FS:Trish> At exit nobody sees the uploads still queued, and with a busy graphics card they took longer
+                        // than the 10 s the pool waits for this thread
+                        if (LLApp::isExiting())
+                        {
+                            return;
+                        }
+                        // FSPerfTextureThreadUploadRate
                         if (mRawImage.notNull())
                         {
                             fs_pace_thread_upload((S64)mRawImage->getDataSize() * 4 / 3);

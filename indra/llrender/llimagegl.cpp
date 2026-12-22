@@ -3007,11 +3007,22 @@ void LLImageGLThread::run()
     LL_PROFILE_ZONE_SCOPED_CATEGORY_TEXTURE;
     // We must perform setup on this thread before actually servicing our
     // WorkQueue, likewise cleanup afterwards.
+    // <FS:Trish> Read here: when the pool gave up waiting for this thread at exit, it is gone by the time run returns
+    LLWindow* window = mWindow;
+    void* context = mContext;
+    // </FS:Trish>
     mWindow->makeContextCurrent(mContext);
     gGL.init(false);
     LL_PROFILER_GPU_CONTEXT_NS("LLImageGL Context", 17);
     LL::ThreadPool::run();
+    // <FS:Trish>
+    if (fsLeftRunning())
+    {   // the main thread is taking the window down meanwhile: the context ends with the process
+        return;
+    }
+    // </FS:Trish>
     gGL.shutdown();
-    mWindow->destroySharedContext(mContext);
+    //mWindow->destroySharedContext(mContext);
+    window->destroySharedContext(context); // <FS:Trish/>
 }
 

@@ -3286,6 +3286,7 @@ void LLViewerMediaImpl::update()
                     media_tex->getGLTexture()->mActiveThread = LLThread::currentID();
 #endif
                     // <FS:Trish>
+                    if (LLApp::isExiting()) { return; } // as the queued texture uploads
                     //doMediaTexUpdate(media_tex, data, data_width, data_height, x_pos, y_pos, width, height, true);
                     doMediaTexUpdate(media_tex, data, data_width, data_height, x_pos, y_pos, width, height, true, fs_copy_from);
                     // </FS:Trish>

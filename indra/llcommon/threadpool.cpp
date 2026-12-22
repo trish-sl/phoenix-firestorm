@@ -27,6 +27,7 @@
 #include <algorithm> // <FS:Trish/>
 #include <condition_variable> // <FS:Perf>
 #include <mutex> // <FS:Perf>
+#include <thread> // <FS:Trish/>
 // <FS:Trish> ThreadPoolBase::close: a bounded join
 #if LL_WINDOWS
 #include "llwin32headers.h"
@@ -106,6 +107,31 @@ private:
 };
 // </FS:Perf>
 
+// <FS:Trish> The threads close() gave up waiting for, and their pools. A thread left running goes on using the queue: the
+// pool's destructor leaves it alone then. Freed, the thread crashed in it at exit.
+namespace
+{
+    struct LeftRunning
+    {
+        std::mutex mMutex;
+        std::vector<std::thread::id> mThreads;
+        std::vector<const void*> mPools;
+    };
+
+    LeftRunning& left_running()
+    {
+        static LeftRunning* left = new LeftRunning; // never freed: such a thread can run until the process ends
+        return *left;
+    }
+}
+
+bool LL::ThreadPoolBase::fsLeftRunning()
+{
+    LeftRunning& left = left_running();
+    std::lock_guard<std::mutex> lock(left.mMutex);
+    return std::find(left.mThreads.begin(), left.mThreads.end(), std::this_thread::get_id()) != left.mThreads.end();
+}
+// </FS:Trish>
 
 /*****************************************************************************
 *   ThreadPoolBase
@@ -166,6 +192,14 @@ LL::ThreadPoolBase::~ThreadPoolBase()
     {
         LLEventPumps::instance().obtain("LLApp").stopListening(mName);
     }
+    // <FS:Trish> a thread left running still uses the queue: it ends with the process too
+    LeftRunning& left = left_running();
+    std::lock_guard<std::mutex> lock(left.mMutex);
+    if (std::find(left.mPools.begin(), left.mPools.end(), this) != left.mPools.end())
+    {
+        (void)mQueue.release();
+    }
+    // </FS:Trish>
 }
 
 void LL::ThreadPoolBase::close()
@@ -198,6 +232,12 @@ void LL::ThreadPoolBase::close()
                 {
                     LL_WARNS("ThreadPool") << mName << ": thread " << pair.first
                                            << " didn't finish within 10 s of its queue closing; left running so shutdown can go on" << LL_ENDL;
+                    {
+                        LeftRunning& left = left_running();
+                        std::lock_guard<std::mutex> lock(left.mMutex);
+                        left.mThreads.push_back(pair.second.get_id());
+                        left.mPools.push_back(this);
+                    }
                     pair.second.detach();
                     continue;
                 }

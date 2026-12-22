@@ -60,6 +60,10 @@ namespace LL
         std::string getName() const { return mName; }
         size_t getWidth() const { return mThreads.size(); }
 
+        // <FS:Trish> On a worker thread: close() gave up waiting for it, so the pool may be gone
+        static bool fsLeftRunning();
+        // </FS:Trish>
+
         /**
          * Override run() if you need special processing. The default run()
          * implementation simply calls WorkQueue::runUntilClose().

@@ -191,6 +191,9 @@ namespace
     // raw_free, from the main thread through the batch for blocks the low-fragmentation heap doesn't serve
     void release_to_runtime(Header* h)
     {
+        // tCacheGone first: at the very end of the process LLApp's status sits behind a fiber mutex that throws
+        // once the main thread's fibers are gone, which ended the viewer in a crash after a clean shutdown
+        if (tCacheGone || h->mCapacity <= SMALL || !on_main_thread() || LLApp::isExiting())
         {
             raw_free(h);
             return;
@@ -250,6 +253,10 @@ namespace
             mBytes = 0;
         }
 
+        ~ThreadCache()
+        {
+            tCacheGone = true;  // a release from here on goes to the shared caches or straight to the C runtime
+            drain();
         }
     };
     thread_local ThreadCache tCache;

@@ -31,6 +31,7 @@
 
 #include "fsyspath.h"
 #include "llagent.h"
+#include "llapp.h"
 #include "llcallbacklist.h"
 #include "lldir.h"
 #include "llfile.h"
@@ -467,6 +468,10 @@ void FSDecodedTextureCache::scan()
     std::error_code ec;
     for (std::filesystem::directory_iterator iter(fsyspath(mDir), ec), end; !ec && iter != end; iter.increment(ec))
     {
+        if (LLApp::isExiting())
+        {   // with a cold disk cache this can take longer than the shutdown waits for the thread
+            return;
+        }
         // directory_entry members come from the listing, no per file stat on Windows
         const std::filesystem::directory_entry& dir_entry = *iter;
         std::error_code entry_ec;

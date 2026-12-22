@@ -187,6 +187,8 @@ void main()
                 // the four texels around it, each by its bilinear share and by whether it saw this surface
                 // (a texel of another surface, a disocclusion, adds nothing; with none left the history starts over)
                 float prev_z = fs_prev_z; // FSRenderTemporalFilter
+                // the tolerance grows with the surface's slope across a texel (grazing and far surfaces)
+                float tol = 0.03 + 2.0 * fs_dz / max(prev_z, 0.1);
                 // each history texel's point is its full-resolution pixel's (above), half a full pixel past the
                 // half-resolution texel's corner
                 vec2 p = (prev_tc * fs_ind_full_res - 0.5) * 0.5;
@@ -208,6 +210,7 @@ void main()
                     }
                     vec2 tent = mix(vec2(1.0) - f, f, vec2(o));
                     float rel = abs(g.a - prev_z) / max(prev_z, 0.1);
+                    float w = tent.x * tent.y * (1.0 - smoothstep(tol, tol * 4.0, rel));
                     gi_sum += w * g;
                     bend_sum += w * b;
                     sum_w += w;

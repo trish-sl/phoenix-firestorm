@@ -34,6 +34,7 @@
 
 #include "lldir.h"
 
+#include "llapp.h" // <FS:Trish/> skin file index
 #include "llerror.h"
 #include "lltimer.h"    // ms_sleep()
 #include "lluuid.h"
@@ -1237,6 +1238,10 @@ std::shared_ptr<const LLDir::fs_skin_index_t> LLDir::fsBuildSkinFileIndex(const 
         const std::filesystem::recursive_directory_iterator end;
         for (; !ec && it != end; it.increment(ec))
         {
+            if (LLApp::isExiting())
+            {   // nobody needs the index any more, and the shutdown waits for this thread
+                return nullptr;
+            }
             std::error_code type_ec;
             if (!it->is_regular_file(type_ec))
             {
