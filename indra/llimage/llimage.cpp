@@ -1470,9 +1470,13 @@ bool LLImageRaw::makeAlpha()
             {
                 new_data[di+j] = data[si+j];
             }
+            new_data[di+3] = 255; // <FS:Trish/> the new alpha channel was never filled
         }
 
-        setDataAndSize(new_data, getWidth(), getHeight(), 3);
+        // <FS:Trish> the new copy has four channels
+        //setDataAndSize(new_data, getWidth(), getHeight(), 3);
+        setDataAndSize(new_data, getWidth(), getHeight(), 4);
+        // </FS:Trish>
 
         return true;
     }
@@ -2284,9 +2288,14 @@ void LLImageRaw::compositeRowScaled4onto3( const U8* in, U8* out, S32 in_pixel_l
             // Interval is embedded in one input pixel
             S32 t1 = index0 * IN_COMPONENTS;
             in_scaled_r = in[t1 + 0];
-            in_scaled_g = in[t1 + 0];
-            in_scaled_b = in[t1 + 0];
-            in_scaled_a = in[t1 + 0];
+            // <FS:Trish> Read all four channels in compositeRowScaled4onto3
+            //in_scaled_g = in[t1 + 0];
+            //in_scaled_b = in[t1 + 0];
+            //in_scaled_a = in[t1 + 0];
+            in_scaled_g = in[t1 + 1];
+            in_scaled_b = in[t1 + 2];
+            in_scaled_a = in[t1 + 3];
+            // </FS:Trish>
         }
         else
         {

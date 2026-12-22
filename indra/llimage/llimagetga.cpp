@@ -591,17 +591,38 @@ bool LLImageTGA::decodeColorMap( LLImageRaw* raw_image, bool rle, bool flipped )
 
     if( rle )
     {
+        // <FS:Trish> Check input bounds in the colour mapped TGA decoder
+        U8* last_src = getData() + getDataSize();
+        // </FS:Trish>
         U8* last_dst = dst + getComponents() * (getHeight() * getWidth() - 1);
         while( dst <= last_dst )
         {
             // Read RLE block header
+            // <FS:Trish> Check input bounds in the colour mapped TGA decoder
+            if (src >= last_src)
+                return false;
+            // </FS:Trish>
+
             U8 block_header_byte = *src;
             src++;
 
             U8 block_pixel_count = (block_header_byte & 0x7F) + 1;
+            // <FS:Trish> Stop TGA RLE runs from writing past the end of the image
+            // don't let a run write past the end of the image
+            U32 pixels_left = (U32)((last_dst - dst) / getComponents()) + 1;
+            if (block_pixel_count > pixels_left)
+            {
+                block_pixel_count = (U8)pixels_left;
+            }
+            // </FS:Trish>
             if( block_header_byte & 0x80 )
             {
                 // Encoded (duplicate-pixel) block
+                // <FS:Trish> Check input bounds in the colour mapped TGA decoder
+                if (src >= last_src)
+                    return false;
+                // </FS:Trish>
+
                 do
                 {
                     (this->*pixel_decoder)( dst, src );
@@ -616,6 +637,11 @@ bool LLImageTGA::decodeColorMap( LLImageRaw* raw_image, bool rle, bool flipped )
                 // Unencoded block
                 do
                 {
+                    // <FS:Trish> Check input bounds in the colour mapped TGA decoder
+                    if (src >= last_src)
+                        return false;
+                    // </FS:Trish>
+
                     (this->*pixel_decoder)( dst, src );
                     dst += getComponents();
                     src++;
@@ -629,6 +655,14 @@ bool LLImageTGA::decodeColorMap( LLImageRaw* raw_image, bool rle, bool flipped )
     }
     else
     {
+        // <FS:Trish> Check input bounds in the colour mapped TGA decoder
+        if (getWidth() * getHeight() > getDataSize() - (S32)mDataOffset)
+        {
+            // not enough data for the whole image
+            return false;
+        }
+        // </FS:Trish>
+
         S32 src_row_bytes = getWidth();
         S32 dst_row_bytes = getWidth() * getComponents();
 
@@ -822,7 +856,10 @@ bool LLImageTGA::decodeTruecolorRle32( LLImageRaw* raw_image, bool &alpha_opaque
     U32* dst_pixels = (U32*) dst;
 
     U8* src = getData() + mDataOffset;
-    U8* last_src = src + getDataSize();
+    // <FS:Trish> Fix the end of input used by the TGA RLE decoders
+    //U8* last_src = src + getDataSize();
+    U8* last_src = getData() + getDataSize();
+    // </FS:Trish>
 
     U32 rgba;
     U8* rgba_byte_p = (U8*) &rgba;
@@ -839,6 +876,14 @@ bool LLImageTGA::decodeTruecolorRle32( LLImageRaw* raw_image, bool &alpha_opaque
         src++;
 
         U32 block_pixel_count = (block_header_byte & 0x7F) + 1;
+        // <FS:Trish> Stop TGA RLE runs from writing past the end of the image
+        // don't let a run write past the end of the image
+        U32 pixels_left = (U32)(last_dst_pixel - dst_pixels) + 1;
+        if (block_pixel_count > pixels_left)
+        {
+            block_pixel_count = pixels_left;
+        }
+        // </FS:Trish>
         if( block_header_byte & 0x80 )
         {
             // Encoded (duplicate-pixel) block
@@ -900,7 +945,10 @@ bool LLImageTGA::decodeTruecolorRle15( LLImageRaw* raw_image )
     U8* dst = raw_image->getData();
     U8* src = getData() + mDataOffset;
 
-    U8* last_src = src + getDataSize();
+    // <FS:Trish> Fix the end of input used by the TGA RLE decoders
+    //U8* last_src = src + getDataSize();
+    U8* last_src = getData() + getDataSize();
+    // </FS:Trish>
     U8* last_dst = dst + getComponents() * (getHeight() * getWidth() - 1);
 
     while( dst <= last_dst )
@@ -914,6 +962,14 @@ bool LLImageTGA::decodeTruecolorRle15( LLImageRaw* raw_image )
         src++;
 
         U8 block_pixel_count = (block_header_byte & 0x7F) + 1;
+        // <FS:Trish> Stop TGA RLE runs from writing past the end of the image
+        // don't let a run write past the end of the image
+        U32 pixels_left = (U32)((last_dst - dst) / 3) + 1;
+        if (block_pixel_count > pixels_left)
+        {
+            block_pixel_count = (U8)pixels_left;
+        }
+        // </FS:Trish>
         if( block_header_byte & 0x80 )
         {
             // Encoded (duplicate-pixel) block
@@ -958,7 +1014,10 @@ bool LLImageTGA::decodeTruecolorRle24( LLImageRaw* raw_image )
     U8* dst = raw_image->getData();
     U8* src = getData() + mDataOffset;
 
-    U8* last_src = src + getDataSize();
+    // <FS:Trish> Fix the end of input used by the TGA RLE decoders
+    //U8* last_src = src + getDataSize();
+    U8* last_src = getData() + getDataSize();
+    // </FS:Trish>
     U8* last_dst = dst + getComponents() * (getHeight() * getWidth() - 1);
 
     while( dst <= last_dst )
@@ -972,6 +1031,14 @@ bool LLImageTGA::decodeTruecolorRle24( LLImageRaw* raw_image )
         src++;
 
         U8 block_pixel_count = (block_header_byte & 0x7F) + 1;
+        // <FS:Trish> Stop TGA RLE runs from writing past the end of the image
+        // don't let a run write past the end of the image
+        U32 pixels_left = (U32)((last_dst - dst) / 3) + 1;
+        if (block_pixel_count > pixels_left)
+        {
+            block_pixel_count = (U8)pixels_left;
+        }
+        // </FS:Trish>
         if( block_header_byte & 0x80 )
         {
             // Encoded (duplicate-pixel) block
@@ -1018,7 +1085,10 @@ bool LLImageTGA::decodeTruecolorRle8( LLImageRaw* raw_image )
     U8* dst = raw_image->getData();
     U8* src = getData() + mDataOffset;
 
-    U8* last_src = src + getDataSize();
+    // <FS:Trish> Fix the end of input used by the TGA RLE decoders
+    //U8* last_src = src + getDataSize();
+    U8* last_src = getData() + getDataSize();
+    // </FS:Trish>
     U8* last_dst = dst + getHeight() * getWidth() - 1;
 
     while( dst <= last_dst )
@@ -1032,6 +1102,14 @@ bool LLImageTGA::decodeTruecolorRle8( LLImageRaw* raw_image )
         src++;
 
         U8 block_pixel_count = (block_header_byte & 0x7F) + 1;
+        // <FS:Trish> Stop TGA RLE runs from writing past the end of the image
+        // don't let a run write past the end of the image
+        U32 pixels_left = (U32)(last_dst - dst) + 1;
+        if (block_pixel_count > pixels_left)
+        {
+            block_pixel_count = (U8)pixels_left;
+        }
+        // </FS:Trish>
         if( block_header_byte & 0x80 )
         {
             if (src >= last_src)
