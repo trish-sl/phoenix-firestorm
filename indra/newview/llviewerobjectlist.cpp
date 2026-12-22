@@ -3012,6 +3012,15 @@ void LLViewerObjectList::orphanize(LLViewerObject *childp, U32 parent_id, U32 ip
     }
 }
 
+// <FS:Trish> The object has no parent any more, or one we know. Forget the missing one, or the object would be
+// attached to it when it arrives. processUpdateMessage() then clears FORCE_INVISIBLE.
+void LLViewerObjectList::clearOrphan(LLViewerObject* childp)
+{
+    childp->mOrphaned = false;
+    childp->hideExtraDisplayItems(false);
+    mNumOrphans -= (S32)std::erase_if(mOrphanChildren, [childp](const OrphanInfo& info) { return info.mChildInfo == childp->mID; });
+}
+// </FS:Trish>
 
 void LLViewerObjectList::findOrphans(LLViewerObject* objectp, U32 ip, U32 port)
 {

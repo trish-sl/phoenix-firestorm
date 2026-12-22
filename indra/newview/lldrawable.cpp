@@ -1581,6 +1581,8 @@ void LLSpatialBridge::setVisible(LLCamera& camera_in, std::vector<LLDrawable*>* 
     // </FS:Trish>
 
     // <FS:Trish> Avatars far from the camera cast no shadow, nor do their attachments (rigged
+    // ones included) or animesh. An impostor capture sets sShadowRender too, and needs them all
+    if (LLPipeline::sShadowRender && !LLPipeline::sImpostorRender)
     {
         LLViewerObject* root = mDrawable->getVObj();
         const LLVOAvatar* avatar = nullptr;

@@ -2398,6 +2398,13 @@ U32 LLViewerObject::processUpdateMessage(LLMessageSystem *mesgsys,
                 }
             }
         }
+
+        // <FS:Trish> An avatar that arrived on a seat we don't have, then stood up or took another seat, stayed invisible
+        if (mOrphaned && (parent_id == 0 || (getParent() && ((LLViewerObject*)getParent())->mLocalID == parent_id)))
+        {
+            gObjectList.clearOrphan(this);
+        }
+        // </FS:Trish>
     }
 
     new_rot.normQuat();

@@ -176,6 +176,7 @@ public:
     S32 getAvatarCount() const { return mNumAvatars; }
     void orphanize(LLViewerObject *childp, U32 parent_id, U32 ip, U32 port);
     void findOrphans(LLViewerObject* objectp, U32 ip, U32 port);
+    void clearOrphan(LLViewerObject* childp); // <FS:Trish/> it no longer waits for a missing parent
 
 public:
     // Class for keeping track of orphaned objects
