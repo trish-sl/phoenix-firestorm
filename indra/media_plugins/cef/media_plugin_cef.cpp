@@ -50,6 +50,31 @@
 #include "dullahan.h"
 #include "dullahan_version.h"
 
+// <FS:Trish> The switches for the browser: the ones the viewer asks for, and one of ours. Three minutes after it starts,
+// Chromium measures how fast the graphics card would run its local AI models, which nothing here uses. Each browser does it
+// by itself, all at the same moment, and the card can stop answering the viewer for seconds, or for good on Vulkan.
+// The feature's own switch doesn't stop it, but its delay is obeyed.
+static std::vector<std::string> browser_switches(std::vector<std::string> switches)
+{
+    const std::string features("enable-features=");
+    const std::string never("LogOnDeviceMetricsOnStartup:on_device_startup_metric_delay/8760h"); // a year
+    for (std::string& s : switches)
+    {
+        if (s.compare(0, features.size(), features) == 0)
+        {
+            // asked for by hand: theirs counts
+            if (s.find("LogOnDeviceMetricsOnStartup") == std::string::npos)
+            {
+                s += (s.size() > features.size() ? "," : "") + never;
+            }
+            return switches;
+        }
+    }
+    switches.push_back(features + never);
+    return switches;
+}
+// </FS:Trish>
+
 ////////////////////////////////////////////////////////////////////////////////
 //
 class MediaPluginCEF :
@@ -924,6 +949,7 @@ void MediaPluginCEF::receiveMessage(const char* message_string)
                 // </FS:Trish>
                 // <FS:Trish> Extra Chromium switches the viewer asks for (FSMediaBrowserExtraSwitches)
 #if DULLAHAN_VERSION_MINOR >= 52
+                settings.extra_command_line_switches = browser_switches(mExtraSwitches);
 #endif
                 // </FS:Trish>
                 settings.force_wave_audio = true;
