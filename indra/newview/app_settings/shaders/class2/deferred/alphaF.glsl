@@ -174,92 +174,6 @@ void mirrorClip(vec3 pos);
 void sampleReflectionProbesLegacy(inout vec3 ambenv, inout vec3 glossenv, inout vec3 legacyenv,
         vec2 tc, vec3 pos, vec3 norm, float glossiness, float envIntensity, bool transparent, vec3 amblit_linear);
 
-vec3 calcPointLightOrSpotLight(vec3 light_col, vec3 diffuse, vec3 v, vec3 n, vec4 lp, vec3 ln, float la, float fa, float is_pointlight, float ambiance)
-{
-    // SL-14895 inverted attenuation work-around
-    // This routine is tweaked to match deferred lighting, but previously used an inverted la value. To reconstruct
-    // that previous value now that the inversion is corrected, we reverse the calculations in LLPipeline::setupHWLights()
-    // to recover the `adjusted_radius` value previously being sent as la.
-    float falloff_factor = (12.0 * fa) - 9.0;
-    float inverted_la = falloff_factor / la;
-    // Yes, it makes me want to cry as well. DJH
-
-    vec3 col = vec3(0);
-
-    //get light vector
-    vec3 lv = lp.xyz-v;
-
-    //get distance
-    float dist = length(lv);
-    float da = 1.0;
-
-    /*if (dist > inverted_la)
-    {
-        return col;
-    }
-
-    clip to projector bounds
-     vec4 proj_tc = proj_mat * lp;
-
-    if (proj_tc.z < 0
-     || proj_tc.z > 1
-     || proj_tc.x < 0
-     || proj_tc.x > 1
-     || proj_tc.y < 0
-     || proj_tc.y > 1)
-    {
-        return col;
-    }*/
-
-    if (dist > 0.0 && inverted_la > 0.0)
-    {
-        dist /= inverted_la;
-
-        //normalize light vector
-        lv = normalize(lv);
-
-        //distance attenuation
-        float dist_atten = clamp(1.0-(dist-1.0*(1.0-fa))/fa, 0.0, 1.0);
-        dist_atten *= dist_atten;
-        dist_atten *= 2.0f;
-
-        if (dist_atten <= 0.0)
-        {
-           return col;
-        }
-
-        // spotlight coefficient.
-        float spot = max(dot(-ln, lv), is_pointlight);
-        da *= spot*spot; // GL_SPOT_EXPONENT=2
-
-        //angular attenuation
-        da *= dot(n, lv);
-        da = max(0.0, da);
-
-        float lit = 0.0f;
-
-        float amb_da = 0.0;//ambiance;
-        if (da > 0)
-        {
-            lit = clamp(da * dist_atten, 0.0, 1.0);
-            col = lit * light_col * diffuse;
-            amb_da += (da*0.5+0.5) * ambiance;
-        }
-        amb_da += (da*da*0.5 + 0.5) * ambiance;
-        amb_da *= dist_atten;
-        amb_da = min(amb_da, 1.0f - lit);
-
-        // SL-10969 ... need to work out why this blows out in many setups...
-        //col.rgb += amb_da * light_col * diffuse;
-
-        // no spec for alpha shader...
-    }
-    float final_scale = 1.0;
-    if (classic_mode > 0)
-        final_scale = 0.9;
-    col = max(col * final_scale, vec3(0));
-    return col;
-}
 // The shared legacy punctual model, not a copy of it -- the same function the deferred legacy
 // branch is built from, so a blended surface is lit like the opaque one behind it. The
 // diffuse-only entry point: these objects have no specular map or colour to give one.
@@ -292,6 +206,15 @@ bool fsFroxelSurfaceLight(vec3 pos, out vec4 light); // fsHeightFogF.glsl
 // The legacy lights' N.L for the grid's lights, which come without a direction: about the average over the side
 // of a surface that faces them
 const float FS_FROXEL_LOCAL_NL = 0.5;
+// </FS:Trish>
+// <FS:Trish> FSRenderAlphaClusteredLights: the main view's point lights from the clustered light lists, as the
+// opaque surfaces take them (fsClusteredLightUtilF.glsl); the light slots then add their spotlights only
+#ifdef FS_ALPHA_CLUSTERED
+uniform int fs_cl_forward; // 1 while this frame's lists are bound (FSClusteredLights::uploadForward)
+ivec2 fsClusterListOf(vec2 tc, vec3 pos);
+vec3 fsClusteredLightSum(vec2 tc, vec3 pos, GBufferInfo gb, int first, int count);
+vec3 fsClusteredLightScaleBlended(vec3 sum, int classic); // the light passes' scale, less final_scale's
+#endif
 // </FS:Trish>
 
 void main()
@@ -602,6 +525,16 @@ void main()
 // alpha path already takes them. light_attenuation.z stays: it is the is-omni flag.
    // <FS:Trish> A slot without a light (black, see LLPipeline::setupHWLights) adds exactly nothing:
    // skip it. The test is on a uniform, so every fragment takes the same branch.
+   //#define LIGHT_LOOP(i) light.rgb += calcLegacyPointLightDiffuse(diffuse_linear.rgb, norm, pos.xyz, npos, light_position[i].xyz, light_direction[i].xyz, light_diffuse[i].rgb, light_deferred_attenuation[i].x, light_deferred_attenuation[i].y, light_attenuation[i].z);
+   // FSRenderAlphaClusteredLights: with the clustered lists bound, a slot's point light (light_attenuation.z 1) is
+   // in them already, so the slots add their spotlights only. Not the cheap tier, which keeps its four slots.
+    bool fs_cl = false;
+#ifdef FS_ALPHA_CLUSTERED
+    fs_cl = fs_cl_forward != 0 && !fs_cheap;
+#endif
+   //#define LIGHT_LOOP(i) if (any(notEqual(light_diffuse[i], vec3(0.0)))) { light.rgb += calcLegacyPointLightDiffuse(diffuse_linear.rgb, norm, pos.xyz, npos, light_position[i].xyz, light_direction[i].xyz, light_diffuse[i].rgb, light_deferred_attenuation[i].x, light_deferred_attenuation[i].y, light_attenuation[i].z); }
+   #define LIGHT_LOOP(i) if (any(notEqual(light_diffuse[i], vec3(0.0))) && (!fs_cl || light_attenuation[i].z < 0.5)) { light.rgb += calcLegacyPointLightDiffuse(diffuse_linear.rgb, norm, pos.xyz, npos, light_position[i].xyz, light_direction[i].xyz, light_diffuse[i].rgb, light_deferred_attenuation[i].x, light_deferred_attenuation[i].y, light_attenuation[i].z); }
+   // </FS:Trish>
 
     // <FS:Trish> FSRenderAlphaFroxelLighting: the grid's local light in place of the loop
     //LIGHT_LOOP(1)
@@ -629,6 +562,20 @@ void main()
     LIGHT_LOOP(7)
     } // <FS:Trish/>
 
+    // <FS:Trish> FSRenderAlphaClusteredLights: the point lights of this fragment's cluster, diffuse only (no
+    // specular colour), with the opaque surfaces' legacy maths
+#ifdef FS_ALPHA_CLUSTERED
+    if (fs_cl)
+    {
+        ivec2 fs_cl_list = fsClusterListOf(frag, pos.xyz);
+        if (fs_cl_list.y > 0)
+        {
+            GBufferInfo fs_cl_gb = GBufferInfo(vec4(diffuse_linear.rgb, 1.0), vec4(0.0), norm, norm, vec4(0.0), 0.0, 0.0);
+            light.rgb += fsClusteredLightScaleBlended(fsClusteredLightSum(frag, pos.xyz, fs_cl_gb, fs_cl_list.x, fs_cl_list.y), classic_mode);
+        }
+    }
+#endif
+    // </FS:Trish>
 
     // sum local light contrib in linear colorspace
     color.rgb += light.rgb;
