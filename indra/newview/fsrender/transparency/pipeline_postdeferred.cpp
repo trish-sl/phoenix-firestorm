@@ -433,9 +433,20 @@ bool LLPipeline::beginWBOIT(bool glass_draws)
         return false;
     }
 
+    // FSRenderAlphaGlassScattering: the glass layout (second attachment RGBA16F, a third RGBA16F) while it is wanted
+    // and glass was drawn in the last 10 seconds, the plain one otherwise: that is half the memory (44 MB less at
+    // 2560x1440) and less to blend into. A size the glass layout failed at keeps the plain one rather than retrying
+    // every frame.
     static U32 s_glass_failed_w = 0;
     static U32 s_glass_failed_h = 0;
+    static F64 s_glass_until = 0.0;
+    const F64 now = LLFrameTimer::getTotalSeconds();
+    if (glass_draws)
+    {
+        s_glass_until = now + 10.0;
+    }
     mFSGlassActive = false;
+    bool glass = fsGlassScatterWanted() && now < s_glass_until && !(s_glass_failed_w == width && s_glass_failed_h == height);
 
     //if (!mWBOITTarget.isComplete() || mWBOITTarget.getWidth() != width || mWBOITTarget.getHeight() != height)
     if (!mWBOITTarget.isComplete() || mWBOITTarget.getWidth() != width || mWBOITTarget.getHeight() != height ||
@@ -504,24 +515,38 @@ bool LLPipeline::fsGlassScatterWanted()
     return glass && gFSWBOITGlassCompositeProgram.isComplete();
 }
 
+// Copies mRT->screen's colour (with mips for the blur) and depth into the water copy, which nothing reads any more
+// once the water is drawn (the glass is only ever in the post-water alpha), binds that depth on texture unit 49
+// for the alpha shaders and works out their uniforms. False when the copy can't be had.
 bool LLPipeline::fsCopyGlassScene()
 {
     LL_PROFILE_GPU_ZONE("glass scene copy");
 
     const U32 width = mRT->screen.getWidth();
     const U32 height = mRT->screen.getHeight();
+    LLRenderTarget& scene = mWaterDis;
+    if (!scene.isComplete() || scene.getWidth() != width || scene.getHeight() != height)
     {
+        return false;
     }
 
     {
         LLGLDepthTest depth(GL_TRUE, GL_TRUE, GL_ALWAYS);
+        scene.copyContents(mRT->screen, 0, 0, width, height, 0, 0, width, height,
+                           GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT, GL_NEAREST);
     }
+    // The colour mips the blur reads and no smaller: fsWBOITCompositeF's widest blur (an eighth of the height) reads
+    // lod log2(height / 8) - 2, trilinear, so up to its ceiling; glGenerateMipmap stops there. Unbound first: a unit
+    // that still held the texture from the water pass would keep it marked as one without mips.
     gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
+    scene.bindTexture(0, 0, LLTexUnit::TFO_TRILINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, llmax(1, (S32)ceilf(log2f(0.125f * (F32)height) - 2.f)));
     glGenerateMipmap(GL_TEXTURE_2D);
     gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
 
     // the depth on a unit LLRender doesn't track (the shaders' layout binding), its own active unit put back
     glActiveTexture(GL_TEXTURE0 + FS_GLASS_DEPTH_UNIT);
+    glBindTexture(GL_TEXTURE_2D, scene.getDepth());
     glActiveTexture(GL_TEXTURE0 + gGL.getCurrentTexUnitIndex());
 
     // x: refraction, y: diffusion strength; z, w: projection [0][0] and [1][1] halved (eye x/z to uv). The
@@ -568,6 +593,14 @@ void LLPipeline::endWBOIT()
             shader.bindTexture(LLShaderMgr::DEFERRED_DIFFUSE, &mWBOITTarget, false, LLTexUnit::TFO_POINT, 0);
             shader.bindTexture(LLShaderMgr::DEFERRED_SPECULAR, &mWBOITTarget, false, LLTexUnit::TFO_POINT, 1);
             shader.bindTexture(LLShaderMgr::DEFERRED_EMISSIVE, &mWBOITTarget, false, LLTexUnit::TFO_POINT, 2);
+            // unbound first, as in fsCopyGlassScene, so it is bound with its mips
+            const S32 scene_channel = shader.getTextureChannel(LLShaderMgr::SCENE_MAP);
+            if (scene_channel > -1)
+            {
+                gGL.getTexUnit(scene_channel)->unbind(LLTexUnit::TT_TEXTURE);
+            }
+            shader.bindTexture(LLShaderMgr::SCENE_MAP, &mWaterDis, false, LLTexUnit::TFO_TRILINEAR, 0);
+            shader.bindTexture(LLShaderMgr::SCENE_DEPTH, &mWaterDis, true, LLTexUnit::TFO_POINT);
             shader.uniform2f(fs_glass_zproj, mFSGlassZProj[0], mFSGlassZProj[1]);
             mScreenTriangleVB->setBuffer();
             mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);

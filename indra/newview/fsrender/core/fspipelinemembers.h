@@ -421,6 +421,9 @@ public:
     // FSRenderAlphaGlassScattering (McGuire and Mara 2016): with it, mWBOITTarget's second attachment is
     // RGBA16F (g, b: the sum of the glass layers' screen offsets) and a third RGBA16F one holds rgb = the sum of
     // -log of their per channel transmission, a = product(1 - blur). beginWBOIT copies the opaque screen, colour
+    // with mips and depth, into the water copy (mWaterDis) before the accumulation: the water is drawn by then and
+    // nothing reads its copy again. The glass composite reads it refracted, blurred and tinted. The alpha shaders
+    // read the copy's depth on untracked texture unit 49.
     bool                    mFSGlassLayout = false;     // mWBOITTarget was allocated with the glass attachments
     bool                    mFSGlassActive = false;     // this accumulation writes the glass terms (beginWBOIT to endWBOIT)
     bool                    fsGlassScatterWanted();     // setting on and its composite built (canUseWBOIT decides the rest)
@@ -586,6 +589,18 @@ public:
 
     // Water scratch targets for the pack being rendered (see RenderTargetPack::waterDis)
     LLRenderTarget& getWaterDisTarget() { return mRT == &mAuxillaryRT ? mRT->waterDis : mWaterDis; }
+    // The water exclusion mask, or one white pixel (nothing excluded) when the view has no exclusion surfaces
+    LLRenderTarget& getWaterExclusionTarget()
+    {
+        return !mFSWaterExclusionDrawn ? mFSNoWaterExclusion : mRT == &mAuxillaryRT ? mRT->waterExclusion : mWaterExclusionMask;
+    }
+    void            fsDrawWaterExclusionMask();
+    LLRenderTarget  mFSNoWaterExclusion;
+    bool            mFSWaterExclusionDrawn = false; // by the view being drawn
+    // Full screen scratch in the scene's format, for the main view: the water copy, free before the water pass and
+    // again after the water is drawn. It has a depth buffer, so draw with the depth test off. Users: the skin blur
+    // (over before the water), the glass scene copy (after it), CAS before anti-aliasing and depth of field.
+    LLRenderTarget& fsLightScratch() { return mWaterDis; }
     // Optional pre-alpha depth snapshot for RLVa sphere post effect.
     LLRenderTarget              mRlvSphereDepth;
     // (name tags, floating text) so in-world alpha doesn't cut into them

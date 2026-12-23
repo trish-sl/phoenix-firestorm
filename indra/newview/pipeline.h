@@ -751,6 +751,8 @@ public:
         //screen texture
         LLRenderTarget          screen;
         LLRenderTarget          deferredScreen;
+        //LLRenderTarget          deferredLight; // <FS:Trish/> only ever a scratch: LLPipeline::fsLightScratch
+        // <FS:Trish> Shadow/SSAO light map, four [0,1] terms so 8 bit is plenty
         LLRenderTarget          lightMap;
         // Water scratch targets sized to the pack, only allocated for mAuxillaryRT (reflection probes),
         // probe faces were stretch blitted into the full screen mWaterDis three times per face

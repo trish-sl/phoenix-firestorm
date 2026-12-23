@@ -2343,12 +2343,12 @@ ERlvCmdRet RlvBehaviourHandler<RLV_BHVR_SETSPHERE>::onCommand(const RlvCommand& 
     //          LLViewerShaderMgr::instance()->setShaders();
     //      }
     //      else
-            if (!gPipeline.mRT->deferredLight.isComplete())
+            if (!gPipeline.fsLightScratch().isComplete())
             {
                 // In case of deferred with no shadows, no ambient occlusion, no depth of field, and no antialiasing
                 gPipeline.releaseGLBuffers();
                 gPipeline.createGLBuffers();
-                RLV_ASSERT(gPipeline.mRT->deferredLight.isComplete());
+                RLV_ASSERT(gPipeline.fsLightScratch().isComplete());
             }
         }
         else

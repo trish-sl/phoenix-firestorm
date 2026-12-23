@@ -924,7 +924,10 @@ void LLPipeline::renderDoF(LLRenderTarget* src, LLRenderTarget* dst)
             mLensDoF.mMagnification = magnification;
             mLensDoF.mMaxCoF = adj_COF;
             // </FS:Trish>
+            LLRenderTarget& fs_coc = fsLightScratch(); // <FS:Trish/> was mRT->deferredLight
             { // build diffuse+bloom+CoF
+                //mRT->deferredLight.bindTarget();
+                fs_coc.bindTarget(); // <FS:Trish/>
 
                 gDeferredCoFProgram.bind();
 
@@ -951,6 +954,8 @@ void LLPipeline::renderDoF(LLRenderTarget* src, LLRenderTarget* dst)
                 mScreenTriangleVB->setBuffer();
                 mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
                 gDeferredCoFProgram.unbind();
+                //mRT->deferredLight.flush();
+                fs_coc.flush(); // <FS:Trish/>
             }
 
             U32 dof_width = (U32)(mRT->screen.getWidth() * CameraDoFResScale);
@@ -963,6 +968,8 @@ void LLPipeline::renderDoF(LLRenderTarget* src, LLRenderTarget* dst)
                 gGL.setColorMask(true, false);
 
                 gDeferredPostProgram.bind();
+                //gDeferredPostProgram.bindTexture(LLShaderMgr::DEFERRED_DIFFUSE, &mRT->deferredLight, LLTexUnit::TFO_POINT);
+                gDeferredPostProgram.bindTexture(LLShaderMgr::DEFERRED_DIFFUSE, &fs_coc, LLTexUnit::TFO_POINT); // <FS:Trish/>
 
                 gDeferredPostProgram.uniform2f(LLShaderMgr::DEFERRED_SCREEN_RES, (GLfloat)dst->getWidth(), (GLfloat)dst->getHeight());
                 // <FS:Beq> FIRE-13989 DOF should be equivalent in all resolutions of the same rendered image
@@ -995,6 +1002,7 @@ void LLPipeline::renderDoF(LLRenderTarget* src, LLRenderTarget* dst)
                 // </FS>
                 // <FS> 2026-12-19: interpolate the reduced blur and fractional transition taps.
                 // gDeferredDoFCombineProgram.bindTexture(LLShaderMgr::DEFERRED_LIGHT, &mRT->deferredLight, LLTexUnit::TFO_POINT);
+                gDeferredDoFCombineProgram.bindTexture(LLShaderMgr::DEFERRED_LIGHT, &fs_coc, false, LLTexUnit::TFO_BILINEAR);
                 // </FS>
 
                 gDeferredDoFCombineProgram.uniform2f(LLShaderMgr::DEFERRED_SCREEN_RES, (GLfloat)dst->getWidth(), (GLfloat)dst->getHeight());

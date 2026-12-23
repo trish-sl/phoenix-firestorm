@@ -195,18 +195,49 @@ bool LLViewerDynamicTexture::updateAllInstances()
     LLRenderTarget& preview_target = gPipeline.mPreviewScreen; 
     // </FS:Beq>
     LLRenderTarget& bake_target = gPipeline.mBakeMap;
-    if (!preview_target.isComplete() || !bake_target.isComplete())
+    // <FS:Trish> The preview target is made below when a preview is drawn
+    //if (!preview_target.isComplete() || !bake_target.isComplete())
+    if (!bake_target.isComplete())
+    // </FS:Trish>
     {
         llassert(false);
         return false;
     }
-    llassert(preview_target.getWidth() >= LLPipeline::MAX_PREVIEW_WIDTH);
-    llassert(preview_target.getHeight() >= LLPipeline::MAX_PREVIEW_HEIGHT); // <FS:Beq/> make this consistent with other render targets
+    // <FS:Trish> Sized where it is made, below
+    //llassert(preview_target.getWidth() >= LLPipeline::MAX_PREVIEW_WIDTH);
+    //llassert(preview_target.getHeight() >= LLPipeline::MAX_PREVIEW_HEIGHT); // <FS:Beq/> make this consistent with other render targets
+    // </FS:Trish>
     llassert(bake_target.getWidth() >= (U32) LLAvatarAppearanceDefines::SCRATCH_TEX_WIDTH);
     llassert(bake_target.getHeight() >= (U32) LLAvatarAppearanceDefines::SCRATCH_TEX_HEIGHT);
 
-    preview_target.bindTarget();
-    preview_target.clear();
+    // <FS:Trish> Both targets were bound and cleared every frame with nothing to draw in them, and the preview one
+    // (32 MB) was kept all the time: each is now bound and cleared at the first texture that needs it (needsRender
+    // counts frames, so it is asked once only), and the preview target freed after 30 seconds without a preview
+    //preview_target.bindTarget();
+    //preview_target.clear();
+    static F64 s_preview_used = 0.0;
+    auto begin_target = [&preview_target](LLRenderTarget& target) -> bool
+        {
+            if (&target == &preview_target)
+            {
+                s_preview_used = LLFrameTimer::getTotalSeconds();
+                if (!target.isComplete())
+                {
+                    LL_PROFILE_ZONE_NAMED_CATEGORY_TEXTURE("PreviewScreenBuffer");
+                    target.release();
+                    if (!target.allocate(LLPipeline::MAX_PREVIEW_WIDTH, LLPipeline::MAX_PREVIEW_HEIGHT, GL_RGBA, true))
+                    {
+                        LL_WARNS_ONCE() << "Could not allocate the preview target" << LL_ENDL;
+                        target.release();
+                        return false;
+                    }
+                }
+            }
+            target.bindTarget();
+            target.clear();
+            return true;
+        };
+    // </FS:Trish>
 
     LLGLSLShader::unbind();
     LLVertexBuffer::unbind();
@@ -222,6 +253,12 @@ bool LLViewerDynamicTexture::updateAllInstances()
                 llassert(dynamicTexture->getFullWidth() <= width);
                 llassert(dynamicTexture->getFullHeight() <= height);
 
+                // <FS:Trish> see begin_target
+                if (LLRenderTarget::getCurrentBoundTarget() != &renderTarget && !begin_target(renderTarget))
+                {
+                    return;
+                }
+                // </FS:Trish>
                 glClear(GL_DEPTH_BUFFER_BIT);
 
                 gGL.color4f(1.f, 1.f, 1.f, 1.f);
@@ -255,11 +292,21 @@ bool LLViewerDynamicTexture::updateAllInstances()
             update_func(dynamicTexture, preview_target, LLPipeline::MAX_PREVIEW_WIDTH, LLPipeline::MAX_PREVIEW_WIDTH);
         }
     }
-    preview_target.flush();
+    // <FS:Trish> see begin_target
+    //preview_target.flush();
+    if (LLRenderTarget::getCurrentBoundTarget() == &preview_target)
+    {
+        preview_target.flush();
+    }
+    else if (preview_target.isComplete() && LLFrameTimer::getTotalSeconds() - s_preview_used > 30.0)
+    {
+        preview_target.release();
+    }
+    // </FS:Trish>
 
     // ORDER_LAST is baked skin preview, ORDER_RESET resets appearance parameters and does not render.
-    bake_target.bindTarget();
-    bake_target.clear();
+    //bake_target.bindTarget(); // <FS:Trish/> see begin_target
+    //bake_target.clear();
 
     result = false;
     // <FS:Trish> Report preview renders from updateAllInstances
@@ -272,7 +319,13 @@ bool LLViewerDynamicTexture::updateAllInstances()
             update_func(dynamicTexture, bake_target, LLAvatarAppearanceDefines::SCRATCH_TEX_WIDTH, LLAvatarAppearanceDefines::SCRATCH_TEX_HEIGHT);
         }
     }
-    bake_target.flush();
+    // <FS:Trish> see begin_target
+    //bake_target.flush();
+    if (LLRenderTarget::getCurrentBoundTarget() == &bake_target)
+    {
+        bake_target.flush();
+    }
+    // </FS:Trish>
 
     gGL.flush();
 

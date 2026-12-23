@@ -298,6 +298,40 @@ bool LLPipeline::fsAllocateRlvSphereDepth(U32 resX, U32 resY)
     return true;
 }
 
+// The water exclusion mask: white, black where an exclusion surface covers the water. Without such a surface in view
+// (nearly always) it was cleared and had the water planes drawn into it to end up white all over, and kept a full
+// screen mask and depth buffer for it. Now the water shaders read one white pixel instead, and the mask is made when
+// the first exclusion surface comes into view.
+void LLPipeline::fsDrawWaterExclusionMask()
+{
+    mFSWaterExclusionDrawn = false;
+    if (hasRenderBatches(LLRenderPass::PASS_INVISIBLE))
+    {
+        const bool probe = mRT == &mAuxillaryRT;
+        LLRenderTarget& mask = probe ? mRT->waterExclusion : mWaterExclusionMask;
+        const LLRenderTarget& screen = probe ? mRT->screen : mMainRT.screen;
+        // its own depth buffer, for the water planes to go into
+        if (mask.allocate(screen.getWidth(), screen.getHeight(), GL_R8, true) && mask.isComplete())
+        {
+            mask.bindTarget();
+            glClearColor(1, 1, 1, 1);
+            mask.clear();
+            mWaterExclusionPool->render();
+            mask.flush();
+            mFSWaterExclusionDrawn = true;
+            return;
+        }
+        mask.release();
+    }
+    if (!mFSNoWaterExclusion.isComplete() && mFSNoWaterExclusion.allocate(1, 1, GL_R8))
+    {
+        mFSNoWaterExclusion.bindTarget();
+        glClearColor(1, 1, 1, 1);
+        mFSNoWaterExclusion.clear();
+        mFSNoWaterExclusion.flush();
+    }
+}
+
 void LLPipeline::fsAllocateSceneMap(U32 resX, U32 resY, GLuint screenFormat)
 {
     // Cleared once allocated: the frame after a reallocation (a snapshot makes two)

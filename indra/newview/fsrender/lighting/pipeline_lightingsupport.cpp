@@ -186,12 +186,15 @@ void LLPipeline::doWaterHaze()
 
 void LLPipeline::doWaterExclusionMask()
 {
+    // <FS:Trish> Sized to the pack being rendered, and only drawn when there is something to exclude
+    // (fsrender/core/fspipeline.cpp)
     //mWaterExclusionMask.bindTarget();
     //glClearColor(1, 1, 1, 1);
     //mWaterExclusionMask.clear();
     //mWaterExclusionPool->render();
     //
     //mWaterExclusionMask.flush();
+    fsDrawWaterExclusionMask();
     // </FS:Trish>
     glClearColor(0, 0, 0, 0);
 }

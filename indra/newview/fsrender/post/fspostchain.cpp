@@ -286,10 +286,12 @@ void FSPostChain::toneMap()
     mCASLate = apply_cas && (cas_after_aa || fs_vignette_wanted);
     apply_cas = apply_cas && !mCASLate;
     sFSTonemapVignette = fs_vignette_wanted && !apply_cas;
+    pipe.tonemap(mToneMapSource, apply_cas ? &pipe.fsLightScratch() : &pipe.mPostPingMap, !apply_cas);
 
     if (apply_cas)
     {
         // Gamma Corrects
+        pipe.applyCAS(&pipe.fsLightScratch(), &pipe.mPostPingMap);
     }
 }
 

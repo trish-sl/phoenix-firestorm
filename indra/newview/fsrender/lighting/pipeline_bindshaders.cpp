@@ -1216,6 +1216,8 @@ void fs_unbind_sun_shadow_extras(LLGLSLShader& shader)
 // sharp; irradiance above what diffuse light can reach is held out of the blur, so highlights
 // stay crisp (see fsSkinSSSF.glsl). Avatar pixels carry a biased g-buffer flag while the setting
 // is on (see LLShaderMgr::loadShaderFile); a skin-tone weight on the albedo keeps it off most
+// clothing. Horizontal pass into the scratch LLPipeline::fsLightScratch (free until the water
+// pass), vertical pass blended back over the screen. Runs after the local lights
 // and before alpha, with the screen target bound, and leaves it bound.
 // FSRenderSkinSSSTranslucency adds sunlight transmitted through thin backlit skin in the
 // vertical pass, measuring thickness in sun cascades 0 and 1 read as stored depth (fsBindSunDepthValues, GL 3.3),
@@ -1230,6 +1232,25 @@ void fs_unbind_sun_shadow_extras(LLGLSLShader& shader)
 // every tap of both blur passes read them from there instead of working them out again from three g-buffer
 // attachments and the screen (about 14 taps a pixel a pass, 5 fetches and the skin weight maths each).
 namespace
+{
+    LLRenderTarget* sSkinPrep = nullptr;    // RGBA16F, the screen's size: rgb clamped irradiance, a skin weight
+    FSRenderLifecycle::Registration sSkinPrepLife("FSSkinPrep", nullptr, []() { fsDeleteTarget(sSkinPrep); });
+
+    // The prep's target. With screen-space reflections, the next scene copy (LLPipeline::mFSSSRStage): it has the size
+    // and format, and holds nothing until this frame's scene is copied into it before the post-water alpha. Otherwise
+    // sSkinPrep. Null when it can't be had.
+    LLRenderTarget* skin_prep_target(U32 width, U32 height)
+    {
+        LLRenderTarget& stage = gPipeline.mFSSSRStage;
+        if (stage.isComplete() && stage.getWidth() == width && stage.getHeight() == height &&
+            stage.getFSInternalFormat(0) == GL_RGBA16F && gPipeline.mFSSSRStageFrame != LLFrameTimer::getFrameCount())
+        {
+            fsDeleteTarget(sSkinPrep);
+            return &stage;
+        }
+        return fsEnsureTarget(sSkinPrep, width, height, GL_RGBA16F) != FSTargetResult::Failed && sSkinPrep->isComplete() ? sSkinPrep : nullptr;
+    }
+}
 
 void fs_render_skin_sss(LLRenderTarget* screen, bool tiled)
 {
@@ -1265,6 +1286,7 @@ void fs_render_skin_sss(LLRenderTarget* screen, bool tiled)
     }
 
     LLRenderTarget* gbuffer = &gPipeline.mRT->deferredScreen;
+    LLRenderTarget* scratch = &gPipeline.fsLightScratch();
     if (!scratch->isComplete() || scratch->getWidth() != screen->getWidth() || scratch->getHeight() != screen->getHeight())
     {
         return;
@@ -1292,6 +1314,7 @@ void fs_render_skin_sss(LLRenderTarget* screen, bool tiled)
 
     // The prep target is made or resized before any input is bound: making a target binds its new texture, and that
     // replaced one of the inputs bound below (the weather pass had the same, fssnowpass.cpp)
+    LLRenderTarget* const prep = scatter ? skin_prep_target(screen->getWidth(), screen->getHeight()) : nullptr;
 
     // FSPerfTiledSoftenLight: the build over the avatar tiles when the screen was classified
     LLGLSLShader* fs_tile_shader = tiled ? FSTiledSoften::skinProgram(*screen) : nullptr;
@@ -1343,10 +1366,16 @@ void fs_render_skin_sss(LLRenderTarget* screen, bool tiled)
         shader.uniform3fv(LLShaderMgr::DEFERRED_MOON_DIR, 1, gPipeline.mTransformedMoonDir.mV);
     }
 
+    // Prep: screen and g-buffer -> the prep target, cleared first, so a tap outside the avatar tiles reads no skin as it
+    // read no avatar surface before. Without the target the taps work it out themselves, as before.
+    static LLStaticHashedString s_prep_on("fs_skin_prep_on");
     shader.uniform1i(s_prep_on, 0);
     if (prep)
     {
         LLGLDisable blend(GL_BLEND);
+        prep->bindTarget();
+        glClearColor(0.f, 0.f, 0.f, 0.f);
+        prep->clear(GL_COLOR_BUFFER_BIT);
         shader.bindTexture(LLShaderMgr::ALTERNATE_DIFFUSE_MAP, screen, false, LLTexUnit::TFO_POINT);
         shader.uniform1i(s_pass, 2);
         if (fs_tile_shader)
@@ -1358,8 +1387,21 @@ void fs_render_skin_sss(LLRenderTarget* screen, bool tiled)
             gPipeline.mScreenTriangleVB->setBuffer();
             gPipeline.mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
         }
+        if (prep == sSkinPrep)
+        {
+            prep->flush();
+        }
+        else
+        {   // the scene copy makes mips when flushed: not for this
+            prep->setGenerateMipMaps(LLTexUnit::TMG_MANUAL);
+            prep->flush();
+            prep->setGenerateMipMaps(LLTexUnit::TMG_AUTO);
+        }
         // the blur passes read it linearly filtered (it is premultiplied by the skin weight, 0 off the skin), on the
         // emissive sampler (the skin program has no other use for it)
+        shader.bindTexture(LLShaderMgr::DEFERRED_EMISSIVE, prep, false, LLTexUnit::TFO_BILINEAR);
+        shader.uniform1i(s_prep_on, 1);
+    }
 
     // Horizontal: screen -> scratch, every pixel written (not needed for translucency alone)
     if (scatter)
