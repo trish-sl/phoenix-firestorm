@@ -2086,6 +2086,7 @@ set(viewer_FSRENDER_HEADER_FILES
     fsrender/core/fsgpu.h
     fsrender/core/fspipeline.h
     fsrender/core/fspipelinemembers.h
+    fsrender/core/fsprefetch.h
     fsrender/core/fsrenderlifecycle.h
     fsrender/core/fstemporalfilter.h
     fsrender/core/fsrendermath.h

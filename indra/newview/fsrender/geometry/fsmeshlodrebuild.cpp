@@ -27,6 +27,7 @@
 
 #include "llviewerprecompiledheaders.h"
 #include "fsrender/geometry/fsmeshlodrebuild.h"
+#include "fsrender/core/fsprefetch.h"
 
 #include "fsyspath.h"
 #include "lldir.h"
@@ -77,6 +78,9 @@ namespace
     constexpr size_t MAX_CANDIDATES = 1024;     // LODs waiting to be judged; the smallest on screen drop first
     constexpr S32 MAX_EVALS_PER_FRAME = 8;      // candidates judged per frame (each may copy a source LOD)
     constexpr size_t MAX_STATES = 20000;        // remembered verdicts before the plain ones are forgotten
+    constexpr S32 SWEEP_PER_FRAME = 32;         // states checked per frame for a mesh nobody uses any more
+    constexpr F64 REBUILD_INTERVAL = 0.5;       // objects showing swapped faces are rebuilt in batches this far apart:
+                                                // each looks through every object, 1 to 2 ms in a busy region
     constexpr U32 MIN_TRIANGLES = 64;           // whole mesh floor, so silhouettes survive on small meshes
     constexpr U32 MIN_FACE_TRIANGLES = 4;       // per face floor
     constexpr F64 STATS_INTERVAL = 10.0;
@@ -1383,6 +1387,10 @@ namespace
         static LLCachedControl<bool> debug(gSavedSettings, "FSMeshLODRebuildDebug", false);
         for (S32 i = 0, count = gObjectList.getNumObjects(); i < count; ++i)
         {
+            if (i + 8 < count)
+            {   // the first lines hold the type and the volume
+                fsPrefetch<sizeof(LLPrimitive)>(gObjectList.getObject(i + 8));
+            }
             LLViewerObject* object = gObjectList.getObject(i);
             if (!object || object->getPCode() != LL_PCODE_VOLUME)
             {

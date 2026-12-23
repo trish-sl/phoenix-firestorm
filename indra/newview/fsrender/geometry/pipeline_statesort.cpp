@@ -28,9 +28,21 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/core/pipeline_internal.h"
+#include "fsrender/core/fsprefetch.h"
 #include "fsrender/geometry/pipeline_postsort.h"
 #include "fsrender/geometry/fssceneimpostors.h" // FSRenderSceneImpostors
 #include "fsrender/geometry/fsspatialpartition.h" // fs_nearest_first
+
+// <FS:Trish> checkOcclusion changes nothing on a group with neither a pending nor a discarded query, but for an occluded
+// root (it shows an empty one again). It looks at the parent's state first, three or four objects away in memory.
+static void fs_check_occlusion(LLSpatialGroup* group)
+{
+    if (group->isOcclusionState(LLOcclusionCullingGroup::QUERY_PENDING | LLOcclusionCullingGroup::DISCARD_QUERY | LLOcclusionCullingGroup::OCCLUDED))
+    {
+        group->checkOcclusion();
+    }
+}
+// </FS:Trish>
 
 void LLPipeline::stateSort(LLCamera& camera, LLCullResult &result)
 {
@@ -62,6 +74,8 @@ void LLPipeline::stateSort(LLCamera& camera, LLCullResult &result)
         {
             continue;
         }
+        //group->checkOcclusion();
+        fs_check_occlusion(group); // <FS:Trish/>
         if (sUseOcclusion > 1 && group->isOcclusionState(LLSpatialGroup::OCCLUDED))
         {
             markOccluder(group);
@@ -123,10 +137,13 @@ void LLPipeline::stateSort(LLCamera& camera, LLCullResult &result)
     for (LLCullResult::sg_iterator iter = sCull->beginVisibleGroups(); iter != sCull->endVisibleGroups(); ++iter)
     {
         LLSpatialGroup* group = *iter;
+        if (sCull->endVisibleGroups() - iter > 4) { fsPrefetch<sizeof(LLSpatialGroup)>(iter[4]); } // <FS:Trish/>
         if (group->isDead())
         {
             continue;
         }
+        //group->checkOcclusion();
+        fs_check_occlusion(group); // <FS:Trish/>
         if (sUseOcclusion > 1 && group->isOcclusionState(LLSpatialGroup::OCCLUDED))
         {
             markOccluder(group);
@@ -184,6 +201,17 @@ void LLPipeline::stateSort(LLSpatialGroup* group, LLCamera& camera)
 
     if (group->changeLOD())
     {
+        // <FS:Trish> the entries and drawables on their way before the loop needs them
+        const LLSpatialGroup::element_iter fs_end = group->getDataEnd();
+        for (LLSpatialGroup::element_iter i = group->getDataBegin(); i != fs_end; ++i)
+        {
+            fsPrefetch<64>((*i).get());
+        }
+        for (LLSpatialGroup::element_iter i = group->getDataBegin(); i != fs_end; ++i)
+        {
+            fsPrefetch<256>((*i)->getDrawable());
+        }
+        // </FS:Trish>
         for (LLSpatialGroup::element_iter i = group->getDataBegin(); i != group->getDataEnd(); ++i)
         {
             LLDrawable* drawablep = (LLDrawable*)(*i)->getDrawable();
@@ -740,6 +768,10 @@ bool LLPipeline::postSortBuildRenderMapParallel(LLCamera& camera)
         for (LLCullResult::sg_iterator i = sCull->beginVisibleGroups(); i != sCull->endVisibleGroups(); ++i)
         {
             LLSpatialGroup* group = *i;
+            if (sCull->endVisibleGroups() - i > 4)
+            {
+                fsPrefetch<sizeof(LLSpatialGroup)>(i[4]);
+            }
 
             if (group->isDead())
             {

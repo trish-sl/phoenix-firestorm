@@ -456,6 +456,7 @@ void LLHUDText::updateVisibility()
         doFade = false;
     }
     // </FS:minerjr> [FIRE-35019]
+    if (doFade == mDoFade && (S32)(LLFrameTimer::getFrameCount() - mFSNextCheckFrame) < 0) { return; } // <FS:Trish/> still far away
     if (mSourceObject)
     {
         mSourceObject->updateText();
@@ -522,6 +523,7 @@ void LLHUDText::updateVisibility()
     if (!mTextSegments.size() || (doFade && (mLastDistance > mFadeDistance + mFadeRange)))
     // </FS:minerjr> [FIRE-35019]
     {
+        if (doFade) { fsLookAgainLater(mLastDistance, mFadeDistance + mFadeRange); } // <FS:Trish/>
         mVisible = false;
         return;
     }
@@ -544,6 +546,7 @@ void LLHUDText::updateVisibility()
 
     if(last_distance_center > max_draw_distance)
     {
+        fsLookAgainLater(last_distance_center, max_draw_distance); // <FS:Trish/>
         mVisible = false;
         return;
     }
@@ -576,8 +579,20 @@ void LLHUDText::updateVisibility()
     sVisibleTextObjects.push_back(LLPointer<LLHUDText> (this));
 }
 
+// <FS:Trish> A busy place has thousands of floating texts, nearly all of them past the distance text shows at. One a
+// quarter past it is next looked at in 8 frames, spread over them; it stays hidden until then.
+void LLHUDText::fsLookAgainLater(F32 distance, F32 limit)
+{
+    constexpr U32 PERIOD = 8;
+    if (distance > limit * 1.25f + 4.f)
     {
         const U32 frame = (U32)LLFrameTimer::getFrameCount();
+        const U32 phase = (U32)(((uintptr_t)this >> 6) % PERIOD);
+        mFSNextCheckFrame = frame + PERIOD - ((frame + phase) % PERIOD);
+    }
+}
+// </FS:Trish>
+
 LLVector2 LLHUDText::updateScreenPos(LLVector2 &offset)
 {
     LLCoordGL screen_pos;

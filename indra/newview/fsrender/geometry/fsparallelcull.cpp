@@ -65,6 +65,7 @@
 
 #include "llviewerprecompiledheaders.h"
 
+#include "fsrender/core/fsprefetch.h"
 #include "fsrender/geometry/fsparallelcull.h"
 #include "fsrender/core/fsworkerpriority.h"
 
@@ -106,6 +107,7 @@ namespace
         const std::function<void(U32)>* mJob = nullptr;
         U32                 mCount = 0;
         std::atomic<U32>    mNext{ 0 };
+        std::atomic<U32>    mUsers{ 0 };    // workers inside drain(), changed with the pool mutex held
 
         void drain()
         {
@@ -176,11 +178,22 @@ namespace
 
             batch.drain();  // the caller works through jobs too
 
+            // Every job is taken; wait for the workers still running one. A worker that only wakes now finds no
+            // batch and goes back to sleep, where it used to join in, with nothing left to do, and be waited for.
             {
                 LL_PROFILE_ZONE_NAMED_CATEGORY_PIPELINE("fs cull wait");
                 {
                     std::lock_guard<std::mutex> lock(mMutex);
+                    mBatch = nullptr;
+                }
+                // the jobs left are short, and sleeping costs more than most of them: look for a moment first
+                for (U32 i = 0; i < 2048 && batch.mUsers.load(std::memory_order_acquire) != 0; ++i)
+                {
+                    _mm_pause();
+                }
+                // with the mutex, which the last worker lets go of after its count: the batch is on this stack
                 std::unique_lock<std::mutex> lock(mMutex);
+                mDone.wait(lock, [&batch]() { return batch.mUsers.load(std::memory_order_acquire) == 0; });
             }
         }
 
@@ -211,8 +224,14 @@ namespace
                 FSWorkerPriority::apply(applied_priority);
                 batch->drain();
 
+                bool last = false;
                 {
                     std::lock_guard<std::mutex> lock(mMutex);
+                    last = --batch->mUsers == 0;
+                }
+                if (last)
+                {
+                    mDone.notify_all();
                 }
             }
         }
@@ -1195,6 +1214,10 @@ bool LLPipeline::fsParallelMainCull(LLCamera& camera, LLCullResult& result, bool
                 for (U32 i = 0; i < count; )
                 {
                     LLSpatialGroup* group = (LLSpatialGroup*)nodes[i].mGroup;
+                    if (i + 6 < count)
+                    {
+                        fsPrefetch<sizeof(LLSpatialGroup)>(nodes[i + 6].mGroup);
+                    }
                     if (check_occlusion)
                     {
                         // checkOcclusion changes nothing on a group with neither a pending nor a discarded query, but for
@@ -1285,6 +1308,10 @@ bool LLPipeline::fsParallelMainCull(LLCamera& camera, LLCullResult& result, bool
                 const size_t end = llmin(sDeferredDistance.size(), (size_t)(index + 1) * GROUPS_PER_JOB);
                 for (size_t k = (size_t)index * GROUPS_PER_JOB; k < end; ++k)
                 {
+                    if (k + 4 < end)
+                    {
+                        fsPrefetch<sizeof(LLSpatialGroup)>(sDeferredDistance[k + 4]);
+                    }
                     sDeferredDistance[k]->updateDistance(*cam);
                 }
             });

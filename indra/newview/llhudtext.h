@@ -209,6 +209,10 @@ private:
     F32             mBackgroundOffsetY; // Store the offset of the top of the first visible text segment
     F32             mLuminance; // Store the luminance of the text (used to determine if the background should be white or black for higher contrast)
     // </FS:minerjr> [FIRE-35019]
+    // <FS:Trish> text far past the distance it shows at is looked at every few frames, not every one
+    void fsLookAgainLater(F32 distance, F32 limit);
+    U32 mFSNextCheckFrame = 0;
+    // </FS:Trish>
     static bool    sDisplayText ;
     static std::set<LLPointer<LLHUDText> > sTextObjects;
     static std::vector<LLPointer<LLHUDText> > sVisibleTextObjects;

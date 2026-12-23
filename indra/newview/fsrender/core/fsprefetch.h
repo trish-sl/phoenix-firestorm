@@ -1,3 +1,10 @@
+/**
+ * @file fsprefetch.h
+ * @brief Starts loading an object into the processor caches
+ *
+ * $LicenseInfo:firstyear=2026&license=fsviewerlgpl$
+ * Phoenix Firestorm Viewer Source Code
+ * Copyright (C) 2026, Trish
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -18,3 +25,21 @@
  * $/LicenseInfo$
  */
 
+#ifndef FS_PREFETCH_H
+#define FS_PREFETCH_H
+
+#include "llsimdmath.h" // the SSE intrinsics, sse2neon on ARM
+
+// The scene is a web of objects all over the heap: a loop over groups or drawables waits for memory at nearly every
+// one. Called for an object a few steps ahead of the loop, this has it on its way by the time the loop gets there.
+// Reads nothing itself: any address will do, a null or dead one costs nothing.
+template <size_t BYTES>
+inline void fsPrefetch(const void* object)
+{
+    for (size_t i = 0; i < BYTES; i += 64)
+    {
+        _mm_prefetch((const char*)object + i, _MM_HINT_T0);
+    }
+}
+
+#endif // FS_PREFETCH_H
