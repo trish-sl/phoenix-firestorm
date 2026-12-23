@@ -2167,6 +2167,7 @@ set(viewer_FSRENDER_HEADER_FILES
     fsrender/shadows/fsshadowcasterculling.h
     fsrender/shadows/fsshadowdepthfit.h
     fsrender/shadows/fsshadowsinglepass.h
+    fsrender/shadows/fsshadowstable.h
     fsrender/shadows/pipeline_shadows_internal.h
     fsrender/textures/fsfetchedtexturemembers.h
     fsrender/textures/fsparalleltexture.h

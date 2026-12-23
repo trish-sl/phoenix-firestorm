@@ -42,6 +42,8 @@ class LLVertexBuffer;
 // plane and the whole shadow distance (LLPipeline::generateSunShadow), so in a room or a close-up
 // the shadow maps cover a few metres and are several times sharper.
 //
+// The range used grows at once and shrinks after a few seconds, in whole steps, so it doesn't pump; see
+// getRange. Everything is off, and nothing is built or allocated, while
 // FSRenderShadowFitDepth is off.
 namespace FSShadowDepthFit
 {

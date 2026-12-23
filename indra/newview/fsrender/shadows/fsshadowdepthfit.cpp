@@ -29,6 +29,11 @@
 //
 // The read back is one to three frames old. A range that is too short leaves the far end of the
 // view without shadows, which shows at once; one that is too long only makes the shadows a little
+// softer. So the range used grows at once to what the latest read back needs, and shrinks to it only when
+// the smaller range has been enough for a while, in one jump: an avatar walking through the view, or a
+// door opening, widens it straight away. Each change of the range moves every shadow edge in view a
+// little, so it goes in whole steps (FSShadowStable), and a camera that moves about in one place keeps
+// exactly the same splits: texel snapping, the far map throttle and the static far map cache keep
 // working, and nothing shimmers.
 // The read back carries the camera it was taken with. When the camera has since moved or turned
 // more than a little (a fast turn, a teleport), what it shows now may lie outside that range, so
@@ -38,6 +43,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/shadows/fsshadowdepthfit.h"
+#include "fsrender/shadows/fsshadowstable.h"
 #include "fsrender/core/fsdrawutil.h" // render-architecture: fsDrawScreenTriangle
 #include "fsrender/core/fsgpu.h"
 #include "fsreversez.h"
@@ -123,6 +129,8 @@ namespace
     U32 sFrame = 0;
 
     // main thread: the range in use
+    FSShadowStable::Held sHeldNear; // holds 1 / distance, so that nearer is the direction it grows in
+    FSShadowStable::Held sHeldFar;
     bool sRangeCut = false;
     F32 sCutRatio = 1.f;            // the range in use over the range without the fit
 
@@ -283,6 +291,8 @@ namespace
         sMapPtr = nullptr;
         sMapFailed = false;
         sHave = false;
+        sHeldNear = {};
+        sHeldFar = {};
         sRangeCut = false;
     }
 
@@ -535,6 +545,8 @@ bool FSShadowDepthFit::getRange(const LLCamera& camera, F32 cpu_near, F32 cpu_fa
     sCutRatio = 1.f;
     if (!enabled() || gSnapshot || !(cpu_far > cpu_near))
     {
+        sHeldNear = {};
+        sHeldFar = {};
         return false;
     }
 
@@ -546,6 +558,9 @@ bool FSShadowDepthFit::getRange(const LLCamera& camera, F32 cpu_near, F32 cpu_fa
     if (!valid)
     {
         // the splits as without the fit; a later read back tightens the range from there
+        sHeldNear = {};
+        sHeldFar = {};
+        sHeldFar.used = cpu_far;
         return false;
     }
 
@@ -563,6 +578,11 @@ bool FSShadowDepthFit::getRange(const LLCamera& camera, F32 cpu_near, F32 cpu_fa
     target_near = llmin(target_near, target_far - 1.f);
 
     const F64 now = LLFrameTimer::getElapsedSeconds();
+    far_out = llmin(sHeldFar.update(target_far, FSShadowStable::FAR_STEP, FSShadowStable::FAR_HOLD, now), cpu_far);
+    // Nearer than a quarter of a metre makes no difference to the splits: all of that is one step
+    near_out = target_near < 0.25f ? 0.01f : target_near;
+    near_out = 1.f / sHeldNear.update(1.f / near_out, FSShadowStable::NEAR_STEP, FSShadowStable::NEAR_HOLD, now);
+    near_out = llclamp(near_out, 0.01f, llmax(far_out - 1.f, 0.01f));
     if (!(far_out > near_out))
     {
         return false;

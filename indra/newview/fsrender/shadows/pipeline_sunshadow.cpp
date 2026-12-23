@@ -29,6 +29,7 @@
 
 #include "fsrender/core/pipeline_internal.h"
 #include "fsrender/shadows/pipeline_shadows_internal.h"
+#include "fsrender/shadows/fsshadowstable.h" // <FS:Trish/>
 
 extern bool gFSParallelUnionShadowCull; // <FS:Trish/> fsparallelcull.cpp: the union cull on the cull workers
 
@@ -285,10 +286,18 @@ static void fs_update_shadow_camera_motion(const LLCamera& camera)
 
 // How many times RenderShadowMinCasterTexels a caster must span to be drawn into a sun cascade.
 // Also used by FSPerfParallelShadowCull (fsparallelcull.cpp).
+// min_size: that many texels of the cascade, in metres.
+F32 fs_shadow_cascade_caster_scale(S32 cascade, F32 min_size)
 {
     static LLCachedControl<F32> far_caster_scale(gSavedSettings, "FSRenderShadowFarCascadeMinCasterScale", 1.f);
     F32 scale = cascade >= 2 ? llclamp((F32)far_caster_scale, 1.f, 16.f) : 1.f;
+    if (cascade >= 2 && !gCubeSnapshot)
+    {
         const LLViewerCamera* camera = LLViewerCamera::getInstance();
+        const F32 near_dist = gPipeline.mSunClipPlanes.mV[cascade - 1] * (1.f - FSShadowBias::cascadeBand());
+        const F32 pixel_angle = 2.f * tanf(camera->getView() * 0.5f) / (F32)llmax(camera->getViewHeightInPixels(), 1);
+        scale = FSShadowStable::farCasterScale(scale, min_size, near_dist, pixel_angle);
+    }
     if (sFSShadowCameraMoving && cascade >= 1 && !gCubeSnapshot)
     {
         scale *= 4.f;
@@ -1173,10 +1182,19 @@ void LLPipeline::fsShadowCascade(FSSunShadowFrame& f, S32 j)
 
     LLVector3 min, max;
 
+    LLVector3 fs_view_slice[8]; // <FS:Trish/> FSRenderShadowTexelSnap: the slice without the widening below
+
     //construct 8 corners of split frustum section
     for (U32 i = 0; i < 4; i++)
     {
         LLVector3 delta = frust[i+4]-eye;
+        // <FS:Trish> FSRenderShadowTexelSnap
+        {
+            const F32 depth = llmax(delta * pn, 0.0001f);
+            fs_view_slice[i] = eye + delta * (dist[j] * (1.f - FSShadowBias::cascadeBand()) / depth);
+            fs_view_slice[i+4] = eye + delta * (dist[j+1] * (1.f + FSShadowBias::cascadeBand()) / depth);
+        }
+        // </FS:Trish>
         delta += (frust[i+4]-frust[(i+2)%4+4])*0.05f;
         delta.normVec();
         F32 dp = delta*pn;
@@ -1342,6 +1360,12 @@ void LLPipeline::fsShadowCascade(FSSunShadowFrame& f, S32 j)
     // warp isn't used here: its texels change size across the map, so it can't be snapped.
     if (texel_snap)
     {
+        // The near maps cover only what the view can look up, plus the few texels the filters reach past it. The
+        // widened slice, with 15 % spare below, spent a fifth of their detail on nothing. The far ones keep both:
+        // their cached maps stay in use while the slice moves within the spare room.
+        const LLVector3* frust = j < 2 ? fs_view_slice : shadow_cam.mAgentFrustum;
+        const F32 spare = j < 2 ? 1.f + 8.f / shadow_map_width : 1.15f;
+        const F32 shrink = j < 2 ? 0.75f : 0.7f; // take a smaller size once the slice needs less than this share
         // smallest sphere around the slice: its centre is on the view axis between the near and far rectangles
         LLVector3 snap_near = (frust[0] + frust[1] + frust[2] + frust[3]) * 0.25f;
         LLVector3 snap_far = (frust[4] + frust[5] + frust[6] + frust[7]) * 0.25f;
@@ -1374,8 +1398,10 @@ void LLPipeline::fsShadowCascade(FSSunShadowFrame& f, S32 j)
         static bool fs_size_kept[4] = { false, false, false, false };
         const bool fs_settle_size = fs_size_kept[j] && !fs_keep_size;
         fs_size_kept[j] = fs_keep_size;
+        if (radius * llmin(spare, 1.f + 4.f / shadow_map_width) > snap_radius[j] || (radius < snap_radius[j] * shrink && !fs_keep_size) || fs_settle_size)
         {
             const F32 step = powf(2.f, floorf(log2f(radius)) - 4.f);
+            snap_radius[j] = ceilf(radius * spare / step) * step;
         }
         radius = snap_radius[j];
 
@@ -1384,6 +1410,20 @@ void LLPipeline::fsShadowCascade(FSSunShadowFrame& f, S32 j)
         const F32 texel_y = 2.f * radius / llmax(shadow_map_height - 1.f, 1.f);
 
         // light space position of the agent frame origin, the fixed point of the texel grid
+        glm::vec3 grid_origin = mul_mat4_vec3(view[j], glm::vec3(0.f, 0.f, 0.f));
+        // The near maps follow every movement of the sun, so theirs is tied to the middle of the cascade. Not
+        // while FSRenderPhotoShadows moves the sun about on purpose.
+        if (j < 2 && FSPhotoShadows::jitterLightDir((U32)j, lightDir) == lightDir)
+        {
+            static FSShadowStable::Grid grids[2];
+            const glm::mat4& v = view[j];
+            const F32 light_right[3] = { v[0][0], v[1][0], v[2][0] };
+            const F32 light_up[3] = { v[0][1], v[1][1], v[2][1] };
+            grids[j].update(light_right, light_up, sphere_center.mV, texel_x, texel_y);
+            const glm::vec3 anchor = mul_mat4_vec3(v, glm::vec3(grids[j].anchor[0], grids[j].anchor[1], grids[j].anchor[2]));
+            grid_origin.x = anchor.x + grids[j].phase[0];
+            grid_origin.y = anchor.y + grids[j].phase[1];
+        }
         const glm::vec3 snap_center = mul_mat4_vec3(view[j], glm::vec3(sphere_center));
         F32 left = floorf((snap_center.x - radius - grid_origin.x) / texel_x) * texel_x + grid_origin.x;
         F32 bottom = floorf((snap_center.y - radius - grid_origin.y) / texel_y) * texel_y + grid_origin.y;
@@ -1676,6 +1716,7 @@ void LLPipeline::fsShadowCascade(FSSunShadowFrame& f, S32 j)
         static LLCachedControl<F32> fs_min_caster_texels(gSavedSettings, "RenderShadowMinCasterTexels", 1.f);
         sFSCascadeHasProj[j] = true;
         sFSCascadeMinCaster[j] = (fs_min_caster_texels > 0.f && llfinite(min_texel_size))
+            ? llmax(min_texel_size, 0.f) * fs_min_caster_texels * fs_shadow_cascade_caster_scale(j, min_texel_size * fs_min_caster_texels) : 0.f;
     }
     // </FS:Trish>
 
@@ -1702,6 +1743,7 @@ void LLPipeline::fsShadowCascade(FSSunShadowFrame& f, S32 j)
         // show up in it. Not applied to probe shadows, which use their own path.
         static LLCachedControl<F32> min_caster_texels(gSavedSettings, "RenderShadowMinCasterTexels", 1.f);
         // ...and more of them in the far cascades, where small objects barely show
+        const F32 cascade_caster_scale = fs_shadow_cascade_caster_scale(j, min_texel_size * min_caster_texels); // and in motion
         const F32 min_caster_size = (!gCubeSnapshot && min_caster_texels > 0.f && llfinite(min_texel_size))
             ? llmax(min_texel_size, 0.f) * min_caster_texels * cascade_caster_scale : 0.f;
         // </FS:Trish>
