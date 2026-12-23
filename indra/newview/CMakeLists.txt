@@ -191,6 +191,7 @@ set(viewer_SOURCE_FILES
     fsregioncross.cpp
     fsscriptlibrary.cpp
     fsscrolllistctrl.cpp
+    fssecretstore.cpp
     fsslurlcommand.cpp
     fstoolhudmove.cpp
     fsvirtualtrackpad.cpp
@@ -1074,6 +1075,7 @@ set(viewer_HEADER_FILES
     fsregioncross.h
     fsscriptlibrary.h
     fsscrolllistctrl.h
+    fssecretstore.h
     fsslurl.h
     fsslurlcommand.h
     fstoolhudmove.h

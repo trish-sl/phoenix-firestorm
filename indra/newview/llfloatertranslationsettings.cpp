@@ -35,6 +35,7 @@
 // </FS:Ansariel> [FS communication UI]
 #include "lltranslate.h"
 #include "llviewercontrol.h" // for gSavedSettings
+#include "fssecretstore.h" // <FS:Trish/> Encrypted API keys
 
 // Linden library includes
 #include "llbutton.h"
@@ -119,7 +120,10 @@ void LLFloaterTranslationSettings::onOpen(const LLSD& key)
     mLanguageCombo->setSelectedByValue(gSavedSettings.getString("TranslateLanguage"), true);
     mTranslationServiceRadioGroup->setSelectedByValue(gSavedSettings.getString("TranslationService"), true);
 
-    LLSD azure_key = gSavedSettings.getLLSD("AzureTranslateAPIKey");
+    // <FS:Trish> Keep the API keys encrypted instead of in settings.xml
+    //LLSD azure_key = gSavedSettings.getLLSD("AzureTranslateAPIKey");
+    LLSD azure_key = FSSecretStore::global().get("AzureTranslateAPIKey");
+    // </FS:Trish>
     if (azure_key.isMap() && !azure_key["id"].asString().empty())
     {
         mAzureAPIKeyEditor->setText(azure_key["id"].asString());
@@ -143,7 +147,10 @@ void LLFloaterTranslationSettings::onOpen(const LLSD& key)
         mAzureKeyVerified = false;
     }
 
-    std::string google_key = gSavedSettings.getString("GoogleTranslateAPIKey");
+    // <FS:Trish> Keep the API keys encrypted instead of in settings.xml
+    //std::string google_key = gSavedSettings.getString("GoogleTranslateAPIKey");
+    std::string google_key = FSSecretStore::global().getString("GoogleTranslateAPIKey");
+    // </FS:Trish>
     if (!google_key.empty())
     {
         mGoogleAPIKeyEditor->setText(google_key);
@@ -156,7 +163,10 @@ void LLFloaterTranslationSettings::onOpen(const LLSD& key)
         mGoogleKeyVerified = false;
     }
 
-    LLSD deepl_key = gSavedSettings.getLLSD("DeepLTranslateAPIKey");
+    // <FS:Trish> Keep the API keys encrypted instead of in settings.xml
+    //LLSD deepl_key = gSavedSettings.getLLSD("DeepLTranslateAPIKey");
+    LLSD deepl_key = FSSecretStore::global().get("DeepLTranslateAPIKey");
+    // </FS:Trish>
     if (deepl_key.isMap() && !deepl_key["id"].asString().empty())
     {
         mDeepLAPIKeyEditor->setText(deepl_key["id"].asString());
@@ -419,9 +429,14 @@ void LLFloaterTranslationSettings::onBtnOK()
     gSavedSettings.setBOOL("TranslateChat", mMachineTranslationCB->getValue().asBoolean());
     gSavedSettings.setString("TranslateLanguage", mLanguageCombo->getSelectedValue().asString());
     gSavedSettings.setString("TranslationService", getSelectedService());
-    gSavedSettings.setLLSD("AzureTranslateAPIKey", getEnteredAzureKey());
-    gSavedSettings.setString("GoogleTranslateAPIKey", getEnteredGoogleKey());
-    gSavedSettings.setLLSD("DeepLTranslateAPIKey", getEnteredDeepLKey());
+    // <FS:Trish> Keep the API keys encrypted instead of in settings.xml
+    //gSavedSettings.setLLSD("AzureTranslateAPIKey", getEnteredAzureKey());
+    //gSavedSettings.setString("GoogleTranslateAPIKey", getEnteredGoogleKey());
+    //gSavedSettings.setLLSD("DeepLTranslateAPIKey", getEnteredDeepLKey());
+    FSSecretStore::global().set("AzureTranslateAPIKey", getEnteredAzureKey());
+    FSSecretStore::global().set("GoogleTranslateAPIKey", getEnteredGoogleKey());
+    FSSecretStore::global().set("DeepLTranslateAPIKey", getEnteredDeepLKey());
+    // </FS:Trish>
 
     closeFloater(false);
 }

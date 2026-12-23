@@ -1217,7 +1217,7 @@
     <key>ExodusFlickrToken</key>
         <map>
         <key>Comment</key>
-            <string>Flickr OAuth Token</string>
+            <string>Deprecated: Flickr OAuth Token. Only read once, to move a value saved by an older version to encrypted storage (fs_secrets.dat).</string>
         <key>Persist</key>
             <integer>1</integer>
         <key>Type</key>
@@ -1228,7 +1228,7 @@
     <key>ExodusFlickrTokenSecret</key>
         <map>
         <key>Comment</key>
-            <string>Flickr OAuth Token Secret</string>
+            <string>Deprecated: Flickr OAuth Token Secret. Only read once, to move a value saved by an older version to encrypted storage (fs_secrets.dat).</string>
         <key>Persist</key>
             <integer>1</integer>
         <key>Type</key>
@@ -1445,7 +1445,7 @@
      <key>FSPrimfeedOAuthToken</key>
         <map>
         <key>Comment</key>
-            <string>contains the secure authentication toke to post to your primfeed account (do not share)</string>
+            <string>Deprecated: Primfeed OAuth Token (do not share). Only read once, to move a value saved by an older version to encrypted storage (fs_secrets.dat).</string>
         <key>Persist</key>
             <integer>1</integer>
         <key>Type</key>

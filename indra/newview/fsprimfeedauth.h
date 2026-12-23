@@ -28,6 +28,7 @@
 #ifndef FSPRIMFEEDAUTH_H
 #define FSPRIMFEEDAUTH_H
 
+#include "fssecretstore.h"
 #include "llsd.h"
 #include "llviewercontrol.h"
 #include <string>
@@ -60,7 +61,7 @@ public:
     // Check the user status.
     void checkUserStatus();
     static bool isPendingAuth(){ return (sPrimfeedAuth != nullptr); }
-    static bool isAuthorized(){ return (!gSavedPerAccountSettings.getString("FSPrimfeedOAuthToken").empty()); }
+    static bool isAuthorized(){ return (!FSSecretStore::account().getString("FSPrimfeedOAuthToken").empty()); }
     static void initiateAuthRequest();
     static void resetAuthStatus();
     

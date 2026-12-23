@@ -306,6 +306,7 @@ using namespace LL;
 #include "aoengine.h"
 #include "fsradar.h"
 #include "fsassetblacklist.h"
+#include "fssecretstore.h" // <FS:Trish/> Encrypted tokens and API keys
 #include "bugsplatattributes.h"
 
 #ifdef LL_DISCORD
@@ -942,6 +943,7 @@ bool LLAppViewer::init()
         LLFile::remove(gDirUtilp->getExpandedFilename(LL_PATH_USER_SETTINGS, "bin_conf.dat"));
         LLFile::remove(gDirUtilp->getExpandedFilename(LL_PATH_USER_SETTINGS, "client_list_v2.xml"));
         LLFile::remove(gDirUtilp->getExpandedFilename(LL_PATH_USER_SETTINGS, "colors.xml"));
+        LLFile::remove(gDirUtilp->getExpandedFilename(LL_PATH_USER_SETTINGS, FSSecretStore::FILENAME));
         LLFile::remove(gDirUtilp->getExpandedFilename(LL_PATH_USER_SETTINGS, "ignorable_dialogs.xml"));
         LLFile::remove(gDirUtilp->getExpandedFilename(LL_PATH_USER_SETTINGS, "grids.remote.xml"));
         LLFile::remove(gDirUtilp->getExpandedFilename(LL_PATH_USER_SETTINGS, "grids.user.xml"));
@@ -971,6 +973,7 @@ bool LLAppViewer::init()
                 std::string per_user_dir_glob = base_dir + delem + dir_name + delem;
 
                 LLFile::remove(per_user_dir_glob + "filters.xml");
+                LLFile::remove(per_user_dir_glob + FSSecretStore::FILENAME);
                 LLFile::remove(per_user_dir_glob + "medialist.xml");
                 LLFile::remove(per_user_dir_glob + "plugin_cookies.xml");
                 LLFile::remove(per_user_dir_glob + "screen_last*.*");
@@ -1405,6 +1408,7 @@ bool LLAppViewer::init()
         LL_WARNS() << "Error initializing SecHandlers: " << ex.what() << LL_ENDL;
         LLNotificationsUtil::add("CorruptedProtectedDataStore");
     }
+    FSSecretStore::global().migrate(gSavedSettings.getString("ClientSettingsFile")); // <FS:Trish/> Move old plain text API keys to encrypted storage
 
     gGLActive = false;
 

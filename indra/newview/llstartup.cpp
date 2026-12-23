@@ -318,6 +318,7 @@
 #include "fsradar.h"
 #include "fsregistrarutils.h"
 #include "fsscriptlibrary.h"
+#include "fssecretstore.h" // <FS:Trish/> Encrypted tokens and API keys
 #include "lfsimfeaturehandler.h"
 #include "fsgrouptitleregionmgr.h" // <FS:PP> Region-based group titles
 #include "lggcontactsets.h"
@@ -1640,6 +1641,7 @@ bool idle_startup()
 
         // Overwrite default user settings with user settings
         LLAppViewer::instance()->loadSettingsFromDirectory("Account");
+        FSSecretStore::account().migrate(settings_per_account); // <FS:Trish/> Move old plain text tokens to encrypted storage
 
         // <FS:Ansariel> Restore bottom toolbar layout now he have the user settings
         LLLayoutStack* chat_bar_stack = gToolBarView->findChild<LLLayoutStack>("chat_bar_stack");

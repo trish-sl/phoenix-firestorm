@@ -39,6 +39,7 @@
 #include "llcorehttputil.h"
 #include "llurlregistry.h"
 #include "stringize.h"
+#include "fssecretstore.h" // <FS:Trish/> Encrypted API keys
 
 #include <boost/json.hpp>
 
@@ -482,8 +483,11 @@ bool LLGoogleTranslationHandler::parseTranslation(
 // static
 std::string LLGoogleTranslationHandler::getAPIKey()
 {
-    static LLCachedControl<std::string> google_key(gSavedSettings, "GoogleTranslateAPIKey");
-    return google_key;
+    // <FS:Trish> Keep the API keys encrypted instead of in settings.xml
+    //static LLCachedControl<std::string> google_key(gSavedSettings, "GoogleTranslateAPIKey");
+    //return google_key;
+    return FSSecretStore::global().getString("GoogleTranslateAPIKey");
+    // </FS:Trish>
 }
 
 /*virtual*/
@@ -750,8 +754,11 @@ std::string LLAzureTranslationHandler::parseErrorResponse(
 // static
 LLSD LLAzureTranslationHandler::getAPIKey()
 {
-    static LLCachedControl<LLSD> azure_key(gSavedSettings, "AzureTranslateAPIKey");
-    return azure_key;
+    // <FS:Trish> Keep the API keys encrypted instead of in settings.xml
+    //static LLCachedControl<LLSD> azure_key(gSavedSettings, "AzureTranslateAPIKey");
+    //return azure_key;
+    return FSSecretStore::global().get("AzureTranslateAPIKey");
+    // </FS:Trish>
 }
 
 // static
@@ -1021,8 +1028,11 @@ std::string LLDeepLTranslationHandler::parseErrorResponse(
 // static
 LLSD LLDeepLTranslationHandler::getAPIKey()
 {
-    static LLCachedControl<LLSD> deepl_key(gSavedSettings, "DeepLTranslateAPIKey");
-    return deepl_key;
+    // <FS:Trish> Keep the API keys encrypted instead of in settings.xml
+    //static LLCachedControl<LLSD> deepl_key(gSavedSettings, "DeepLTranslateAPIKey");
+    //return deepl_key;
+    return FSSecretStore::global().get("DeepLTranslateAPIKey");
+    // </FS:Trish>
 }
 
 // static

@@ -20,6 +20,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fscorehttputil.h"
+#include "fssecretstore.h"
 #include "llwindow.h"
 #include "llviewerwindow.h"
 #include "llbufferstream.h"
@@ -57,8 +58,8 @@ exoFlickrAuth::exoFlickrAuth(authorized_callback_t callback) : mCallback(callbac
     }
     mAuthenticating          = true;
     sAuthorisationInProgress = true;
-    if (gSavedPerAccountSettings.getString("ExodusFlickrToken").empty() ||
-        gSavedPerAccountSettings.getString("ExodusFlickrTokenSecret").empty())
+    if (FSSecretStore::account().getString("ExodusFlickrToken").empty() ||
+        FSSecretStore::account().getString("ExodusFlickrTokenSecret").empty())
     {
         beginAuthorisation();
     }
@@ -119,8 +120,8 @@ void exoFlickrAuth::explanationCallback(const LLSD& notification, const LLSD& re
     if (option == 0) // OK
     {
         // Clear out any old authentication tokens
-        gSavedPerAccountSettings.setString("ExodusFlickrToken", "");
-        gSavedPerAccountSettings.setString("ExodusFlickrTokenSecret", "");
+        FSSecretStore::account().set("ExodusFlickrToken", "");
+        FSSecretStore::account().set("ExodusFlickrTokenSecret", "");
 
         // Initiate authentication step one.
         LLSD params;
@@ -152,9 +153,8 @@ void exoFlickrAuth::gotRequestToken(bool success, const LLSD& params)
     }
     std::string token  = params["oauth_token"].asString();
     std::string secret = params["oauth_token_secret"].asString();
-    gSavedPerAccountSettings.setString("ExodusFlickrToken", token);
-    gSavedPerAccountSettings.setString("ExodusFlickrTokenSecret", secret);
-    LL_INFOS("Flickr") << "Token = '" << token << "', secret = '" << secret << "'" << LL_ENDL;
+    FSSecretStore::account().set("ExodusFlickrToken", token);
+    FSSecretStore::account().set("ExodusFlickrTokenSecret", secret);
 
     // Proceed with stage two.
     // We spawn the browser using spawnWebBrowser instead of LLWeb to bypass the
@@ -190,8 +190,8 @@ void exoFlickrAuth::gotAccessToken(bool success, const LLSD& params)
     if (success)
     {
         // Save all the information we got back.
-        gSavedPerAccountSettings.setString("ExodusFlickrToken", params["oauth_token"].asString());
-        gSavedPerAccountSettings.setString("ExodusFlickrTokenSecret", params["oauth_token_secret"].asString());
+        FSSecretStore::account().set("ExodusFlickrToken", params["oauth_token"].asString());
+        FSSecretStore::account().set("ExodusFlickrTokenSecret", params["oauth_token_secret"].asString());
         gSavedPerAccountSettings.setString("ExodusFlickrFullName", params["fullname"].asString());
         gSavedPerAccountSettings.setString("ExodusFlickrNSID", params["user_nsid"].asString());
         gSavedPerAccountSettings.setString("ExodusFlickrUsername", params["username"].asString());

@@ -136,7 +136,7 @@ void FSPrimfeedAuth::initiateAuthRequest()
 void FSPrimfeedAuth::resetAuthStatus()
 {
     sPrimfeedAuth.reset();
-    gSavedPerAccountSettings.setString("FSPrimfeedOAuthToken", "");
+    FSSecretStore::account().set("FSPrimfeedOAuthToken", "");
     gSavedPerAccountSettings.setString("FSPrimfeedProfileLink", "");
     gSavedPerAccountSettings.setString("FSPrimfeedPlan", "");
     gSavedPerAccountSettings.setString("FSPrimfeedUsername", "");
@@ -195,7 +195,7 @@ std::shared_ptr<FSPrimfeedAuth> FSPrimfeedAuth::create(authorized_callback_t cal
     FSPrimfeedConnect::instance().setConnectionState(FSPrimfeedConnect::PRIMFEED_CONNECTING);
 
     // If no token stored, begin the login request; otherwise check user status.
-    auth->mOauthToken = gSavedPerAccountSettings.getString("FSPrimfeedOAuthToken");
+    auth->mOauthToken = FSSecretStore::account().getString("FSPrimfeedOAuthToken");
     if (auth->mOauthToken.empty())
     {
         auth->beginLoginRequest();
@@ -421,7 +421,7 @@ void FSPrimfeedAuth::checkUserStatus()
                 aData[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS]);
             if (status.getType() == HTTP_UNAUTHORIZED || status.getType() == HTTP_FORBIDDEN)
             {
-                gSavedPerAccountSettings.setString("FSPrimfeedOAuthToken", "");
+                FSSecretStore::account().set("FSPrimfeedOAuthToken", "");
                 gSavedPerAccountSettings.setString("FSPrimfeedProfileLink", "");
                 gSavedPerAccountSettings.setString("FSPrimfeedPlan", "");
                 gSavedPerAccountSettings.setString("FSPrimfeedUsername", "");
@@ -442,7 +442,7 @@ void FSPrimfeedAuth::gotUserStatus(bool success, const LLSD &response) const
     LL_INFOS("Primfeed") << "User status: " << response << "(" << success << ")" << LL_ENDL;
     if (success && response.has("plan") && response.has("username") && response.has("link"))
     {
-        gSavedPerAccountSettings.setString("FSPrimfeedOAuthToken", mOauthToken);
+        FSSecretStore::account().set("FSPrimfeedOAuthToken", mOauthToken);
         gSavedPerAccountSettings.setString("FSPrimfeedPlan", response["plan"].asString());
         gSavedPerAccountSettings.setString("FSPrimfeedProfileLink", response["link"].asString());
         gSavedPerAccountSettings.setString("FSPrimfeedUsername", response["username"].asString());
