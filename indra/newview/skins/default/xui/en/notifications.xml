@@ -11899,6 +11899,9 @@ Your viewer cache is currently empty. Please be aware that you may experience sl
    type="alertmodal">
     Replace matching scripts in modifiable objects owned by others using scripts from the closest owned prim named "Lua Script Source"?
 
+    Your own objects and the source linkset will be skipped. The original is removed first: if its replacement can't be added or doesn't compile, that script is lost.
+    <tag>confirm</tag>
+    <usetemplate
      name="okcancelbuttons"
      notext="Cancel"
      yestext="Substitute"/>
@@ -11910,6 +11913,9 @@ Your viewer cache is currently empty. Please be aware that you may experience sl
    type="alertmodal">
     Replace matching scripts in all modifiable objects, including your own, using scripts from the closest owned prim named "Lua Script Source"?
 
+    The source linkset will be skipped. In your own objects originals are deleted only after the replacements compile successfully as Lua. In objects you don't own the original is removed first: if its replacement can't be added or doesn't compile, that script is lost.
+    <tag>confirm</tag>
+    <usetemplate
      name="okcancelbuttons"
      notext="Cancel"
      yestext="Substitute"/>

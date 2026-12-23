@@ -174,6 +174,8 @@ namespace
 
     LLPointer<LLViewerInventoryItem> findNewScriptItem(
         const LLInventoryObject::object_list_t& before,
+        const LLInventoryObject::object_list_t& after,
+        const std::string& name) // the name it was added under: another script can arrive meanwhile
     {
         std::set<LLUUID> existing_items;
         for (const LLPointer<LLInventoryObject>& inventory_object : before)
@@ -184,6 +186,7 @@ namespace
         for (const LLPointer<LLInventoryObject>& inventory_object : after)
         {
             LLViewerInventoryItem* item = dynamic_cast<LLViewerInventoryItem*>(inventory_object.get());
+            if (item && item->getType() == LLAssetType::AT_LSL_TEXT && item->getName() == name &&
                 existing_items.find(item->getUUID()) == existing_items.end())
             {
                 return item;
@@ -1003,7 +1006,10 @@ bool FSRegionLuaScripts::lockForWindow()
 bool FSRegionLuaScripts::fetchPrimInventory(LLViewerObject* object, LLEventPump& pump,
     LLInventoryObject::object_list_t& inventory)
 {
+    if (object)
+    {   // from the region, not what the viewer last saw: someone may have saved a script since
         object->dirtyInventory();
+    }
     return fetchInventory(object, pump, inventory);
 }
 
@@ -1116,6 +1122,7 @@ bool FSRegionLuaScripts::substituteScript(LLViewerObject* object, const ScannedP
     const bool can_rename_task_inventory = prim.owner_id == gAgent.getID();
     // Read fresh: an earlier swap in the same prim added an item the caller's list does not have
     LLInventoryObject::object_list_t inventory_before_add;
+    object->dirtyInventory();
     if (!fetchInventory(object, pump, inventory_before_add))
     {
         error = "The object's contents could not be read.";
@@ -1179,6 +1186,7 @@ bool FSRegionLuaScripts::substituteScript(LLViewerObject* object, const ScannedP
         staged_inventory.clear();
         if (fetchInventory(object, pump, staged_inventory))
         {
+            staged_item = findNewScriptItem(inventory_before_add, staged_inventory, replacement->getName());
         }
         if (!staged_item)
         {

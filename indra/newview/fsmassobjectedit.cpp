@@ -247,7 +247,11 @@ namespace
     LLPointer<LLViewerInventoryItem> findNewItem(
         const LLInventoryObject::object_list_t& before,
         const LLInventoryObject::object_list_t& after,
+        LLAssetType::EType type, const std::string& name)
     {
+        // By name too: another item of the type can arrive meanwhile (an earlier add that was slow, someone else's).
+        // The start of it only, as the region puts a number after a name the prim already has
+        const std::string start = name.substr(0, 56);
         std::set<LLUUID> ids;
         for (const LLPointer<LLInventoryObject>& item : before)
         {
@@ -256,6 +260,8 @@ namespace
         for (const LLPointer<LLInventoryObject>& object : after)
         {
             LLViewerInventoryItem* item = dynamic_cast<LLViewerInventoryItem*>(object.get());
+            if (item && item->getType() == type && item->getName().compare(0, start.size(), start) == 0 &&
+                ids.find(item->getUUID()) == ids.end())
             {
                 return item;
             }
@@ -1594,6 +1600,8 @@ void FSMassObjectEdit::operationCoro(Operation operation, uuid_vec_t targets,
         }
     }
 
+    // Scripts that failed to compile after an original was already removed: not tried on more prims
+    std::set<LLUUID> failed_scripts;
     for (const LLUUID& target_id : targets)
     {
         // The prim is held, and what is needed of its entry copied: mObjects can change during the waits
@@ -1622,6 +1630,7 @@ void FSMassObjectEdit::operationCoro(Operation operation, uuid_vec_t targets,
         };
 
         LLInventoryObject::object_list_t inventory;
+        const bool fetched = fetchInventory(target, inventory, true);
         if (interrupted())
         {
             if (closed)
@@ -1675,6 +1684,12 @@ void FSMassObjectEdit::operationCoro(Operation operation, uuid_vec_t targets,
             const bool own_object = target_owner_id == gAgent.getID();
             LLInventoryObject::object_list_t before_add = inventory;
             LLPointer<LLViewerInventoryItem> item_to_add = new LLViewerInventoryItem(agent_item.get());
+            if (replace && !own_object && agent_item->getType() == LLAssetType::AT_LSL_TEXT &&
+                (failed_scripts.count(source_id) || !agent_item->getPermissions().allowModifyBy(gAgent.getID())))
+            {   // it can't be compiled (a script's text is only readable with modify permission): the original stays
+                ++failures;
+                continue;
+            }
             if (replace && !own_object)
             {
                 for (const LLUUID& id : matches) target->removeInventory(id);
@@ -1683,6 +1698,8 @@ void FSMassObjectEdit::operationCoro(Operation operation, uuid_vec_t targets,
                 {
                     before_add.clear();
                     const bool refetched = fetchInventory(target, before_add, true);
+                    if (target->isDead())
+                    {   // a closed window stops the run only once the replacement is added, below
                         break;
                     }
                     if (refetched)
@@ -1699,6 +1716,7 @@ void FSMassObjectEdit::operationCoro(Operation operation, uuid_vec_t targets,
                     }
                     if (!removal_confirmed) llcoro::suspendUntilTimeout(0.25f);
                 }
+                if (!removal_confirmed && interrupted() && closed)
                 {
                     return;
                 }
@@ -1739,6 +1757,7 @@ void FSMassObjectEdit::operationCoro(Operation operation, uuid_vec_t targets,
                 }
                 if (refetched)
                 {
+                    added = findNewItem(before_add, after_add, item_to_add->getType(), item_to_add->getName());
                 }
                 if (!added) llcoro::suspendUntilTimeout(0.25f);
             }
@@ -1797,6 +1816,10 @@ void FSMassObjectEdit::operationCoro(Operation operation, uuid_vec_t targets,
                 {
                     target->removeInventory(added->getUUID());
                     ++failures;
+                    if (replace && !own_object)
+                    {
+                        failed_scripts.insert(source_id);
+                    }
                     FSCommon::report_to_nearby_chat(std::string(
                         "Warning: mass edit script compilation failed for object \"") +
                         target_name + "\", script \"" + agent_item->getName() + // was object_info->second.name
