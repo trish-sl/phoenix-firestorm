@@ -10,6 +10,7 @@ in vec2 vary_fragcoord;
 
 uniform vec2 screen_res;        // target size, for the aspect ratio
 uniform float dirt_strength;
+uniform vec3 fs_tile_to_frame;  // a snapshot in tiles: this tile's uv to the picture's, uv + uv * z + xy; 0 without
 
 vec4 fsDirtHash(vec2 p)
 {
@@ -78,6 +79,7 @@ float fsDirtSmears(vec2 p, float coverage)
 void main()
 {
     // Square cells whatever the window shape, measured in screen heights
+    vec2 p = (vary_fragcoord + vary_fragcoord * fs_tile_to_frame.z + fs_tile_to_frame.xy - 0.5) * vec2(screen_res.x / max(screen_res.y, 1.0), 1.0);
 
     float mask = fsDirtSpecks(p * 6.0, 0.0, 0.45);
     mask = max(mask, fsDirtSpecks(p * 15.0, 17.0, 0.3) * 0.7);

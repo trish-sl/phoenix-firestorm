@@ -55,6 +55,10 @@
 //    didn't bring the paged memory down (then it is something it can't recreate, such as textures);
 //  - FSVRAMSupersampleGuard: RenderResolutionMultiplier above 1 (supersampling) is capped to what
 //    the budget can hold before the screen targets are allocated, and stepped down if video memory
+//    fills up or starts paging while it is on. A new multiplier setting starts from it again;
+//  - FSVRAMSnapshotGuard: a snapshot larger than the window is only rendered in one pass, with every
+//    screen target at the image's size, when that fits in video memory. Drivers don't refuse such an
+//    allocation, they page it: an 8K snapshot could freeze the viewer for minutes.
 class FSVRAMPaging
 {
 public:
@@ -73,6 +77,10 @@ public:
     // allocateScreenBufferInternal: bytes allocated meanwhile that don't scale with the window (shadow maps,
     // reflection probe and mirror targets), left out of the per pixel cost
     static void excludeFromScreen(U32 bytes);
+
+    // FSVRAMSnapshotGuard, LLViewerWindow::rawSnapshot: whether the screen targets at the image's size fit in video
+    // memory. Logs when they don't (the snapshot is then taken in window-sized tiles).
+    static bool snapshotFits(U32 image_x, U32 image_y);
 
     // fs_resolution_multiplier (pipeline.cpp): the highest supersampling multiplier allowed now
     static F32 multiplierCap();

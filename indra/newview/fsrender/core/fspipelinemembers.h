@@ -295,6 +295,8 @@ public:
     LLRenderTarget          mFSSSRStage;
     U32                     mFSSSRStageFrame = 0;
     U32                     mFSSceneMapFrame = 0;   // frame whose scene mSceneMap holds, 0 when not known (SSGI's bounce)
+    U32                     mFSSceneMapSnapshot = 0; // or, when a snapshot filled it, that display() by gFrameCount (0: none did)
+    S32                     mFSSceneMapTile = 0;    //   and the snapshot's tile it shows
     void fsStageScreenSpaceReflections();
 
     // GCP: screen-space reflections, traced before the lighting pass. Opaque surfaces,

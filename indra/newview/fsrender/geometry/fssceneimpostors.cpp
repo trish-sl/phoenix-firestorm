@@ -424,6 +424,8 @@ FSSceneImpostors::Passes FSSceneImpostors::passes(LLSpatialGroup* group, LLCamer
     {
         return Passes::Covered;
     }
+    // Not in a snapshot: a card has the window's resolution at most, and a photo can afford the geometry
+    if (!enabled() || gSnapshot || !FSFrameData::isMainView(gPipeline, camera) || LLViewerCamera::sCurCameraID != LLViewerCamera::CAMERA_WORLD)
     {
         return Passes::All;
     }
@@ -537,6 +539,12 @@ FSSceneImpostors::Passes FSSceneImpostors::passes(LLSpatialGroup* group, LLCamer
 
 void FSSceneImpostors::update()
 {
+    // A snapshot draws no cards, and its tiles all run in one frame: a second update there would free the retired
+    // cards while that frame's draw list still points at them
+    if (gSnapshot)
+    {
+        return;
+    }
     for (std::unique_ptr<Entry>& entry : sRetired)
     {
         fs_si_release(*entry);
@@ -672,6 +680,7 @@ void FSSceneImpostors::update()
 
 void FSSceneImpostors::render(LLCamera& camera)
 {
+    if (gSnapshot || sDrawList.empty() || sDrawListFrame != LLFrameTimer::getFrameCount() || !enabled() ||
         !FSFrameData::isMainView(gPipeline, camera))
     {
         return;

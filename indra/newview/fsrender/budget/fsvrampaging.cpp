@@ -49,6 +49,9 @@
 // screen targets are 8 bytes a pixel (RGBA16F), so the count is doubled. That gives what one window
 // pixel costs, and the multiplier the free budget can hold before the next allocation is
 // sqrt(room / (cost at 1x)). The estimate is rough, so the guard also watches while supersampling
+// is on and steps the cap down when video memory fills up or starts paging anyway. Only an allocation
+// after a release is measured: one that resizes the targets in place (a snapshot, a dynamic resolution
+// step) shows the difference alone.
 
 #include "llviewerprecompiledheaders.h"
 
@@ -106,6 +109,8 @@ namespace
     constexpr F32 MAX_MULTIPLIER = 2.f;
     constexpr F32 FORMAT_FACTOR = 2.f;          // sBytesAllocated counts 4 bytes a pixel
     constexpr F32 DEFAULT_BYTES_PER_PIXEL = 96.f; // before any allocation was measured
+    constexpr F32 SNAPSHOT_BYTES_PER_PIXEL = 8.f; // rawSnapshot's own target: RGBA8 and depth
+    constexpr F32 UNKNOWN_BUDGET_SHARE = 0.8f;  // of the card's memory, where the system reports no budget
     constexpr F32 TEXTURE_FLOOR_MB = 2048.f;    // textures the bias isn't expected to shrink below
     constexpr F32 TEXTURE_RECLAIM = 0.5f;       // and the part of the rest counted as room
     constexpr F64 PRESSURE_WINDOW = 20.0;       // growth this long after being near the budget can be paging
@@ -138,6 +143,7 @@ namespace
     F32 sAppliedMultiplier = 1.f;
     F32 sNonLocalAtAllocation = -1.f;           // when supersampling was last allocated
     U32 sBytesBefore = 0;
+    bool sMeasure = false;                      // this allocation starts from released targets
     U32 sBytesExcluded = 0;                     // shadow maps, probe targets: allocated meanwhile, not per pixel
 
     // FSVRAMPagingRecoverTextures: the textures in use when a recovery ran, most recently drawn first, moved to fresh
@@ -176,6 +182,11 @@ namespace
     {
         const F32 total = (F32)(gGLManager.mVRAMDetected > 0 ? gGLManager.mVRAMDetected : (S32)gGLManager.mVRAM);
         return total > 0.f ? llclamp(total * 0.12f, 1536.f, 3072.f) : 1536.f;
+    }
+
+    F32 bytesPerPixel()
+    {
+        return sBytesPerPixel > 0.f ? sBytesPerPixel : DEFAULT_BYTES_PER_PIXEL;
     }
 
     F32 settingMultiplier()
@@ -517,6 +528,7 @@ void FSVRAMPaging::beforeScreenAllocation(U32 res_x, U32 res_y, F32 requested_mu
 {
     sBytesBefore = LLRenderTarget::sBytesAllocated;
     sBytesExcluded = 0;
+    sMeasure = gPipeline.mRT->screen.getWidth() == 0;
 
     static LLCachedControl<bool> guard(gSavedSettings, "FSVRAMSupersampleGuard", true);
     F32 used_mb = 0.f, budget_mb = 0.f, non_local_mb = 0.f;
@@ -527,6 +539,7 @@ void FSVRAMPaging::beforeScreenAllocation(U32 res_x, U32 res_y, F32 requested_mu
 
     // The screen targets were released by the caller (resizeScreenTexture, releaseGLBuffers), so what is in use
     // now is everything else. Textures above a floor count partly as room: the bias shrinks them to make it.
+    const F32 bytes_per_pixel = bytesPerPixel();
     const F32 one_x_mb = bytes_per_pixel * (F32)res_x * (F32)res_y / (1024.f * 1024.f);
     const F32 texture_mb = toMB(LLImageGL::getTextureBytesAllocated());
     const F32 room_mb = budget_mb - reserveMB() - used_mb + TEXTURE_RECLAIM * llmax(0.f, texture_mb - TEXTURE_FLOOR_MB);
@@ -544,7 +557,50 @@ void FSVRAMPaging::beforeScreenAllocation(U32 res_x, U32 res_y, F32 requested_mu
     }
 }
 
+// static
+bool FSVRAMPaging::snapshotFits(U32 image_x, U32 image_y)
+{
+    static LLCachedControl<bool> guard(gSavedSettings, "FSVRAMSnapshotGuard", true);
+    if (!guard)
+    {
+        return true;
+    }
+
     F32 used_mb = 0.f, budget_mb = 0.f, non_local_mb = 0.f;
+    const bool live = readVideoMemory(used_mb, budget_mb, non_local_mb) && budget_mb > 0.f;
+    if (!live)
+    {
+        // No live figures (not Windows, or FSTextureUseDXGIVRAM off): the card's size against what the viewer counts
+        const F32 total_mb = (F32)(gGLManager.mVRAMDetected > 0 ? gGLManager.mVRAMDetected : (S32)gGLManager.mVRAM);
+        if (total_mb <= 0.f)
+        {
+            return true;
+        }
+        budget_mb = total_mb * UNKNOWN_BUDGET_SHARE;
+        used_mb = toMB(LLImageGL::getTextureBytesAllocated()) + toMB(LLVertexBuffer::getBytesAllocated()) +
+                  FORMAT_FACTOR * toMB(LLRenderTarget::sBytesAllocated);
+    }
+
+    // beforeScreenAllocation caps supersampling to what fits where it can, so 1x is what has to
+    static LLCachedControl<bool> supersample_guard(gSavedSettings, "FSVRAMSupersampleGuard", true);
+    const F32 mult = live && supersample_guard ? 1.f : settingMultiplier();
+    const F32 image_pixels = (F32)image_x * (F32)image_y;
+    const F32 screen_pixels = (F32)gPipeline.mRT->screen.getWidth() * (F32)gPipeline.mRT->screen.getHeight();
+    const F32 need_mb = (bytesPerPixel() * mult * mult + SNAPSHOT_BYTES_PER_PIXEL) * image_pixels / (1024.f * 1024.f);
+    // The window's own targets make way for the image's. Textures don't count as room here: nothing shrinks them
+    // before the snapshot renders.
+    const F32 room_mb = budget_mb - used_mb + bytesPerPixel() * screen_pixels / (1024.f * 1024.f) - ROOM_MARGIN_MB;
+    if (need_mb <= room_mb)
+    {
+        return true;
+    }
+    LL_WARNS("FSVRAMPaging") << llformat("A %ux%u snapshot in one pass would take about %.0f MB of video memory with room for %.0f MB "
+                                         "(%.0f of %.0f MB used): taking it in tiles (FSVRAMSnapshotGuard)",
+                                         image_x, image_y, need_mb, llmax(0.f, room_mb), used_mb, budget_mb)
+                             << LL_ENDL;
+    return false;
+}
+
 // static
 void FSVRAMPaging::excludeFromScreen(U32 bytes)
 {
@@ -561,8 +617,13 @@ void FSVRAMPaging::afterScreenAllocation(U32 target_x, U32 target_y, F32 applied
     const U32 total = LLRenderTarget::sBytesAllocated - sBytesBefore; // wraps safely
     const U32 bytes = total > sBytesExcluded && total < 0x80000000u ? total - sBytesExcluded : 0; // a net release measures nothing
     const F32 pixels = (F32)target_x * (F32)target_y;
+    if (sMeasure && pixels > 0.f && bytes > 0)
     {
         sBytesPerPixel = FORMAT_FACTOR * (F32)bytes / pixels;
+    }
+    if (sBytesPerPixel > 0.f)
+    {
+        sScreenMB = sBytesPerPixel * pixels / (1024.f * 1024.f);
     }
     F32 used_mb = 0.f, budget_mb = 0.f, non_local_mb = 0.f;
     sNonLocalAtAllocation = applied_multiplier > 1.f && readVideoMemory(used_mb, budget_mb, non_local_mb) ? non_local_mb : -1.f;

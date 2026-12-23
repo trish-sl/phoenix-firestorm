@@ -66,6 +66,19 @@ namespace FSViewerWindow
     // rawSnapshot(), after the tiles: the avatars only snapshot's end and its matte
     void avatarsOnlyEnd(LLImageRaw* raw, LLPointer<LLImageRaw>& avatar_alpha, bool avatars_only, S32 avatars_only_old_occlusion);
 
+    // The view the low resolution grids (transparency volume, volumetric fog) are sized from: the world view on
+    // screen, also while a snapshot renders at its image's size. Their memory would grow with the image, and
+    // they would be made again before and after it.
+    void gridViewSize(U32& width, U32& height);
+
+    // A snapshot too large for one pass is drawn in tiles, each with the whole post chain. For the effects that
+    // depend on the place in the picture: a tile's uv to the picture's, as uv + uv * z + xy. All 0 without tiles.
+    LLVector3 tileToFrame();
+    // How many of a target's pixels cover one pixel of the screen: over 1 for a snapshot larger than the window (in
+    // tiles too) and for supersampling. For effects sized in pixels.
+    F32 pixelScale(U32 target_height);
+
+    // cubeSnapshot(): the face's camera direction, or the planar mirror view
     void cubeLookDir(LLViewerCamera* camera, const FSMirrorPlanar::View* fs_planar_view, const LLVector3& look_dir, const LLVector3& look_upvec);
 }
 

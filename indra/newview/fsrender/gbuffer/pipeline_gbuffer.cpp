@@ -474,6 +474,7 @@ void fs_take_tag_depth(LLPipeline& pipe)
 namespace
 {
     LLRenderTarget sTagCoreDepth;
+    U32 sTagCoreFrame = 0;  // by gFrameCount, which counts each tile of a snapshot: every tile has its own tag depth
 }
 
 namespace FSTagDepth
@@ -500,9 +501,11 @@ namespace FSTagDepth
             }
             sTagCoreFrame = 0;
         }
+        if (sTagCoreFrame != gFrameCount)
         {
             LL_PROFILE_GPU_ZONE("tag depth cores copy");
             sTagCoreDepth.copyContents(tag, 0, 0, w, h, 0, 0, w, h, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+            sTagCoreFrame = gFrameCount;
         }
         sTagCoreDepth.bindTarget();
         return true;
@@ -522,6 +525,7 @@ namespace FSTagDepth
         {
             return nullptr;
         }
+        if (sTagCoreFrame == gFrameCount && sTagCoreDepth.isComplete() && sTagCoreDepth.getWidth() == tag.getWidth() &&
             sTagCoreDepth.getHeight() == tag.getHeight())
         {
             return &sTagCoreDepth;

@@ -242,6 +242,7 @@
 #include "fspanellogin.h"
 #include "fsrender/budget/fsdynamicresolution.h" // <FS:Trish/> Dynamic resolution
 #include "fsrender/core/fsviewerwindow.h" // <FS:Trish/>
+#include "fsrender/budget/fsvrampaging.h" // <FS:Trish/> FSVRAMSnapshotGuard
 #include "fsgamecontrolhold.h" // <FS:Trish/> Game control: hold to perform action
 #include "fssnapshotnames.h" // <FS:Trish/> fs_save_snapshot, fs_next_snapshot_path
 
@@ -6557,6 +6558,15 @@ bool LLViewerWindow::rawSnapshot(LLImageRaw *raw, S32 image_width, S32 image_hei
     if (!keep_window_aspect || (image_width > window_width) || (image_height > window_height))
     {
         if ((image_width <= gGLManager.mGLMaxTextureSize && image_height <= gGLManager.mGLMaxTextureSize) &&
+            // <FS:Trish> FSVRAMSnapshotGuard: tiles when the image's targets would not fit in video memory
+            //(image_width > window_width || image_height > window_height) && LLPipeline::sRenderDeferred && !show_ui)
+            (image_width > window_width || image_height > window_height) && LLPipeline::sRenderDeferred && !show_ui &&
+            FSVRAMPaging::snapshotFits(image_width, image_height))
+            // </FS:Trish>
+        {
+            // <FS:Trish>
+            // // <FS:Ansariel> FIRE-15667: 24bit depth maps
+            // //U32 color_fmt = type == LLSnapshotModel::SNAPSHOT_TYPE_DEPTH ? GL_DEPTH_COMPONENT : GL_RGBA;
             // U32 color_fmt = (type == LLSnapshotModel::SNAPSHOT_TYPE_DEPTH || type == LLSnapshotModel::SNAPSHOT_TYPE_DEPTH24) ? GL_DEPTH_COMPONENT : GL_RGBA;
             // // </FS:Ansariel>
             // if (scratch_space.allocate(image_width, image_height, color_fmt, true))

@@ -29,6 +29,7 @@
 
 #include "fsrender/core/pipeline_internal.h"
 #include "fsrender/post/fsfsr.h"
+#include "fsrender/core/fsviewerwindow.h" // tileToFrame
 
 void apply_cube_face_rotation(U32 face)
 {
@@ -513,6 +514,8 @@ void LLPipeline::tonemap(LLRenderTarget* src, LLRenderTarget* dst, bool gamma_co
             static LLStaticHashedString s_fs_vignette("fs_vignette");
             const LLVector3 vignette = (gamma_correct && sFSTonemapVignette) ? RenderVignette : LLVector3::zero;
             shader->uniform3fv(s_fs_vignette, 1, vignette.mV);
+            static LLStaticHashedString s_fs_tile_to_frame("fs_tile_to_frame"); // a snapshot in tiles
+            shader->uniform3fv(s_fs_tile_to_frame, 1, FSViewerWindow::tileToFrame().mV);
         }
         // </FS:Trish>
 

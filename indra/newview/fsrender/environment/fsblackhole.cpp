@@ -53,6 +53,7 @@
 #include "pipeline.h"
 
 #include "fsaudiowarp.h"
+#include "fsprecipitation.h" // SceneCameraScope
 
 #include "glm/gtc/type_ptr.hpp"
 
@@ -407,9 +408,12 @@ namespace
             return;
         }
         const FSFrameData& frame = FSFrameData::get();
+        if (frame.mActive && !frame.mCameraTaken)
         {
             return;
         }
+        // a snapshot (or its tile) has its own camera, the one its depth was drawn with, and no jitter
+        FSPrecipitation::SceneCameraScope scene_camera("black hole");
         LLRenderTarget& screen = pipe.mRT->screen;
         const U32 width = screen.getWidth();
         const U32 height = screen.getHeight();
@@ -419,7 +423,9 @@ namespace
         }
 
         // as the scene's depth was written: the frame's camera with its jitter, in the depth's own convention
+        const glm::mat4 view = frame.mActive ? frame.mCamera.mView : get_current_modelview();
         const glm::mat4 proj = FSReverseZ::rasterProjection(
+            frame.mActive ? glm::mat4(FSFrameData::jittered(glm::dmat4(frame.mCamera.mProj), frame.mJitterX, frame.mJitterY)) : get_current_projection());
         const glm::mat4 inv_proj = glm::inverse(proj);
 
         const LLVector3 center_agent = gAgent.getPosAgentFromGlobal(sState.mCenter);
@@ -564,6 +570,8 @@ namespace
     FSFrameHooks::Registration sBlackHoleHook(FSFramePoint::PostHDRScene, -200, "FS Weather Black Hole", FTM_FS_BLACK_HOLE,
                                               &black_hole_run, &black_hole_active,
                                               { FSFrameHooks::reads(FSFrameResource::DEPTH, FSGPU::SAMPLED_READ),
+                                                FSFrameHooks::readsWrites(FSFrameResource::SCENE, FSGPU::SAMPLED_READ, FSGPU::ATTACHMENT) },
+                                              true); // in snapshots too
 }
 
 void FSBlackHole::restartCountdown(S32 seconds)

@@ -48,7 +48,10 @@
 #include "llviewermenufile.h" // can_upload_dropped_files, upload_dropped_files
 #include "llviewertexture.h"
 #include "pipeline.h"
+#include "fsrender/budget/fsdynamicresolution.h" // suspended(): a snapshot renders
 #include "fsrender/shadows/fsphotoshadows.h" // FSRenderPhotoShadows
+
+extern bool gCubeSnapshot; // llviewerdisplay.cpp
 
 // ---- LLViewerWindow members ----
 // Drag and drop files to upload
@@ -169,7 +172,48 @@ void FSViewerWindow::avatarsOnlyRequest(bool& avatars_only, LLSnapshotModel::ESn
     }
 }
 
+LLVector3 FSViewerWindow::tileToFrame()
+{
     LLViewerCamera* camera = LLViewerCamera::getInstance();
+    const F32 zoom = camera->getZoomFactor();
+    if (zoom <= 1.f || gCubeSnapshot)
+    {
+        return LLVector3::zero;
+    }
+    // the tiles as LLViewerCamera::setPerspective places them
+    const S32 across = llceil(zoom);
+    const S32 tile_y = camera->getZoomSubRegion() / across;
+    const S32 tile_x = camera->getZoomSubRegion() - tile_y * across;
+    return LLVector3((F32)tile_x / zoom, (F32)tile_y / zoom, 1.f / zoom - 1.f);
+}
+
+F32 FSViewerWindow::pixelScale(U32 target_height)
+{
+    return (F32)target_height / llmax(gViewerWindow->getFSScreenEquivalentHeightRaw(), 1.f) / (1.f + tileToFrame().mV[VZ]);
+}
+
+void FSViewerWindow::gridViewSize(U32& width, U32& height)
+{
+    static U32 screen_width = 0;
+    static U32 screen_height = 0;
+    width = gViewerWindow ? (U32)llmax(gViewerWindow->getWorldViewWidthRaw(), 0) : 0;
+    height = gViewerWindow ? (U32)llmax(gViewerWindow->getWorldViewHeightRaw(), 0) : 0;
+    if (gCubeSnapshot)
+    {
+        return;
+    }
+    if (!FSDynamicResolution::suspended())
+    {
+        screen_width = width;
+        screen_height = height;
+    }
+    else if (screen_width > 0 && screen_height > 0)
+    {
+        width = screen_width;
+        height = screen_height;
+    }
+}
+
 void FSViewerWindow::warnTiledSnapshot(F32 scale_factor, S32 image_width, S32 image_height)
 {
     // Above 1 the capture is tiled, and display() -- with the whole post chain behind

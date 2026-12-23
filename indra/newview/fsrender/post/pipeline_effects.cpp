@@ -28,6 +28,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/core/pipeline_internal.h"
+#include "fsrender/core/fsviewerwindow.h" // tileToFrame
 
 // <FS:Trish> Sun rays, bloom, colour grading and lens effects
 
@@ -856,6 +857,7 @@ void LLPipeline::renderSpotVolumetrics()
             next.flush();
 
             mFSSpotVolumeHistoryIndex = 1 - mFSSpotVolumeHistoryIndex;
+            mFSSpotVolumeHistoryFrame = fs_fd.mActive ? frame : 0; // a snapshot's tile is no history for the next frame
             mFSSpotVolumeHistoryScale = fs_vol_scale;
             fs_volume = &next;
         }
@@ -1193,6 +1195,10 @@ static void fs_apply_lens_dirt(LLRenderTarget& bloom, LLRenderTarget& mask, F32&
     // alpha is 0, as the shader writes it, so the blend below keeps the bloom's alpha as before.
     const U32 width = bloom.getWidth();
     const U32 height = bloom.getHeight();
+    // A snapshot in tiles: each tile its own part of the lens, drawn without the cached mask
+    const LLVector3 tile_to_frame = FSViewerWindow::tileToFrame();
+    static LLStaticHashedString s_tile_to_frame("fs_tile_to_frame");
+    bool cached = gCopyProgram.isComplete() && tile_to_frame.isExactlyZero();
     if (cached && (!mask.isComplete() || mask.getWidth() != width || mask.getHeight() != height || mask_strength != dirt))
     {
         mask_strength = -1.f;
@@ -1203,6 +1209,7 @@ static void fs_apply_lens_dirt(LLRenderTarget& bloom, LLRenderTarget& mask, F32&
             gFSLensDirtProgram.bind();
             gFSLensDirtProgram.uniform2f(LLShaderMgr::DEFERRED_SCREEN_RES, (F32)width, (F32)height);
             gFSLensDirtProgram.uniform1f(s_strength, dirt);
+            gFSLensDirtProgram.uniform3fv(s_tile_to_frame, 1, tile_to_frame.mV);
             fsDrawScreenTriangle(vb);
             gFSLensDirtProgram.unbind();
             mask.flush();
@@ -1231,6 +1238,7 @@ static void fs_apply_lens_dirt(LLRenderTarget& bloom, LLRenderTarget& mask, F32&
         gFSLensDirtProgram.bind();
         gFSLensDirtProgram.uniform2f(LLShaderMgr::DEFERRED_SCREEN_RES, (F32)width, (F32)height);
         gFSLensDirtProgram.uniform1f(s_strength, dirt);
+        gFSLensDirtProgram.uniform3fv(s_tile_to_frame, 1, tile_to_frame.mV);
         fsDrawScreenTriangle(vb);
         gFSLensDirtProgram.unbind();
     }
@@ -1837,8 +1845,14 @@ bool LLPipeline::renderLensEffects(LLRenderTarget* src, LLRenderTarget* dst)
     // Scale with the target, so snapshots larger than the window and dynamic resolution look the
     // same. The world view, not the window, is what the main target covers; a large snapshot sets
     // the world view to the image size, so it takes the screen height from before the snapshot.
+    // In tiles the picture is as many times the target.
+    const LLVector3 tile_to_frame = FSViewerWindow::tileToFrame();
+    const bool tiled = !tile_to_frame.isExactlyZero();
+    const F32 target_scale = FSViewerWindow::pixelScale(dst->getHeight());
     ca *= target_scale;
 
+    // No flare in tiles: only the tile with the light in it could measure it, so it ended at that tile's edges
+    F32 flare = tiled ? 0.f : llmax((F32)flare_strength, 0.f);
     const F32 grain = llclamp((F32)grain_strength, 0.f, 1.f);
     const bool flare_hq = flare > 0.f && FSLensFlare::enabled(); // FSRenderLensFlareHQ
 
@@ -1923,6 +1937,8 @@ bool LLPipeline::renderLensEffects(LLRenderTarget* src, LLRenderTarget* dst)
     shader.bindTexture(LLShaderMgr::DEFERRED_DEPTH, &mRT->deferredScreen, true);
     shader.uniform2f(LLShaderMgr::DEFERRED_SCREEN_RES, (GLfloat)dst->getWidth(), (GLfloat)dst->getHeight());
 
+    static LLStaticHashedString s_tile_to_frame("fs_tile_to_frame");
+    shader.uniform3fv(s_tile_to_frame, 1, tile_to_frame.mV);
     shader.uniform1f(s_ca_pixels, ca);
     shader.uniform1i(s_ca_dof, ca_dof ? 1 : 0);
     shader.uniform1f(LLShaderMgr::DOF_FOCAL_DISTANCE, mLensDoF.mFocalDistance);

@@ -34309,10 +34309,10 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>256</integer>
     </map>
-    <key>FSShowCurrencyBalanceInStatusbar</key>
+    <key>FSVRAMSnapshotGuard</key>
     <map>
       <key>Comment</key>
-      <string>Show the current balance in the statusbar if enabled</string>
+      <string>Before a snapshot larger than the window renders in one pass, checks that the image fits in video memory. If it doesn't, the snapshot is taken in window-sized tiles, where glow, vignette and similar effects can show seams, but the viewer doesn't freeze for minutes while video memory overflows. Off: large snapshots always try one pass, as before. Logged as FSVRAMPaging.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>

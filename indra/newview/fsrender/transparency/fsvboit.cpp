@@ -54,6 +54,7 @@
 #include "fsrender/transparency/fsvboit.h"
 #include "fsrender/core/fsgpu.h"
 #include "fsrender/core/fsshaderutil.h" // render-architecture: shared compute program build
+#include "fsrender/core/fsviewerwindow.h" // gridViewSize
 #include "fsrender/environment/fsvolumetricfog.h"
 #include "fsrender/gpudriven/fsgddcommon.h"
 
@@ -519,6 +520,9 @@ namespace FSVBOIT
         const U32 divisor = llclamp((U32)resolution, 2u, 16u);
         const U32 slices = llclamp(((U32)slices_setting + 1u) & ~1u, 32u, 256u);
         // the world view's logical size (see the top of this file); the bound screen's if there is none
+        U32 view_width = 0;
+        U32 view_height = 0;
+        FSViewerWindow::gridViewSize(view_width, view_height);
         if (view_width == 0 || view_height == 0)
         {
             view_width = screen->getWidth();

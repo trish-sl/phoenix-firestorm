@@ -30,10 +30,14 @@
 #include "fsrender/core/fsframehooks.h"
 
 #include "llprofiler.h"
+#include "pipeline.h"
 
 #include <algorithm>
 #include <cstring>
 #include <vector>
+
+extern bool gSnapshot;     // llviewerdisplay.cpp: display() is drawing a snapshot
+extern bool gCubeSnapshot;
 
 namespace
 {
@@ -45,6 +49,7 @@ namespace
         FSFrameHooks::run_t mRun;
         bool (*mActive)();
         std::vector<FSPassUse> mUses;
+        bool mInSnapshots;
     };
 
     // Function-local: registrations are file-scope statics of other files, constructed in any order
@@ -72,8 +77,10 @@ void FSFrameHookContext::swap()
 namespace FSFrameHooks
 {
     Registration::Registration(FSFramePoint point, S32 order, const char* name, LLTrace::BlockTimerStatHandle& timer, run_t run,
+                               bool (*active)(), std::initializer_list<FSPassUse> uses, bool in_snapshots)
     {
         std::vector<Hook>& list = hooks()[(size_t)point];
+        Hook hook{ order, name, &timer, std::move(run), active, std::vector<FSPassUse>(uses), in_snapshots };
         // stable: passes registered at the same order keep their registration order
         auto it = std::upper_bound(list.begin(), list.end(), order, [](S32 o, const Hook& h) { return o < h.mOrder; });
         list.insert(it, std::move(hook));
@@ -89,12 +96,15 @@ namespace FSFrameHooks
             checkOrder();
         }
         std::vector<Hook>& list = hooks()[(size_t)point];
+        const bool snapshot = !main_view && gSnapshot && !gCubeSnapshot && !LLPipeline::isAvatarOnlyRender();
+        if (list.empty() || (!main_view && !snapshot))
         {
             return;
         }
         FSFrameHookContext ctx{ pipe, point, source, target };
         for (Hook& hook : list)
         {
+            if ((snapshot && !hook.mInSnapshots) || (hook.mActive && !hook.mActive()))
             {
                 continue;
             }

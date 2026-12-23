@@ -80,6 +80,7 @@
 #include "fsrender/core/fsframedata.h" // render-architecture: FSFrameData::isScenePass
 #include "fsrender/core/fsrenderlifecycle.h"
 #include "fsrender/core/fsshaderutil.h"
+#include "fsrender/core/fsviewerwindow.h" // gridViewSize
 
 #include "fsrender/environment/fsfoginterior.h"
 #include "fsrender/lighting/fsprobeblend.h" // FSProbeBlend::shCoeffs, for the column setup's sky ambient
@@ -664,6 +665,9 @@ namespace FSVolumetricFog
         // sized from the world view's logical size (before dynamic resolution, the resolution multiplier or
         // divisor), and neither dynamic resolution steps nor snapshots reallocate it. The bound screen's size if
         // the window has none.
+        U32 view_width = 0;
+        U32 view_height = 0;
+        FSViewerWindow::gridViewSize(view_width, view_height);
         if (view_width == 0 || view_height == 0)
         {
             view_width = screen->getWidth();

@@ -116,6 +116,16 @@ vec3 unorm3(uvec3 h)
     return vec3(h >> 8u) * (1.0 / 16777216.0);
 }
 
+// Whether a sphere of this size around c (view space, depth -c.z) lies wholly outside a side of the view. The view's
+// middle isn't always straight ahead: a snapshot in tiles gives each tile its own part of it (LLViewerCamera's zoom).
+bool fs_outside_view(vec3 c, float depth, float size)
+{
+    vec2 t = 1.0 / vec2(fs_proj[0][0], fs_proj[1][1]);
+    vec2 middle = vec2(fs_proj[2][0], fs_proj[2][1]);
+    vec2 edge = (1.0 + abs(middle)) * t;
+    return any(greaterThan(abs(c.xy - depth * middle * t) - depth * t, size * sqrt(1.0 + edge * edge)));
+}
+
 void cull()
 {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // every corner here: zero area, outside the clip volume
@@ -184,6 +194,7 @@ void splash()
     float alpha = (1.0 - age / life) * smoothstep(0.05, LENS_FADE, dist) * (size / width) * (hail ? 0.9 : 0.6);
 
     if (alpha < 1.0e-3 || depth < -width ||
+        fs_outside_view(c, depth, width))
     {
         cull();
         return;
@@ -222,6 +233,7 @@ void puff()
     float alpha = 0.16 * smoothstep(0.0, 0.08, t) * (1.0 - t) * (1.0 - t) * smoothstep(0.05, LENS_FADE, dist) * (size / width);
 
     if (alpha < 1.0e-3 || depth < -width ||
+        fs_outside_view(c, depth, width))
     {
         cull();
         return;
@@ -290,6 +302,7 @@ void blow()
                 * (sand ? 0.3 : 0.45);
 
     if (alpha < 1.0e-3 || depth < -extent ||
+        fs_outside_view(c, depth, extent))
     {
         cull();
         return;
@@ -415,6 +428,7 @@ void leaf()
     float pixels = 2.0 * half_w / (fs_pixel * max(depth, 0.05));
     float alpha = fade * smoothstep(0.05, LENS_FADE, dist) * smoothstep(1.0, 2.5, pixels) * 0.95;
     if (alpha < 1.0e-3 || depth < -half_len ||
+        fs_outside_view(cc, depth, half_len))
     {
         cull();
         return;
@@ -472,6 +486,7 @@ void tumbleweed()
     float alpha = (1.0 - smoothstep(0.75 * TUMBLE_REACH, TUMBLE_REACH, reach)) * clamp(fs_tumble.w, 0.0, 1.0) *
                   smoothstep(0.3, 1.5, dist);
     if (alpha < 1.0e-3 || depth < -size ||
+        fs_outside_view(c, depth, size))
     {
         cull();
         return;
@@ -652,6 +667,7 @@ void main()
     }
 
     if (alpha < 1.0e-3 || depth < -extent ||
+        fs_outside_view(c, depth, extent))
     {
         cull();
         return;

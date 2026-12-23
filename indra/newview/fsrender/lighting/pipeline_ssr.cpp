@@ -136,6 +136,12 @@ void LLPipeline::copyScreenSpaceReflections(LLRenderTarget* src, LLRenderTarget*
                           GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT, GL_NEAREST);
     }
     if (dst == &mSceneMap)
+    {
+        // a snapshot's picture (one of its tiles) is not the next ordinary frame's last frame, only its own next pass's
+        mFSSceneMapFrame = gSnapshot ? 0 : LLFrameTimer::getFrameCount();
+        mFSSceneMapSnapshot = gSnapshot ? gFrameCount : 0;
+        mFSSceneMapTile = LLViewerCamera::getInstance()->getZoomSubRegion();
+    }
     // The colour mips, as the care package's flush of the scene map makes them (TMG_AUTO)
     dst->bindTexture(0, 0, LLTexUnit::TFO_TRILINEAR);
     glGenerateMipmap(GL_TEXTURE_2D);

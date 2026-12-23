@@ -48,6 +48,8 @@
 #include "fsrender/post/fsfsr.h"
 #include "fsrender/core/fsrenderlifecycle.h"
 #include "fsrender/core/fsframehooks.h"
+#include "fsrender/core/fsviewerwindow.h" // pixelScale
+#include "llviewerwindow.h"
 #include "fsrender/lighting/fslightcaustics.h"
 #include "fsrender/environment/fsvolumetricfog.h"
 #include "fsrender/environment/fsaerialperspective.h"
@@ -76,6 +78,8 @@
 
 using std::make_pair;
 
+extern bool gCubeSnapshot;
+extern U32 gFrameCount; // FSRenderCreaseAO: the noise offset while FSR's jitter runs
 
 bool LLViewerShaderMgr::sRiggedLocalOrigin = false;
 
@@ -2185,6 +2189,9 @@ static void fs_upload_shading_occlusion(LLGLSLShader& shader)
         static LLCachedControl<F32> crease_strength(gSavedSettings, "FSRenderCreaseAOStrength", 1.f);
         static LLStaticHashedString sCreaseAO("fs_crease_ao");
         const F32 noise_offset = FSJitter::frameActive() ? (F32)fmod((F64)gFrameCount * 0.6180339887, 1.0) : 0.f;
+        // 24 screen pixels: as wide in a snapshot larger than the window, whose creases came out thinner than on screen
+        const F32 largest = 24.f * (gCubeSnapshot ? 1.f : llclamp(FSViewerWindow::pixelScale(gPipeline.mMainRT.screen.getHeight()), 1.f, 8.f));
+        shader.uniform4f(sCreaseAO, llclamp((F32)crease_radius, 0.02f, 1.f), llclamp((F32)crease_strength, 0.f, 1.f), largest, noise_offset);
     }
 }
 

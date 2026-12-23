@@ -62,6 +62,7 @@ enum class FSBudgetKnob : U8
 // a pass does this frame: no reallocation, no shader rebuild, no hitch. With dynamic resolution also on, the
 // resolution only goes down once every knob is at its lowest, and the knobs only come back once the
 // resolution is full again.
+// A snapshot always gets the user's values.
 // Off (the default), every apply returns the user's value and nothing else runs.
 namespace FSFrameBudget
 {

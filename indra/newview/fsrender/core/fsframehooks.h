@@ -128,10 +128,15 @@ namespace FSFrameHooks
         // active (optional): whether the pass runs this frame, asked before its timer and GPU zone open, so a pass
         // whose feature is off costs one call
         // uses: the frame resources it reads and writes (FSFrameResource names, FSGPU::Access bits)
+        // in_snapshots: a pass that is part of the picture runs in snapshots too (each tile, not an avatars only
+        // render). FSFrameData has no camera there (mActive false): take the current matrices
         Registration(FSFramePoint point, S32 order, const char* name, LLTrace::BlockTimerStatHandle& timer, run_t run,
+                     bool (*active)() = nullptr, std::initializer_list<FSPassUse> uses = {},
+                     bool in_snapshots = false);
     };
 
     // Runs the passes at point. main_view: this is the main view (not a reflection probe, mirror, impostor,
+    // snapshot or avatars only render); only the passes registered for snapshots run in one, nothing otherwise. One empty check when nothing is registered.
     void run(FSFramePoint point, LLPipeline& pipe, bool main_view,
              LLRenderTarget** source = nullptr, LLRenderTarget** target = nullptr);
 

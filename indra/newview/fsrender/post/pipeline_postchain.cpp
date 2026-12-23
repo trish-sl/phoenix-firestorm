@@ -29,6 +29,20 @@
 
 #include "fsrender/core/pipeline_internal.h"
 #include "fsrender/post/fspostchain.h"
+#include "fsrender/core/fsviewerwindow.h" // tileToFrame
+
+#if LL_CLANG
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-function"
+#pragma clang diagnostic ignored "-Wunused-variable"
+#elif LL_GNUC
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#pragma GCC diagnostic ignored "-Wunused-variable"
+#pragma GCC diagnostic ignored "-Wrestrict"
+#endif
+#ifndef LL_WINDOWS
+#define A_GCC 1
 #endif
 #define A_CPU 1
 #include "app_settings/shaders/class1/deferred/CASF.glsl" // This is also C++
@@ -545,6 +559,10 @@ bool LLPipeline::renderVignette(LLRenderTarget* src, LLRenderTarget* dst)
             LLShaderMgr::RENDER_VIGNETTE,
             1,
             RenderVignette.mV);
+        // <FS:Trish> A snapshot in tiles: the vignette over the whole picture, not in each tile
+        static LLStaticHashedString s_fs_tile_to_frame("fs_tile_to_frame");
+        shader->uniform3fv(s_fs_tile_to_frame, 1, FSViewerWindow::tileToFrame().mV);
+        // </FS:Trish>
 
         mScreenTriangleVB->setBuffer();
         mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
@@ -895,6 +913,8 @@ void LLPipeline::renderDoF(LLRenderTarget* src, LLRenderTarget* dst)
             F32 magnification = focal_length / (subject_distance - focal_length);
             // <FS:Beq> FIRE-13989 DOF should be equivalent in all resolutions of the same rendered image
             F32 screen_to_target_scale_factor = (F32)gViewerWindow->getWindowHeightRaw()/dst->getHeight();
+            screen_to_target_scale_factor *= 1.f + FSViewerWindow::tileToFrame().mV[VZ]; // <FS:Trish/> a snapshot in tiles: the picture is as many times larger
+            F32 adj_COF = CameraMaxCoF / screen_to_target_scale_factor;
             // </FS:Beq>
             // <FS:Trish> Chromatic aberration can follow the depth of field's blur
             mLensDoF.mActive = true;

@@ -276,8 +276,11 @@ static void fs_update_shadow_camera_motion(const LLCamera& camera)
 {
     // the motion itself is worked out by fs_update_camera_motion(), once a frame
     static LLCachedControl<bool> reduce_while_moving(gSavedSettings, "FSRenderShadowReduceWhileMoving", false);
+    // (a snapshot taken on the move is a still picture: all casters)
+    sFSShadowCameraMoving = reduce_while_moving && sFSCameraMovingFast && !gSnapshot;
     // FSRenderMovingShadowReduce: while walking, running or turning gently (FSRenderLighterWhileMoving), the far
     // cascades leave out casters twice (not four times) as small, and keep their alpha masked casters
+    sFSShadowCameraWalking = !sFSShadowCameraMoving && !gSnapshot && FSMoving::shadowReduce();
 }
 
 // How many times RenderShadowMinCasterTexels a caster must span to be drawn into a sun cascade.

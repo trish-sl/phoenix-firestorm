@@ -763,6 +763,8 @@ namespace
     FSFrameHooks::Registration sLensDropsHook(FSFramePoint::PostAfterFinishing, 100, "FS Weather Lens Drops", FTM_FS_LENS_DROPS,
                                               &lens_drops_run, &lens_drops_active,
                                               { FSFrameHooks::reads(FSFrameResource::SCENE, FSGPU::SAMPLED_READ),
+                                                FSFrameHooks::writes(FSFrameResource::POST_TARGET, FSGPU::ATTACHMENT) },
+                                              true); // in snapshots too, see lens_drops_run
 }
 
 void FSPrecipitation::release()

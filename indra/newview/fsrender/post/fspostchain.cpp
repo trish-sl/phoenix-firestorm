@@ -34,6 +34,7 @@
 #include "fsrender/post/fspostchain.h"
 #include "fsrender/post/fsfsr.h" // FSRenderFSR
 #include "fsrender/core/fsframehooks.h"
+#include "fsrender/core/fsviewerwindow.h" // tileToFrame
 #include "fsrender/environment/fsblackhole.h" // FSBlackHole::isShown
 
 // static
@@ -245,8 +246,20 @@ void FSPostChain::prepareHDRScene()
 
     // With a fixed exposure range the exposure shader's target doesn't depend on luminance
     //generateLuminance(&mRT->screen, &mLuminanceMap);
+    // A snapshot in tiles keeps the exposure the screen had: measured per tile, it moved toward each tile's own
+    // brightness in turn, and the tiles showed in the picture as steps in brightness
+    if (FSViewerWindow::tileToFrame().isExactlyZero())
     {
+        F32 exp_min, exp_max;
+        pipe.getExposureRange(exp_min, exp_max);
+        if (exp_min != exp_max)
+        {
+            pipe.generateLuminance(&pipe.mRT->screen, &pipe.mLuminanceMap);
+        }
 
+        pipe.generateExposure(&pipe.mLuminanceMap, &pipe.mExposureMap);
+    }
+    // FSRenderLensFlareHQ: how much of the sun is uncovered and how bright, on the resolved
     // HDR scene with this frame's exposure, for the lens effects pass to draw the flare from
     FSLensFlare::measureSun(pipe.mRT->screen, pipe.mRT->deferredScreen, pipe.mExposureMap, pipe.mScreenTriangleVB);
 }

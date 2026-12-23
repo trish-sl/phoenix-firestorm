@@ -28,6 +28,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/core/pipeline_internal.h"
+#include "fsrender/core/fsviewerwindow.h" // tileToFrame
 #include "fsrender/core/fstemporalfilter.h" // <FS:Trish/> FSRenderTemporalFilter
 #include "fsrender/gbuffer/fsmotionvectors.h"
 #include "fstaajitter.h"
@@ -427,6 +428,7 @@ void LLPipeline::bindDeferredShader(LLGLSLShader& shader, LLRenderTarget* light_
 
 // <FS:WW> Compute scale factor to match AO appearance between view and snapshot.
     F32 screen_to_target_scale_factor = (F32)gViewerWindow->getWindowHeightRaw() / deferred_target->getHeight();
+    screen_to_target_scale_factor *= 1.f + FSViewerWindow::tileToFrame().mV[VZ]; // <FS:Trish/> a snapshot in tiles: the picture is as many times larger
     //shader.uniform1f(LLShaderMgr::DEFERRED_SSAO_RADIUS, RenderSSAOScale);
     shader.uniform1f(LLShaderMgr::DEFERRED_SSAO_RADIUS, RenderSSAOScale / screen_to_target_scale_factor);
     //shader.uniform1f(LLShaderMgr::DEFERRED_SSAO_MAX_RADIUS, (GLfloat)RenderSSAOMaxScale);
@@ -1644,6 +1646,9 @@ LLRenderTarget* fs_render_indirect(LLRenderTarget* screen)
         static LLStaticHashedString s_ind_prev_clip("fs_ind_prev_clip");
         // with last frame's jitter (0 when it had none): the scene map and the history were drawn with it, and their
         // texels are looked up where it put each point
+        // (a snapshot's passes have none)
+        const glm::mat4 fs_prev_jitter = glm::translate(glm::mat4(1.f), fs_fd.mActive ? glm::vec3(fs_fd.mPrevJitterX, fs_fd.mPrevJitterY, 0.f)
+                                                                                      : glm::vec3(0.f));
         const glm::mat4 prev_clip = fs_prev_jitter * fs_prev_proj * gGLInverseDeltaModelView;
         shader.uniformMatrix4fv(s_ind_prev_clip, 1, GL_FALSE, glm::value_ptr(prev_clip));
         // FSRenderSSGIDisocclusionSlices: last frame's blended result, on the unit past the program's own, so
@@ -1665,6 +1670,15 @@ LLRenderTarget* fs_render_indirect(LLRenderTarget* screen)
         const bool fs_hist_unbindable = history && !fs_hist_bound;
         shader.uniform1i(s_boost, fs_hist_unbindable ? 2 : llclamp((S32)boost_slices, 2, 8));
         // the bounce's colour only from last frame's picture of this place (fsIndSenderSeen checks each sample)
+        static LLStaticHashedString s_scene_valid("fs_ind_scene_valid");
+        // A snapshot draws each tile once before (FSViewerWindow::reflectionTilePass): that pass's picture then, taken
+        // by the same camera. Without it a snapshot had no bounced light.
+        const bool fs_snapshot_scene = gSnapshot && !LLPipeline::isAvatarOnlyRender() && gPipeline.mFSSceneMapSnapshot != 0 &&
+                                       gPipeline.mFSSceneMapSnapshot + 1 == gFrameCount &&
+                                       gPipeline.mFSSceneMapTile == LLViewerCamera::getInstance()->getZoomSubRegion();
+        const bool fs_scene_valid = fs_snapshot_scene || (fs_fd.mActive && fs_fd.mHistoryValid && gPipeline.mFSSceneMapFrame != 0 &&
+                                                          gPipeline.mFSSceneMapFrame + 1 == frame);
+        shader.uniform1i(s_scene_valid, fs_scene_valid ? 1 : 0);
         gPipeline.mScreenTriangleVB->setBuffer();
         gPipeline.mScreenTriangleVB->drawArrays(LLRender::TRIANGLES, 0, 3);
         if (fs_hist_bound)
@@ -1737,6 +1751,7 @@ LLRenderTarget* fs_render_indirect(LLRenderTarget* screen)
     }
 
     gPipeline.mFSIndirectHistoryIndex = 1 - gPipeline.mFSIndirectHistoryIndex;
+    gPipeline.mFSIndirectHistoryFrame = fs_fd.mActive ? frame : 0; // a snapshot's tile is no history for the next frame
     return &next;
 }
 

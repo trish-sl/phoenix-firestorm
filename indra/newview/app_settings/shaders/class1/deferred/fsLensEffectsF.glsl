@@ -60,6 +60,15 @@ uniform float grain_seed;       // changes every frame
 uniform vec3 vignette;
 uniform vec2 vignette_quantize;
 
+// A snapshot in tiles: this tile's uv to the picture's, uv + uv * z + xy; all 0 without tiles
+uniform vec3 fs_tile_to_frame;
+vec2 fsFrameUV(vec2 tc)
+{
+    return tc + tc * fs_tile_to_frame.z + fs_tile_to_frame.xy;
+}
+
+// Debanding dither (fsDebandF.glsl): one output step when this pass writes an 8 bit target, 0 otherwise
+uniform float fs_deband;
 vec3 fsDeband(vec3 c);
 
 float viewDepth(vec2 tc)
@@ -86,9 +95,12 @@ float defocus(vec2 tc)
 
 vec3 chromaticAberration(vec2 tc, vec3 base)
 {
+    vec2 from_center = fsFrameUV(tc) - 0.5;
     // Grows with distance from the centre, as lateral aberration does in a real lens
     // in pixels, so it is radial on a wide window: ca_pixels at the left and right edges
     // The setting is in pixels at the corner, whose distance from
+    // the centre is half the diagonal, including in portrait windows. In tiles ca_pixels is the whole
+    // picture's, whose diagonal is as many tiles longer: the same share of the tile.
     vec2 shift = from_center * (2.0 * ca_pixels / max(length(screen_res), 1.0));
     if (ca_dof != 0)
     {
@@ -369,6 +381,7 @@ vec3 fsToDisplay(vec3 c)
 
 vec3 filmGrain(vec2 tc, vec3 c)
 {
+    vec2 cell = floor(fsFrameUV(tc) * screen_res / ((1.0 + fs_tile_to_frame.z) * max(grain_size, 1.0)));
     // Two hashes give a roughly bell shaped value around 0
     float n = hash(cell + grain_seed) + hash(cell * 1.7 + grain_seed * 3.1) - 1.0;
     // Film grain shows most in the midtones and least in deep shadow and full highlights
@@ -435,6 +448,7 @@ void main()
             result = floor(result * vignette_quantize.x + 0.5) / vignette_quantize.x;
         }
         // as exoVignetteF
+        vec2 vt = fsFrameUV(vary_fragcoord) - 0.5;
         float vignette_val = 1.0 - dot(vt, vt);
         // max: a negative vignette.z (RenderVignette's third value) made the base negative, NaN on AMD
         result.rgb *= clamp(pow(max(mix(1.0, vignette_val * vignette_val * vignette_val * vignette_val * vignette.z, vignette.x), 0.0), vignette.y), 0.0, 1.0);

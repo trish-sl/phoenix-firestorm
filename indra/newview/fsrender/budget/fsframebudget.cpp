@@ -34,6 +34,8 @@
 
 #include <cmath>
 
+extern bool gSnapshot; // llviewerdisplay.cpp: display() is drawing a snapshot
+
 namespace
 {
     constexpr U32 KNOBS = (U32)FSBudgetKnob::COUNT;
@@ -155,6 +157,8 @@ namespace
     U32 level_of(FSBudgetKnob knob)
     {
         const U32 k = (U32)knob;
+        // a snapshot has the user's own quality, as it has the full resolution (FSDynamicResolution)
+        if (gSnapshot || sSteps == 0 || k >= KNOBS || sRank[k] >= sCount)
         {
             return 0;
         }

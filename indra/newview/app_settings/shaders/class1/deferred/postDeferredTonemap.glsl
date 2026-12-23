@@ -34,8 +34,11 @@ in vec2 vary_fragcoord;
 #ifdef GAMMA_CORRECT
 uniform float gamma;
 uniform vec3 fs_vignette; // <FS:Trish/> FSRenderVignetteInTonemap: exoVignetteF's vignette, x 0 = off
+uniform vec3 fs_tile_to_frame; // <FS:Trish/> a snapshot in tiles: this tile's uv to the picture's, uv + uv * z + xy; 0 without
 #endif
 
+// <FS:Trish> NaN and Inf tests that AMD keeps (it may compile isnan and isinf out)
+bool fsIsNaN(float v); bvec2 fsIsNaN(vec2 v); bvec3 fsIsNaN(vec3 v); bvec4 fsIsNaN(vec4 v); // globalF.glsl: isnan that AMD keeps
 bool fsIsInf(float v); bvec2 fsIsInf(vec2 v); bvec3 fsIsInf(vec3 v); bvec4 fsIsInf(vec4 v); // globalF.glsl: isinf that AMD keeps
 // </FS:Trish>
 
@@ -288,7 +291,9 @@ void main()
     // encoded values it would get, but before the dither below
     if (fs_vignette.x > 0.0)
     {
+        vec2 vt = vary_fragcoord + vary_fragcoord * fs_tile_to_frame.z + fs_tile_to_frame.xy - 0.5;
         float vignette_val = 1.0 - dot(vt, vt);
+        diff.rgb *= clamp(pow(max(mix(1.0, vignette_val * vignette_val * vignette_val * vignette_val * fs_vignette.z, fs_vignette.x), 0.0), fs_vignette.y), 0.0, 1.0); // max: NaN on AMD below 0
     }
     // </FS:Trish>
 

@@ -45,6 +45,7 @@
 #include "llviewercontrol.h"
 #include "llviewershadermgr.h"
 #include "pipeline.h"
+#include "fsrender/core/fsviewerwindow.h" // tileToFrame
 #include "fsrender/environment/fswaterripples.h" // FSRenderWaterRipples
 #include "fsrender/environment/fsshoreswells.h" // FSRenderShoreSwells
 
@@ -247,7 +248,11 @@ static void fs_bind_water_glints(LLGLSLShader* shader)
     fs_bind_water_world_xy(shader);
 
     // The angle one rendered pixel covers at the centre of the view, for the glints' footprint:
+    // the render target's height, which is below the window's under dynamic resolution or upscaling.
+    // A snapshot's tile covers only a part of the view (1 / zoom of it) with that height.
     LLViewerCamera* camera = LLViewerCamera::getInstance();
+    const F32 pixel_angle = 2.f * tanf(camera->getView() * 0.5f) * (1.f + FSViewerWindow::tileToFrame().mV[VZ]) /
+                            (F32)llmax((S32)gPipeline.mRT->screen.getHeight(), 1);
 
     // Wrapped so the phase keeps its precision; the pattern jumps once an hour
     const F32 phase = (F32)fmod(LLFrameTimer::getElapsedSeconds(), 3600.0);
