@@ -29,6 +29,7 @@
 
 #include "fsrender/core/pipeline_internal.h"
 #include "fsrender/core/fsviewerwindow.h" // tileToFrame
+#include "fsrender/lighting/fsnearbylights.h"
 
 // <FS:Trish> Sun rays, bloom, colour grading and lens effects
 
@@ -529,7 +530,13 @@ void LLPipeline::renderSpotVolumetrics()
     const F32 near_limit = llmax((F32)near_range, 0.f);
     if (unshadowed || near_limit > 0.f)
     {
+        for (const FSNearbyLight& light : fsNearbyLights(mNearbyLights))
         {
+            if (!light.mSpot)
+            {
+                continue;
+            }
+            LLDrawable* drawable = light.mDrawable;
             bool listed = false;
             for (const VolumeLight& l : lights)
             {

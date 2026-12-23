@@ -28,6 +28,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/core/pipeline_internal.h"
+#include "fsrender/lighting/fsnearbylights.h"
 
 class LLOctreeDirtyTexture : public OctreeTraveler
 {
@@ -354,6 +355,7 @@ void LLPipeline::unlinkDrawable(LLDrawable *drawable)
     }
 
     mLights.erase(drawablep);
+    fsNearbyLightsChanged(); // <FS:Trish/> also when it already left mNearbyLights this frame
 
     for (light_set_t::iterator iter = mNearbyLights.begin();
                 iter != mNearbyLights.end(); iter++)
@@ -397,6 +399,7 @@ void LLPipeline::removeMutedAVsLights(LLVOAvatar* muted_avatar)
         {
             gPipeline.mLights.erase(iter->drawable);
             iter = gPipeline.mNearbyLights.erase(iter);
+            fsNearbyLightsChanged(); // <FS:Trish/>
         }
         else
         {

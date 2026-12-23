@@ -28,6 +28,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/core/pipeline_internal.h"
+#include "fsrender/lighting/fsnearbylights.h"
 #include "fsrender/lighting/fslightcaustics.h" // <FS:Trish/> FSRenderLightCaustics
 #include "fsrender/lighting/fssnowpass.h" // <FS:Trish/> Weather: lying snow
 
@@ -462,23 +463,29 @@ void LLPipeline::fsLightSoften(FSLightingFrame& f)
                 LL_PROFILE_ZONE_NAMED_CATEGORY_PIPELINE("renderDeferredLighting - clustered lights collect");
                 bool fs_cl_all = true;
                 S32 fs_cl_count = 0;
+                for (const FSNearbyLight& light : fsNearbyLights(mNearbyLights))
                 {
                     if (++fs_cl_count > fs_cl_light_count)
                     {
                         break; // the loop stops collecting lights here too
                     }
+                    if (light.mSpot)
                     {
                         continue; // spotlights take the projector paths
                     }
+                    if (light.mAttachment && !sRenderAttachedLights)
                     {
                         continue;
                     }
                     LLVector4a center;
+                    center.load3(light.mCenter.mV);
                     const F32* c = center.getF32ptr();
+                    const F32 s = light.mReach;
                     if (s <= 0.001f)
                     {
                         continue;
                     }
+                    const LLColor3 col = light.mColor * light_scale;
                     if (col.magVecSquared() < 0.001f)
                     {
                         continue;
@@ -490,6 +497,7 @@ void LLPipeline::fsLightSoften(FSLightingFrame& f)
                         continue;
                     }
                     // No shadow map slot: merging is off while the clustered program samples them (mergeWanted)
+                    if (!gFSClusteredLights.add(c, s, col, light.mVolume->getLightFalloff(DEFERRED_LIGHT_FALLOFF)))
                     {
                         fs_cl_all = false;
                         break;
@@ -733,6 +741,10 @@ void LLPipeline::fsLocalLightVolumes(FSLightingFrame& f, FSLocalLightsFrame& l)
         { // <FS:Trish> The loop's own time: the clustered binning and upload after it are timed apart
         FS_RECORD_BLOCK_TIME(FTM_FS_LIGHT_LOCAL_LOOP);
         // </FS:Trish>
+        // <FS:Trish> from the frame's one gathering (fsnearbylights.h)
+        //for (light_set_t::iterator iter = mNearbyLights.begin(); iter != mNearbyLights.end(); ++iter)
+        for (const FSNearbyLight& fs_light : fsNearbyLights(mNearbyLights))
+        // </FS:Trish>
         {
             count++;
             if (count > local_light_count)
@@ -740,6 +752,19 @@ void LLPipeline::fsLocalLightVolumes(FSLightingFrame& f, FSLocalLightsFrame& l)
                 break;
             }
 
+            // <FS:Trish>
+            //LLDrawable * drawablep = iter->drawable;
+            //LLVOVolume * volume = drawablep->getVOVolume();
+            //if (!volume)
+            //{
+            //    continue;
+            //}
+
+            //if (volume->isAttachment())
+            LLDrawable* drawablep = fs_light.mDrawable;
+            LLVOVolume* volume = fs_light.mVolume;
+            if (fs_light.mAttachment)
+            // </FS:Trish>
             {
                 if (!sRenderAttachedLights)
                 {
@@ -748,7 +773,15 @@ void LLPipeline::fsLocalLightVolumes(FSLightingFrame& f, FSLocalLightsFrame& l)
             }
 
             LLVector4a center;
+            // <FS:Trish>
+            //center.load3(drawablep->getPositionAgent().mV);
+            center.load3(fs_light.mCenter.mV);
+            // </FS:Trish>
             const F32 *c = center.getF32ptr();
+            // <FS:Trish>
+            //F32        s = volume->getLightRadius() * 1.5f;
+            const F32 s = fs_light.mReach;
+            // </FS:Trish>
 
             // <FS:Beq> relocated above colour calc for early exit on small lights
             if (s <= 0.001f)
@@ -757,6 +790,8 @@ void LLPipeline::fsLocalLightVolumes(FSLightingFrame& f, FSLocalLightsFrame& l)
             }
             // </FS:Beq>
             // send light color to shader in linear space
+            //LLColor3 col = volume->getLightLinearColor() * light_scale;
+            const LLColor3 col = fs_light.mColor * light_scale; // <FS:Trish/>
 
             if (col.magVecSquared() < 0.001f)
             {
@@ -770,6 +805,7 @@ void LLPipeline::fsLocalLightVolumes(FSLightingFrame& f, FSLocalLightsFrame& l)
             // </FS:Beq>
             // <FS:Trish> FSRenderLocalLightShadows: ranked for the shadow maps in view or not, so that
             // turning the camera doesn't hand the maps from one light to another
+            if (!fs_light.mSpot)
             {
                 gFSPointLightShadows.rank(drawablep, LLVector3(c), s, col); // the position just taken above
             }
@@ -797,6 +833,7 @@ void LLPipeline::fsLocalLightVolumes(FSLightingFrame& f, FSLocalLightsFrame& l)
             sVisibleLightCount++;
 
             // <FS:Trish> FSRenderLocalLightShadows: its shadow map slot if it has one
+            const S32 fs_lls_slot = fs_light.mSpot ? -1 : gFSPointLightShadows.slotOf(drawablep);
             // </FS:Trish>
 
             if (camera->getOrigin().mV[0] > c[0] + s + 0.2f || camera->getOrigin().mV[0] < c[0] - s - 0.2f ||
