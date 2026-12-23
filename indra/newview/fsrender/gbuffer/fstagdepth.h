@@ -38,7 +38,13 @@ class LLRenderTarget;
 namespace FSTagDepth
 {
     // Binds the copy (taken from mFSTagDepth at the first call of a frame) for the core prepass to draw its rigged cores
+    // main view): nothing to draw then. scene_has_cores: the scene's own depth just got those same cores; when nothing
+    // else has written it since mFSTagDepth was taken, it is what drawing them again would give, and is copied instead
+    // (also false).
+    bool beginCores(LLPipeline& pipe, bool scene_has_cores);
     void endCores();
+    // A pool between mFSTagDepth's copy and the core prepass writes the scene's depth (water, the alpha below it)
+    void noteSceneDepthWritten();
     // The depth the UI tests against this frame: the copy with the cores, else mFSTagDepth, else null (the scene's own)
     LLRenderTarget* forUI(LLPipeline& pipe);
     void release();

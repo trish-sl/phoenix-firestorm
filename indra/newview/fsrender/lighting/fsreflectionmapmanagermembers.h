@@ -31,6 +31,8 @@
 
 public:
     void invalidate();
+    // The probes' uniform block alone, for a compute program (fsalphaambient.cpp)
+    void fsBindProbeBlock();
 
     static bool cullLogEnabled();
     static void logCull(const char* reason, const LLReflectionMap* probe);

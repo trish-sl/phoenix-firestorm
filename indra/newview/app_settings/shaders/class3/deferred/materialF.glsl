@@ -66,6 +66,11 @@ bool fsIsInf(float v); bvec2 fsIsInf(vec2 v); bvec3 fsIsInf(vec3 v); bvec4 fsIsI
 
 vec4 applySkyAndWaterFog(vec3 pos, vec3 additive, vec3 atten, vec4 color);
 vec4 fsApplySkyAndWaterFog(vec3 pos, vec3 additive, vec3 atten, vec4 color); // <FS:Trish/> FSRenderAerialPerspectiveLUT (waterFogF.glsl)
+// <FS:Trish> FSPerfAlphaAmbientGrid: the probes' ambient light from a grid over the view (fsAlphaAmbientF.glsl)
+#ifdef FS_ALPHA_AMBIENT_GRID
+bool fsAlphaAmbient(vec3 pos, vec3 norm, vec3 amblit, out vec3 amb);
+#endif
+// </FS:Trish>
 // <FS:Trish> Weather: the haze of rain, snow, fog and dust on this surface at its own distance (fsWeatherHazeF.glsl,
 // attached with waterFogF.glsl while the weather is loaded); the full screen haze pass before the alpha hazes only
 // what is behind it
@@ -640,6 +645,9 @@ void main()
     {
         discard;
     }
+#ifndef FS_ALPHA_DEPTH_ONLY // the depth only copies of these programs (fsalphacopies.h) always stop here
+    if (fs_hair_pass >= 3)
+#endif
     { // depth only: the colour mask is off, skip the lighting
         frag_color = vec4(0.0);
         return;
@@ -656,6 +664,19 @@ void main()
     return;
     // </FS:Trish>
 #endif
+
+    // <FS:Trish> A clear texel (the empty part of a hair or leaf texture) with nothing shiny on it shows nothing: it
+    // stops here, at the alpha pool's own limit (MINIMUM_ALPHA), as the plain alpha program's do. With a specular
+    // colour or environment shine it still shows its highlights.
+    if (all(lessThanEqual(spec.rgb, vec3(0.0))) && env <= 0.0 && diffcol.a * vertex_color.a < 0.004
+#ifdef FS_GLASS_SCATTER
+        && fs_glass_g <= 0.0
+#endif
+        )
+    {
+        discard;
+    }
+    // </FS:Trish>
 
     // <FS:Trish> Weather: snow and wetness on avatars, the alpha kept (a veil stays a veil, just whiter)
 #ifdef FS_AVATAR_WEATHER
@@ -676,6 +697,14 @@ void main()
     //forward rendering, output lit linear color
     diffcol.rgb = srgb_to_linear(diffcol.rgb);
     spec.rgb = srgb_to_linear(spec.rgb);
+    // <FS:Trish> A black specular colour multiplies every highlight and glossy reflection by 0: no glossiness, so the
+    // glossy probe lookups, the reflection trace and the lights' highlights are not worked out for it. Not with
+    // environment shine, whose lookup shares the glossy one's walk over the probes.
+    if (env <= 0.0 && all(lessThanEqual(spec.rgb, vec3(0.0))))
+    {
+        glossiness = 0.0;
+    }
+    // </FS:Trish>
     spec.a = glossiness; // pack glossiness into spec alpha for lighting functions
 
     vec3 pos = vary_position;
@@ -684,6 +713,16 @@ void main()
     //float shadow = getShadow(pos, norm);
     bool fs_cheap = (fs_particle & 2) != 0;
 #ifdef FS_VBOIT
+    // FSPerfAlphaVBOITCheapHidden: a layer the ones in front of it nearly hide takes the cheap tier's lighting,
+    // as it shows too faintly for its shadows to matter; the accumulation weight below reuses this read. So does a
+    // nearly clear texel of a matte material, as in alphaF; one that shines still shows its highlights.
+    float fs_vboit_t = 1.0;
+    if (fs_wboit == 3)
+    {
+        fs_vboit_t = fsVBOITTransmittance();
+        float fs_shows = glossiness <= 0.0 && env <= 0.0 ? diffcol.a * vertex_color.a : 1.0;
+        fs_cheap = fs_cheap || fs_vboit_t * fs_shows < fsVBOITCheapBelow();
+    }
 #endif
     // FSRenderAlphaFroxelLighting: within the froxel grid's range the cheap tier takes the sun's visibility (a)
     // and the local lights' irradiance (rgb) from it
@@ -696,6 +735,16 @@ void main()
     }
 #endif
 #ifdef HAS_SUN_SHADOW
+    // it only counts where the surface faces the light, as in alphaF
+    float shadow = 1.0;
+    if (fs_froxel_lit)
+    {
+        shadow = fs_froxel.a;
+    }
+    else if (dot(norm, (sun_up_factor == 1) ? sun_dir : moon_dir) > 0.0)
+    {
+        shadow = fs_cheap ? fsSampleDirectionalShadowCheap(pos, norm) : getShadow(pos, norm);
+    }
 #else
     float shadow = getShadow(pos, norm);
 #endif
@@ -736,7 +785,12 @@ void main()
     {
         fsSampleReflectionProbesLegacyCheap(ambenv, glossenv, legacyenv, pos.xyz, norm.xyz, glossiness, env, amblit_linear);
     }
+    // FSPerfAlphaAmbientGrid: a matte surface's from the grid where it has it, else the walk
+#ifdef FS_ALPHA_AMBIENT_GRID
+    else if (glossiness > 0.0 || env > 0.0 || classic_mode != 0 || !fsAlphaAmbient(pos.xyz, norm.xyz, amblit_linear, ambenv))
+#else
     else
+#endif
     {
         sampleReflectionProbesLegacy(ambenv, glossenv, legacyenv, gl_FragCoord.xy / screen_res, pos.xyz, norm.xyz, glossiness, env, true, amblit_linear);
     }

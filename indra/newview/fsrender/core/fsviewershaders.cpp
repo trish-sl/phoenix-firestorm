@@ -68,6 +68,7 @@
 #include "fsrender/lighting/fsprobeblend.h"
 #include "fsrender/lighting/fsproberelight.h"
 #include "fsrender/shadows/fsshadowsinglepass.h"
+#include "fsrender/transparency/fsalphaambient.h"
 #include "fsrender/transparency/fssoftparticles.h"
 #include "fsrender/transparency/fslowresparticles.h"
 #include "fsrender/avatars/fsavatarocclusion.h"
@@ -344,6 +345,16 @@ void fs_attach_alpha_clustered_lights(LLGLSLShader& shader)
     }
 }
 
+void fs_attach_alpha_ambient_grid(LLGLSLShader& shader)
+{
+    // only the class 3 lighting walks the probes; below it there is nothing to replace
+    if (FSAlphaAmbient::supported() && LLViewerShaderMgr::instance()->mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED] >= 3)
+    {
+        shader.addPermutation("FS_ALPHA_AMBIENT_GRID", "1");
+        shader.mShaderFiles.push_back(make_pair("deferred/fsAlphaAmbientF.glsl", GL_FRAGMENT_SHADER));
+    }
+}
+
 // Bicubic upsampling (FSRenderBicubicUpsample): the cubic filters of fsBicubicF.glsl for
 // the programs that filter a reduced resolution buffer up (sun ray and projector light composites,
 // the bloom fetch of the tone mapper) or fetch a history between texels (the projector light and sun shadow
@@ -399,6 +410,7 @@ bool fsFinishOptionalPrograms(LLShaderMgr& mgr, bool success)
 {
     std::vector<std::pair<LLGLSLShader*, fs_optional_done_t>> optional;
     optional.swap(sFSOptionalPrograms);
+    FSAlphaCopies::finish();
     for (const auto& entry : optional)
     {
         success = entry.second(mgr.fsFinishOptional(entry.first)) && success;
@@ -912,6 +924,7 @@ bool fsBeginDeferredShaders(bool use_sun_shadow)
     // its splat programs, noted below as their programs are built (FSVBOIT::noteSplatSource)
     sFSVBOITSplatReady = false;
     FSVBOIT::clearSplatPrograms();
+    FSAlphaCopies::clear();
     sFSOptionalPrograms.clear();
     // Coloured shadows, sun shadows only
     const bool use_colored_shadow = use_sun_shadow && gSavedSettings.getBOOL("FSRenderColoredShadows");
@@ -1003,6 +1016,7 @@ void fsUnloadDeferredPrograms()
     gFSAlphaHybridOITShaders = false;
     gFSAlphaVBOITShaders = false;
     FSVBOIT::clearSplatPrograms();
+    FSAlphaCopies::clear();
     FSLowResParticles::unloadShaders(); // FSRenderLowResParticles
     unload_fs_colored_shadow_casters();
     fsUnloadShadowSinglePassShaders();
@@ -1526,6 +1540,10 @@ void fsLoadShadowCasterExtras(LLViewerShaderMgr& mgr, bool success, bool use_sun
     if (!sFSVBOITSplatReady)
     {
         FSVBOIT::clearSplatPrograms();
+    }
+    if (success)
+    {
+        FSAlphaCopies::build(); // the rigged alpha programs' depth only and clear weather copies
     }
     if (success)
     {

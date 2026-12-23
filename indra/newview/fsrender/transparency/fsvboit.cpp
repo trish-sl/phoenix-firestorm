@@ -52,6 +52,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/transparency/fsvboit.h"
+#include "fsrender/transparency/fsalphacopies.h"
 #include "fsrender/core/fsgpu.h"
 #include "fsrender/core/fsshaderutil.h" // render-architecture: shared compute program build
 #include "fsrender/core/fsviewerwindow.h" // gridViewSize
@@ -641,6 +642,7 @@ namespace FSVBOIT
 
     void noteSplatSource(const LLGLSLShader& shader)
     {
+        FSAlphaCopies::note(shader); // every alpha program comes by here before it is built
         if (!shader.mDefines.count("FS_VBOIT"))
         {
             return;

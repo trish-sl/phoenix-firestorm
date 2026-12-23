@@ -587,6 +587,8 @@ bool LLGLSLShader::fsFinishCreateShader(bool success)
         unbind();
     }
 
+    if (success) { fsSeparateSamplers(*this); } // <FS:Trish/> no two types of sampler on unit 0 (fsglslshader.cpp)
+
     LL_DEBUGS("GLSLTextureChannels") << mName << " has " << mActiveTextureChannels << " active texture channels" << LL_ENDL;
 
     for (U32 i = 0; i < mTexture.size(); i++)

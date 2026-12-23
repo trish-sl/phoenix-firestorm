@@ -27954,6 +27954,17 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>1</integer>
     </map>
+    <key>FSPerfAlphaAmbientGrid</key>
+    <map>
+      <key>Comment</key>
+      <string>Hair, leaves, cloth and other see-through surfaces without shine take their soft surrounding light from a small grid worked out once a frame, instead of reading the reflection probes again for every pixel of every layer. Makes them cheaper to draw, most with a lot of hair or foliage close up; costs a small fixed amount of graphics card time and about 8 MB of video memory. Works within 128 m of the camera; shiny and PBR surfaces, and those by the walls of a hand placed box probe, read the probes as before. Needs OpenGL 4.3 and reflection probes. Off: every surface reads the probes itself, as in stock Firestorm.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
     <key>FSPerfAlphaGlowSkip</key>
     <map>
       <key>Comment</key>

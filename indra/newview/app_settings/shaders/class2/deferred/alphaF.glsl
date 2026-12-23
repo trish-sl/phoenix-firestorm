@@ -125,6 +125,11 @@ vec3 linear_to_srgb(vec3 c);
 
 vec4 applySkyAndWaterFog(vec3 pos, vec3 additive, vec3 atten, vec4 color);
 vec4 fsApplySkyAndWaterFog(vec3 pos, vec3 additive, vec3 atten, vec4 color); // <FS:Trish/> FSRenderAerialPerspectiveLUT (waterFogF.glsl)
+// <FS:Trish> FSPerfAlphaAmbientGrid: the probes' ambient light from a grid over the view (fsAlphaAmbientF.glsl)
+#ifdef FS_ALPHA_AMBIENT_GRID
+bool fsAlphaAmbient(vec3 pos, vec3 norm, vec3 amblit, out vec3 amb);
+#endif
+// </FS:Trish>
 // <FS:Trish> Weather: the haze of rain, snow, fog and dust on this surface at its own distance (fsWeatherHazeF.glsl,
 // attached with waterFogF.glsl while the weather is loaded); the full screen haze pass before the alpha hazes only
 // what is behind it
@@ -328,6 +333,9 @@ void main()
     {
         discard;
     }
+#ifndef FS_ALPHA_DEPTH_ONLY // the depth only copies of these programs (fsalphacopies.h) always stop here
+    if (fs_hair_pass >= 3)
+#endif
     { // depth only: the colour mask is off, skip the lighting
         frag_color = vec4(0.0);
         return;
@@ -360,6 +368,16 @@ void main()
 #endif
     bool fs_cheap = (fs_particle & 2) != 0;
 #ifdef FS_VBOIT
+    // FSPerfAlphaVBOITCheapHidden: a layer the ones in front of it nearly hide takes the cheap tier's lighting,
+    // as it shows too faintly for its shadows to matter; the accumulation weight below reuses this read. So does a
+    // nearly clear one (the soft edge of a leaf or a hair): what shows is its own alpha times what is left in front.
+    // Not in the PBR program, nor on a shiny material: a clear pane still shows its highlights.
+    float fs_vboit_t = 1.0;
+    if (fs_wboit == 3)
+    {
+        fs_vboit_t = fsVBOITTransmittance();
+        fs_cheap = fs_cheap || fs_vboit_t * final_alpha < fsVBOITCheapBelow();
+    }
 #endif
     // </FS:Trish>
     // <FS:Trish> FSRenderAlphaFroxelLighting: the cheap tier within the froxel grid's range takes the sun's
@@ -453,7 +471,12 @@ void main()
             irradiance = mix(irradiance, fs_room, fs_indoor);
         }
     }
+    // FSPerfAlphaAmbientGrid: from the grid where it has it, else the walk
+#ifdef FS_ALPHA_AMBIENT_GRID
+    else if (classic_mode != 0 || !fsAlphaAmbient(pos.xyz, norm.xyz, amblit_linear, irradiance))
+#else
     else
+#endif
     {
         sampleReflectionProbesLegacy(irradiance, glossenv, legacyenv, frag, pos.xyz, norm.xyz, 0.0, 0.0, true, amblit_linear);
     }

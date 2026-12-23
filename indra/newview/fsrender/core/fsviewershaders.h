@@ -39,6 +39,7 @@
 #include "fsrender/environment/fswaterripples.h"
 #include "fsrender/geometry/fsskinpalettebuffer.h"
 #include "fsrender/gpudriven/fsgpudrivendraws.h"
+#include "fsrender/transparency/fsalphacopies.h"
 #include "fsrender/transparency/fsvboit.h"
 
 #include <map>
@@ -72,6 +73,8 @@ void fs_add_snow_cover(LLGLSLShader& shader);
 void fs_attach_avatar_weather(LLGLSLShader& shader);
 // FSRenderAlphaClusteredLights: the clustered point lights in the blended surface programs, where fs_attach_avatar_weather goes
 void fs_attach_alpha_clustered_lights(LLGLSLShader& shader);
+// FSPerfAlphaAmbientGrid: the probes' ambient light from a grid, in the same programs but for the PBR ones
+void fs_attach_alpha_ambient_grid(LLGLSLShader& shader);
 
 // setShaders: the binary cache key hashes the shader sources, and a failed phase reverts new shader settings
 bool hashShaderSources(HBXXH128& hash, const std::string& root, const std::string& relative = "");

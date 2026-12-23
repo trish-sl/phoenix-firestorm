@@ -36,6 +36,8 @@
 #include "llshadermgr.h"
 #include "llrender.h"
 
+#include <algorithm>
+
 void LLGLSLShader::fsBuildUniformTable()
 {
     size_t size = 16;
@@ -55,6 +57,93 @@ void LLGLSLShader::fsBuildUniformTable()
         }
         mFSUniformTable[i] = std::make_pair(hash, entry.second);
     }
+}
+
+namespace
+{
+    bool is_sampler(GLenum type)
+    {
+        return (type >= GL_SAMPLER_1D && type <= GL_SAMPLER_2D_RECT_SHADOW) ||
+               (type >= GL_SAMPLER_1D_ARRAY && type <= GL_SAMPLER_CUBE_SHADOW) ||
+               (type >= GL_INT_SAMPLER_1D && type <= GL_UNSIGNED_INT_SAMPLER_BUFFER) ||
+               (type >= GL_SAMPLER_CUBE_MAP_ARRAY && type <= GL_UNSIGNED_INT_SAMPLER_CUBE_MAP_ARRAY) ||
+               (type >= GL_SAMPLER_2D_MULTISAMPLE && type <= GL_UNSIGNED_INT_SAMPLER_2D_MULTISAMPLE_ARRAY);
+    }
+}
+
+void fsSeparateSamplers(LLGLSLShader& shader)
+{
+    struct Sampler
+    {
+        GLint mLocation;
+        GLenum mType;
+        bool mMapped;       // mapUniform gave it its unit
+        std::string mName;
+    };
+    std::vector<Sampler> first;     // the samplers on unit 0
+    GLint count = 0;
+    glGetProgramiv(shader.mProgramObject, GL_ACTIVE_UNIFORMS, &count);
+    for (GLint i = 0; i < count; ++i)
+    {
+        GLchar name[1024] = {};
+        GLsizei length = 0;
+        GLint size = 0;
+        GLenum type = 0;
+        glGetActiveUniform(shader.mProgramObject, i, sizeof(name) - 1, &length, &size, &type, name);
+        if (!is_sampler(type))
+        {
+            continue;
+        }
+        const GLint location = glGetUniformLocation(shader.mProgramObject, name);
+        GLint unit = -1;
+        if (location >= 0)
+        {
+            glGetUniformiv(shader.mProgramObject, location, &unit);
+        }
+        if (unit == 0)
+        {
+            bool mapped = false;
+            for (size_t u = 0; u < shader.mUniform.size() && u < shader.mTexture.size() && !mapped; ++u)
+            {
+                mapped = shader.mUniform[u] == location && shader.mTexture[u] == 0;
+            }
+            first.push_back({ location, type, mapped, name });
+        }
+    }
+    if (std::none_of(first.begin(), first.end(), [&](const Sampler& s) { return s.mType != first.front().mType; }))
+    {
+        return;
+    }
+    const auto keep = std::find_if(first.begin(), first.end(), [](const Sampler& s) { return s.mMapped; });
+    const GLenum kept_type = keep != first.end() ? keep->mType : first.front().mType;
+
+    // From the last unit down, a unit for each type: past what mapUniform gives out, and where code that sets such a
+    // sampler itself puts it (FSSoftParticles::apply)
+    S32 unit = llmin(gGLManager.mNumTextureImageUnits, (S32)LL_NUM_TEXTURE_LAYERS);
+    std::vector<std::pair<GLenum, S32>> units;
+    shader.bind();
+    for (const Sampler& sampler : first)
+    {
+        if (sampler.mType == kept_type || sampler.mMapped)
+        {
+            continue;
+        }
+        auto found = std::find_if(units.begin(), units.end(), [&](const auto& u) { return u.first == sampler.mType; });
+        if (found == units.end())
+        {
+            if (--unit < shader.mActiveTextureChannels)
+            {
+                LL_WARNS("ShaderLoading") << shader.mName << ": no texture unit left for " << sampler.mName
+                                          << ", its draws may be rejected" << LL_ENDL;
+                break;
+            }
+            found = units.insert(units.end(), { sampler.mType, unit });
+        }
+        glUniform1i(sampler.mLocation, found->second);
+        LL_DEBUGS("GLSLTextureChannels") << shader.mName << ": " << sampler.mName << " moved from unit 0 to "
+                                         << found->second << LL_ENDL;
+    }
+    shader.unbind();
 }
 
 bool LLGLSLShader::sFSLazyTextureEnable = false;

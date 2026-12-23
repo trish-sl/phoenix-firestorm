@@ -170,6 +170,9 @@ void main()
     {
         discard;
     }
+#ifndef FS_ALPHA_DEPTH_ONLY // the depth only copies of these programs (fsalphacopies.h) always stop here
+    if (fs_hair_pass >= 3)
+#endif
     { // depth only: the colour mask is off, skip the lighting
         frag_color = vec4(0.0);
         return;

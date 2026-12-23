@@ -435,6 +435,7 @@ void LLPipeline::renderGeomDeferred(LLCamera& camera, bool do_occlusion)
 // fullbright ones (fullbright prims hide tags behind them, as everything opaque does), which is also
 // where the water haze needs the depth: it reads this copy instead of making its own (doWaterHaze).
 U32 sFSTagDepthHazeFrame = U32_MAX;  // frame whose snapshot the water haze may read
+static U32 sFSSceneDepthFrame = 0;   // the gFrameCount whose scene depth nothing has written since the snapshot, else 0
 
 // Soft particles (FSRenderSoftParticles, fssoftparticles.cpp) fade against the same copy.
 void fs_take_tag_depth(LLPipeline& pipe)
@@ -461,6 +462,7 @@ void fs_take_tag_depth(LLPipeline& pipe)
             pipe.mRT->screen.bindTarget();
             // the water haze and the shoreline foam read this copy instead of taking their own of the same depth
             // a moment later
+            sFSSceneDepthFrame = gFrameCount;
             if (soft_particles)
             {
                 FSSoftParticles::noteDepthTaken();
@@ -479,6 +481,7 @@ namespace
 
 namespace FSTagDepth
 {
+    bool beginCores(LLPipeline& pipe, bool scene_has_cores)
     {
         static LLCachedControl<S32> name_tag_mode(gSavedSettings, "AvatarNameTagMode", 1);
         const U32 frame = LLFrameTimer::getFrameCount();
@@ -504,6 +507,17 @@ namespace FSTagDepth
         if (sTagCoreFrame != gFrameCount)
         {
             LL_PROFILE_GPU_ZONE("tag depth cores copy");
+            LLRenderTarget& screen = pipe.mRT->screen;
+            LLRenderTarget& scene = pipe.mRT->deferredScreen;   // shares its depth with the screen
+            if (scene_has_cores && sFSSceneDepthFrame == gFrameCount && LLRenderTarget::getCurrentBoundTarget() == &screen &&
+                scene.getWidth() == w && scene.getHeight() == h)
+            {
+                screen.flush();
+                sTagCoreDepth.copyContents(scene, 0, 0, w, h, 0, 0, w, h, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+                screen.bindTarget();
+                sTagCoreFrame = gFrameCount;
+                return false;
+            }
             sTagCoreDepth.copyContents(tag, 0, 0, w, h, 0, 0, w, h, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
             sTagCoreFrame = gFrameCount;
         }
@@ -514,6 +528,11 @@ namespace FSTagDepth
     void endCores()
     {
         sTagCoreDepth.flush();
+    }
+
+    void noteSceneDepthWritten()
+    {
+        sFSSceneDepthFrame = 0;
     }
 
     LLRenderTarget* forUI(LLPipeline& pipe)

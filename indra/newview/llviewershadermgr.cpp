@@ -1551,6 +1551,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
             if (alpha_mode == LLMaterial::DIFFUSE_ALPHA_MODE_BLEND)
             {
                 fs_attach_alpha_clustered_lights(gDeferredMaterialProgram[i]);
+                fs_attach_alpha_ambient_grid(gDeferredMaterialProgram[i]); // FSPerfAlphaAmbientGrid
             }
             // </FS:Trish>
 
@@ -2156,6 +2157,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
             {
                 fs_attach_avatar_weather(*shader);
                 fs_attach_alpha_clustered_lights(*shader); // FSRenderAlphaClusteredLights
+                fs_attach_alpha_ambient_grid(*shader); // FSPerfAlphaAmbientGrid
             }
             // </FS:Trish>
 
@@ -2790,6 +2792,7 @@ bool LLViewerShaderMgr::loadShadersDeferred()
         gDeferredAvatarAlphaProgram.addPermutation("IS_AVATAR_SKIN", "1");
         fs_attach_avatar_weather(gDeferredAvatarAlphaProgram); // <FS:Trish/> Weather: the system hair and clothes
         fs_attach_alpha_clustered_lights(gDeferredAvatarAlphaProgram); // <FS:Trish/> FSRenderAlphaClusteredLights
+        fs_attach_alpha_ambient_grid(gDeferredAvatarAlphaProgram); // <FS:Trish/> FSPerfAlphaAmbientGrid
         if (use_sun_shadow)
         {
             gDeferredAvatarAlphaProgram.addPermutation("HAS_SUN_SHADOW", "1");

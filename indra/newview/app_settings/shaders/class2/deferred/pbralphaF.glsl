@@ -560,6 +560,9 @@ void main()
     {
         discard;
     }
+#ifndef FS_ALPHA_DEPTH_ONLY // the depth only copies of these programs (fsalphacopies.h) always stop here
+    if (fs_hair_pass >= 3)
+#endif
     { // depth only: the colour mask is off, skip the lighting
         frag_color = vec4(0.0);
         return;
@@ -576,6 +579,13 @@ void main()
     return;
     // </FS:Trish>
 #endif
+
+    // <FS:Trish> Clear texels add nothing: dropped before the lighting, as alphaF drops them (MINIMUM_ALPHA, lldrawpoolalpha.cpp)
+    if (basecolor.a * vertex_color.a < 0.004)
+    {
+        discard;
+    }
+    // </FS:Trish>
 
     // <FS:Trish> Weather: snow and wetness on avatars, the alpha kept (a veil stays a veil, just whiter)
 #ifdef FS_AVATAR_WEATHER

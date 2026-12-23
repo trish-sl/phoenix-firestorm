@@ -191,6 +191,9 @@ namespace
                 const U32 tris = face->getIndicesCount() / 3;
                 const LLTextureEntry* te = face->getTextureEntry();
                 if (face->getPoolType() == LLDrawPool::POOL_ALPHA && te && !te->getGLTFRenderMaterial() &&
+                    te->getColor().mV[3] <= 0.f && te->getGlow() <= 0.f)
+                {   // fully transparent (how mesh bodies hide parts): not drawn (LLVolumeGeometryManager::rebuildGeom).
+                    // The face's own colour (getFaceColor) is only set for particles and the sky.
                     ++row.mHiddenFaces;
                     row.mHiddenTris += tris;
                     continue;

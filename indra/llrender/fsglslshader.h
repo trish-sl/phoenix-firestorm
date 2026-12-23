@@ -32,11 +32,18 @@
 #include "llglheaders.h"
 #include "fsglstream.h" // FSGLStream::DirectScope (LLGLSLShader::createShader)
 
+class LLGLSLShader;
+
 // Indexed texture channels to generate into one shader file of a program (LLGLSLShader::createShader).
 S32 fsIndexedChannelsFor(GLenum type, S32 channels, bool& lookup_done);
 
 // Binds the fork's uniform blocks with fixed binding points (LLGLSLShader::mapUniforms).
 void fsBindUniformBlocks(GLuint program_object);
+
+// Gives samplers that no unit was assigned to a unit of their own where they need one (LLGLSLShader::fsFinishCreateShader). GL
+// starts them all on unit 0, and rejects every draw of a program that has samplers of two types on one unit, whether it
+// reads them or not. Most get their unit from the code that binds their texture, but a program may be drawn with first.
+void fsSeparateSamplers(LLGLSLShader& shader);
 
 // True when object is one of LLShaderMgr's shared shader objects (the basic shaders, mVertexShaderObjects and
 // mFragmentShaderObjects), which every program built later attaches again (LLGLSLShader::unloadInternal). Unloading

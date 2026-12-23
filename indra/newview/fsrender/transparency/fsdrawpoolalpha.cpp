@@ -51,6 +51,7 @@
 
 #include "llenvironment.h"
 #include "fsrender/gpudriven/fsgpudrivenalpha.h" // The GPU-driven alpha pass
+#include "fsrender/transparency/fsalphacopies.h" // the rigged alpha programs' depth only and clear weather copies
 #include "fsrender/transparency/fsvboit.h" // FSRenderAlphaVBOIT
 #include "fsrender/transparency/fslowresparticles.h" // FSRenderLowResParticles
 #include "fsreversez.h" // FSRenderAlphaCorePrepass: its depth offset
@@ -98,6 +99,12 @@ void fs_mark_gdd_alpha_programs_for_prepare()
     // FSRenderAlphaVBOIT: the splat programs and the GPU-driven alpha pass's copies of them, the same way
     fsGDDAlphaSplatPrograms(fs_gdd_programs);
     FSVBOIT::splatPrograms(fs_gdd_programs);
+    const size_t copies = fs_gdd_programs.size();
+    FSAlphaCopies::programs(fs_gdd_programs);
+    for (size_t i = copies; i < fs_gdd_programs.size(); ++i)
+    {
+        fs_gdd_programs[i]->mUniformsDirty = true; // not in the shader list LLEnvironment marks (the mirror clip)
+    }
     for (LLGLSLShader* shader : fs_gdd_programs)
     {
         fs_mark_for_prepare(shader);
@@ -169,6 +176,10 @@ void LLDrawPoolAlpha::setWBOITOutput(S32 output)
     else
     {
         fsGDDAlphaPrograms(gdd);
+        if (mFSHybridOIT)
+        {
+            FSAlphaCopies::programs(gdd); // of the rigged variants (their splat is their splat programs')
+        }
     }
 
     for (LLGLSLShader* stock : shaders)
@@ -554,10 +565,17 @@ void LLDrawPoolAlpha::renderCorePrepass(bool vboit_only)
     if (at_cut)
     {
     // behind fully opaque rigged alpha (a head's BOM skin worn with an alpha layer, a solid hair cap) is hidden as
+    // behind the opaque body; see-through hair still doesn't cut into it (fstagdepth.h). Before the non-rigged ones
+    // below, so the scene's depth can be copied instead when it holds nothing but these cores more
+    if (rigged && FSTagDepth::beginCores(gPipeline, !at_cut))
     {
         LL_PROFILE_GPU_ZONE("alpha tag depth cores");
         forwardRender(true);
         FSTagDepth::endCores();
+    }
+    if (vboit_only) // never with at_cut
+    {
+        forwardRender(false);
     }
     mHairPass = pass;
 }
@@ -626,6 +644,8 @@ void LLDrawPoolAlpha::fsHairPrograms(std::vector<LLGLSLShader*>& out)
         }
     }
     fsGDDAlphaPrograms(all);
+    fsGDDAlphaSplatPrograms(all);
+    FSAlphaCopies::programs(all);
 
     out.clear();
     for (LLGLSLShader* variant : all)
@@ -713,8 +733,12 @@ bool LLDrawPoolAlpha::renderHybridOIT()
     // FSRenderAlphaHybridOITDistance: alpha groups farther than this are drawn first, once, as sorted alpha (the stock
     // path), and only the nearer ones take the passes below (about five draws of every surface). They lie behind the
     // near ones, so first is their place in the order; far away the layering the passes fix is a few pixels at most.
+    // Only the near ones' prepass goes before them: its depth (fully opaque fragments, which cover the far ones
+    // anyway) keeps the far alpha behind near hair, clothes and leaves from being lit for nothing.
     static LLCachedControl<F32> split_distance(gSavedSettings, "FSRenderAlphaHybridOITDistance", 32.f);
     mFSSplitDistance = llmax((F32)split_distance, 0.f);
+    const bool distance_split = mFSSplitDistance > 0.f;
+    if (distance_split)
     {
         mFSDistanceSplit = FS_SPLIT_NEAR;
     }
@@ -743,15 +767,33 @@ bool LLDrawPoolAlpha::renderHybridOIT()
     else
     {
         // FSRenderAlphaCorePrepass
+        renderCorePrepass();
+    }
 
+    // FSRenderAlphaHybridOITDistance: the far groups, as the stock path draws them (the shaders' stock output, no split)
+    if (distance_split)
     {
         LL_PROFILE_GPU_ZONE("alpha oit far");
+        const bool glass_split = sFSGlassSplit;
+        mFSHybridOIT = false;
         mFSDistanceSplit = FS_SPLIT_FAR;
         mHairPass = HAIR_OFF;
+        setHairUniforms(threshold, true);
+        if (glass_split)
+        {
+            sFSGlassSplit = false;
+            setGlassUniforms(FS_GLASS_OFF);
+        }
         forwardRender(true);
         forwardRender(false);
+        mFSHybridOIT = true;
         mFSDistanceSplit = FS_SPLIT_NEAR;
         setHairUniforms(threshold, false);
+        if (glass_split)
+        {
+            sFSGlassSplit = true;
+            setGlassUniforms(FS_GLASS_SPLIT);
+        }
     }
 
     // FSRenderGPUTimings: the two pools apart, the passes below are inside
@@ -764,6 +806,11 @@ bool LLDrawPoolAlpha::renderHybridOIT()
         {
             renderGLTFAlpha();
         }
+    }
+    else
+    {
+        // 1. solid cores, writing depth
+        {
             LL_PROFILE_GPU_ZONE("alpha oit core");
             mHairPass = HAIR_CORE;
             forwardRender(true);
@@ -1075,6 +1122,10 @@ bool LLDrawPoolAlpha::fsSkipEmptyPreWaterPool()
         gGL.setColorMask(true, false);
         return true;
     }
+    if (getType() == LLDrawPool::POOL_ALPHA_PRE_WATER)
+    {
+        FSTagDepth::noteSceneDepthWritten(); // its passes write depth
+    }
     return false;
 }
 
@@ -1355,6 +1406,16 @@ bool LLDrawPoolAlpha::fsNoSplatProgram(EWBOITPhase wboit_phase, LLGLSLShader*& t
     if (wboit_phase == WBOIT_SPLAT)
     {
         target_shader = FSVBOIT::splatProgram(target_shader);
+        if (!target_shader)
+        {
+            return true;
+        }
+    }
+    else
+    {   // a rigged program's copy without the lighting (depth only) or without the weather (fsalphacopies.h)
+        target_shader = FSAlphaCopies::program(target_shader, mHairPass == HAIR_OPAQUE || mHairPass == HAIR_DEPTH);
+    }
+    return false;
 }
 
 #define current_shader (LLGLSLShader::sCurBoundShaderPtr) // as lldrawpoolalpha.cpp has it

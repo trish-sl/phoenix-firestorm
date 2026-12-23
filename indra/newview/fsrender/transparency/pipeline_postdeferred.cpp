@@ -28,6 +28,8 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/core/pipeline_internal.h"
+#include "fsrender/gbuffer/fstagdepth.h" // <FS:Trish/> Name tags through alpha
+#include "fsrender/transparency/fsalphaambient.h" // <FS:Trish/> FSPerfAlphaAmbientGrid
 
 // Render all of our geometry that's required after our deferred pass.
 // This is gonna be stuff like alpha, water, etc.
@@ -95,6 +97,9 @@ void LLPipeline::renderGeomPostDeferred(LLCamera& camera)
     // <FS:Trish> FSRenderAerialPerspectiveLUT: the main view's haze table, before the haze pass and the alpha that
     // read it
     FSAerialPerspective::render();
+    // </FS:Trish>
+    // <FS:Trish> FSPerfAlphaAmbientGrid: the probes' ambient light around the camera, for the matte blended surfaces
+    FSAlphaAmbient::render();
     // </FS:Trish>
 
     gGL.setSceneBlendType(LLRender::BT_ALPHA);
@@ -216,6 +221,12 @@ void LLPipeline::renderGeomPostDeferred(LLCamera& camera)
         {
             LL_PROFILE_ZONE_NAMED_CATEGORY_DRAWPOOL("deferred poolrender");
             FS_RECORD_BLOCK_TIME(fs_pool_timer(FTM_FS_POST_POOL, cur_type)); // <FS:Trish/>
+            // <FS:Trish> Name tags through alpha: water writes depth (the alpha below it notes that itself)
+            if (cur_type > LLDrawPool::POOL_ALPHA_PRE_WATER && cur_type < LLDrawPool::POOL_ALPHA_POST_WATER)
+            {
+                FSTagDepth::noteSceneDepthWritten();
+            }
+            // </FS:Trish>
 
             gGLLastMatrix = NULL;
             gGL.loadMatrix(gGLModelView);

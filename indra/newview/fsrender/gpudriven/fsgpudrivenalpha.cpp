@@ -95,6 +95,8 @@
 #include "fsrender/gpudriven/fsgpudrivenalpha.h"
 #include "fsreversez.h"
 
+#include "fsavatarweather.h"
+#include "fsrender/transparency/fsalphacopies.h"
 #include "fsrender/transparency/fsavataralpha.h"
 #include "fsrender/gpudriven/fsgddarena.h"
 #include "fsrender/gpudriven/fsgddcommon.h"
@@ -198,6 +200,13 @@ namespace
     LLGLSLShader sSplatPrograms[SLOT_COUNT];
     GLint sSplatRecordAttrib[SLOT_COUNT] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
     S32 sSplatInputsReady[SLOT_COUNT] = {};
+    // The rigged programs without what a pass has no use for (fsalphacopies.h), by family: depth only for the hybrid
+    // OIT's core prepass and depth pass, and without the weather for the colour passes while no avatar shows any. The
+    // draws are classified for the whole program; a run takes the copy as it is drawn (pass_copy).
+    enum ECopy : S32 { COPY_NONE = -1, COPY_DEPTH_ONLY, COPY_CLEAR_WEATHER, COPY_COUNT };
+    LLGLSLShader sCopyPrograms[COPY_COUNT][F_COUNT];
+    GLint sCopyRecordAttrib[COPY_COUNT][F_COUNT] = { { -1, -1, -1, -1, -1, -1, -1 }, { -1, -1, -1, -1, -1, -1, -1 } };
+    S32 sCopyInputsReady[COPY_COUNT][F_COUNT] = {};
 
     bool slot_rigged(U32 slot)
     {
@@ -456,8 +465,17 @@ namespace
 namespace
 {
     // splat: the copy of the stock program's splat copy (FSRenderAlphaVBOIT), which must exist
+    // copy: the rigged slot's depth only or clear weather copy instead; true without building one if it takes none
+    bool create_program(U32 slot, bool splat = false, ECopy copy = COPY_NONE)
     {
         const LLGLSLShader& stock = splat ? *FSVBOIT::splatProgram(stock_of(slot)) : *stock_of(slot);
+        if (copy != COPY_NONE && !FSAlphaCopies::wanted(stock))
+        {
+            return true;
+        }
+        LLGLSLShader& shader = copy != COPY_NONE ? sCopyPrograms[copy][slot_family(slot)] : splat ? sSplatPrograms[slot] : sPrograms[slot];
+        shader.mName = std::string(slot_name(slot)) + (copy == COPY_DEPTH_ONLY ? " (Depth Only)" :
+                                                       copy == COPY_CLEAR_WEATHER ? " (Clear Weather)" : splat ? " (VBOIT Splat)" : "");
         shader.mFeatures = stock.mFeatures;
         // no indexed texture units: the vertex shader reads texture_index itself and diffuseLookup samples a handle
         shader.mFeatures.mIndexedTextureChannels = 0;
@@ -480,6 +498,14 @@ namespace
         shader.clearPermutations();
         shader.mDefines = stock.mDefines;   // the stock permutations (HAS_SKIN, FS_WBOIT, FS_HAIR, ...), then ours
         shader.addPermutation(slot_material(slot) ? "FS_GDD_MATERIAL" : "FS_GDD_LEGACY", "1");
+        if (copy != COPY_NONE && !FSAlphaCopies::strip(shader, copy == COPY_DEPTH_ONLY))
+        {
+            shader.unload();
+            return true;
+        }
+        const bool success = copy != COPY_NONE ? LLShaderMgr::instance()->fsCreateOptional(&shader) : shader.createShader();
+        // Not marked dirty here: with batched loading the program is linked later, inside setShaders, and
+        // mapUniforms binds it there; a dirty program would then pull the environment uniforms before the
         // environment exists (a crash at startup). LLEnvironment::update marks these programs dirty every
         // frame (fsGDDAlphaMarkUniformsDirty), so they get the uniforms before their first draw.
         shader.mFeatures.calculatesLighting = stock.mFeatures.calculatesLighting;
@@ -489,6 +515,7 @@ namespace
 
     // the storage block bindings, where the driver put the per command record, and whether the arenas can
     // feed every attribute the program reads
+    bool bind_inputs(U32 slot, LLGLSLShader& shader, GLint& record_attrib)
     {
         const bool material = slot_material(slot);
         const bool rigged = slot_rigged(slot);
@@ -516,6 +543,8 @@ namespace
         return true;
     }
 
+    // Complete, and (the first time, without binding it) its inputs found: one of a slot's programs, with its state
+    bool program_usable(U32 slot, LLGLSLShader& shader, S32& ready, GLint& record_attrib)
     {
         if (!shader.isComplete())
         {
@@ -523,6 +552,7 @@ namespace
         }
         if (!ready)
         {
+            ready = bind_inputs(slot, shader, record_attrib) ? 1 : -1;
             if (ready < 0)
             {
                 LL_WARNS("Rendering") << "GPU-driven alpha: " << shader.mName << " lacks its storage blocks or "
@@ -533,15 +563,49 @@ namespace
         return ready > 0;
     }
 
+    // splat: the splat copy (FSRenderAlphaVBOIT)
     bool program_usable(U32 slot, bool splat = false)
     {
+        return splat ? program_usable(slot, sSplatPrograms[slot], sSplatInputsReady[slot], sSplatRecordAttrib[slot]) :
+                       program_usable(slot, sPrograms[slot], sInputsReady[slot], sRecordAttrib[slot]);
+    }
+
+    bool copy_usable(U32 family, ECopy copy)
+    {
+        return program_usable(family + F_COUNT, sCopyPrograms[copy][family], sCopyInputsReady[copy][family], sCopyRecordAttrib[copy][family]);
+    }
+
     // the program the pass draws a slot with
     LLGLSLShader& pass_program(U32 slot)
     {
         return sPassSplat ? sSplatPrograms[slot] : sPrograms[slot];
     }
+
+    // The copy a run of the slot is drawn with in this pass, if it has one that can stand in for the slot's program:
+    // it reads no attribute the draws weren't checked for, and takes the hair split where the pass sets it
+    ECopy pass_copy(U32 slot)
     {
         static LLStaticHashedString fs_hair_pass("fs_hair_pass");
+        if (!sPassRigged || sPassSplat)
+        {
+            return COPY_NONE;
+        }
+        const bool depth_only = sPassKind == FS_GDD_ALPHA_PASS_PREPASS || (sPassKind == FS_GDD_ALPHA_PASS_DEPTH && sPassHair);
+        if (!depth_only && FSAvatarWeather::fast().anyWeather())
+        {
+            return COPY_NONE;
+        }
+        const ECopy copy = depth_only ? COPY_DEPTH_ONLY : COPY_CLEAR_WEATHER;
+        const U32 family = slot_family(slot);
+        if (!copy_usable(family, copy))
+        {
+            return COPY_NONE;
+        }
+        LLGLSLShader& shader = sCopyPrograms[copy][family];
+        const bool stands_in = !(shader.mAttributeMask & ~sPrograms[slot].mAttributeMask) &&
+            (!sPassHair || shader.getUniformLocation(fs_hair_pass) >= 0);
+        return stands_in ? copy : COPY_NONE;
+    }
 }
 
 // After a shader load (fsGDDPrepareInputs): every built program's inputs found now, not at its first draw
@@ -551,6 +615,11 @@ void fsGDDAlphaPrepareInputs()
     {
         program_usable(slot, false);
         program_usable(slot, true);
+    }
+    for (U32 family = 0; family < F_COUNT; ++family)
+    {
+        copy_usable(family, COPY_DEPTH_ONLY);
+        copy_usable(family, COPY_CLEAR_WEATHER);
     }
 }
 
@@ -564,6 +633,15 @@ void fsGDDAlphaUnloadShaders()
         sSplatPrograms[slot].unload();
         sSplatInputsReady[slot] = 0;
         sSplatRecordAttrib[slot] = -1;
+    }
+    for (S32 copy = 0; copy < COPY_COUNT; ++copy)
+    {
+        for (U32 family = 0; family < F_COUNT; ++family)
+        {
+            sCopyPrograms[copy][family].unload();
+            sCopyInputsReady[copy][family] = 0;
+            sCopyRecordAttrib[copy][family] = -1;
+        }
     }
     fsGDDAlphaReleaseGL();
 }
@@ -625,6 +703,12 @@ void fsGDDAlphaLoadShaders()
                                       << "its splat draws are drawn as before" << LL_ENDL;
             sSplatPrograms[slot].unload();
         }
+        // and the copies without the lighting or the weather: one that fails to build is left out (pass_copy)
+        if (slot_rigged(slot))
+        {
+            create_program(slot, false, COPY_DEPTH_ONLY);
+            create_program(slot, false, COPY_CLEAR_WEATHER);
+        }
     }
 }
 
@@ -652,6 +736,16 @@ void fsGDDAlphaPrograms(std::vector<LLGLSLShader*>& programs)
             programs.push_back(&shader);
         }
     }
+    for (auto& copies : sCopyPrograms)
+    {
+        for (LLGLSLShader& shader : copies)
+        {
+            if (shader.isComplete())
+            {
+                programs.push_back(&shader);
+            }
+        }
+    }
 }
 
 void fsGDDAlphaSplatPrograms(std::vector<LLGLSLShader*>& programs)
@@ -676,6 +770,13 @@ void fsGDDAlphaMarkUniformsDirty()
     for (LLGLSLShader& shader : sSplatPrograms)
     {
         shader.mUniformsDirty = true;
+    }
+    for (auto& copies : sCopyPrograms)
+    {
+        for (LLGLSLShader& shader : copies)
+        {
+            shader.mUniformsDirty = true;
+        }
     }
 }
 
@@ -1206,6 +1307,8 @@ void fsGDDAlphaFlush(const fs_gdd_alpha_bind_t& bind)
         unbind_uploads();
     }
 
+    const ECopy copy = pass_copy(slot);
+    LLGLSLShader& shader = copy != COPY_NONE ? sCopyPrograms[copy][slot_family(slot)] : pass_program(slot);
     // as the stock loop sets it for every one of these draws (plain source-over, also in the hybrid's core, fringe
     // and depth only passes, or the accumulation's and splat's ONE, ONE; the pass's alpha factors)
     gGL.blendFunc(sColorS, sColorD, sAlphaS, sAlphaD);
@@ -1239,6 +1342,8 @@ void fsGDDAlphaFlush(const fs_gdd_alpha_bind_t& bind)
     {   // the palette buffer whole; the records hold the offsets
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, FS_GDD_ALPHA_SKIN_BINDING, FSSkinPaletteBuffer::glName());
     }
+    const GLuint record = (GLuint)(copy != COPY_NONE ? sCopyRecordAttrib[copy][slot_family(slot)] :
+                                          sPassSplat ? sSplatRecordAttrib[slot] : sRecordAttrib[slot]);
     glEnableVertexAttribArray(record);
     glVertexAttribDivisor(record, 1);
     // every attribute the program reads (bind_inputs checked the arenas hold them, classify that the draws have

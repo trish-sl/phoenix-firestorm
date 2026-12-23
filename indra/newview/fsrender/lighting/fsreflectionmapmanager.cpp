@@ -63,6 +63,7 @@
 #include "pipeline.h"
 #include "fsrender/environment/fsfoginterior.h" // FSRenderProbeInteriorMask
 #include "fsrender/lighting/fsprobeblend.h" // FSRenderProbeRefreshBlend
+#include "fsrender/transparency/fsalphaambient.h" // FSPerfAlphaAmbientGrid
 #include "fsrender/lighting/fsproberelight.h" // FSPerfProbeRelight
 #include "fsrender/budget/fslighterwhilemoving.h" // FSRenderMovingProbeHold
 #include "fsrender/budget/fsframebudget.h" // FSRenderFrameBudget
@@ -894,6 +895,16 @@ bool LLReflectionMapManager::isProbeUnchanged(LLReflectionMap* probe, F32 max_st
     return !probe->mFSSceneDirty;
 }
 
+void LLReflectionMapManager::fsBindProbeBlock()
+{
+    if (mUBO == 0)
+    {
+        updateUniforms();
+    }
+    glBindBufferBase(GL_UNIFORM_BUFFER, LLGLSLShader::UB_REFLECTION_PROBES, mUBO);
+}
+
+// Probe sampling uniforms (FSRenderProbeBlendSmooth and FSRenderProbeSHDering).
 // These do not live in the UBO and are applied to the bound shader from setUniforms
 // (LLPipeline::bindReflectionProbes). The blend-curve uniform retains its lazy update.
 void LLReflectionMapManager::applyProbeShaderUniforms()
@@ -915,6 +926,7 @@ void LLReflectionMapManager::applyProbeShaderUniforms()
         shader->uniform1f(sParallaxRough, parallax_rough ? 1.f : 0.f);
         // FSRenderProbeInteriorMask: the roof map and its uniforms (fsfoginterior.cpp)
         FSFogInterior::uploadProbeInteriorMask(*shader);
+        FSAlphaAmbient::uploadUniforms(*shader);
     }
     static LLCachedControl<F32> blend_smooth(gSavedSettings, "FSRenderProbeBlendSmooth", 0.f);
     const F32 smooth = llclamp((F32)blend_smooth, 0.f, 1.f);

@@ -31,6 +31,10 @@
 // (bound only while it runs) and read by the haze and alpha programs on texture unit 45. Both lie outside what
 // LLRender and the shader manager hand out; the shaders name them with layout bindings, so binding them here is all
 // it takes. The raw units in use (outside LLRender's LL_NUM_TEXTURE_LAYERS), kept here as the one list:
+//     interior roof map (fsfoginterior.cpp); 51, 52 the volumetric fog's columns and surface light; 54 the tiled
+//     soften (fstiledsoften.cpp); 57 FSPerfAlphaAmbientGrid's grid (which also takes 47 and 48 while it is filled);
+//     60 and up the probe relight (fsproberelight.cpp)
+//   image units: 3 this bake; 4, 5 FSRenderAlphaVBOIT; 6, 7 FSRenderVolumetricFog's inject (grid, surface light);
 //     0 and 1 by the compute passes during their dispatches only
 //
 // The bake is an ordinary fragment program, one fragment per column over a grid sized render target, like the

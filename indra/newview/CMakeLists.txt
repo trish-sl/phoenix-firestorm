@@ -1119,6 +1119,8 @@ set(viewer_FSRENDER_SOURCE_FILES
     fsrender/textures/fstexturerelease.cpp
     fsrender/textures/fsviewertexture.cpp
     fsrender/textures/fsviewertexturelist.cpp
+    fsrender/transparency/fsalphaambient.cpp
+    fsrender/transparency/fsalphacopies.cpp
     fsrender/transparency/fsavataralpha.cpp
     fsrender/transparency/fslowresparticles.cpp
     fsrender/transparency/fsparticlerender.cpp
@@ -2174,6 +2176,8 @@ set(viewer_FSRENDER_HEADER_FILES
     fsrender/textures/fsviewertexturelist.h
     fsrender/textures/fsviewertexturelistmembers.h
     fsrender/textures/fsviewertexturemembers.h
+    fsrender/transparency/fsalphaambient.h
+    fsrender/transparency/fsalphacopies.h
     fsrender/transparency/fsavataralpha.h
     fsrender/transparency/fslowresparticles.h
     fsrender/transparency/fsparticlerender.h
