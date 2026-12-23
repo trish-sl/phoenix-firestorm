@@ -92,6 +92,10 @@ namespace FSTiledSoften
     // list is empty: the indirect draw then has no instances)
     void drawSkin();
 
+    // After classify returned true in the same light pass, with shader bound (fsTiledSoftenV.glsl its vertex shader): the
+    // tiles with a shiny legacy pixel, for what the batched spotlights light outside their cones (FSSpotLightBatch).
+    void drawShiny(LLGLSLShader& shader);
+
     // The environment's uniforms changed (LLEnvironment::updateShaders). These copies of the sun light program (and
     // of the skin scattering program) are not in the shader manager's list, so they are marked here and take them
     // on their next bind as it does.

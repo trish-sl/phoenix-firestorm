@@ -143,6 +143,7 @@ namespace
     // The split passes (see the top of the file)
     constexpr GLuint FS_VFOG_UNIT_COLUMNS = 51;     // fsVolumetricFogInjectF.glsl layout binding (FS_VFOG_FROXEL)
     constexpr GLuint FS_VFOG_UNIT_COMPUTE = 47;     // fsVolumetricFogC.glsl layout binding: the depth, then the atlas
+    constexpr U32 FS_VFOG_COLUMN_LIGHTS = 24;       // fsVolumetricFogInjectF.glsl FS_VFOG_COLUMN_LIGHTS (at most 24)
     constexpr U32 FS_VFOG_LIGHT_GROUPS = 32;        // fsVolumetricFogInjectF.glsl FS_VFOG_LIGHT_GROUPS, four masks to a texel
     constexpr U32 FS_VFOG_BLOCK_ACROSS = 16;        // a column's slices across its atlas block (fewer on a very wide grid)
 

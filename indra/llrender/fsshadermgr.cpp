@@ -75,6 +75,11 @@ void fsAddGlobalShaderDefines(GLchar** extra_code_text, GLuint& extra_code_count
     // Weather: FS_WEATHER too, so a program's own files (the soften, light, sky, cloud and alpha programs) see it; it is
     // a global define only, which the program files would not get otherwise
     {
+        // FS_NO_WEATHER: a copy built without the weather's code, for while there is none to show (fstiledsoften.cpp)
+        if (defines && strcmp(name, "FS_WEATHER") == 0 && defines->count("FS_NO_WEATHER"))
+        {
+            continue;
+        }
         auto global = LLGLSLShader::sGlobalDefines.find(name);
         if (global != LLGLSLShader::sGlobalDefines.end() && (!defines || defines->count(name) == 0))
         {

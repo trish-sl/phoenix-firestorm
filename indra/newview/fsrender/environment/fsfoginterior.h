@@ -28,6 +28,8 @@
 #ifndef FS_FOGINTERIOR_H
 #define FS_FOGINTERIOR_H
 
+#include "glm/mat4x4.hpp"
+
 class LLGLSLShader;
 
 // The height fog (fsHeightFogF.glsl) knows nothing about walls and roofs, so it fills rooms and
@@ -59,6 +61,17 @@ namespace FSFogInterior
     // samples the reflection probes, from LLReflectionMapManager::applyProbeShaderUniforms). While
     // rendering the main view this also updates the map, once per frame. Zero strength when off.
     void uploadProbeInteriorMask(LLGLSLShader& shader);
+
+    // The same values for a program that is not an LLGLSLShader (fsalphaambient.cpp): updates the map as above, but
+    // binds and uploads nothing. False, and all zero, when the mask is off or has no map yet.
+    struct ProbeInteriorMask
+    {
+        F32 mParams[4] = { 0.f, 0.f, 0.f, 0.f };    // fs_probe_interior
+        F32 mWindow[4] = { 0.f, 0.f, 0.f, 0.f };    // fs_probe_interior_win
+        glm::mat4 mViewToMap = glm::mat4(1.f);      // fs_probe_interior_mat
+        U32 mMap = 0;                               // the roof map's texture
+    };
+    bool probeInteriorMask(ProbeInteriorMask& mask);
 
     // Frees the roof map's texture (LLPipeline::releaseGL)
     void releaseGL();

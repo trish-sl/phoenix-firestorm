@@ -1188,6 +1188,7 @@ void LLPipeline::fsLocalFlushBatchedSpots(FSLightingFrame& f, FSLocalLightsFrame
     // <FS:Trish> Draw the queued unshadowed spotlights: one upload, a few instanced draws per texture
     if (fs_batch_spots)
     {
+        gFSSpotLightBatch.flush(camera, f.fs_tiles_classified);
         sFSLightStats.mBatchedSpot += fs_count * gFSSpotLightBatch.frameLights();
         sFSLightStats.mBatchedSpotGroups += fs_count * gFSSpotLightBatch.frameGroups();
         sFSLightStats.mBatchedSpotDraws += fs_count * gFSSpotLightBatch.frameDraws();

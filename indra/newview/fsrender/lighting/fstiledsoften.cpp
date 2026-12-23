@@ -48,6 +48,7 @@
 #include "fsrender/lighting/fsclusteredlights.h"
 #include "fsgl.h"
 #include "fsglstream.h"
+#include "fsweather.h"
 
 #include "lldir.h"
 #include "llfile.h"
@@ -74,6 +75,9 @@ namespace
     const char* const CLASS_NAMES[FSTiledSoften::CLASS_COUNT] = { "sky", "PBR", "legacy", "full" };
     // the lists past the classes: the tiles with an avatar surface (fsTiledSoftenClassifyC.glsl FS_LIST_AVATAR)
     constexpr U32 FS_LIST_AVATAR = FSTiledSoften::CLASS_COUNT;
+    // and those with a shiny legacy pixel (FS_LIST_SHINY)
+    constexpr U32 FS_LIST_SHINY = FSTiledSoften::CLASS_COUNT + 1;
+    constexpr U32 FS_LIST_COUNT = FSTiledSoften::CLASS_COUNT + 2;
 
     struct DrawCommand
     {
@@ -91,6 +95,11 @@ namespace
     LLGLSLShader sClusteredPrograms[FSTiledSoften::CLASS_COUNT];
     bool sClusteredTried = false;
     bool sClusteredReady = false;
+    // The legacy class built without the weather's code (FS_NO_WEATHER), the plain and the clustered lights' build, drawn
+    // while there is no weather to show: the same picture, 13 to 20% faster on these tiles, the most common in most
+    // places. Only while the weather is loaded, as the class programs hold none of its code otherwise.
+    LLGLSLShader sClearLegacy[2];
+    bool sClearReady[2] = { false, false };
     bool sSkin = false;                 // the sun light program lights avatar skin (FS_SKIN_LIGHTING)
     GLuint sSoftenBuiltFrom = 0;        // the sun light program they were built from
     LLUUID sSoftenHashFrom;             // and its build's hash: a rebuild can reuse the program name (the weather's
@@ -214,6 +223,8 @@ namespace
         {
             program.unload();
         }
+        sClearLegacy[1].unload();
+        sClearReady[1] = false;
         sClusteredReady = false;
         sClusteredTried = false;
         sSubmittedFrom[1].setNull();
@@ -233,6 +244,8 @@ namespace
         {
             program.unload();
         }
+        sClearLegacy[0].unload();
+        sClearReady[0] = false;
         sProgramsReady = false;
         sSubmittedFrom[0].setNull();
         unload_clustered_programs();    // copies of the same program, built again with these
@@ -310,8 +323,31 @@ namespace
         return vertex;
     }
 
+    // Sets up and submits the legacy class's build without the weather's code (sClearLegacy), if the class programs have
+    // any. Optional: if it fails, the whole program draws those tiles.
+    void submit_clear(bool clustered)
+    {
+        LLGLSLShader& program = sClearLegacy[clustered ? 1 : 0];
+        program.unload();
+        if (LLGLSLShader::sGlobalDefines.count("FS_WEATHER") && setup_program(program, FSTiledSoften::CLASS_LEGACY, clustered))
+        {
+            program.mName += " without weather";
+            program.addPermutation("FS_NO_WEATHER", "1");
+            LLShaderMgr::instance()->fsCreateOptional(&program);
+        }
+    }
+
+    // Nothing for the weather's code in the sun light program to do: no wet or covered ground, dust or lightning (what
+    // fs_bind_rain_ground, FSSnowPass and fs_bind_flash turn on)
+    bool weather_clear()
+    {
+        const FSWeather& weather = FSWeather::instance();
+        return !weather.active() && !weather.showing() && !weather.groundActive() && !weather.snowLying();
+    }
+
     // After createShader, with the batch resolved: the build lights as the sun light program does (a build that
     // fell back to a lower shader class would not) and has the tile inputs, and the clustered lights' when clustered
+    bool usable_program(LLGLSLShader& program, bool clustered)
     {
         bool ok = program.isComplete() && program.mShaderLevel == gDeferredSoftenProgram.mShaderLevel &&
                   program.getUniformLocation(sTileBase) >= 0 && program.getUniformLocation(sTileTarget) >= 0;
@@ -321,6 +357,13 @@ namespace
             ok = program.getUniformLocation(sClusterLights) >= 0 && program.getUniformLocation(sClusterLists) >= 0 &&
                  FSClusteredLights::hasRoomFor(program);
         }
+        return ok;
+    }
+
+    // The same for a program its set needs: says so in the log when it is not usable
+    bool check_program(LLGLSLShader& program, bool clustered)
+    {
+        const bool ok = usable_program(program, clustered);
         if (!ok)
         {
             if (clustered)
@@ -379,6 +422,7 @@ namespace
                         ok = false;
                     }
                 }
+                submit_clear(cl);
             }
             return ok;
         };
@@ -405,7 +449,9 @@ namespace
                 {
                     program.unload();
                 }
+                sClearLegacy[set].unload();
             }
+            sClearReady[set] = set_ok && usable_program(sClearLegacy[set], cl);
         }
         glUseProgram(bound);    // building binds the programs
     }
@@ -423,6 +469,7 @@ namespace
             {
                 built.mUniformsDirty = true;    // the environment's uniforms on their first bind
             }
+            sClearLegacy[1].mUniformsDirty = true;
         }
     }
 
@@ -735,6 +782,8 @@ namespace
             }
             const U32 avatar = sSampleValues[FS_LIST_AVATAR].mInstanceCount;
             out << "; avatar " << avatar << " (" << (total ? (U32)((U64)avatar * 100 / total) : 0) << "%)";
+            const U32 shiny = sSampleValues[FS_LIST_SHINY].mInstanceCount;
+            out << "; shiny legacy " << shiny << " (" << (total ? (U32)((U64)shiny * 100 / total) : 0) << "%)";
         }
         LL_INFOS("FSTiledSoften") << out.str() << LL_ENDL;
         sStatTimer.reset();
@@ -860,8 +909,18 @@ namespace FSTiledSoften
         {
             return nullptr;
         }
+        if (clustered && !sClusteredReady)
+        {
+            return nullptr;
+        }
+        const U32 set = clustered ? 1 : 0;
+        if (tile_class == CLASS_LEGACY && sClearReady[set] && sClearLegacy[set].isComplete() && weather_clear())
+        {
+            return &sClearLegacy[set];
+        }
         if (clustered)
         {
+            return &sClusteredPrograms[tile_class];
         }
         return &sPrograms[tile_class];
     }
@@ -886,6 +945,8 @@ namespace FSTiledSoften
     {
         LLGLSLShader* shader = LLGLSLShader::sCurBoundShaderPtr;
         if (!sActive || tile_class >= CLASS_COUNT || !shader ||
+            (shader != &sPrograms[tile_class] && shader != &sClusteredPrograms[tile_class] &&
+             (tile_class != CLASS_LEGACY || (shader != &sClearLegacy[0] && shader != &sClearLegacy[1]))) || !sQuad)
         {
             return;
         }
@@ -929,6 +990,14 @@ namespace FSTiledSoften
         draw_list(*shader, FS_LIST_AVATAR);
     }
 
+    void drawShiny(LLGLSLShader& shader)
+    {
+        if (sActive && sQuad)
+        {
+            draw_list(shader, FS_LIST_SHINY);
+        }
+    }
+
     void markUniformsDirty()
     {
         for (LLGLSLShader& built : sPrograms)
@@ -939,6 +1008,7 @@ namespace FSTiledSoften
         {
             built.mUniformsDirty = true;
         }
+        for (LLGLSLShader& built : sClearLegacy)
         {
             built.mUniformsDirty = true;
         }
@@ -973,6 +1043,7 @@ namespace FSTiledSoften
                     mgr->fsCreateOptional(&program); // whether it built is checked on first use (build_sets)
                 }
             }
+            submit_clear(set == 1);
             sSubmittedFrom[set] = soften.mShaderHash;
         }
     }

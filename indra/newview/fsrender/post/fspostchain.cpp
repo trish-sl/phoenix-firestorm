@@ -33,6 +33,7 @@
 #include "fsrender/gbuffer/fstagdepth.h"
 #include "fsrender/post/fspostchain.h"
 #include "fsrender/post/fsfsr.h" // FSRenderFSR
+#include "fsrender/core/fsdrawutil.h" // fsDrawScreenTriangle
 #include "fsrender/core/fsframehooks.h"
 #include "fsrender/core/fsviewerwindow.h" // tileToFrame
 #include "fsrender/environment/fsblackhole.h" // FSBlackHole::isShown
@@ -313,6 +314,27 @@ void FSPostChain::glowAndDepthOfField()
     //std::swap(sourceBuffer, targetBuffer);
     if (LLPipeline::sRenderGlow && !mAvatarsOnly) // Avatars only snapshot: no glow
     {
+        // Added to the image where it is, only where there is any glow: the combine copied the whole image into the
+        // other buffer for a glow map that is black nearly everywhere
+        if (gFSGlowAddProgram.isComplete())
+        {
+            LL_PROFILE_GPU_ZONE("glow combine");
+            LLGLEnable blend(GL_BLEND);
+            LLGLDepthTest depth(GL_FALSE, GL_FALSE);
+            gGL.setSceneBlendType(LLRender::BT_ADD);
+            mSource->bindTarget();
+            gFSGlowAddProgram.bind();
+            gFSGlowAddProgram.bindTexture(LLShaderMgr::DEFERRED_EMISSIVE, &pipe.mGlow[1]);
+            fsDrawScreenTriangle(pipe.mScreenTriangleVB);
+            gFSGlowAddProgram.unbind();
+            mSource->flush();
+            gGL.setSceneBlendType(LLRender::BT_ALPHA);
+        }
+        else
+        {
+            pipe.combineGlow(mSource, mTarget);
+            std::swap(mSource, mTarget);
+        }
     }
 
     gGLViewport[0] = gViewerWindow->getWorldViewRectRaw().mLeft;

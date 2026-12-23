@@ -86,6 +86,7 @@ bool LLViewerShaderMgr::sRiggedLocalOrigin = false;
 // The fork's programs and flags from loadShadersDeferred (extern in fsshaderprograms.h)
 LLGLSLShader            gFSBatchedPointLightProgram; // instanced point lights
 LLGLSLShader            gFSBatchedSpotLightProgram; // instanced unshadowed spotlights
+LLGLSLShader            gFSBatchedSpotShinyProgram; // what they give shiny legacy pixels outside their cones
 LLGLSLShader            gFSPBRAlphaImpostorProgram; // blended PBR surfaces in an avatar impostor's bake
 static LLGLSLShader     sFSSkinnedPBRAlphaImpostorProgram;
 LLGLSLShader            gFSDeferredSkinnedAlphaNoDiscardProgram; // FSRenderAlphaRiggedNoDiscard
@@ -119,6 +120,7 @@ LLGLSLShader            gFSSnowPassSnowProgram;
 LLGLSLShader            gFSBloomPrefilterProgram;
 LLGLSLShader            gFSBloomDownProgram;
 LLGLSLShader            gFSBloomUpProgram;
+LLGLSLShader            gFSGlowAddProgram;
 LLGLSLShader            gFSBloomStreakProgram; // Anamorphic streaks
 LLGLSLShader            gFSDualFilterDownProgram; // FSRenderDualFilterBlur
 LLGLSLShader            gFSDualFilterUpProgram; // FSRenderDualFilterBlur
@@ -925,6 +927,7 @@ void fsUnloadDeferredPrograms()
     gFSVolumetricFogInjectProgram.unload(); // FSRenderVolumetricFog
     gFSAerialPerspectiveBakeProgram.unload(); // FSRenderAerialPerspectiveLUT
     gFSBatchedSpotLightProgram.unload();
+    gFSBatchedSpotShinyProgram.unload();
     gFSPBRAlphaImpostorProgram.unload();
     sFSSkinnedPBRAlphaImpostorProgram.unload();
     gFSGTAOHalfProgram.unload(); // Half-resolution GTAO
@@ -965,6 +968,7 @@ void fsUnloadDeferredPrograms()
     gFSBloomPrefilterProgram.unload();
     gFSBloomDownProgram.unload();
     gFSBloomUpProgram.unload();
+    gFSGlowAddProgram.unload();
     gFSBloomStreakProgram.unload(); // Anamorphic streaks
     gFSDualFilterDownProgram.unload(); // FSRenderDualFilterBlur
     gFSDualFilterUpProgram.unload(); // FSRenderDualFilterBlur
@@ -1194,6 +1198,37 @@ void fsLoadBatchedSpotLights(LLViewerShaderMgr& mgr, bool success)
             }
             return true;
         });
+
+        // The same file over the tiles FSPerfTiledSoftenLight finds shiny legacy pixels in. Without it the lights are
+        // drawn as whole boxes.
+        static LLCachedControl<bool> fs_tiled(gSavedSettings, "FSPerfTiledSoftenLight", false);
+        if (fs_tiled && gGLManager.mGLVersion >= 4.3f)
+        {
+            LLGLSLShader& shiny = gFSBatchedSpotShinyProgram;
+            shiny.mName = "FS Batched SpotLight Shader (shiny tiles)";
+            shiny.mFeatures = gFSBatchedSpotLightProgram.mFeatures;
+            shiny.mShaderFiles.clear();
+            shiny.mShaderFiles.push_back(make_pair("deferred/fsTiledSoftenV.glsl", GL_VERTEX_SHADER));
+            shiny.mShaderFiles.push_back(make_pair("deferred/fsBatchedSpotLightF.glsl", GL_FRAGMENT_SHADER));
+            shiny.mShaderLevel = mgr.mShaderLevel[LLViewerShaderMgr::SHADER_DEFERRED];
+            shiny.clearPermutations();
+            add_common_permutations(&shiny);
+            shiny.addPermutation("FS_TILE_NO_ATMOS", "1");
+            shiny.addPermutation("FS_SPOT_SHINY", "1");
+            fs_create_optional(mgr, shiny, [](bool built)
+            {
+                if (built)
+                {
+                    FSSpotLightBatch::setupProgram(gFSBatchedSpotShinyProgram);
+                }
+                else
+                {
+                    LL_WARNS("Shader") << gFSBatchedSpotShinyProgram.mName << " failed, the lights are drawn as whole boxes" << LL_ENDL;
+                    gFSBatchedSpotShinyProgram.unload();
+                }
+                return true;
+            });
+        }
     }
 }
 
@@ -1529,6 +1564,7 @@ void fsLoadPostPrograms(LLViewerShaderMgr& mgr, bool success, bool use_wboit)
             { &gFSBloomPrefilterProgram,   "FS Bloom Prefilter",    "deferred/fsBloomPrefilterF.glsl",   false },
             { &gFSBloomDownProgram,        "FS Bloom Downsample",   "deferred/fsBloomDownF.glsl",        false },
             { &gFSBloomUpProgram,          "FS Bloom Upsample",     "deferred/fsBloomUpF.glsl",          false },
+            { &gFSGlowAddProgram,          "FS Glow Add",           "deferred/fsGlowAddF.glsl",          false },
             { &gFSBloomStreakProgram,      "FS Bloom Streak",       "deferred/fsBloomStreakF.glsl",      false }, // Anamorphic streaks
             // FSRenderDualFilterBlur: the bloom chain and the SSR mip chain
             { &gFSDualFilterDownProgram,   "FS Dual Filter Downsample", "deferred/fsDualFilterDownF.glsl", false },

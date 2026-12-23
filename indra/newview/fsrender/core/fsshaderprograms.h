@@ -33,6 +33,7 @@
 
 extern LLGLSLShader         gFSBatchedPointLightProgram; // instanced point lights
 extern LLGLSLShader         gFSBatchedSpotLightProgram; // instanced unshadowed spotlights
+extern LLGLSLShader         gFSBatchedSpotShinyProgram; // what they give shiny legacy pixels outside their cones
 extern LLGLSLShader         gFSPBRAlphaImpostorProgram; // blended PBR surfaces in an avatar impostor's bake
 bool fsPBRAlphaImpostorReady();                         // it and its rigged variant are built
 // Sun rays, bloom and lens effects
@@ -63,6 +64,7 @@ extern LLGLSLShader         gFSSnowPassSnowProgram; // and with the snow's alone
 extern LLGLSLShader         gFSBloomPrefilterProgram;
 extern LLGLSLShader         gFSBloomDownProgram;
 extern LLGLSLShader         gFSBloomUpProgram;
+extern LLGLSLShader         gFSGlowAddProgram;
 extern LLGLSLShader         gFSBloomStreakProgram; // Anamorphic streaks
 extern LLGLSLShader         gFSDualFilterDownProgram; // FSRenderDualFilterBlur
 extern LLGLSLShader         gFSDualFilterUpProgram; // FSRenderDualFilterBlur

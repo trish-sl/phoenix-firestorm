@@ -109,6 +109,7 @@ uniform vec4 fs_vfog_depth;     // view depth of the first slice boundary (m), r
 uniform vec4 fs_vfog_inject;
 
 #define FS_VFOG_MAX_LIGHTS 32
+#define FS_VFOG_COLUMN_LIGHTS 24
 #define FS_VFOG_LIGHT_GROUPS 32     // groups of slices with a light mask of their own (fsVolumetricFogC.glsl)
 // Per light, view space: centre and size (the stock light volume's half size, the radius x 1.5), linear colour
 // and falloff, then the projector's axis and the cosine of its half angle (below -1 for a point light)
@@ -155,6 +156,28 @@ float fsVFogShadowSample(int cascade, vec4 lpos)
         return texture(shadowMap3, tc);
     }
     return 1.0;
+}
+
+// The same for four points in one cascade
+vec4 fsVFogShadowSample4(int cascade, vec4 a, vec4 b, vec4 c, vec4 d)
+{
+    vec3 ta = vec3(a.xy / a.w, a.z / a.w + shadow_bias);
+    vec3 tb = vec3(b.xy / b.w, b.z / b.w + shadow_bias);
+    vec3 tc = vec3(c.xy / c.w, c.z / c.w + shadow_bias);
+    vec3 td = vec3(d.xy / d.w, d.z / d.w + shadow_bias);
+    if (cascade == 0)
+    {
+        return vec4(texture(shadowMap0, ta), texture(shadowMap0, tb), texture(shadowMap0, tc), texture(shadowMap0, td));
+    }
+    if (cascade == 1)
+    {
+        return vec4(texture(shadowMap1, ta), texture(shadowMap1, tb), texture(shadowMap1, tc), texture(shadowMap1, td));
+    }
+    if (cascade == 2)
+    {
+        return vec4(texture(shadowMap2, ta), texture(shadowMap2, tb), texture(shadowMap2, tc), texture(shadowMap2, td));
+    }
+    return vec4(texture(shadowMap3, ta), texture(shadowMap3, tb), texture(shadowMap3, tc), texture(shadowMap3, td));
 }
 
 // The ambient's scale along view_dir from the sky probe: the probe's radiance convolved with the scattering
@@ -208,8 +231,29 @@ float fsVFogLightAtten(float dist, float falloff)
 #endif
 }
 
+#ifdef FS_VFOG_FROXEL
+// fsVFogLightAtten and fsHeightFogPhase (fsHeightFogF.glsl) for four points at once
+vec4 fsVFogLightAtten4(vec4 dist, float falloff)
+{
 #ifdef FS_PHYSICAL_LIGHTS
     float legacy_half = 0.5 / ((1.0 + falloff) * (1.0 + falloff));
+    vec4 x2 = dist * dist;
+    vec4 window = clamp(1.0 - x2 * x2, 0.0, 1.0);
+    window *= window;
+    return legacy_half * (window / 0.87890625) * 0.25 / max(x2, vec4(0.01));
+#else
+    vec4 a = 1.0 - clamp((dist + falloff) / (1.0 + falloff), 0.0, 1.0);
+    return 2.0 * a * a;
+#endif
+}
+
+vec4 fsVFogPhase4(vec4 cos_theta, float g)
+{
+    vec4 denom = max(1.0 + g * g - 2.0 * g * cos_theta, 1e-6);
+    return min((1.0 - g * g) / (denom * sqrt(denom)), vec4(16.0));
+}
+#endif
+
 #ifndef FS_VFOG_FROXEL
 void main()
 {
@@ -638,10 +682,36 @@ void main()
     float surface_vis = 1.0;
     if (fog_shadow || surface_shadow)
     {
+        int c = fsVFogCascade(mix(d_near, d_far, 0.125));
+        vec4 taps = vec4(1.0);  // beyond the last cascade: lit
+        if (c == fsVFogCascade(mix(d_near, d_far, 0.875)))
         {
-            {
+            if (c <= 3)
+            {   // nearly always one cascade for all four: its matrix once, the taps along its columns
+                vec4 to_ray = shadow_matrix[c] * vec4(ray, 0.0);
+                vec4 to_x = shadow_matrix[c][0] * ray_step.x;
+                vec4 to_y = shadow_matrix[c][1] * ray_step.y;
+                vec4 at = shadow_matrix[c][3];
+                taps = fsVFogShadowSample4(c, (to_ray - 0.375 * to_x - 0.125 * to_y) * mix(d_near, d_far, 0.125) + at,
+                                              (to_ray + 0.125 * to_x - 0.375 * to_y) * mix(d_near, d_far, 0.375) + at,
+                                              (to_ray + 0.375 * to_x + 0.125 * to_y) * mix(d_near, d_far, 0.625) + at,
+                                              (to_ray - 0.125 * to_x + 0.375 * to_y) * mix(d_near, d_far, 0.875) + at);
             }
         }
+        else
+        {
+            for (int i = 0; i < 4; ++i)
+            {
+                float d = mix(d_near, d_far, tap_offset[i].z);
+                int cascade = fsVFogCascade(d);
+                if (cascade <= 3)
+                {
+                    taps[i] = fsVFogShadowSample(cascade, shadow_matrix[cascade] * vec4((ray + vec3(tap_offset[i].xy, 0.0) * ray_step) * d, 1.0));
+                }
+            }
+        }
+        vis = dot(taps, vec4(0.25));
+        surface_vis = max(max(taps.x, taps.y), max(taps.z, taps.w));
     }
 
     // Local lights, as the column walk lights them (see there for the one point or four): through the fog's
@@ -654,6 +724,14 @@ void main()
         float froxel_angle = 2.0 / (fs_vfog_grid.x * fs_vfog_proj.x);
         float froxel_size = max(d_far - d_near, d_mid * froxel_angle);
         vec3 p_mid = view_dir * t_mid;
+        // The four points as four rays of view depth 1 (z -1), one per component, and their depths. A light's distance,
+        // cone and phase angle at a point then come from its dot products with the rays, for all four at once.
+        vec4 rx = ray.x + vec4(-0.375, 0.125, 0.375, -0.125) * ray_step.x;
+        vec4 ry = ray.y + vec4(-0.125, -0.375, 0.125, 0.375) * ray_step.y;
+        vec4 rr = rx * rx + ry * ry + 1.0;
+        vec4 r_inv = inversesqrt(rr); // amd-ok: 1 or more
+        vec4 depths = mix(vec4(d_near), vec4(d_far), vec4(0.125, 0.375, 0.625, 0.875));
+        float eighth = 0.125 * (d_far - d_near);
         // Only the lights that can reach this group of slices (one bit each, from the column setup)
         int group = z * FS_VFOG_LIGHT_GROUPS / slices;
         uint mask = uint(texelFetch(fs_vfog_columns, ivec3(col, 1 + FS_VFOG_COLUMN_LIGHTS + (group >> 2)), 0)[group & 3]);
@@ -693,14 +771,49 @@ void main()
                 }
                 smooth_here = c0 > mix(ld.w, 1.0, 0.15) + margin;
             }
+            float fog_sum = 0.0;
+            float surface_sum = 0.0;
+            if (smooth_here)
             {
+                float r = max(r0, 1e-4);
+                float atten = fsVFogLightAtten(r0 / lp.w, lc.w);
                 if (ld.w >= -1.0)
                 {
                     // Projector: its cone, softened over the outer sixth of its angle
+                    atten *= smoothstep(ld.w, mix(ld.w, 1.0, 0.15), dot(-lv0, ld.xyz) / r);
                 }
-                {
-                }
+                surface_sum = atten;
+                fog_sum = fog_lights ? atten * fsHeightFogPhase(dot(view_dir, lv0) / r, g) : 0.0;
             }
+            else
+            {
+                vec4 along = lp.x * rx + lp.y * ry - lp.z;
+                vec4 axis = ld.x * rx + ld.y * ry - ld.z;
+                float apex = dot(lp.xyz, ld.xyz);
+                float dist2 = dot(lp.xyz, lp.xyz);
+                // Projectors take eight depths, as the column walk does (see there)
+                int passes = ld.w >= -1.0 ? 2 : 1;
+                for (int t = 0; t < passes; ++t)
+                {
+                    vec4 d = (t == 0) ? depths : depths - eighth;
+                    vec4 r = sqrt(max(dist2 + d * (d * rr - 2.0 * along), vec4(1e-8)));
+                    vec4 atten = fsVFogLightAtten4(r / lp.w, lc.w);   // 0 from the end of the range on
+                    if (ld.w >= -1.0)
+                    {
+                        atten *= smoothstep(vec4(ld.w), vec4(mix(ld.w, 1.0, 0.15)), (d * axis - apex) / r);
+                    }
+                    surface_sum += dot(atten, vec4(1.0));
+                    if (fog_lights)
+                    {
+                        fog_sum += dot(atten, fsVFogPhase4((along - d * rr) * r_inv / r, g));
+                    }
+                }
+                float share = 0.25 / float(passes);
+                fog_sum *= share;
+                surface_sum *= share;
+            }
+            fog_local += lc.rgb * fog_sum;
+            surface_local += lc.rgb * surface_sum;
         }
     }
 

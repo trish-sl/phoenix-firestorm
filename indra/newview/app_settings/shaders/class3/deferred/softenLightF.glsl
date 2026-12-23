@@ -933,6 +933,12 @@ void main()
             vec3 fs_w_leg = vec3(0.0);
             float fs_w_g = fs_cov ? 1.0 - fs_snow_rough : spec.a;
             float fs_w_env = fs_cov ? 0.0 : envIntensity;
+            // A black specular colour (the dark parts of a specular map) multiplies the glossy reflection by 0: the
+            // ambient walk alone. Not with environment shine, whose lookup shares the glossy one's walk.
+            if (!fs_cov && fs_w_env <= 0.0 && all(lessThanEqual(spec.rgb, vec3(0.0))))
+            {
+                fs_w_g = 0.0;
+            }
 #ifdef FS_SKIP_PROBES // FSDebugSoftenSkip: timing only, no probe walk
 #elif defined(FS_INDIRECT)
             sampleReflectionProbesLegacyFS(fs_w_irr, fs_w_gloss, fs_w_leg, tc, pos.xyz, gb.normal, fs_amb_norm, fs_w_g, fs_w_env, amblit_linear);

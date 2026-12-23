@@ -31,6 +31,7 @@
 //                           under the column (sky: FS_VFOG_SKY), into fs_vfog_far;
 //  FS_VFOG_STAGE_COLUMNS:   one invocation per column: the last slice anything reads (the farthest depth of the
 //                           column and its eight neighbours, as the haze filters between neighbouring columns,
+//                           plus a slice) and the column's local lights, chosen as the column walk of
 //                           fsVolumetricFogInjectF.glsl chooses them, with which of them reach which slices, into
 //                           fs_vfog_columns for the per froxel inject (fsVolumetricFogInjectF.glsl, FS_VFOG_FROXEL);
 //  FS_VFOG_STAGE_INTEGRATE: one invocation per column: walks the inject's slices front to back with Hillaire's
@@ -38,6 +39,7 @@
 //                           texels as before). Past the last slice it repeats the last value.
 
 #define FS_VFOG_MAX_LIGHTS 32       // fsVolumetricFogInjectF.glsl
+#define FS_VFOG_COLUMN_LIGHTS 24    // fsVolumetricFogInjectF.glsl
 #define FS_VFOG_LIGHT_GROUPS 32     // fsVolumetricFogInjectF.glsl
 
 const float FS_VFOG_SKY = 1.0e30;           // no opaque pixel under the column
@@ -178,6 +180,48 @@ float fsVFogColumnSkyAmbient(vec3 view_dir)
     float ratio = clamp(max(e, 0.0) / avg, 0.0, 3.0);
     return mix(1.0, ratio, clamp(fs_vfog_sky.x, 0.0, 1.0));
 }
+
+// The stretch of the column's ray inside a projector's cone, y below x for none. A point p is in the cone where
+// dot(p - apex, axis) >= cos * |p - apex|. The ray is widened by the reach of the froxel's taps (at most half a
+// column's width, which grows with the distance): that moves one side against the other by at most (1 + cos) times as
+// much. A cone is convex, so it is one stretch: squared, a quadratic in the distance t along the ray, of which only
+// the part in front of the apex counts.
+vec2 fsVFogConeSpan(vec3 view_dir, vec3 apex, vec4 cone, float froxel_angle)
+{
+    const vec2 NONE = vec2(1.0, 0.0);
+    const float FAR = 1e9;
+    float c2 = cone.w * cone.w;
+    float a = dot(view_dir, cone.xyz) + (1.0 + cone.w) * 0.5 * froxel_angle;    // in front of the apex: a t + b
+    float b = -dot(apex, cone.xyz);
+    float qa = a * a - c2;
+    float qb = a * b + c2 * dot(view_dir, apex);
+    float qc = b * b - c2 * dot(apex, apex);
+    float disc = qb * qb - qa * qc;
+    if (abs(qa) < 1e-5 || (qa > 0.0 && disc <= 0.0))
+    {
+        // along the cone's side, where the quadratic loses its square: all that is in front of the apex
+        if (abs(a) < 1e-5)
+        {
+            return b >= 0.0 ? vec2(0.0, FAR) : NONE;
+        }
+        return a > 0.0 ? vec2(-b / a, FAR) : vec2(0.0, -b / a);
+    }
+    if (disc <= 0.0)
+    {
+        return NONE;
+    }
+    float root = sqrt(disc);
+    float t0 = (-qb - root) / qa;
+    float t1 = (-qb + root) / qa;
+    if (qa < 0.0)
+    {
+        // in between the crossings, which are both on the cone or both on its mirror image behind the apex
+        return a * 0.5 * (t0 + t1) + b >= 0.0 ? vec2(t1, t0) : NONE;
+    }
+    // steeper than the cone's side: in from the crossing on, or up to it
+    return a > 0.0 ? vec2(t1, FAR) : vec2(0.0, t0);
+}
+
 void main()
 {
     ivec2 col = ivec2(gl_GlobalInvocationID.xy);
@@ -207,6 +251,8 @@ void main()
         last = clamp(int(floor(s * float(slices))) + 1, 0, slices - 1);
     }
 
+    // The local lights whose range (and cone) the column's ray crosses, chosen as the column walk does
+    // (fsVolumetricFogInjectF.glsl), once per column here so every froxel of the column agrees on it
     vec2 uv = (vec2(col) + 0.5) / fs_vfog_grid.xy;
     vec3 ray = fsVFogRay(uv);
     float ray_len = length(ray);
@@ -233,6 +279,15 @@ void main()
         {
             float half_chord = sqrt(reach * reach - h2);
             vec2 span = vec2(tc - half_chord, tc + half_chord);
+            // A projector only where its cone is: in a room of stage lights the slots went to lights whose range the
+            // ray crosses but whose beam it never meets, and beams in plain view were left out
+            vec4 ld = fs_vfog_lights[i * 3 + 2];
+            if (ld.w >= -1.0)
+            {
+                vec2 cone = fsVFogConeSpan(view_dir, lp.xyz, ld, froxel_angle);
+                span = vec2(max(span.x, cone.x), min(span.y, cone.y));
+            }
+            if (span.y > max(span.x, 0.0) && span.x < grid_end)
             {
                 vec3 lc = fs_vfog_lights[i * 3 + 1].rgb;
                 float nearness = 1.0 - sqrt(max(h2, 0.0)) / max(reach, 1e-4);
@@ -273,6 +328,9 @@ void main()
     }
 
     // Per group of slices, a bit for each of those lights that can add anything to it, so a froxel looks only at
+    // the lights near it instead of at all of its column's: those whose stretch of the ray (range and cone) the group
+    // overlaps, so what is left out would have added exactly nothing. A mask
+    // has FS_VFOG_COLUMN_LIGHTS bits, at most 24 to be exact as a float.
     if (light_count > 0)
     {
         vec4 masks = vec4(0.0);
@@ -288,6 +346,7 @@ void main()
             {
                 for (int j = 0; j < light_count; ++j)
                 {
+                    bool reached = d1 * ray_len >= light_span[j].x && d0 * ray_len <= light_span[j].y;
                     mask |= reached ? (1u << uint(j)) : 0u;
                 }
             }

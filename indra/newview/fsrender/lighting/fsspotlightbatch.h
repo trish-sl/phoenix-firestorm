@@ -57,6 +57,11 @@ class LLViewerTexture;
 // projector's near plane (see add()). The near plane lies past the sphere's centre, so this is
 // under half the stock box, and the shading behind the projector is skipped.
 //
+// Most of that box is outside the projector's cone, where the light only reaches legacy surfaces with environment
+// intensity (the reflection of the projector). When the tiled sun light pass has found out where the screen has such
+// pixels (FSTiledSoften::drawShiny), each light is drawn as a tapered volume around its cone, and those tiles once per
+// draw of lights for what the lights give them outside their cones.
+//
 // Lights the camera is outside of draw the faces of their box toward the camera with the
 // stock LEQUAL depth test, as the stock box path. Lights the camera is inside of (within the
 // box grown by 0.2 m, the stock rule's margin; decided here against the tight box, not by the
@@ -71,6 +76,8 @@ public:
     // [0] centre (agent space) + size   [1] linear colour + falloff
     // [2..5] screen to light projection [6] proj_p + proj_near   [7] proj_n + proj_range
     // [8] proj_origin + proj_ambiance   [9] proj_focus, proj_lod, proj_ambient_lod, 0
+    // [10] light volume box centre (agent space)   [11..13] its axes (agent space) times its half extents
+    // [10..13].w the cone volume's half width in units of the box's: x near, x far, y near, y far
     static constexpr U32 FS_VEC4_PER_LIGHT = 14;
     // vec4s in the shader's block: 16 KB, the minimum GL_MAX_UNIFORM_BLOCK_SIZE.
     static constexpr U32 FS_BLOCK_VEC4 = 1024;
@@ -90,7 +97,11 @@ public:
 
     // Upload and draw everything queued since begin(). The lighting target, additive blend
     // and depth buffer are those renderDeferredLighting already has bound.
+    // tiles: the sun light pass of this light pass classified the screen's tiles (FSTiledSoften), so the
+    // lights are drawn as cones and the tiles with shiny legacy pixels after them.
+    void flush(LLCamera* camera, bool tiles);
 
+    // Point a program's FSSpotLights block at FS_UBO_BINDING. Called once per link.
     static void setupProgram(LLGLSLShader& shader);
 
     // Release the GL objects (LLPipeline::cleanup).

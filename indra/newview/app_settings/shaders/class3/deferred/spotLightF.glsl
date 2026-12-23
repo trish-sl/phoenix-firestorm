@@ -169,6 +169,19 @@ void main()
     }
     // </FS:Trish>
 
+    // <FS:Trish> A pixel outside the projector's frustum gets nothing from this light if it is PBR (every PBR term below is
+    // inside that test), or legacy without environment intensity (only the reflection of the projector reaches it
+    // there), yet read the whole G-buffer and the weather's layer first: discard it on the normal texel alone, which
+    // holds both. The weather can turn a legacy pixel PBR, never the reverse, and only lowers its environment intensity.
+    if (!(proj_tc.x > 0.0 && proj_tc.x < 1.0 && proj_tc.y > 0.0 && proj_tc.y < 1.0))
+    {
+        vec4 fs_norm = getNormRaw(tc);
+        if (GET_GBUFFER_FLAG(fs_norm.w, GBUFFER_FLAG_HAS_PBR) || fs_norm.b <= 0.0)
+        {
+            discard;
+        }
+    }
+    // </FS:Trish>
 
     GBufferInfo gb = getGBuffer(tc);
     // <FS:Trish> Weather: the wet, puddled or covered surface (fsWeatherLayerF.glsl)

@@ -52,9 +52,17 @@ layout(std140) uniform FSSpotLights
     vec4 fs_spot_data[FS_SPOT_BLOCK_VEC4]; // layout in fsBatchedSpotLightV.glsl
 };
 
+#ifdef FS_SPOT_SHINY
+in vec2 vary_fragcoord;         // fsTiledSoftenV.glsl
+uniform mat4 modelview_matrix;
+uniform int fs_spot_base;       // first vec4 of these lights in the bound range
+uniform int fs_spot_count;
+#else
 in vec4 vary_fragcoord;
 flat in vec3 trans_center;
 flat in int fs_spot_index;
+uniform int fs_spot_cones;      // 1: drawn as cone volumes (fsBatchedSpotLightV.glsl)
+#endif
 
 void calcHalfVectors(vec3 lv, vec3 n, vec3 v, out vec3 h, out vec3 l, out float nh, out float nl, out float nv, out float vh, out float lightDist);
 float blinnPhongLobe(float nh, float glossiness);
@@ -212,10 +220,86 @@ vec4 fsSpotTexture2DLodSpecular(vec2 tc, float lod, float light_proj_lod)
     return ret;
 }
 
+// The projector's picture as a legacy surface with environment intensity reflects it, in the cone or not
+vec3 fsSpotReflection(vec3 pos, vec3 n, float gloss, float env, vec3 light_color, mat4 light_proj_mat, vec3 light_proj_p,
+                      vec3 light_proj_n, float light_proj_lod)
+{
+    vec3 ref = reflect(normalize(pos), n);
+
+    //project from point pos in direction ref to plane proj_p, proj_n
+    vec3 pdelta = light_proj_p-pos;
+    float ds = dot(ref, light_proj_n);
+
+    if (ds < 0.0)
+    {
+        vec3 pfinal = pos + ref * dot(pdelta, light_proj_n)/ds;
+
+        vec4 stc = (light_proj_mat * vec4(pfinal.xyz, 1.0));
+
+        if (stc.z > 0.0)
+        {
+            stc /= stc.w;
+
+            if (stc.x < 1.0 &&
+                stc.y < 1.0 &&
+                stc.x > 0.0 &&
+                stc.y > 0.0)
+            {
+                return light_color * fsSpotTexture2DLodSpecular(stc.xy, (1 - gloss) * (light_proj_lod * 0.6), light_proj_lod).rgb * env;
+            }
+        }
+    }
+    return vec3(0.0);
+}
+
+#ifdef FS_SPOT_SHINY
+// Drawn over the screen's tiles with shiny legacy pixels (FSTiledSoften::drawShiny): what each of the draw's lights gives
+// them outside its cone, which is all the cone volumes leave out.
+void main()
+{
+    vec2 tc = vary_fragcoord;
+    vec4 fs_norm = getNormRaw(tc);
+    if (GET_GBUFFER_FLAG(fs_norm.w, GBUFFER_FLAG_HAS_PBR) || fs_norm.b <= 0.0)
+    {
+        discard;
+    }
+    vec3 pos = getPosition(tc).xyz;
     GBufferInfo gb = getGBuffer(tc);
 #ifdef FS_WEATHER
     fs_weather_gbuffer(gb, tc); // Weather: the wet, puddled or covered surface
 #endif
+    if (GET_GBUFFER_FLAG(gb.gbufferFlag, GBUFFER_FLAG_HAS_PBR) || gb.envIntensity <= 0.0)
+    {
+        discard;
+    }
+
+    vec3 final_color = vec3(0.0);
+    for (int i = 0; i < fs_spot_count; ++i)
+    {
+        int k = fs_spot_base + i * 14; // FS_SPOT_VEC4_PER_LIGHT
+        vec4 center_size = fs_spot_data[k];
+        vec3 center = (modelview_matrix * vec4(center_size.xyz, 1.0)).xyz;
+        mat4 light_proj_mat = mat4(fs_spot_data[k + 2], fs_spot_data[k + 3], fs_spot_data[k + 4], fs_spot_data[k + 5]);
+
+        vec3 lv;
+        vec4 proj_tc;
+        float dist, l_dist;
+        if (fsSpotClipProjectedLightVars(center, pos, center_size.w, light_proj_mat, fs_spot_data[k + 7].xyz, dist, l_dist, lv, proj_tc))
+        {
+            continue;
+        }
+        if (calcLegacyDistanceAttenuation(dist, fs_spot_data[k + 1].a) <= 0.0 ||
+            (proj_tc.x > 0.0 && proj_tc.x < 1.0 && proj_tc.y > 0.0 && proj_tc.y < 1.0)) // lit whole by the cone's draw
+        {
+            continue;
+        }
+        final_color += max(fsSpotReflection(pos, gb.normal, gb.specular.a, gb.envIntensity, fs_spot_data[k + 1].rgb, light_proj_mat,
+                                            fs_spot_data[k + 6].xyz, fs_spot_data[k + 7].xyz, fs_spot_data[k + 9].y), vec3(0.0));
+    }
+    frag_color.rgb = final_color * (classic_mode > 0 ? 0.9 : 1.0);
+    frag_color.a = 0.0;
+}
+#else
 void main()
 {
     // This light's values, in place of spotLightF's uniforms
@@ -263,6 +347,23 @@ void main()
         discard;
     }
 
+    // A pixel outside the projector's frustum gets nothing from this light if it is PBR (every PBR term below is
+    // inside that test), or legacy without environment intensity (only the reflection of the projector reaches it
+    // there), yet read the whole G-buffer and the weather's layer first: discard it on the normal texel alone, which
+    // holds both. The weather can turn a legacy pixel PBR, never the reverse, and only lowers its environment intensity.
+    // Drawn as cones, the FS_SPOT_SHINY build lights every pixel outside them.
+    if (!(proj_tc.x > 0.0 && proj_tc.x < 1.0 && proj_tc.y > 0.0 && proj_tc.y < 1.0))
+    {
+        if (fs_spot_cones != 0)
+        {
+            discard;
+        }
+        vec4 fs_norm = getNormRaw(tc);
+        if (GET_GBUFFER_FLAG(fs_norm.w, GBUFFER_FLAG_HAS_PBR) || fs_norm.b <= 0.0)
+        {
+            discard;
+        }
+    }
 
     GBufferInfo gb = getGBuffer(tc);
 #ifdef FS_WEATHER
@@ -439,6 +540,7 @@ void main()
 
         if (envIntensity > 0.0)
         {
+            final_color += fsSpotReflection(pos, n, spec.a, envIntensity, fs_color, fs_proj_mat, fs_proj_p, fs_proj_n, fs_proj_lod);
         }
     }
 
@@ -451,3 +553,4 @@ void main()
     frag_color.rgb = final_color * final_scale;
     frag_color.a = 0.0;
 }
+#endif // FS_SPOT_SHINY

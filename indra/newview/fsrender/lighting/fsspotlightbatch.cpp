@@ -28,6 +28,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "fsrender/lighting/fsspotlightbatch.h"
+#include "fsrender/lighting/fstiledsoften.h"
 
 #include "llcamera.h"
 #include "lldrawable.h"
@@ -241,6 +242,52 @@ void FSSpotLightBatch::add(LLDrawable* drawablep, const LLColor3& linear_color, 
     const glm::vec3 box_y = glm::normalize(glm::vec3(light_to_agent[1])) * half_xy;
     const glm::vec3 box_z = glm::normalize(glm::vec3(light_to_agent[2])) * half_z;
 
+    // The cone volume: a tapered box around the part of the light's sphere inside the projection's sides, its half
+    // width a straight line of the distance d down -Z, per axis. The cone is t * d wide and the sphere S(d), which
+    // narrows all the way (the near plane lies past its centre). They cross at one distance: the line runs through that
+    // point, either along the cone's side or as the sphere's tangent there. Both stay outside the narrower of the two
+    // everywhere (S bulges outward), and the one with the smaller volume is taken.
+    struct Taper
+    {
+        F32 mAt = 0.f;    // half width at mFrom
+        F32 mFrom = 0.f;
+        F32 mSlope = 0.f;
+        F32 operator()(F32 d) const { return mAt + mSlope * (d - mFrom); }
+    };
+    auto taper = [&](F32 t)
+    {
+        auto sphere = [&](F32 d) { return sqrtf(llmax(s * s - (d - centre_fwd) * (d - centre_fwd), 0.f)); };
+        Taper side;
+        side.mFrom = cut;
+        side.mAt = sphere(cut);
+        if (t * cut < side.mAt)
+        {
+            const F32 a = 1.f + t * t;
+            const F32 disc = centre_fwd * centre_fwd - a * (centre_fwd * centre_fwd - s * s);
+            side.mFrom = llmax((centre_fwd + sqrtf(llmax(disc, 0.f))) / a, cut);
+            side.mAt = t * side.mFrom;
+        }
+        side.mSlope = t;
+        if (side.mFrom < 0.5f * (z_near + z_far))
+        {
+            side.mSlope = -(side.mFrom - centre_fwd) / llmax(sphere(side.mFrom), 1e-4f);
+        }
+        side.mAt += pad * (1.f + llmax(t, fabsf(side.mSlope)));
+        return side;
+    };
+    const F32 tan_y = tanf(fovy * 0.5f);
+    Taper cone_x = taper(tan_y * aspect);
+    Taper cone_y = taper(tan_y);
+    for (Taper* side : { &cone_x, &cone_y })
+    {
+        const F32 at_near = (*side)(z_near);
+        const F32 at_far = (*side)(z_far);
+        if (!std::isfinite(at_near) || !std::isfinite(at_far) || at_near <= 0.f || at_far <= 0.f)
+        {
+            *side = Taper{ half_xy, 0.f, 0.f }; // the box's side
+        }
+    }
+
     // Inside: the camera within this box grown by the stock rule's 0.2 m (its faces then can't be
     // clipped by the camera's near plane when drawn from outside). The caller's flag is for the stock
     // box, which this box is not inside of when it is turned (its corners reach past the stock cube).
@@ -249,6 +296,11 @@ void FSSpotLightBatch::add(LLDrawable* drawablep, const LLColor3& linear_color, 
     const bool box_inside = fabsf(cam_l.x - box_l.x) <= half_xy + inside_margin &&
                             fabsf(cam_l.y - box_l.y) <= half_xy + inside_margin &&
                             fabsf(cam_l.z - box_l.z) <= half_z + inside_margin;
+    // or the cone volume, whose corners can reach past the box. One flag for both: drawing
+    // the exit faces from outside lights the same pixels (flush()).
+    const bool cone_inside = fabsf(cam_l.z - box_l.z) <= half_z + inside_margin &&
+                             fabsf(cam_l.x - box_l.x) <= cone_x(-cam_l.z) + inside_margin * (1.f + fabsf(cone_x.mSlope)) &&
+                             fabsf(cam_l.y - box_l.y) <= cone_y(-cam_l.z) + inside_margin * (1.f + fabsf(cone_y.mSlope));
 
     LLViewerTexture* img = volume->getLightTexture();
     if (img == NULL)
@@ -266,6 +318,7 @@ void FSSpotLightBatch::add(LLDrawable* drawablep, const LLColor3& linear_color, 
     Light light;
     light.mTexture = img;
     light.mFirst = (U32)mStaging.size();
+    light.mInside = box_inside || cone_inside; // against the volumes drawn, see above
     mLights.push_back(light);
 
     const F32* m = glm::value_ptr(screen_to_light); // column major, as glUniformMatrix4fv takes it
@@ -279,8 +332,13 @@ void FSSpotLightBatch::add(LLDrawable* drawablep, const LLColor3& linear_color, 
     mStaging.emplace_back(n.x, n.y, n.z, proj_range);
     mStaging.emplace_back(screen_origin.x, screen_origin.y, screen_origin.z, params.mV[2]);
     mStaging.emplace_back(focus, lod_range, ambient_lod, 0.f);
+    mStaging.emplace_back(box_centre.x, box_centre.y, box_centre.z, cone_x(z_near) / half_xy);
+    mStaging.emplace_back(box_x.x, box_x.y, box_x.z, cone_x(z_far) / half_xy);
+    mStaging.emplace_back(box_y.x, box_y.y, box_y.z, cone_y(z_near) / half_xy);
+    mStaging.emplace_back(box_z.x, box_z.y, box_z.z, cone_y(z_far) / half_xy);
 }
 
+// What follows about the box holds for the cone volume too: it is convex and holds every pixel its light reaches.
 // Camera inside the box: every face is drawn with GL_GEQUAL, no depth write, depth clamped.
 // A face fragment passes where the scene surface is at or in front of it. Inside the box, each
 // pixel's ray leaves the box through exactly one face, so a scene point inside the box passes
@@ -296,6 +354,7 @@ void FSSpotLightBatch::add(LLDrawable* drawablep, const LLColor3& linear_color, 
 // drop that pixel, so GL_DEPTH_CLAMP is on for these draws, which turns off near and far
 // clipping and clamps the face's depth to the far value, where GEQUAL passes for every surface.
 // With FSRenderReverseZ on, LLGLDepthTest flips the function and the far value is 0: the same holds.
+void FSSpotLightBatch::flush(LLCamera* camera, bool tiles)
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_PIPELINE;
 
@@ -349,14 +408,37 @@ void FSSpotLightBatch::add(LLDrawable* drawablep, const LLColor3& linear_color, 
             LL_PROFILE_GPU_ZONE("batched spotlights");
 
             LLGLDisable cull(GL_CULL_FACE);
+            tiles = tiles && gFSBatchedSpotShinyProgram.isComplete();
 
             static LLStaticHashedString s_camera_origin("fs_camera_origin");
             static LLStaticHashedString s_spot_base("fs_spot_base");
             static LLStaticHashedString s_spot_inside("fs_spot_inside");
+            static LLStaticHashedString s_spot_cones("fs_spot_cones");
+            static LLStaticHashedString s_spot_count("fs_spot_count");
 
+            S32 channel = -1;
+            auto bind = [&](LLGLSLShader& shader)
+            {
+                gPipeline.bindDeferredShader(shader);
+                fs_bind_light_snow(shader); // Weather: the rain and the lying cover, the weather pass's layer
+                // Per frame, not per light (the stock loops set classic_mode for every light).
+                LLSettingsSky::ptr_t psky = LLEnvironment::instance().getCurrentSky();
+                shader.uniform1i(LLShaderMgr::CLASSIC_MODE, (psky && psky->canAutoAdjust()) ? 1 : 0);
+                channel = shader.enableTexture(LLShaderMgr::DEFERRED_PROJECTION);
+            };
+            auto unbind = [&](LLGLSLShader& shader)
+            {
+                if (channel > -1)
+                {
+                    shader.disableTexture(LLShaderMgr::DEFERRED_PROJECTION);
+                }
+                gPipeline.unbindDeferredShader(shader);
+            };
 
             const U32 align = (U32)mUBOAlignment;
 
+            // Lights [begin, end) of the sorted order: draw(n) with n of them bound.
+            auto draw_lights = [&](LLGLSLShader& shader, U32 begin, U32 end, auto&& draw)
             {
                 U32 k = begin;
                 while (k < end)
@@ -384,6 +466,7 @@ void FSSpotLightBatch::add(LLDrawable* drawablep, const LLColor3& linear_color, 
 
                         glBindBufferRange(GL_UNIFORM_BUFFER, FS_UBO_BINDING, mUBO.name(), (GLintptr)range_offset, FS_BLOCK_BYTES);
                         shader.uniform1i(s_spot_base, (GLint)base);
+                        draw(n);
                         ++draws;
                         k += n;
                     }
@@ -397,24 +480,44 @@ void FSSpotLightBatch::add(LLDrawable* drawablep, const LLColor3& linear_color, 
             }
 
             LLGLSLShader& shader = gFSBatchedSpotLightProgram;
+            bind(shader);
             shader.uniform3fv(s_camera_origin, 1, camera->getOrigin().mV);
+            shader.uniform1i(s_spot_cones, tiles ? 1 : 0);
             mBoxVB->setBuffer();
             gGL.syncMatrices();
+            auto draw_volumes = [&](U32 begin, U32 end, bool inside)
             {
                 shader.uniform1i(s_spot_inside, inside ? 1 : 0);
+                draw_lights(shader, begin, end, [](U32 n) { glDrawArraysInstanced(GL_TRIANGLES, 0, 36, n); });
+            };
             if (first_inside > 0)
             {
                 // The stock box path's state: depth tested (LEQUAL), not written.
                 LLGLDepthTest depth(GL_TRUE, GL_FALSE);
+                draw_volumes(0, first_inside, false);
             }
             if (first_inside < count)
             {
                 // See above: only surfaces inside the box pass, nothing is clipped away.
                 LLGLDepthTest depth(GL_TRUE, GL_FALSE, GL_GEQUAL);
                 LLGLEnable depth_clamp(GL_DEPTH_CLAMP);
+                draw_volumes(first_inside, count, true);
             }
+            unbind(shader);
 
+            if (tiles)
             {
+                // What the lights give the shiny legacy pixels outside their cones
+                LL_PROFILE_GPU_ZONE("batched spotlights shiny");
+                LLGLSLShader& shiny = gFSBatchedSpotShinyProgram;
+                bind(shiny);
+                LLGLDepthTest depth(GL_FALSE, GL_FALSE);
+                draw_lights(shiny, 0, count, [&](U32 n)
+                {
+                    shiny.uniform1i(s_spot_count, (GLint)n);
+                    FSTiledSoften::drawShiny(shiny);
+                });
+                unbind(shiny);
             }
         }
     }

@@ -952,15 +952,19 @@ namespace
     }
 }
 
+bool FSFogInterior::probeInteriorMask(ProbeInteriorMask& mask)
 {
     static LLCachedControl<bool> enabled(gSavedSettings, "FSRenderProbeInteriorMask", false);
     static LLCachedControl<F32> strength_setting(gSavedSettings, "FSRenderProbeInteriorMaskStrength", 0.8f);
     const F32 strength = llclamp((F32)strength_setting, 0.f, 1.f);
+    mask = ProbeInteriorMask();
+    if (!enabled || strength <= 0.f)
     {
         if (!enabled && (sRoof.mTexture || !sRoof.mHeights.empty()))
         {
             roof_reset(); // frees the map; it is cast anew when turned back on
         }
+        return false;
     }
 
     if (FSFrameData::isScenePass())
@@ -970,6 +974,7 @@ namespace
 
     if (!sRoof.mTexture || !sRoof.mHaveBand)
     {
+        return false;
     }
 
     // View space to (map u, map v, global height): u and v in map repeats, so the texture's own wrap
@@ -996,12 +1001,37 @@ namespace
     static glm::mat4 s_inv_view(1.f);
     const glm::mat4 view = glm::make_mat4(gGLModelView);
     if (view != s_view)
+    {
+        s_view = view;
+        s_inv_view = glm::inverse(view);
+    }
+    mask.mViewToMap = to_map * s_inv_view;
 
     // The main camera in the same units: the window is centred on it, in reflection probe passes too
+    mask.mWindow[0] = (F32)((sRoof.mCamGlobal.mdV[VX] - origin.mdV[VX] + off_x) / ROOF_MAP_M);
+    mask.mWindow[1] = (F32)((sRoof.mCamGlobal.mdV[VY] - origin.mdV[VY] + off_y) / ROOF_MAP_M);
+    mask.mWindow[2] = ROOF_FADE_START / ROOF_MAP_M;
+    mask.mWindow[3] = ROOF_FADE_END / ROOF_MAP_M;
+
+    mask.mParams[0] = strength;
+    mask.mParams[1] = ROOF_FALLBACK;
+    mask.mParams[2] = ROOF_MAP_M;
+    mask.mParams[3] = ROOF_NORMAL_OFFSET;
+    mask.mMap = sRoof.mTexture;
+    return true;
 }
 
 void FSFogInterior::uploadProbeInteriorMask(LLGLSLShader& shader)
 {
+    ProbeInteriorMask mask;
+    if (probeInteriorMask(mask))
+    {
+        roof_bind_untracked(mask.mMap);
+        shader.uniform1i(sProbeInteriorMap, (GLint)ROOF_UNIT);
+        shader.uniformMatrix4fv(sProbeInteriorMat, 1, GL_FALSE, glm::value_ptr(mask.mViewToMap));
+        shader.uniform4fv(sProbeInteriorWin, 1, mask.mWindow);
+    }
+    shader.uniform4fv(sProbeInterior, 1, mask.mParams);
 }
 
 void FSFogInterior::releaseGL()

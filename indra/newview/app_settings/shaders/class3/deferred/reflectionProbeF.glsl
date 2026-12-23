@@ -1658,6 +1658,15 @@ vec4 sampleReflectionProbesDebug(vec3 pos)
 void fsSampleReflectionProbesLegacy(inout vec3 ambenv, inout vec3 glossenv, inout vec3 legacyenv,
         vec2 tc, vec3 pos, vec3 norm, vec3 fs_amb_norm, float glossiness, float envIntensity, bool transparent, vec3 amblit)
 {
+    // <FS:Trish> Under a classic sky the ambient is the sky's own, so a matte surface takes nothing from the probes:
+    // don't search the list for them, nor for a roof
+    if (classic_mode != 0 && glossiness <= 0.0 && envIntensity <= 0.0)
+    {
+        ambenv = amblit;
+        return;
+    }
+    // </FS:Trish>
+
     float reflection_lods = max_probe_lod;
     preProbeSample(pos);
     fsSetProbeInterior(pos, norm); // <FS:Trish/> FSRenderProbeInteriorMask
