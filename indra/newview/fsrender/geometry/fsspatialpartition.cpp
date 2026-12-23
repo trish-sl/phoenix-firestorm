@@ -34,6 +34,7 @@
 #include "llface.h"
 #include "llspatialpartition.h"
 #include "llsurface.h"
+#include "llviewercontrol.h"
 #include "llviewerregion.h"
 #include "llvertexbuffer.h"
 #include "pipeline.h"
@@ -512,4 +513,65 @@ bool fs_alpha_sort_order_unchanged(LLSpatialGroup* group, const LLCamera& camera
         }
     }
     return true;
+}
+
+// The groups come out of the octree in the order of its children, whatever the camera sees, so on average a pixel is
+// shaded more than once in the G-buffer. The order of the render map is that of the groups, and all the opaque paths keep
+// it: the GPU-driven multi-draws, the legacy ones and the stock loops.
+//
+// Distances are in steps (four to a doubling), measured from a point that only follows the camera every 4 m: the order,
+// and with it the GPU-driven passes kept from earlier frames (FSGDDBuildCache), stays the same between two such moves,
+// and surfaces of different groups at exactly the same depth don't trade places every frame. Only the
+// region's own objects are ordered. What moves or is worn (bridges, avatars) comes first and keeps its order: layers of
+// one outfit can lie at the same depth, and there the order decides which one shows.
+void fs_nearest_first(LLCullResult& result, const LLCamera& camera)
+{
+    static LLCachedControl<bool> enabled(gSavedSettings, "FSPerfNearestFirst", true);
+    const U32 count = result.getVisibleGroupsSize();
+    if (!enabled || count < 2)
+    {
+        return;
+    }
+
+    constexpr F32 FOLLOW = 4.f;     // metres
+    static LLVector3 s_from;
+    if (dist_vec_squared(s_from, camera.getOrigin()) > FOLLOW * FOLLOW)
+    {
+        s_from = camera.getOrigin();
+    }
+    LLVector4a from;
+    from.load3(s_from.mV);
+
+    static std::vector<std::pair<U32, LLSpatialGroup*> > s_order;
+    s_order.clear();
+    s_order.reserve(count);
+    LLCullResult::sg_iterator groups = result.beginVisibleGroups();
+    for (U32 i = 0; i < count; ++i)
+    {
+        LLSpatialGroup* group = groups[i];
+        U32 step = 0;
+        if (!group->isDead() && group->getSpatialPartition()->mPartitionType == LLViewerRegion::PARTITION_VOLUME)
+        {
+            const LLVector4a* bounds = group->getObjectBounds();
+            LLVector4a offset;
+            offset.setSub(bounds[0], from);
+            const F32 distance = offset.getLength3().getF32();
+            // to the centre; from inside its bounds halfway to the far side, so a large shell round the camera isn't first
+            const F32 key = llmax(distance, 0.5f * (distance + bounds[1].getLength3().getF32()), 1.f);
+            step = 1 + (U32)(4.f * log2f(llmin(key, 65536.f)));
+        }
+        s_order.emplace_back(step, group);
+    }
+    const auto nearer = [](const std::pair<U32, LLSpatialGroup*>& a, const std::pair<U32, LLSpatialGroup*>& b)
+    {
+        return a.first < b.first;
+    };
+    if (!std::is_sorted(s_order.begin(), s_order.end(), nearer))
+    {
+        std::stable_sort(s_order.begin(), s_order.end(), nearer);
+        for (U32 i = 0; i < count; ++i)
+        {
+            groups[i] = s_order[i].second;
+        }
+    }
 }

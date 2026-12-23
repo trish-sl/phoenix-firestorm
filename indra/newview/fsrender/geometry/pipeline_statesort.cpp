@@ -30,6 +30,7 @@
 #include "fsrender/core/pipeline_internal.h"
 #include "fsrender/geometry/pipeline_postsort.h"
 #include "fsrender/geometry/fssceneimpostors.h" // FSRenderSceneImpostors
+#include "fsrender/geometry/fsspatialpartition.h" // fs_nearest_first
 
 void LLPipeline::stateSort(LLCamera& camera, LLCullResult &result)
 {
@@ -383,6 +384,12 @@ void LLPipeline::postSort(LLCamera &camera)
     // build render map
     {
         LL_PROFILE_ZONE_NAMED_CATEGORY_PIPELINE("build render map");
+    // <FS:Trish> FSPerfNearestFirst: the main view's groups nearest first, for less overdraw
+    if (LLViewerCamera::sCurCameraID == LLViewerCamera::CAMERA_WORLD && !sShadowRender && !sReflectionRender && !sImpostorRender && !gCubeSnapshot)
+    {
+        fs_nearest_first(*sCull, camera);
+    }
+    // </FS:Trish>
     // <FS:Trish> FSPerfParallelPostSort: collect the draw infos on worker threads; false = do it here
     if (!postSortBuildRenderMapParallel(camera))
     // </FS:Trish>

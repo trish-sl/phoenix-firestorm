@@ -32204,6 +32204,17 @@ Change of this parameter will affect the layout of buttons in notification toast
       <key>Value</key>
       <integer>0</integer>
     </map>
+    <key>FSPerfNearestFirst</key>
+    <map>
+      <key>Comment</key>
+      <string>Draw the solid objects of the scene from near to far. What is hidden behind something nearer is then skipped by the graphics card before its materials are worked out, which saves graphics card time in busy places. Costs a short sort of the visible groups on the main thread. The picture is the same, except where two surfaces lie at exactly the same depth. Off: the order the scene is stored in, as in stock Firestorm.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
     <key>FSPerfParallelPostSort</key>
     <map>
       <key>Comment</key>

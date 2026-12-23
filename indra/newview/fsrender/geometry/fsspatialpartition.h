@@ -32,6 +32,7 @@
 #include "fsrender/shadows/fsshadowcacheoffenders.h"
 
 class LLCamera;
+class LLCullResult;
 class LLDrawable;
 class LLSpatialGroup;
 
@@ -73,6 +74,11 @@ bool fs_group_lod_only(LLSpatialGroup* group);
 // detail into view and each rebuilt at once, positions and all, redrawing the far shadows. Their rebuilds now count as
 // detail changes for FSRenderMovingShadowCache (fs_group_lod_only).
 void fs_note_terrain_stride(const LLDrawable* drawablep);
+
+// FSPerfNearestFirst, LLPipeline::postSort for the main view, before the render map is built: puts the visible groups in
+// nearest first order, so the opaque passes draw what is in front first and the depth test drops what it hides
+// before it is shaded
+void fs_nearest_first(LLCullResult& result, const LLCamera& camera);
 // LLSurfacePatch::updateVisibility, FSRenderMovingLODKeepDetail: whether a patch keeps its finer detail (render stride)
 // instead of getting coarser while the camera moves. Orbiting swept every patch's distance and switched its detail back
 // and forth, each switch rebuilding it and its neighbours and redrawing the far shadows.
