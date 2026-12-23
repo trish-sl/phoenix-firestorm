@@ -1162,6 +1162,9 @@ static LLPointer<LLImageFormatted> fs_encode_snapshot(LLPointer<LLImageRaw> raw,
     return formatted;
 }
 
+// static
+// The File menu's snapshot to disk (LLFileTakeSnapshotToDisk): encoded on a worker thread, saved on another
+void LLSnapshotLivePreview::fsEncodeAndSaveLocal(LLPointer<LLImageRaw> raw, LLSnapshotModel::ESnapshotFormat format, S32 quality)
 {
     LL::WorkQueue::ptr_t main_queue = LL::WorkQueue::getInstance("mainloop");
     LL::WorkQueue::ptr_t general_queue = LL::WorkQueue::getInstance("General");
@@ -1331,6 +1334,7 @@ void LLSnapshotLivePreview::saveLocal(const snapshot_saved_signal_t::slot_type& 
 {
     // <FS:Trish> Encoding a big snapshot (PNG above all) took a few hundred ms on the main thread, a hitch
     // at every save. It is encoded on a worker thread instead, from a copy (the next snapshot is taken into
+    // mPreviewImage meanwhile) filtered there too, and saved once done.
     // An image already encoded is saved at once. mFormattedImage and mPreviewImage stay as they were, so a
     // later getFormattedImage filters and encodes the preview once, as it always did.
     //// Update mFormattedImage if necessary
@@ -1338,12 +1342,17 @@ void LLSnapshotLivePreview::saveLocal(const snapshot_saved_signal_t::slot_type& 
 
     //// Save the formatted image
     //saveLocal(mFormattedImage, success_cb, failure_cb);
+    // The callbacks belong to the snapshot window's panels, which live as long as this preview. The write has a thread of
+    // its own too (fs_save_snapshot), so they are only called while the preview is still there.
     const LLHandle<LLView> handle = getHandle();
+    const snapshot_saved_signal_t::slot_type success([handle, success_cb]() { if (!handle.isDead() && !success_cb.expired()) success_cb(); });
+    const snapshot_saved_signal_t::slot_type failure([handle, failure_cb]() { if (!handle.isDead() && !failure_cb.expired()) failure_cb(); });
     LL::WorkQueue::ptr_t main_queue = LL::WorkQueue::getInstance("mainloop");
     LL::WorkQueue::ptr_t general_queue = LL::WorkQueue::getInstance("General");
     if (mFormattedImage.notNull() || mPreviewImage.isNull() || !main_queue || !general_queue)
     {
         getFormattedImage();
+        saveLocal(mFormattedImage, success, failure);
         return;
     }
 
@@ -1385,6 +1394,7 @@ void LLSnapshotLivePreview::saveLocal(const snapshot_saved_signal_t::slot_type& 
     if (!posted)
     {
         getFormattedImage();
+        saveLocal(mFormattedImage, success, failure);
     }
     // </FS:Trish>
 }
