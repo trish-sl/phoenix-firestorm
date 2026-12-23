@@ -869,9 +869,17 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
         above_water = !above_water;
     }
 
+    if (fs_gdd && !rigged) { fsGDDAlphaPrepareGroups(begin, end, above_water, water_height); } // <FS:Trish/> the GPU-driven alpha pass (fsdrawpoolalpha.cpp)
 
     for (LLCullResult::sg_iterator i = begin; i != end; ++i)
     {
+        // <FS:Trish> The GPU-driven alpha pass: the groups that are multi-draws whole are queued without the loop, which goes on
+        // at the next one that isn't (fsdrawpoolalpha.cpp)
+        if (fs_gdd && !rigged && (i = fsGDDAlphaWholeGroups(begin, i, end, fs_avatar_pass, fs_gdd_glow && getType() != LLDrawPool::POOL_ALPHA_PRE_WATER, fs_gdd_run_flags, fs_gdd_bind)) == end)
+        {
+            break;
+        }
+        // </FS:Trish>
         LL_PROFILE_ZONE_NAMED_CATEGORY_DRAWPOOL("renderAlpha - group");
         LLSpatialGroup* group = *i;
         llassert(group);
@@ -935,6 +943,10 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
 
             sFSSoftGroup = fs_soft_pass && group->getSpatialPartition()->mPartitionType == LLViewerRegion::PARTITION_PARTICLE; // <FS:Trish/>
 
+            // <FS:Trish> The GPU-driven alpha pass: the run of the groups before is drawn first where this group changes the
+            // state or opens a GPU zone of its own
+            if (fs_gdd && (is_particle_or_hud_particle ||
+                (LLFSGPUZone::sActive.load(std::memory_order_relaxed) && group->getSpatialPartition()->mPartitionType == LLViewerRegion::PARTITION_AVATAR)))
             {
                 fsGDDAlphaFlush(fs_gdd_bind);
             }
@@ -975,7 +987,12 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                 initialized_lighting = true;
                 light_enabled = !fs_whole->mFullbright;
                 const LLVOAvatar* fs_avatar = fs_whole->mAvatar.notNull() ? fs_whole->mAvatar.get() : fs_group_avatar;
+                const S32 fs_avatar_flags = !fs_avatar_pass ? 0 : fs_avatar ? FSAvatarAlpha::flags(fs_avatar) : fs_scene_flags;
+                if (fs_avatar_flags != fs_gdd_run_flags)
+                {   // the run of the groups before is lit otherwise
                     fsGDDAlphaFlush(fs_gdd_bind);
+                    fs_gdd_run_flags = fs_avatar_flags;
+                }
                 if (!depth_only)
                 {
                     FSAvatarAlpha::noteDraw(fs_avatar, fs_gdd_run_flags, fs_whole_count);
@@ -1036,7 +1053,10 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                 // besides drawing: culling back on (it is never double sided), the lighting state it tracks, and
                 // its glow, drawn with the group's as before (where it queues a split draw's, fs_gdd_glow). In a
                 // hair pass the run's draws are all split ones (fsGDDAlphaBeginPass), so the pass's fs_hair_pass
+                // is theirs. Any other draw first draws the pending run, which may be of groups before this one.
+                if (fs_gdd)
                 {
+                    const S32 fs_command = fs_gdd_group ? fsGDDAlphaCommand((size_t)(k - draw_info.begin())) : -1;
                     if (fs_command >= 0)
                     {
                         double_sided_cull.reset();
@@ -1331,6 +1351,10 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
                 }
             }
 
+            // <FS:Trish> The GPU-driven alpha pass: the group's last run, before the glow pass. Without one it waits, and
+            // the next group's draws may join it (not rigged ones, which each have their own upload, nor those of a GPU
+            // zone that ends with the group)
+            if (fs_gdd_group && (rigged || !emissives.empty() || !pbr_emissives.empty() || fs_attachment_zone))
             {
                 fsGDDAlphaFlush(fs_gdd_bind);
             }
@@ -1425,6 +1449,7 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged, EWBOIT
         }
     }
 
+    if (fs_gdd) { fsGDDAlphaFlush(fs_gdd_bind); } // <FS:Trish/> the last groups' run
     fs_end_alpha_pass(fs_gdd); // <FS:Trish/> the GPU-driven alpha pass, FSRenderCheapAvatarAlpha
 
     // <FS:Trish> The pass ends with the program the stock loop would leave bound

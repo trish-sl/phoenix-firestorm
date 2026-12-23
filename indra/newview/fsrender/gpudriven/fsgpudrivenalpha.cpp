@@ -32,6 +32,8 @@
 // model matrix, a joint palette range for rigged ones, the blend function, a vertex buffer bind and a
 // glDrawRangeElements: about 11 GL calls a draw, 500 to 2000 draws a frame in a crowd.
 //
+// With GPU-driven drawing on, runs of consecutive draws that share their program and plain source-over blending,
+// across groups too, are drawn as one glMultiDrawElementsIndirect each, out of a vertex arena (fsgddarena.h),
 // in the stock place in the loop. A multi-draw keeps the order of its commands and of their primitives, and
 // nothing else is drawn in between, so the blending is exactly the stock blending. Every command has a record
 // (an instanced attribute its base instance selects): its matrices (a storage buffer of the matrices the stock
@@ -60,6 +62,8 @@
 // Drawn the stock way, in place: PBR (glTF) draws; custom blend functions;
 // a texture missing or without a handle, a texture list on a material draw, a normal or specular map the
 // program samples but the draw doesn't have; material draws not in blend mode; empty draws, 32 bit indices,
+// buffers mapped or lacking an attribute the program reads, arena full or the copy budget used up; and rigged
+// runs shorter than FS_GDD_ALPHA_MIN_RUN, which would cost more than they save. The whole pass is stock for HUDs,
 // impostors, reflection probes, the depth of field pass, the WBOIT residual phase, the plain WBOIT pass's depth
 // phase, the WBOIT accumulation without FSRenderAlphaVBOIT (or with GPU-driven drawing off), and
 // FSRenderAlphaPlainCorePrepass's depth pass (LLDrawPoolAlpha::renderAlpha decides, EFSGDDAlphaPass).
@@ -82,6 +86,11 @@
 // Glow: a run's draws queue their glow where the stock loop would queue a split draw's (the plain pass, the
 // fringe drawn sorted; never the core, whose glow the residual phase queues, nor the splat or accumulation).
 //
+// Draws that aren't rigged: all groups of the pass are got ready before its loop (fsGDDAlphaPrepare) and go up in one
+// upload (commands, records, matrices, textures, materials), so a run can go on from one group into the next, until a
+// stock draw, a glow pass or another program ends it. What was built for a group is kept across frames while its draw
+// list stays the same.
+// Rigged draws: one upload per group, all palettes of the group placed in
 // the palette buffer before its loop (FSSkinPaletteBuffer::place, the stock rigged draws' too); should the
 // buffer still be replaced mid group, the palettes are placed again and the records uploaded again before the
 // next run.
@@ -135,6 +144,8 @@ namespace
     constexpr GLuint FS_GDD_ALPHA_MATRIX_BINDING = 5;   // FSGDDLegacyMatrices / FSGDDMaterialMatrices
     constexpr GLuint FS_GDD_ALPHA_DATA_BINDING = 6;     // FSGDDLegacyTextures / FSGDDMaterialRecords
     constexpr GLuint FS_GDD_ALPHA_SKIN_BINDING = 7;     // FSGDDSkinPalettes (objectSkinV.glsl, rigged)
+    // A rigged run this short goes the stock way: its program bind, inputs and multi-draw cost about as much as the
+    // stock draws they replace. Any other run may go on in the groups before and after it.
     constexpr U32 FS_GDD_ALPHA_MIN_RUN = 3;
     constexpr U32 FS_GDD_ALPHA_MAX_TEXTURES = 16;       // a legacy draw's texture list, as many as TexSetup binds
     // the attributes the arenas can feed; a program wanting any other is not used (the weights only the rigged
@@ -299,10 +310,27 @@ namespace
     // uploaded the same commands again. A group's build is kept for the rest of the frame instead: the passes after
     // the first find it (reusable) and only draw. Nothing it was built from changes in between: the draw lists hold
     // from the cull to the end of the frame, and the upload ring keeps a slice for the whole frame it was written in.
+    //
+    // The groups that aren't rigged go further (fsGDDAlphaPrepare): all of a pass's groups are built before its loop
+    // and go up in one upload, a Stream, so that groups drawn one after the other can share a multi-draw. And their
+    // builds are kept across frames, like the opaque passes' (the build cache, fsgddcommon.cpp): while a group's draw
+    // list is the same, only its matrices are looked up again.
+    struct Stream
+    {
         FSGDDBuffer mIndirectBuffer;
         FSGDDBuffer mRecordBuffer;
         FSGDDBuffer mTextureBuffer;
         FSGDDBuffer mMaterialBuffer;
+
+        void release()
+        {
+            mIndirectBuffer.release();
+            mRecordBuffer.release();
+            mTextureBuffer.release();
+            mMaterialBuffer.release();
+        }
+    };
+
     struct GroupBuild
     {
         // what it was built from
@@ -327,6 +355,8 @@ namespace
         // every draw the pass doesn't skip is a command, and one wearer's (or no one's): fsGDDAlphaQueueGroup takes it
         bool mWhole = false;
         LLDrawInfo* mLast = nullptr;    // the last of them
+        bool mNothing = false;          // the pass skips every one of its draws
+        bool mGlowFree = true;          // none of its commands' draws has any glow
 
         std::vector<S32> mDrawCommand;  // by the draw's index in the group; -1: the stock way
         std::vector<FSGDDDrawCommand> mCommands;
@@ -342,6 +372,18 @@ namespace
         std::vector<U32> mPaletteOffsets;
         U32 mPaletteGeneration = 0;
 
+        Stream mOwnStream;              // rigged: its own upload
+        Stream* mStream = nullptr;      // where its commands are, the first at mBase
+        U32 mBase = 0;
+
+        // kept across frames (not rigged)
+        std::vector<LLPointer<LLDrawInfo>> mHeld;   // the draw list, held so no other draw can take an address in it
+        FSGDDKeptUses mUses;
+        U64 mWeatherSalt = 0;           // fsGDDWeatherCacheSalt: the weather slots in the records
+        U32 mLastFrame = 0;             // it was last wanted in
+        U32 mStreamFrame = U32_MAX;     // the frame and cull mStream and mBase hold for
+        U32 mStreamCull = 0;
+        bool mKeep = false;             // nothing in it may turn out otherwise next frame (an arena short of room)
     };
     std::vector<std::unique_ptr<GroupBuild>> sGroups;   // the first sGroupsUsed are this frame's, the rest wait for use
     size_t sGroupsUsed = 0;
@@ -349,11 +391,26 @@ namespace
     U32 sGroupsFrame = U32_MAX;
     U32 sGroupsCull = 0;
     GroupBuild* sGroup = nullptr;                       // the group being built or drawn
+    // The groups that aren't rigged, by draw list: one build for each kind of pass that needs its own. Never deleted:
+    // they hold draw infos, which can't be let go of once the viewer's static objects are being destroyed.
+    std::unordered_map<const void*, std::vector<std::unique_ptr<GroupBuild>>>& sKeptGroups =
+        *new std::unordered_map<const void*, std::vector<std::unique_ptr<GroupBuild>>>;
+    std::vector<GroupBuild*> sPrepared;                 // this pass's, in the order its loop comes to them
+    size_t sPreparedNext = 0;
+    std::vector<std::unique_ptr<Stream>> sStreams;      // the first sStreamsUsed are this frame's
+    size_t sStreamsUsed = 0;
+    U32 sStreamsFrame = U32_MAX;
+    U32 sStreamsCull = 0;
+    U32 sKeptSwept = 0;
+    U32 sStatKept = 0;
     U32 sStatBuilt = 0;                                 // FSPerfGPUDrivenAlphaStats
     U32 sStatReused = 0;
 
     // the run waiting to be drawn
     S32 sPendingSlot = -1;
+    Stream* sPendingStream = nullptr;
+    U32 sPendingFirst = 0;      // in the stream
+    U32 sPendingSource = 0;     // FSPerfGeometryStore: the source all of it reads
     U32 sPendingCount = 0;
 
     // Statistics (FSPerfGPUDrivenAlphaStats), per kind of pass
@@ -365,6 +422,7 @@ namespace
         R_MATERIAL_MODE,    // legacy material not in blend mode
         R_PROGRAM,          // no usable copy of its program (or of its splat program)
         R_HAIR,             // hair pass, its program has no fs_hair_pass: the stock loop doesn't split it
+        R_TEXTURE,          // a texture missing or without a handle, a texture list on a material draw
         R_ARENA,            // buffer lacks an attribute, or not in the arena (full, copy budget, mapped, 32 bit)
         R_UNDRAWABLE,       // rigged: no avatar, skin or palette yet
         R_SHORT_RUN,        // its run is shorter than FS_GDD_ALPHA_MIN_RUN
@@ -377,6 +435,7 @@ namespace
         static const char* names[R_COUNT] =
         {
             "pbr", "empty", "custom blend", "material not blend mode", "no program", "not hair split",
+            "textures", "arena", "no palette yet", "short run", "palettes", "particles"
         };
         return reason < R_COUNT ? names[reason] : "?";
     }
@@ -439,11 +498,13 @@ namespace
             }
             LL_INFOS("FSGPUDrivenAlpha") << "GPU-driven alpha, last 10 s: " << (out.tellp() ? out.str() : std::string("no pass"))
                                          << "; groups built " << sStatBuilt << ", found built by an earlier pass " << sStatReused
+                                         << ", kept from an earlier frame " << sStatKept
                                          << "; arena " << fsGDDArenaSummary(sArena) << "; rigged arena "
                                          << fsGDDArenaSummary(sRiggedArena) << LL_ENDL;
             sArena.clearCounts();
             sRiggedArena.clearCounts();
         }
+        sStatBuilt = sStatReused = sStatKept = 0;
         for (U32 k = 0; k < FS_GDD_ALPHA_PASS_COUNT; ++k)
         {
             sStatPasses[k] = sStatDrawn[k] = sStatCalls[k] = sStatStock[k] = 0;
@@ -718,7 +779,16 @@ void fsGDDAlphaReleaseGL()
     sRiggedArena.releaseGL();
     for (std::unique_ptr<GroupBuild>& group : sGroups)
     {
+        group->mOwnStream.release();
     }
+    for (std::unique_ptr<Stream>& stream : sStreams)
+    {
+        stream->release();
+    }
+    sStreamsUsed = 0;
+    sStreamsFrame = U32_MAX;
+    sPrepared.clear();
+    sKeptGroups.clear();
     sGroupIndex.clear();    // what they were built into is gone
     sGroupsUsed = 0;
     sGroup = nullptr;
@@ -893,7 +963,10 @@ namespace
             (splat ? sSplatPrograms[slot] : sPrograms[slot]).getUniformLocation(fs_hair_pass) >= 0;
     }
 
+    // Whether what a pass built for a draw list has the draws this pass would take, with the programs this one uses
+    bool same_draws(const GroupBuild& g)
     {
+        if (g.mRigged != sPassRigged || g.mNoDiscard != sPassNoDiscard || g.mMinimumAlpha != sMinimumAlpha ||
             (g.mAccumulatedOnly != sPassAccumulatedOnly && !g.mAllAccumulated))
         {
             return false;
@@ -927,6 +1000,11 @@ namespace
     // Whether what an earlier pass of this frame built for the group is what this pass would build
     bool reusable(const GroupBuild& g, const std::vector<LLPointer<LLDrawInfo>>& draws, const FSGDDArena& arena)
     {
+        return g.mDraws == draws.data() && g.mDrawCount == draws.size() && g.mMatrixStore == sMatrices.store() &&
+            g.mMatrixSerial == sMatrices.store()->mSerial && g.mArenaEpoch == arena.epoch() &&
+            (!g.mRigged || g.mPalettesAt == FSSkinPaletteBuffer::generation()) && same_draws(g);
+    }
+
     // Phase one: which program (slot) a draw goes to and what it needs, or why not (mSlot -1)
     void classify(Candidate& c, U32 frame, FSGDDArena& arena)
     {
@@ -1150,6 +1228,201 @@ namespace
         glBindBuffer(GL_ARRAY_BUFFER, 0);
         LLVertexBuffer::sGLRenderBuffer = 0;    // or the next setBuffer of the buffer it named skips binding it
     }
+
+    // Turns a group's draw list into commands, records and what they read, on the CPU
+    void build_group(GroupBuild& group, const std::vector<LLPointer<LLDrawInfo>>& draws, FSGDDArena& arena, U32 frame,
+                     const glm::mat4& proj, const glm::mat4& view)
+    {
+        sGroup = &group;
+        group.mDraws = draws.data();
+        group.mDrawCount = draws.size();
+        group.mRigged = sPassRigged;
+        group.mNoDiscard = sPassNoDiscard;
+        group.mSplat = sPassSplat;
+        group.mHair = sPassHair;
+        group.mAccumulatedOnly = sPassAccumulatedOnly;
+        group.mMinimumAlpha = sMinimumAlpha;
+        group.mMatrixStore = sMatrices.store();
+        group.mMatrixSerial = group.mMatrixStore->mSerial;
+        group.mAllAccumulated = true;
+        group.mSlots = 0;
+        group.mReasons.assign(R_COUNT, 0);
+        group.mWhole = false;
+        group.mNothing = false;
+        group.mGlowFree = true;
+        group.mLast = nullptr;
+        group.mDrawCommand.assign(draws.size(), -1);
+
+        fsGDDBeginTexturePass();
+
+        // phase one: what each draw would be, in the loop's order (the draws the loop skips have none)
+        sCandidates.assign(draws.size(), { nullptr, nullptr, -1, 0, 0, false, R_COUNT });
+        sHandles.clear();
+        for (size_t i = 0; i < draws.size(); ++i)
+        {
+            LLDrawInfo* params = draws[i].get();
+            if (!params || (bool)params->mAvatar != sPassRigged)
+            {   // renderAlpha skips it
+                continue;
+            }
+            // the hybrid OIT's core, prepass, splat, accumulation and WBOIT depth phase: renderAlpha skips the draws they
+            // don't take before it gets to the multi-draws, so these don't end a run either
+            if (!fsGDDAlphaAccumulated(*params))
+            {
+                group.mAllAccumulated = false;
+                if (sPassAccumulatedOnly)
+                {
+                    continue;
+                }
+            }
+            sCandidates[i].mParams = params;
+            // rigged: the stock loop draws nothing for a draw without avatar, skin or palette yet
+            if (sPassRigged && !FSSkinPaletteBuffer::drawable(*params))
+            {
+                sCandidates[i].mReason = R_UNDRAWABLE;
+                continue;
+            }
+            classify(sCandidates[i], frame, arena);
+        }
+
+        // runs: consecutive candidates of one program, a draw the stock loop draws ending them; short ones go stock
+        for (size_t i = 0; i < draws.size(); )
+        {
+            if (sCandidates[i].mSlot < 0)
+            {
+                ++i;
+                continue;
+            }
+            size_t end = i + 1;
+            // the draws the loop skips (another pass's, rigged or not) don't end a run, nothing is drawn for them
+            while (end < draws.size() && (sCandidates[end].mSlot == sCandidates[i].mSlot || !sCandidates[end].mParams))
+            {
+                ++end;
+            }
+            U32 length = 0;
+            for (size_t j = i; j < end; ++j)
+            {
+                length += sCandidates[j].mSlot >= 0 ? 1 : 0;
+            }
+            if (sPassRigged && length < FS_GDD_ALPHA_MIN_RUN)
+            {
+                for (size_t j = i; j < end; ++j)
+                {
+                    if (sCandidates[j].mSlot >= 0)
+                    {
+                        sCandidates[j].mSlot = -1;
+                        sCandidates[j].mReason = R_SHORT_RUN;
+                    }
+                }
+            }
+            i = end;
+        }
+
+        // phase two: the commands, in order, so a run's are consecutive
+        sGroup->mCommands.clear();
+        sGroup->mRecords.clear();
+        sGroup->mCommandSlot.clear();
+        sGroup->mCommandSource.clear();
+        sGroup->mCommandParams.clear();
+        sGroup->mTextures.clear();
+        sGroup->mMaterials.clear();
+        sGroup->mStockRigged.clear();
+        bool whole = true;
+        for (size_t i = 0; i < draws.size(); ++i)
+        {
+            const Candidate& c = sCandidates[i];
+            if (!c.mParams)
+            {
+                continue;
+            }
+            if (c.mSlot < 0)
+            {
+                if (sPassRigged)
+                {
+                    sGroup->mStockRigged.push_back(c.mParams);
+                }
+                const U32 reason = c.mReason < R_COUNT ? c.mReason : (U32)R_PROGRAM;
+                ++group.mReasons[reason];
+                whole = false;
+                continue;
+            }
+            sGroup->mDrawCommand[i] = (S32)sGroup->mCommands.size();
+            whole = whole && (!group.mLast || group.mLast->mAvatar == c.mParams->mAvatar);
+            group.mLast = c.mParams;
+            group.mGlowFree = group.mGlowFree && (c.mParams->mFSGlowFree || !c.mParams->mVertexBuffer->hasDataType(LLVertexBuffer::TYPE_EMISSIVE));
+            emit(c, proj, view);
+        }
+        group.mWhole = whole && !group.mCommands.empty();
+        group.mNothing = whole && group.mCommands.empty();
+    }
+
+    void note_reasons(const GroupBuild& group)
+    {
+        for (U32 r = 0; r < R_COUNT; ++r)
+        {
+            if (group.mReasons[r])
+            {
+                note_stock(r, group.mReasons[r]);
+            }
+        }
+    }
+
+    // fsGDDAlphaPrepare's upload, gathered from the groups in it
+    std::vector<FSGDDDrawCommand> sStreamCommands;
+    std::vector<Record> sStreamRecords;
+    std::vector<FSGDDTexEntry> sStreamTextures;
+    std::vector<Material> sStreamMaterials;
+
+    void append_to_stream(GroupBuild& g, Stream* stream, U32 frame, U32 cull)
+    {
+        g.mStream = stream;
+        g.mBase = (U32)sStreamCommands.size();
+        g.mStreamFrame = frame;
+        g.mStreamCull = cull;
+        const U32 textures = (U32)sStreamTextures.size();
+        const U32 materials = (U32)sStreamMaterials.size();
+        const size_t count = g.mCommands.size();
+        sStreamCommands.insert(sStreamCommands.end(), g.mCommands.begin(), g.mCommands.end());
+        sStreamRecords.insert(sStreamRecords.end(), g.mRecords.begin(), g.mRecords.end());
+        for (size_t c = 0; c < count; ++c)
+        {
+            sStreamCommands[g.mBase + c].mBaseInstance += g.mBase;
+            sStreamRecords[g.mBase + c].mData += slot_material(g.mCommandSlot[c]) ? materials : textures;
+        }
+        sStreamTextures.insert(sStreamTextures.end(), g.mTextures.begin(), g.mTextures.end());
+        sStreamMaterials.insert(sStreamMaterials.end(), g.mMaterials.begin(), g.mMaterials.end());
+    }
+
+    // Lets go of the builds no pass wanted for a while: they hold draw infos, and through them buffers and textures
+    void sweep_kept(U32 frame)
+    {
+        constexpr U32 IDLE_FRAMES = 8;
+        if (frame - sKeptSwept < IDLE_FRAMES)
+        {
+            return;
+        }
+        sKeptSwept = frame;
+        for (auto it = sKeptGroups.begin(); it != sKeptGroups.end(); )
+        {
+            auto& builds = it->second;
+            builds.erase(std::remove_if(builds.begin(), builds.end(),
+                                        [frame](const std::unique_ptr<GroupBuild>& g) { return frame - g->mLastFrame > IDLE_FRAMES; }),
+                         builds.end());
+            it = builds.empty() ? sKeptGroups.erase(it) : std::next(it);
+        }
+    }
+
+    // The same draws, in the same order: every one of them is held, so an address can't have become another draw's
+    bool same_list(const GroupBuild& g, const std::vector<LLPointer<LLDrawInfo>>& draws)
+    {
+        const size_t count = draws.size();
+        if (g.mHeld.size() != count)
+        {
+            return false;
+        }
+        for (size_t i = 0; i < count; ++i)
+        {
+            if (g.mHeld[i].get() != draws[i].get())
             {
                 return false;
             }
@@ -1157,19 +1430,172 @@ namespace
         return true;
     }
 
+    // The group of the pass's loop, among those fsGDDAlphaPrepare got ready
+    bool begin_prepared(const std::vector<LLPointer<LLDrawInfo>>& draws)
+    {
+        sGroup = nullptr;
+        // the loop skips none of them, so it's the next one; looked for from there in case it ever does
+        for (size_t i = sPreparedNext; i < sPrepared.size(); ++i)
+        {
+            if (sPrepared[i]->mDraws == draws.data())
+            {
+                sPreparedNext = i + 1;
+                sGroup = sPrepared[i];
+                note_reasons(*sGroup);
+                return !sGroup->mCommands.empty();
+            }
+        }
+        return false;
+    }
 }
 
+void fsGDDAlphaPrepare(const std::vector<const std::vector<LLPointer<LLDrawInfo>>*>& groups, std::vector<void*>& known)
 {
+    sPrepared.clear();
+    sPreparedNext = 0;
+    if (!sPassOn || sPassRigged || groups.empty())
+    {
+        if (groups.empty())
+        {   // nothing transparent in view: the kept builds still go
+            sweep_kept(LLFrameTimer::getFrameCount());
+        }
+        known.clear();
+        return;
+    }
+    known.resize(groups.size(), nullptr);
     LL_RECORD_BLOCK_TIME(FTM_FS_GDD_BUILD);
     LL_RECORD_BLOCK_TIME(FTM_FS_GDD_BUILD_ALPHA);
     LL_PROFILE_ZONE_SCOPED_CATEGORY_DRAWPOOL;
 
     const U32 frame = LLFrameTimer::getFrameCount();
+    const U32 cull = fsGDDCullCount();
+    const U64 salt = fsGDDWeatherCacheSalt();
     const glm::mat4 proj = FSReverseZ::rasterProjection(gGL.getProjectionMatrix()); // as LLRender::syncMatrices gives the shaders (FSRenderReverseZ)
     const glm::mat4 view = get_current_modelview();
     sMatrices.begin(proj, view, true);   // texture matrix 0: identity
+    const FSGDDMatrixStore* store = sMatrices.store();
+    if (sStreamsFrame != frame || sStreamsCull != cull)
+    {
+        sStreamsFrame = frame;
+        sStreamsCull = cull;
+        sStreamsUsed = 0;
+        sweep_kept(frame);
+    }
+    if (sStreamsUsed == sStreams.size())
+    {
+        sStreams.push_back(std::make_unique<Stream>());
+    }
+    Stream* stream = sStreams[sStreamsUsed].get();
+    sStreamCommands.clear();
+    sStreamRecords.clear();
+    sStreamTextures.clear();
+    sStreamMaterials.clear();
 
     FSGDDBuildScope scope(FS_GDD_BUILDER_ALPHA);
+    sArena.beginFrame(frame);
+    static std::vector<U32> remap;
+    for (size_t n = 0; n < groups.size(); ++n)
+    {
+        // what an earlier pass of this view had for it, if it's in the uploads and suits this pass
+        if (GroupBuild* k = (GroupBuild*)known[n])
+        {
+            if (k->mStreamFrame == frame && k->mStreamCull == cull && k->mMatrixStore == store && k->mMatrixSerial == store->mSerial &&
+                k->mArenaEpoch == sArena.epoch() && k->mWeatherSalt == salt && same_draws(*k))
+            {
+                ++sStatReused;
+                sPrepared.push_back(k);
+                continue;
+            }
+        }
+        const std::vector<LLPointer<LLDrawInfo>>& draws = *groups[n];
+        scope.addBatches(draws.size());
+        std::vector<std::unique_ptr<GroupBuild>>& builds = sKeptGroups[draws.data()];
+        GroupBuild* g = nullptr;
+        for (size_t i = 0; i < builds.size(); )
+        {
+            if (!same_list(*builds[i], draws))
+            {   // the group was rebuilt: gone for every kind of pass
+                builds.erase(builds.begin() + i);
+                continue;
+            }
+            if (same_draws(*builds[i]) && builds[i]->mWeatherSalt == salt)
+            {
+                g = builds[i].get();
+                break;
+            }
+            ++i;
+        }
+
+        const bool uploaded = g && g->mStreamFrame == frame && g->mStreamCull == cull && g->mMatrixStore == store &&
+            g->mMatrixSerial == store->mSerial;
+        if (uploaded && g->mArenaEpoch == sArena.epoch())
+        {   // by an earlier pass of the frame
+            ++sStatReused;
+        }
+        else if (g && g->mKeep && g->mUses.stillThere(sArena, frame))
+        {
+            ++sStatKept;
+            g->mArenaEpoch = sArena.epoch();
+            if (!uploaded)
+            {
+                sMatrices.record(nullptr);
+                if (!sMatrices.replay(g->mUses.mMatrices, proj, view, remap))
+                {   // the matrices are at other indices this frame
+                    for (Record& record : g->mRecords)
+                    {
+                        record.mMatrix = record.mMatrix < remap.size() ? remap[record.mMatrix] : record.mMatrix;
+                        record.mTexMatrix = record.mTexMatrix < remap.size() ? remap[record.mTexMatrix] : record.mTexMatrix;
+                    }
+                }
+                g->mMatrixStore = store;
+                g->mMatrixSerial = store->mSerial;
+                append_to_stream(*g, stream, frame, cull);
+            }
+        }
+        else
+        {
+            ++sStatBuilt;
+            if (!g)
+            {
+                builds.push_back(std::make_unique<GroupBuild>());
+                g = builds.back().get();
+                g->mHeld = draws;
+            }
+            g->mUses.mTextures.clear();
+            g->mUses.mArena.clear();
+            g->mUses.mMatrices.clear();
+            g->mUses.resetChecks();
+            fsGDDRecordTextureUses(&g->mUses.mTextures);
+            sMatrices.record(&g->mUses.mMatrices);
+            build_group(*g, draws, sArena, frame, proj, view);
+            sMatrices.record(nullptr);
+            fsGDDRecordTextureUses(nullptr);
+            FSGDDMatrixTable::finishUses(g->mUses.mMatrices);
+            for (size_t c = 0; c < g->mCommands.size(); ++c)
+            {
+                g->mUses.mArena.push_back({ g->mCommandParams[c]->mVertexBuffer.get(), (U32)g->mCommands[c].mBaseVertex,
+                                            g->mCommands[c].mFirstIndex - g->mCommandParams[c]->mOffset, g->mCommandSource[c] });
+            }
+            g->mArenaEpoch = sArena.epoch();
+            g->mWeatherSalt = salt;
+            g->mKeep = !g->mReasons[R_ARENA] && !g->mReasons[R_PROGRAM];
+            append_to_stream(*g, stream, frame, cull);
+        }
+        g->mLastFrame = frame;
+        known[n] = g;
+        sPrepared.push_back(g);
+    }
+    sGroup = nullptr;
+
+    if (!sStreamCommands.empty())
+    {
+        ++sStreamsUsed;
+        stream->mIndirectBuffer.upload(GL_DRAW_INDIRECT_BUFFER, sStreamCommands.data(), sStreamCommands.size() * sizeof(FSGDDDrawCommand));
+        stream->mRecordBuffer.upload(GL_ARRAY_BUFFER, sStreamRecords.data(), sStreamRecords.size() * sizeof(Record));
+        sMatrices.upload();
+        stream->mTextureBuffer.upload(GL_SHADER_STORAGE_BUFFER, sStreamTextures.data(), sStreamTextures.size() * sizeof(FSGDDTexEntry));
+        stream->mMaterialBuffer.upload(GL_SHADER_STORAGE_BUFFER, sStreamMaterials.data(), sStreamMaterials.size() * sizeof(Material));
+        unbind_uploads();
     }
 }
 
@@ -1178,7 +1604,12 @@ bool fsGDDAlphaBeginGroup(const std::vector<LLPointer<LLDrawInfo>>& draws, bool&
     palettes_moved = false;
     if (!sPassOn || draws.empty())
     {
+        sGroup = nullptr;
         return false;
+    }
+    if (!sPassRigged)
+    {
+        return begin_prepared(draws);
     }
     LL_RECORD_BLOCK_TIME(FTM_FS_GDD_BUILD);
     LL_RECORD_BLOCK_TIME(FTM_FS_GDD_BUILD_ALPHA);
@@ -1186,6 +1617,7 @@ bool fsGDDAlphaBeginGroup(const std::vector<LLPointer<LLDrawInfo>>& draws, bool&
 
     const U32 start_generation = FSSkinPaletteBuffer::generation();
     const U32 frame = LLFrameTimer::getFrameCount();
+    FSGDDArena& arena = sRiggedArena;
     const glm::mat4 proj = FSReverseZ::rasterProjection(gGL.getProjectionMatrix()); // as LLRender::syncMatrices gives the shaders (FSRenderReverseZ)
     const glm::mat4 view = get_current_modelview();
     sMatrices.begin(proj, view, true);   // texture matrix 0: identity
@@ -1203,6 +1635,7 @@ bool fsGDDAlphaBeginGroup(const std::vector<LLPointer<LLDrawInfo>>& draws, bool&
     if (known != sGroupIndex.end() && reusable(*sGroups[known->second], draws, arena))
     {
         sGroup = sGroups[known->second].get();
+        note_reasons(*sGroup);
         ++sStatReused;
         return !sGroup->mCommands.empty();
     }
@@ -1212,10 +1645,15 @@ bool fsGDDAlphaBeginGroup(const std::vector<LLPointer<LLDrawInfo>>& draws, bool&
         sGroups.push_back(std::make_unique<GroupBuild>());
     }
     sGroupIndex[draws.data()] = (U32)sGroupsUsed;
+    GroupBuild& group = *sGroups[sGroupsUsed++];
+    group.mStream = &group.mOwnStream;
+    group.mBase = 0;
 
     FSGDDBuildScope scope(FS_GDD_BUILDER_ALPHA);
     scope.addBatches(draws.size());
     arena.beginFrame(frame);
+    build_group(group, draws, arena, frame, proj, view);
+    note_reasons(group);
     group.mArenaEpoch = arena.epoch();
     group.mPalettesAt = FSSkinPaletteBuffer::generation();
     if (sGroup->mCommands.empty())
@@ -1229,13 +1667,18 @@ bool fsGDDAlphaBeginGroup(const std::vector<LLPointer<LLDrawInfo>>& draws, bool&
                                    << "a rigged alpha group is drawn as before" << LL_ENDL;
         note_stock(R_PALETTES, (U32)sGroup->mCommands.size());
         sGroup->mDrawCommand.assign(draws.size(), -1);
+        sGroup->mWhole = false;
         sGroupIndex.erase(draws.data());    // the next pass tries again
         palettes_moved = FSSkinPaletteBuffer::generation() != start_generation;
         return false;
     }
     palettes_moved = FSSkinPaletteBuffer::generation() != start_generation;
 
+    sGroup->mStream->mIndirectBuffer.upload(GL_DRAW_INDIRECT_BUFFER, sGroup->mCommands.data(), sGroup->mCommands.size() * sizeof(FSGDDDrawCommand));
+    sGroup->mStream->mRecordBuffer.upload(GL_ARRAY_BUFFER, sGroup->mRecords.data(), sGroup->mRecords.size() * sizeof(Record));
     sMatrices.upload();
+    sGroup->mStream->mTextureBuffer.upload(GL_SHADER_STORAGE_BUFFER, sGroup->mTextures.data(), sGroup->mTextures.size() * sizeof(FSGDDTexEntry));
+    sGroup->mStream->mMaterialBuffer.upload(GL_SHADER_STORAGE_BUFFER, sGroup->mMaterials.data(), sGroup->mMaterials.size() * sizeof(Material));
     unbind_uploads();
     group.mPalettesAt = sPassRigged ? group.mPaletteGeneration : 0;
     return true;
@@ -1260,6 +1703,19 @@ void fsGDDAlphaQueueGroup(const fs_gdd_alpha_bind_t& bind)
     }
 }
 
+bool fsGDDAlphaQueueWhole(size_t index, bool glow_free, const fs_gdd_alpha_bind_t& bind)
+{
+    if (index >= sPrepared.size() || !(sPrepared[index]->mWhole || sPrepared[index]->mNothing) ||
+        (glow_free && !sPrepared[index]->mGlowFree))
+    {
+        return false;
+    }
+    sGroup = sPrepared[index];
+    sPreparedNext = index + 1;
+    fsGDDAlphaQueueGroup(bind);
+    return true;
+}
+
 S32 fsGDDAlphaCommand(size_t index)
 {
     return sGroup && index < sGroup->mDrawCommand.size() ? sGroup->mDrawCommand[index] : -1;
@@ -1272,17 +1728,24 @@ void fsGDDAlphaQueue(S32 command, const fs_gdd_alpha_bind_t& bind)
         return;
     }
     const S32 slot = (S32)sGroup->mCommandSlot[command];
+    const U32 index = sGroup->mBase + (U32)command;
+    if (sPendingCount && slot == sPendingSlot && sGroup->mStream == sPendingStream && index == sPendingFirst + sPendingCount &&
+        sGroup->mCommandSource[command] == sPendingSource) // FSPerfGeometryStore: one source per multi-draw
     {
         ++sPendingCount;
         return;
     }
     fsGDDAlphaFlush(bind);
     sPendingSlot = slot;
+    sPendingStream = sGroup->mStream;
+    sPendingFirst = index;
+    sPendingSource = sGroup->mCommandSource[command];
     sPendingCount = 1;
 }
 
 void fsGDDAlphaFlush(const fs_gdd_alpha_bind_t& bind)
 {
+    if (!sPendingCount || sPendingSlot < 0 || !sPendingStream)
     {
         sPendingCount = 0;
         return;
@@ -1294,6 +1757,8 @@ void fsGDDAlphaFlush(const fs_gdd_alpha_bind_t& bind)
     sPendingCount = 0;
     LL_PROFILE_ZONE_NAMED_CATEGORY_DRAWPOOL("gdd alpha run");
 
+    Stream& stream = *sPendingStream;
+    if (sPassRigged && sGroup && FSSkinPaletteBuffer::generation() != sGroup->mPaletteGeneration)
     {   // the palette buffer was replaced since the group's palettes were placed (not expected: they all were
         // before its loop): place them again, and the records with them
         LL_WARNS_ONCE("Rendering") << "GPU-driven alpha: the palette buffer was replaced mid group" << LL_ENDL;
@@ -1303,6 +1768,7 @@ void fsGDDAlphaFlush(const fs_gdd_alpha_bind_t& bind)
                                        << "rigged alpha draws is left out" << LL_ENDL;
             return;
         }
+        sGroup->mStream->mRecordBuffer.upload(GL_ARRAY_BUFFER, sGroup->mRecords.data(), sGroup->mRecords.size() * sizeof(Record));
         sGroup->mPalettesAt = sGroup->mPaletteGeneration;
         unbind_uploads();
     }
@@ -1338,13 +1804,17 @@ void fsGDDAlphaFlush(const fs_gdd_alpha_bind_t& bind)
     // the inputs; the attributes go into the global vertex array object, never a buffer's own
     LLVertexBuffer::fsUseDefaultVAO();
     sMatrices.bindBase(FS_GDD_ALPHA_MATRIX_BINDING);
+    (slot_material(slot) ? stream.mMaterialBuffer : stream.mTextureBuffer).bindBase(GL_SHADER_STORAGE_BUFFER, FS_GDD_ALPHA_DATA_BINDING);
     if (sPassRigged)
     {   // the palette buffer whole; the records hold the offsets
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, FS_GDD_ALPHA_SKIN_BINDING, FSSkinPaletteBuffer::glName());
     }
+    stream.mIndirectBuffer.bind(GL_DRAW_INDIRECT_BUFFER);
     const GLuint record = (GLuint)(copy != COPY_NONE ? sCopyRecordAttrib[copy][slot_family(slot)] :
                                           sPassSplat ? sSplatRecordAttrib[slot] : sRecordAttrib[slot]);
+    stream.mRecordBuffer.bind(GL_ARRAY_BUFFER);
     glEnableVertexAttribArray(record);
+    glVertexAttribIPointer(record, 4, GL_UNSIGNED_INT, sizeof(Record), stream.mRecordBuffer.at(0));
     glVertexAttribDivisor(record, 1);
     // every attribute the program reads (bind_inputs checked the arenas hold them, classify that the draws have
     // them), texture_index included
@@ -1352,7 +1822,9 @@ void fsGDDAlphaFlush(const fs_gdd_alpha_bind_t& bind)
     arena.bindForDraw(shader.mAttributeMask);
 
     // FSPerfGeometryStore: the run's source (one per run, fsGDDAlphaQueue); skipped if it can't be bound (not expected)
+    if (arena.useSource(sPendingSource))
     {
+        glMultiDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_SHORT, stream.mIndirectBuffer.at((size_t)first * sizeof(FSGDDDrawCommand)),
                                     (GLsizei)count, 0);
         sStatDrawn[sPassKind] += count;
         ++sStatCalls[sPassKind];

@@ -105,6 +105,19 @@ bool fsGDDAlphaBeginPass(EFSGDDAlphaPass kind, bool rigged, LLGLSLShader* simple
                          LLRender::eBlendFactor color_s, LLRender::eBlendFactor color_d, bool hair, bool accumulated_only);
 // Statistics: a group of particles in a pass taken, its draws drawn the stock way.
 void fsGDDAlphaNoteParticles(size_t draws);
+// A pass that isn't rigged, before its group loop: the draw lists of the groups the loop will come to, in its order
+// (particle groups left out). Works out which of their draws go into multi-draws and uploads them all at once, so that
+// groups drawn one after the other can share a multi-draw: the loop leaves the last run of a group pending
+// (fsGDDAlphaFlush) unless something else is to be drawn before the next group's. The lists must stay as they are until
+// the pass ends, and none may be empty.
+// builds: what it got ready, one for each list, to give back when a later pass of the same view has the same lists (else
+// empty): it then needn't look them up again.
+void fsGDDAlphaPrepare(const std::vector<const std::vector<LLPointer<LLDrawInfo>>*>& groups, std::vector<void*>& builds);
+// After fsGDDAlphaPrepare: queues the draws of the list at index, in place of the group loop, if all it has for this
+// pass are commands (or nothing). False when the loop has to go through the group. glow_free: the pass queues glow, so
+// only a list whose draws have none.
+bool fsGDDAlphaQueueWhole(size_t index, bool glow_free, const fs_gdd_alpha_bind_t& bind);
+// Before a group's draw loop: works out which of its draws go into multi-draws, and uploads them (fsGDDAlphaPrepare did, unless the pass is rigged). True if
 // any does. palettes_moved: the palette buffer got new storage meanwhile, so a palette range the stock loop
 // remembers as bound (its last avatar and mesh) is gone.
 bool fsGDDAlphaBeginGroup(const std::vector<LLPointer<LLDrawInfo>>& draws, bool& palettes_moved);
@@ -113,6 +126,8 @@ S32 fsGDDAlphaCommand(size_t index);
 // In the group's draw loop, in place of the stock draw: adds the command to the pending run, drawing that
 // first if this one can't extend it.
 void fsGDDAlphaQueue(S32 command, const fs_gdd_alpha_bind_t& bind);
+// Draws the pending run (before a stock draw or the glow of a group, at the end of a rigged group's loop and at the end
+// of the pass). Leaves its program bound.
 void fsGDDAlphaFlush(const fs_gdd_alpha_bind_t& bind);
 // After a true fsGDDAlphaBeginGroup: when every draw the pass doesn't skip is a command, and all belong to one wearer
 // (or none), the last of those draws, and how many there are; else nullptr. The caller may then queue them all with

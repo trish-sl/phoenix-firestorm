@@ -108,6 +108,9 @@ private:
     FSGDDAlphaPassFlags fsGDDAlphaPassFlags(bool depth_only, bool rigged, EWBOITPhase wboit_phase, bool fs_lrp_only, F32 MINIMUM_ALPHA);
     // renderAlpha, FSRenderAlphaHybridOITDistance: true when the group is on the side of the split this pass leaves out
     bool fsOutsideDistanceSplit(const LLVector4a* ext);
+    void fsGDDAlphaPrepareGroups(class LLSpatialGroup** begin, class LLSpatialGroup** end, bool above_water, F32 water_height);
+    class LLSpatialGroup** fsGDDAlphaWholeGroups(class LLSpatialGroup** begin, class LLSpatialGroup** i, class LLSpatialGroup** end,
+                                                        bool fs_avatar_pass, bool glow, S32& run_flags, const std::function<void(class LLGLSLShader&)>& bind);
     // renderAlpha, FSRenderAlphaVBOIT: the splat draws with the program's splat copy. True: the program has none
     bool fsNoSplatProgram(EWBOITPhase wboit_phase, LLGLSLShader*& target_shader);
     // renderAlpha, the hair split: whether the draw is split (hair_split). True: the pass skips the draw

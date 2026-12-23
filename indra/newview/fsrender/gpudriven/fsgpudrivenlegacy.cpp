@@ -559,7 +559,9 @@ namespace
     // from, and the matrix table holds its matrices. False, with nothing taken, otherwise.
     bool use_kept(FSGDDKeptPass& kept, FSGDDArena& arena, U32 frame, const glm::mat4& proj, const glm::mat4& view)
     {
+        if (!kept.stillThere(arena, frame))
         {
+            return false;
         }
 
         Kept& k = sKept[sCache.slotOf(&kept)];

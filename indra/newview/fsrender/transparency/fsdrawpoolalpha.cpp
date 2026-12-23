@@ -54,6 +54,8 @@
 #include "fsrender/transparency/fsalphacopies.h" // the rigged alpha programs' depth only and clear weather copies
 #include "fsrender/transparency/fsvboit.h" // FSRenderAlphaVBOIT
 #include "fsrender/transparency/fslowresparticles.h" // FSRenderLowResParticles
+#include "fsrender/core/fsprefetch.h"
+#include "fsrender/gpudriven/fsgddcommon.h" // fsGDDCullCount
 #include "fsreversez.h" // FSRenderAlphaCorePrepass: its depth offset
 #include "fsrender/post/fsjitter.h" // FSRenderFSR: "Highlight Transparent" held back from the jittered alpha pass
 #include "fsrender/transparency/fsavataralpha.h" // FSRenderCheapAvatarAlpha
@@ -1340,8 +1342,156 @@ bool fs_begin_particle_group(LLSpatialGroup* group, bool depth_only, std::option
     return fs_particle_group;
 }
 
+namespace
+{
+    // The groups the loop of a pass that isn't rigged goes through, by its own tests. A view's alpha takes up to a dozen
+    // passes, over the same groups for each water side and side of the distance split: they are tested once, and the passes
+    // after go by this list instead of touching every group again.
+    struct FSAlphaPassGroup
+    {
+        U32 mIndex;         // from the pass's first group
+        U32 mList;          // in mLists, U32_MAX for particles
+        F32 mDistance;      // LLSpatialGroup::mDistance
+        bool mPlain;        // neither an avatar's nor particles
+    };
+    struct FSAlphaPassGroups
+    {
+        U32 mFrame = U32_MAX;
+        U32 mCull = 0;
+        LLSpatialGroup** mBegin = nullptr;
+        size_t mCount = 0;
+        bool mAboveWater = false;
+        F32 mWaterHeight = 0.f;
+        S32 mSplit = 0;
+        F32 mSplitDistance = 0.f;
+
+        std::vector<FSAlphaPassGroup> mGroups;
+        std::vector<const std::vector<LLPointer<LLDrawInfo>>*> mLists;
+        std::vector<void*> mBuilds;     // fsGDDAlphaPrepare
+    };
+    std::vector<FSAlphaPassGroups> sFSPassGroups;
+    FSAlphaPassGroups* sFSPassNow = nullptr;    // the pass being drawn
+    size_t sFSPassNext = 0;
+}
+
 // renderAlpha, before its loop over the groups
+void LLDrawPoolAlpha::fsGDDAlphaPrepareGroups(LLSpatialGroup** begin, LLSpatialGroup** end, bool above_water, F32 water_height)
+{
+    // The GPU-driven alpha pass: the draw lists of the groups the loop will draw (its own tests, without the HUD's: that
+    // pass is never GPU-driven), built and uploaded together
     const U32 frame = LLFrameTimer::getFrameCount();
+    const U32 cull = fsGDDCullCount();
+    FSAlphaPassGroups* now = nullptr;
+    FSAlphaPassGroups* old = nullptr;
+    for (FSAlphaPassGroups& p : sFSPassGroups)
+    {
+        if (p.mFrame != frame || p.mCull != cull)
+        {
+            old = &p;
+        }
+        else if (p.mBegin == begin && p.mCount == (size_t)(end - begin) && p.mAboveWater == above_water && p.mWaterHeight == water_height &&
+                 p.mSplit == (S32)mFSDistanceSplit && p.mSplitDistance == mFSSplitDistance)
+        {
+            now = &p;
+            break;
+        }
+    }
+    if (!now)
+    {
+        now = old ? old : &sFSPassGroups.emplace_back();
+        now->mFrame = frame;
+        now->mCull = cull;
+        now->mBegin = begin;
+        now->mCount = (size_t)(end - begin);
+        now->mAboveWater = above_water;
+        now->mWaterHeight = water_height;
+        now->mSplit = (S32)mFSDistanceSplit;
+        now->mSplitDistance = mFSSplitDistance;
+        now->mGroups.clear();
+        now->mLists.clear();
+        now->mBuilds.clear();
+        for (LLSpatialGroup** i = begin; i != end; ++i)
+        {
+            if (end - i > 4)
+            {
+                fsPrefetch<sizeof(LLSpatialGroup)>(i[4]);
+            }
+            LLSpatialGroup* group = *i;
+            LLSpatialPartition* partition = group->getSpatialPartition();
+            if (!partition->mRenderByGroup || group->isDead())
+            {
+                continue;
+            }
+            LLSpatialBridge* bridge = partition->asBridge();
+            const LLVector4a* ext = bridge ? bridge->getSpatialExtents() : group->getExtents();
+            if ((above_water ? ext[1].getF32ptr()[2] < water_height : ext[0].getF32ptr()[2] > water_height) || fsOutsideDistanceSplit(ext))
+            {
+                continue;
+            }
+            const bool particles = partition->mPartitionType == LLViewerRegion::PARTITION_PARTICLE ||
+                partition->mPartitionType == LLViewerRegion::PARTITION_HUD_PARTICLE;
+            FSAlphaPassGroup entry = { (U32)(i - begin), U32_MAX, group->mDistance,
+                                       !particles && partition->mPartitionType != LLViewerRegion::PARTITION_AVATAR };
+            if (!particles)
+            {
+                const auto draws = group->mDrawMap.find(LLRenderPass::PASS_ALPHA);
+                if (draws == group->mDrawMap.end() || draws->second.empty())
+                {
+                    continue;   // nothing for the loop to draw either
+                }
+                entry.mList = (U32)now->mLists.size();
+                now->mLists.push_back(&draws->second);
+            }
+            now->mGroups.push_back(entry);
+        }
+    }
+    sFSPassNow = now;
+    sFSPassNext = 0;
+    fsGDDAlphaPrepare(now->mLists, now->mBuilds);
+}
+
+// renderAlpha, at the top of its loop in a GPU-driven pass that isn't rigged: queues the groups from i on that are
+// multi-draws whole, as the loop would, without touching them. In a pass that queues glow (glow), only those without
+// any. Returns the next group the loop has to go through itself, or end.
+LLSpatialGroup** LLDrawPoolAlpha::fsGDDAlphaWholeGroups(LLSpatialGroup** begin, LLSpatialGroup** i, LLSpatialGroup** end, bool fs_avatar_pass,
+                                                        bool glow, S32& run_flags, const std::function<void(LLGLSLShader&)>& bind)
+{
+    if (!sFSPassNow || sFSPassNow->mBegin != begin || FSAvatarAlpha::sceneSampling())
+    {
+        return i;
+    }
+    static LLCachedControl<bool> glow_skip(gSavedSettings, "FSPerfAlphaGlowSkip", false);
+    if (glow && (!glow_skip || mFSWriteDepth))
+    {   // every draw is in the glow pass, with glow or not (FSAlphaNeedsGlow)
+        return i;
+    }
+    const std::vector<FSAlphaPassGroup>& groups = sFSPassNow->mGroups;
+    const U32 from = (U32)(i - begin);
+    while (sFSPassNext < groups.size() && groups[sFSPassNext].mIndex < from)
+    {
+        ++sFSPassNext;
+    }
+    for (; sFSPassNext < groups.size(); ++sFSPassNext)
+    {
+        const FSAlphaPassGroup& group = groups[sFSPassNext];
+        if (!group.mPlain)
+        {
+            return begin + group.mIndex;
+        }
+        const S32 flags = fs_avatar_pass ? FSAvatarAlpha::sceneFlags(group.mDistance) : 0;
+        if (flags != run_flags)
+        {   // the pending run is lit otherwise
+            fsGDDAlphaFlush(bind);
+            run_flags = flags;
+        }
+        if (!fsGDDAlphaQueueWhole(group.mList, glow, bind))
+        {
+            return begin + group.mIndex;
+        }
+    }
+    return end;
+}
+
 // renderAlpha, per group
 bool fs_begin_attachment_group(LLSpatialGroup* group, bool rigged, bool fs_avatar_pass, const LLVOAvatar*& fs_group_avatar,
                                std::optional<LLFSGPUZone::Scope>& fs_attachment_zone)

@@ -31,6 +31,9 @@
 #include "fsrender/gpudriven/fsgddcommon.h"
 
 #include "fsglstream.h"
+#include "fsgeometrystore.h"
+#include "fsrender/gpudriven/fsgpudrivenlegacy.h" // the texture passes
+#include "fsrender/gpudriven/fsgpudrivenpbr.h" // the handle epoch
 #include "fsrender/geometry/fsparallelcull.h" // the parallel walk
 #include "llspatialpartition.h"
 #include "llviewercontrol.h"
@@ -1153,6 +1156,67 @@ bool FSGDDMatrixTable::replay(std::vector<FSGDDMatrixUse>& uses, const glm::mat4
     return false;
 }
 
+bool FSGDDKeptUses::stillThere(FSGDDArena& arena, U32 frame)
+{
+    // While the handle table is unchanged every kept handle is still resident and valid (a handle made non resident
+    // or dropped moves the epoch on), so the textures are looked up again only every few frames
+    // (fsGDDKeptCheckFrames), which keeps them in use; a texture given a handle only now, or other sampler state,
+    // shows that much later
+    const U32 every = fsGDDKeptCheckFrames();
+    const U32 handle_epoch = fsGDDHandleEpoch();
+    if (!mTexturesChecked || mTexturesCheckedEpoch != handle_epoch || frame - mTexturesCheckedFrame >= every)
+    {
+        fsGDDBeginTexturePass();
+        for (const FSGDDTextureUse& use : mTextures)
+        {
+            if (fsGDDPassTextureHandle(use.mTex, frame) != use.mHandle)
+            {
+                return false;
+            }
+        }
+        mTexturesChecked = true;
+        mTexturesCheckedEpoch = handle_epoch;
+        mTexturesCheckedFrame = frame;
+    }
+    // The arena: a build of store views alone (FSPerfGeometryStore) needs no lookups while neither the arena's epoch
+    // nor the store's releases moved on; still every 16 frames, which marks the entries used. A copy's room can be
+    // given back without the epoch moving, so a build with copies is looked up every time.
+    constexpr U32 FS_GDD_ARENA_CHECK_FRAMES = 16;
+    const U32 releases = FSGeometryStore::releases();
+    if (!mArenaChecked || mArenaCheckedEpoch != arena.epoch() || mArenaCheckedReleases != releases ||
+        frame - mArenaCheckedFrame >= FS_GDD_ARENA_CHECK_FRAMES || FSGeometryStore::verify())
+    {
+        const U32 arena_epoch = arena.epoch();
+        bool all_store = true;
+        const size_t count = mArena.size();
+        for (size_t i = 0; i < count; ++i)
+        {
+            if (i + 8 < count)
+            {
+                arena.prefetchBuffer(mArena[i + 8].mBuffer);
+            }
+            if (i + 4 < count)
+            {
+                arena.prefetchEntry(mArena[i + 4].mBuffer);
+            }
+            const FSGDDArenaUse& use = mArena[i];
+            const FSGDDArenaEntry* entry = arena.find(use.mBuffer, frame);
+            if (!entry || entry->mVertex != use.mVertex || entry->mIndex != use.mIndex ||
+                entry->mSource != use.mSource) // FSPerfGeometryStore: the same chunk too
+            {
+                return false;
+            }
+            all_store = all_store && use.mSource;
+        }
+        // every entry found as it was; an eviction during the lookups left this frame's alone
+        mArenaChecked = all_store;
+        mArenaCheckedEpoch = arena_epoch;
+        mArenaCheckedReleases = releases;
+        mArenaCheckedFrame = frame;
+    }
+    return true;
+}
+
 FSGDDKeptPass::FSGDDKeptPass()
 {
     mCommandBuffer.setOwnStorage(true);
@@ -1168,6 +1232,7 @@ void FSGDDKeptPass::keepInput(U64 key, U64 hash, const uintptr_t* words, size_t 
 {
     mKey = key;
     mHash = hash;
+    resetChecks();
     mInput.assign(words, words + count);
     // assigned in place: a batch kept again keeps its reference instead of letting go and taking it back
     const size_t held = stride ? count / stride : 0;
@@ -1183,6 +1248,7 @@ void FSGDDKeptPass::clear()
     mValid = false;
     mKey = 0;
     mHash = 0;
+    resetChecks();
     mInput.clear();
     mInput.shrink_to_fit();
     mHeld.clear();

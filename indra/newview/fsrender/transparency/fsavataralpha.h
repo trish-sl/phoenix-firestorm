@@ -64,6 +64,11 @@ namespace FSAvatarAlpha
     // pass), the group also goes into the log of the biggest in-world alpha groups on screen.
     S32 sceneGroup(LLSpatialGroup* group, const LLVector4a* ext, const std::vector<LLPointer<LLDrawInfo>>& draws, bool log_ok);
 
+    // The flags alone, for a group at this distance (LLSpatialGroup::mDistance)
+    S32 sceneFlags(F32 distance);
+    // Whether this frame's groups go into that log
+    bool sceneSampling();
+
     // The wearer of a group of non-rigged attachments (PARTITION_AVATAR), or nullptr
     const LLVOAvatar* groupAvatar(LLSpatialGroup* group);
 

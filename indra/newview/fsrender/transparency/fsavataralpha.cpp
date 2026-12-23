@@ -277,13 +277,28 @@ bool FSAvatarAlpha::beginPass()
     return (cheap || scene_distance() > 0.f) && !LLPipeline::sRenderingHUDs && !LLPipeline::sImpostorRender;
 }
 
+S32 FSAvatarAlpha::sceneFlags(F32 distance)
+{
+    const F32 limit = scene_distance();
+    const S32 flags = limit > 0.f && distance > limit ? FSParticleRender::CHEAP : 0;
     sFlaggedThisPass = sFlaggedThisPass || flags != 0;
+    return flags;
+}
+
+bool FSAvatarAlpha::sceneSampling()
+{
+    return sStatsOn && sSceneSample && main_view();
+}
+
 S32 FSAvatarAlpha::sceneGroup(LLSpatialGroup* group, const LLVector4a* ext, const std::vector<LLPointer<LLDrawInfo>>& draws, bool log_ok)
 {
     if (!group)
     {
         return 0;
     }
+    const S32 flags = sceneFlags(group->mDistance);
+    const bool cheap = flags != 0;
+    if (!sceneSampling() || !log_ok || !sSceneSeen.insert(group))
     {
         return flags;
     }

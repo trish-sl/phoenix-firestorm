@@ -670,10 +670,23 @@ struct FSGDDArenaUse
     U32 mSource = 0;            // FSPerfGeometryStore: FSGDDArenaEntry::mSource, which the kept ops were split by
 };
 
+// What a kept build names outside itself, and when that was last looked up: a kept pass's, or one alpha group's
+struct FSGDDKeptUses
+{
+    // Whether every texture handle and arena copy is still what the build found. Marks them used, as a build would.
+    bool stillThere(FSGDDArena& arena, U32 frame);
+    // The next stillThere looks everything up
+    void resetChecks()
+    {
+        mTexturesChecked = false;
+        mArenaChecked = false;
+    }
+
     std::vector<FSGDDTextureUse> mTextures;     // in the order the build looked them up
     std::vector<FSGDDArenaUse> mArena;          // one per command (or run of commands from one copy)
     std::vector<FSGDDMatrixUse> mMatrices;      // FSGDDMatrixTable::finishUses
     // When a reuse last looked everything up again: the frame, the handle epoch and, for the
+    // arena, its epoch, the geometry store's releases and whether every entry was a store view.
     U32 mTexturesCheckedFrame = 0;
     U32 mTexturesCheckedEpoch = 0;
     U32 mArenaCheckedFrame = 0;
@@ -683,6 +696,7 @@ struct FSGDDArenaUse
     bool mArenaChecked = false;                 // and every entry a store view
 };
 
+struct FSGDDKeptPass : FSGDDKeptUses
 {
     FSGDDKeptPass();
     ~FSGDDKeptPass();   // fsgddcommon.cpp: lets go of the draw infos
