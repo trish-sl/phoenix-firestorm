@@ -93,6 +93,65 @@ namespace
         return buildViewerBasisTransform(apply_xy_rotation) * transform;
     }
 
+    // Scene::updateTransforms and the hierarchy walks below index nodes without
+    // bounds checks and recurse through children, so reject out-of-range node
+    // indices, nodes with more than one parent and cycles before using them.
+    bool validateNodeHierarchy(const LL::GLTF::Asset& asset, const LL::GLTF::Scene& scene, std::string& error_out)
+    {
+        const S32 node_count = static_cast<S32>(asset.mNodes.size());
+        std::vector<S32> parents(asset.mNodes.size(), -1);
+        for (S32 i = 0; i < node_count; ++i)
+        {
+            for (S32 child_idx : asset.mNodes[i].mChildren)
+            {
+                if (child_idx < 0 || child_idx >= node_count)
+                {
+                    error_out = "Node " + std::to_string(i) + " has an out of range child index.";
+                    return false;
+                }
+                if (parents[child_idx] != -1)
+                {
+                    error_out = "Node " + std::to_string(child_idx) + " has more than one parent.";
+                    return false;
+                }
+                parents[child_idx] = i;
+            }
+        }
+
+        // Each node has at most one parent, so walking up from every node either
+        // reaches a root, reaches an already verified node, or revisits the walk.
+        enum : U8 { UNVISITED, IN_WALK, VERIFIED };
+        std::vector<U8> state(asset.mNodes.size(), UNVISITED);
+        for (S32 i = 0; i < node_count; ++i)
+        {
+            S32 walk_idx = i;
+            while (walk_idx >= 0 && state[walk_idx] == UNVISITED)
+            {
+                state[walk_idx] = IN_WALK;
+                walk_idx = parents[walk_idx];
+            }
+            if (walk_idx >= 0 && state[walk_idx] == IN_WALK)
+            {
+                error_out = "Node hierarchy contains a cycle.";
+                return false;
+            }
+            for (walk_idx = i; walk_idx >= 0 && state[walk_idx] == IN_WALK; walk_idx = parents[walk_idx])
+            {
+                state[walk_idx] = VERIFIED;
+            }
+        }
+
+        for (S32 root_idx : scene.mNodes)
+        {
+            if (root_idx < 0 || root_idx >= node_count)
+            {
+                error_out = "Scene has an out of range root node index.";
+                return false;
+            }
+        }
+        return true;
+    }
+
     std::vector<S32> buildParentMap(const LL::GLTF::Asset& asset)
     {
         std::vector<S32> parent_map(asset.mNodes.size(), -1);
@@ -361,9 +420,11 @@ namespace
             }
         }
 
-        switch (prim.mMode)
+        // Use mGLMode rather than mMode: Primitive::prep unrolls strips and fans into a
+        // triangle list when it generates normals or tangents, and only updates mGLMode.
+        switch (prim.mGLMode)
         {
-            case LL::GLTF::Primitive::Mode::TRIANGLES:
+            case LLRender::TRIANGLES:
             {
                 if (base_indices.size() % 3 != 0)
                 {
@@ -373,7 +434,7 @@ namespace
                 indices_out = std::move(base_indices);
                 return true;
             }
-            case LL::GLTF::Primitive::Mode::TRIANGLE_STRIP:
+            case LLRender::TRIANGLE_STRIP:
             {
                 if (base_indices.size() < 3)
                 {
@@ -395,7 +456,7 @@ namespace
                 }
                 return true;
             }
-            case LL::GLTF::Primitive::Mode::TRIANGLE_FAN:
+            case LLRender::TRIANGLE_FAN:
             {
                 if (base_indices.size() < 3)
                 {
@@ -658,6 +719,13 @@ FSLocalMeshImportGLTF::loadFile_return FSLocalMeshImportGLTF::loadFile(const std
         : 0;
     LL::GLTF::Scene& scene = asset.mScenes[scene_idx];
 
+    std::string hierarchy_error;
+    if (!validateNodeHierarchy(asset, scene, hierarchy_error))
+    {
+        pushLog("GLTF Importer", "Invalid node hierarchy: " + hierarchy_error, true);
+        return loadFile_return(false, mLoadingLog);
+    }
+
     // Update transforms without uploading to GL
     scene.updateTransforms(asset);
 
@@ -891,6 +959,14 @@ bool FSLocalMeshImportGLTF::appendPrimitiveToObject(const LL::GLTF::Asset& asset
     if (prim.mPositions.empty())
     {
         pushLog("GLTF Importer", "Primitive has no positions, skipping.");
+        return false;
+    }
+
+    // Volume face indices are 16 bit, larger primitives would have their indices truncated.
+    // Use the same limit as the DAE importer.
+    if (prim.mPositions.size() >= 65535)
+    {
+        pushLog("GLTF Importer", "Face error, too many vertices. Do NOT exceed 65535 vertices per face.", true);
         return false;
     }
 

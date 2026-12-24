@@ -886,6 +886,12 @@ bool LLLocalMeshImportDAE::processSkin(daeDatabase* collada_db, daeElement* coll
     // vcount - in this case defines how many joints influence each vtx
     // v - joint indices
 
+    if (!current_weights->getVcount() || !current_weights->getV())
+    {
+        pushLog("DAE Importer", "ERROR: Weights are missing their vcount or v list, stopping.");
+        return false;
+    }
+
     auto& weight_values = vertex_weights->getValue();
     auto& vtx_influence_count = current_weights->getVcount()->getValue();
     auto& joint_weight_indices = current_weights->getV()->getValue();
@@ -893,6 +899,7 @@ bool LLLocalMeshImportDAE::processSkin(daeDatabase* collada_db, daeElement* coll
     std::map<LLVector4, std::vector<LLModel::JointWeight> > skinweight_data;
 
     size_t joint_weight_strider = 0;
+    bool bad_weight_index_logged = false;
     if (vtx_influence_count.getCount() > transformed_positions.size())
     {
         pushLog("DAE Importer", "WARNING: More weight entries (" 
@@ -902,7 +909,9 @@ bool LLLocalMeshImportDAE::processSkin(daeDatabase* collada_db, daeElement* coll
             + ").");
         LL_WARNS("LocalMesh") << "More weight entries(" << vtx_influence_count.getCount() << ") than positions("<< transformed_positions.size() << ")." << LL_ENDL;
     }
-    for (size_t joint_idx = 0; joint_idx < vtx_influence_count.getCount(); ++joint_idx)
+    // only as many weight entries as there are positions can be used, the extra ones have no position to belong to
+    const size_t weight_entry_count = std::min(static_cast<size_t>(vtx_influence_count.getCount()), transformed_positions.size());
+    for (size_t joint_idx = 0; joint_idx < weight_entry_count; ++joint_idx)
     {
         auto influences_count = vtx_influence_count[joint_idx];
         LLModel::weight_list weight_list;
@@ -911,11 +920,27 @@ bool LLLocalMeshImportDAE::processSkin(daeDatabase* collada_db, daeElement* coll
         // extract all of the weights
         for (size_t influence_idx = 0; influence_idx < influences_count; ++influence_idx)
         {
+            if (joint_weight_strider + 1 >= joint_weight_indices.getCount())
+            {
+                pushLog("DAE Importer", "ERROR: The weight index list is shorter than its vcount says, stopping.");
+                return false;
+            }
+
             int vtx_idx = (int)joint_weight_indices[joint_weight_strider++];
             int this_weight_idx = (int)joint_weight_indices[joint_weight_strider++];
 
             if (vtx_idx == -1)
             {
+                continue;
+            }
+
+            if (this_weight_idx < 0 || static_cast<size_t>(this_weight_idx) >= weight_values.getCount())
+            {
+                if (!bad_weight_index_logged)
+                {
+                    pushLog("DAE Importer", "WARNING: Skipping weight indices that are out of range.");
+                    bad_weight_index_logged = true;
+                }
                 continue;
             }
 
@@ -996,6 +1021,8 @@ bool LLLocalMeshImportDAE::processSkin(daeDatabase* collada_db, daeElement* coll
         for (const auto& current_position : positions)
         {
             int found_idx = -1;
+            int nearest_idx = -1;
+            F32 nearest_dist_sq = F32_MAX;
 
             for (size_t internal_position_idx = 0; internal_position_idx < transformed_positions.size(); ++internal_position_idx)
             {
@@ -1005,17 +1032,34 @@ bool LLLocalMeshImportDAE::processSkin(daeDatabase* collada_db, daeElement* coll
                     found_idx = static_cast<int>(internal_position_idx);
                     break;
                 }
+
+                F32 dist_sq = dist_vec_squared(LLVector3(current_position.mV), LLVector3(internal_position.mV));
+                if (dist_sq < nearest_dist_sq)
+                {
+                    nearest_dist_sq = dist_sq;
+                    nearest_idx = static_cast<int>(internal_position_idx);
+                }
             }
 
             if (found_idx < 0)
             {
-                LL_DEBUGS("LocalMesh") << "Failed to find position " << current_position << " in transformed positions" << LL_ENDL;
+                // every vertex needs a skin entry, fillVolume() sizes the weight buffer from this list,
+                // so use the closest skinned position like the regular mesh uploader does
+                LL_DEBUGS("LocalMesh") << "Failed to find position " << current_position << " in transformed positions, using the closest one" << LL_ENDL;
+                found_idx = nearest_idx;
+            }
+
+            LLLocalMeshFace::LLLocalMeshSkinUnit new_wght{};
+
+            if (found_idx < 0)
+            {
+                // no skinned positions at all, keep the vertex unweighted
+                new_wght.mJointIndices.fill(-1);
+                weights.emplace_back(new_wght);
                 continue;
             }
 
             const auto& cjoints = skinweight_data[transformed_positions[found_idx]];
-
-            LLLocalMeshFace::LLLocalMeshSkinUnit new_wght{};
 
             // first init all joints to -1, in case below we get less than 4 influences.
             for (size_t tjidx = 0; tjidx < 4; ++tjidx)

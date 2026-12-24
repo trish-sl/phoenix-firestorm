@@ -59,23 +59,29 @@ public:
     void notify(const std::vector<std::string>& filenames) final;
 
 private:
-    LLFloaterLocalMesh* mParentFloater;
+    // The picker is modeless on Windows and the floater is destroyed on close,
+    // so hold a handle rather than a raw pointer that may dangle by notify().
+    LLHandle<LLFloater> mParentFloaterHandle;
 };
 
 LLFloaterLocalMeshFilePicker::LLFloaterLocalMeshFilePicker(LLFloaterLocalMesh* parent_floater)
     : LLFilePickerThread(LLFilePicker::FFLOAD_MODEL)
 {
-    mParentFloater = parent_floater;
+    if (parent_floater)
+    {
+        mParentFloaterHandle = parent_floater->getHandle();
+    }
 }
 
 void LLFloaterLocalMeshFilePicker::notify(const std::vector<std::string>& filenames)
 {
-    if ((!mParentFloater) || filenames.empty())
+    auto parent_floater = static_cast<LLFloaterLocalMesh*>(mParentFloaterHandle.get());
+    if ((!parent_floater) || filenames.empty())
     {
         return;
     }
 
-    mParentFloater->onBtnAddCallback(filenames[0]);
+    parent_floater->onBtnAddCallback(filenames[0]);
 }
 
 
