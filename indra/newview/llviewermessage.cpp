@@ -3361,7 +3361,11 @@ void process_chat_from_simulator(LLMessageSystem *msg, void **user_data)
             {
                 return;
             }
-            if (deferred_newline_spam_check && NACLAntiSpamRegistry::instance().checkNewlineFlood(ANTISPAM_QUEUE_CHAT, from_id, mesg))
+            // <FS:Trish> Key the deferred newline flood check on the owner, like the immediate check above. Your own
+            // objects each on their own: blocking you would silence all of them and your own chat.
+            //if (deferred_newline_spam_check && NACLAntiSpamRegistry::instance().checkNewlineFlood(ANTISPAM_QUEUE_CHAT, from_id, mesg))
+            if (deferred_newline_spam_check && NACLAntiSpamRegistry::instance().checkNewlineFlood(ANTISPAM_QUEUE_CHAT, owner_id == gAgentID ? from_id : owner_id, mesg))
+            // </FS:Trish>
             {
                 return;
             }

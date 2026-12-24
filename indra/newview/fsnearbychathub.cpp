@@ -665,8 +665,10 @@ void FSNearbyChat::handleChatBarKeystroke(LLUICtrl* source, S32 channel /* = 0 *
 
     // Can't trim the end, because that will cause autocompletion
     // to eat trailing spaces that might be part of a gesture.
+    const size_t untrimmed_length = raw_text.length();
     LLWStringUtil::trimHead(raw_text);
     size_t length = raw_text.length();
+    const S32 head_trimmed = static_cast<S32>(untrimmed_length - length);
 
     LLWString prefix;
     if (length > 3)
@@ -795,7 +797,10 @@ void FSNearbyChat::handleChatBarKeystroke(LLUICtrl* source, S32 channel /* = 0 *
         {
             cur_pos = line_editor->getCursor();
         }
-        if (cur_pos && (raw_text[cur_pos - 1] != ' '))
+        // The cursor position is relative to the untrimmed editor text,
+        // but raw_text had its leading whitespace removed above.
+        cur_pos -= head_trimmed;
+        if (cur_pos > 0 && (raw_text[cur_pos - 1] != ' '))
         {
             // Get a list of avatars within range
             uuid_vec_t avatar_ids;

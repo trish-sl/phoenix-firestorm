@@ -62,6 +62,12 @@ void FSKeywords::updateKeywords()
         std::string token(*begin++);
         LLStringUtil::trim(token);
 
+        // An empty keyword (e.g. from a trailing comma) would match every message
+        if (token.empty())
+        {
+            continue;
+        }
+
         if (match_whole_words)
         {
             mWordList.push_back(boost::regex_replace(token, boost::regex("[.^$|()\\[\\]{}*+?\\\\]"), "\\\\&", boost::match_default|boost::format_sed));

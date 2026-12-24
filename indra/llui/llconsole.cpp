@@ -114,7 +114,10 @@ void LLConsole::reshape(S32 width, S32 height, bool called_from_parent)
     {
         // <FS:Ansariel> Added styleflags parameter for style customization
         //(*paragraph_it).updateLines((F32)getRect().getWidth(), mFont, true);
-        (*paragraph_it).updateLines((F32)getRect().getWidth(), mFont, (*paragraph_it).mLines.front().mStyleFlags, true);
+        // <FS:Trish> Use the paragraph's style; its first line can be an empty line without it
+        //(*paragraph_it).updateLines((F32)getRect().getWidth(), mFont, (*paragraph_it).mLines.front().mStyleFlags, true);
+        (*paragraph_it).updateLines((F32)getRect().getWidth(), mFont, (*paragraph_it).mStyleFlags, true);
+        // </FS:Trish>
         // </FS:Ansariel>
     }
 }
@@ -159,7 +162,10 @@ void LLConsole::setFontSize(S32 size_index)
     {
         // <FSAnsariel> Added styleflags parameter for style customization
         //(*paragraph_it).updateLines((F32)getRect().getWidth(), mFont, true);
-        (*paragraph_it).updateLines((F32)getRect().getWidth(), mFont, (*paragraph_it).mLines.front().mStyleFlags, true);
+        // <FS:Trish> Use the paragraph's style; its first line can be an empty line without it
+        //(*paragraph_it).updateLines((F32)getRect().getWidth(), mFont, (*paragraph_it).mLines.front().mStyleFlags, true);
+        (*paragraph_it).updateLines((F32)getRect().getWidth(), mFont, (*paragraph_it).mStyleFlags, true);
+        // </FS:Trish>
         // </FS:Ansariel>
     }
 }
@@ -696,7 +702,10 @@ void LLConsole::Paragraph::updateLines(F32 screen_width, const LLFontGL* font, L
 //LLConsole::Paragraph::Paragraph (LLWString str, const LLColor4 &color, F32 add_time, const LLFontGL* font, F32 screen_width)
 //: mParagraphText(str), mAddTime(add_time), mMaxWidth(-1)
 LLConsole::Paragraph::Paragraph (LLWString str, const LLColor4 &color, F32 add_time, const LLFontGL* font, F32 screen_width, LLFontGL::StyleFlags styleflags, const LLUUID& session_id, bool parse_urls, LLConsole* console)
-:   mParagraphText(str), mAddTime(add_time), mMaxWidth(-1), mSessionID(session_id)
+// <FS:Trish> Keep the paragraph's color and style
+//: mParagraphText(str), mAddTime(add_time), mMaxWidth(-1), mSessionID(session_id)
+:   mParagraphText(str), mAddTime(add_time), mMaxWidth(-1), mSessionID(session_id), mColor(color), mStyleFlags(styleflags)
+// </FS:Trish>
 // </FS:Ansariel>
 {
     // <FS:Ansariel> Parse SLURLs
@@ -758,8 +767,13 @@ void LLConsole::onUrlLabelCallback(const LLUUID& paragraph_id, const std::string
             }
             paragraph.mParagraphText = newText;
 
-            paragraph.makeParagraphColorSegments(paragraph.mLines.front().mLineColorSegments.front().mColor);
-            paragraph.updateLines((F32)getRect().getWidth(), mFont, paragraph.mLines.front().mStyleFlags, true);
+            // <FS:Trish> The first line can have no segments (text starting with a line break); rebuild the color segments instead of appending to them
+            //paragraph.makeParagraphColorSegments(paragraph.mLines.front().mLineColorSegments.front().mColor);
+            //paragraph.updateLines((F32)getRect().getWidth(), mFont, paragraph.mLines.front().mStyleFlags, true);
+            paragraph.mParagraphColorSegments.clear();
+            paragraph.makeParagraphColorSegments(paragraph.mColor);
+            paragraph.updateLines((F32)getRect().getWidth(), mFont, paragraph.mStyleFlags, true);
+            // </FS:Trish>
 
             break;
         }
@@ -783,7 +797,27 @@ void LLConsole::update()
     {
         LLCoros::LockType lock(mMutex);
 
-        while (!mLines.empty())
+        // <FS:Trish> Companion Viewer 39bd5b7e4b
+        //while (!mLines.empty())
+        // <FS:Luna Witch> [LLBUG] Lay the pending lines out without holding mMutex. Laying out a line can log
+        // (the font fallback lookup does, at debug level), and the debug console records log lines, so the same
+        // thread locked mMutex again in removeExtraLines(): the fiber mutex throws, and the crash handler's own
+        // log line then waits on the lock forever. Take the lines under the lock and release it; lines logged
+        // meanwhile are laid out on the next update.
+        std::deque<LLWString> lines;
+        std::deque<LLColor4> line_colors;
+        std::deque<LLFontGL::StyleFlags> line_styles;
+        std::deque<LLUUID> session_ids;
+        lines.swap(mLines);
+        line_colors.swap(mLineColors);
+        line_styles.swap(mLineStyle);
+        session_ids.swap(mSessionIDs);
+        lock.unlock();
+        // </FS:Luna Witch>
+
+        //while (!mLines.empty())
+        while (!lines.empty()) // <FS:Luna Witch/> [LLBUG] the lines taken above
+        // </FS:Trish>
         {
             // <FS:Ansariel> Chat console
             //mParagraphs.push_back(
@@ -794,23 +828,61 @@ void LLConsole::update()
             //              (F32)getRect().getWidth()));
             //mLines.pop_front();
 
+            // <FS:Trish> Companion Viewer 39bd5b7e4b
+            // <FS:Luna Witch> [LLBUG] the lines taken above, not the members
+            //mParagraphs.push_back(
+            //    Paragraph(  mLines.front(),
+            //                (!mLineColors.empty() ? mLineColors.front() : LLColor4::white),
+            //                mTimer.getElapsedTimeF32(),
+            //                mFont,
+            //                (F32)getRect().getWidth(),
+            //                (!mLineStyle.empty() ? mLineStyle.front() : LLFontGL::NORMAL),
+            //                (!mSessionIDs.empty() ? mSessionIDs.front(): LLUUID::null),
+            //                mParseUrls,
+            //                this));
+            //mLines.pop_front();
+            //if (!mLineColors.empty())
+            //    mLineColors.pop_front();
+            //if (!mLineStyle.empty())
+            //    mLineStyle.pop_front();
+            //if (!mSessionIDs.empty())
+            //    mSessionIDs.pop_front();
+            // </FS:Trish>
             mParagraphs.push_back(
-                Paragraph(  mLines.front(),
-                            (!mLineColors.empty() ? mLineColors.front() : LLColor4::white),
+                // <FS:Trish> Companion Viewer 39bd5b7e4b
+                //Paragraph(  mLines.front(),
+                //            (!mLineColors.empty() ? mLineColors.front() : LLColor4::white),
+                Paragraph(  lines.front(),
+                            (!line_colors.empty() ? line_colors.front() : LLColor4::white),
+                // </FS:Trish>
                             mTimer.getElapsedTimeF32(),
                             mFont,
                             (F32)getRect().getWidth(),
-                            (!mLineStyle.empty() ? mLineStyle.front() : LLFontGL::NORMAL),
-                            (!mSessionIDs.empty() ? mSessionIDs.front(): LLUUID::null),
+                            // <FS:Trish> Companion Viewer 39bd5b7e4b
+                            //(!mLineStyle.empty() ? mLineStyle.front() : LLFontGL::NORMAL),
+                            //(!mSessionIDs.empty() ? mSessionIDs.front(): LLUUID::null),
+                            (!line_styles.empty() ? line_styles.front() : LLFontGL::NORMAL),
+                            (!session_ids.empty() ? session_ids.front(): LLUUID::null),
+                            // </FS:Trish>
                             mParseUrls,
                             this));
-            mLines.pop_front();
-            if (!mLineColors.empty())
-                mLineColors.pop_front();
-            if (!mLineStyle.empty())
-                mLineStyle.pop_front();
-            if (!mSessionIDs.empty())
-                mSessionIDs.pop_front();
+            // <FS:Trish> Companion Viewer 39bd5b7e4b
+            //mLines.pop_front();
+            //if (!mLineColors.empty())
+            //    mLineColors.pop_front();
+            //if (!mLineStyle.empty())
+            //    mLineStyle.pop_front();
+            //if (!mSessionIDs.empty())
+            //    mSessionIDs.pop_front();
+            lines.pop_front();
+            if (!line_colors.empty())
+                line_colors.pop_front();
+            if (!line_styles.empty())
+                line_styles.pop_front();
+            if (!session_ids.empty())
+                session_ids.pop_front();
+            // </FS:Luna Witch>
+            // </FS:Trish>
             // </FS:Ansariel>
         }
     }

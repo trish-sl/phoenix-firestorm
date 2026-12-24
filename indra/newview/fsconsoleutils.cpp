@@ -203,7 +203,8 @@ bool FSConsoleUtils::ProcessInstantMessage(const LLUUID& session_id, const LLUUI
     S32 groupNameLength = gSavedSettings.getS32("FSShowGroupNameLength");
     if (groupNameLength != 0 && session->isGroupSessionType())
     {
-        group = session->mName.substr(0, groupNameLength);
+        // -1 means full group name; otherwise cut on a UTF-8 character boundary
+        group = (groupNameLength < 0) ? session->mName : utf8str_truncate(session->mName, groupNameLength);
     }
 
     LLAvatarNameCache::get(from_id, boost::bind(&FSConsoleUtils::onProccessInstantMessageNameLookup, _1, _2, message, group, session_id));

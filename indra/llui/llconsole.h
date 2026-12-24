@@ -136,6 +136,10 @@ public:
             F32 mMaxWidth;              //Width of the widest line of text in this paragraph.
             lines_t mLines;
             LLUUID mSessionID;          // <FS:Ansariel> Session support
+            // <FS:Trish> Keep the paragraph's color and style; its first line can have no segments
+            LLColor4 mColor;
+            LLFontGL::StyleFlags mStyleFlags;
+            // </FS:Trish>
 
             // <FS:Ansariel> Parse SLURLs
             LLUUID                              mID;
