@@ -121,12 +121,17 @@ void LLTeleportHistory::goToItem(int idx)
                     slurl = LLSLURL(gatekeeper + ":" + slurl.getRegion(), slurl.getPosition(), true);
                 }
 
-                if (mRequestedItem != -1)
-                {
-                    return; // We already have a request in progress and don't want to spam the server
-                }
-
-                mRequestedItem = idx;
+                // <FS:Trish> Only mark the item as requested once the region lookup answers. The map
+                // reply never arrives for an unknown region (and a later map request replaces the
+                // callback), which left mRequestedItem stuck: later cross-grid history jumps were
+                // refused and the next normal teleport was recorded as a jump to this stale item.
+                //if (mRequestedItem != -1)
+                //{
+                //    return; // We already have a request in progress and don't want to spam the server
+                //}
+                //
+                //mRequestedItem = idx;
+                // </FS:Trish>
 
                 LLWorldMapMessage::getInstance()->sendNamedRegionRequest(
                     slurl.getRegion(),
@@ -372,6 +377,7 @@ void LLTeleportHistory::regionNameCallback(int idx, U64 region_handle, const LLS
 
         // Attempt to teleport to the target grids region
         gAgent.teleportViaLocation(global_pos);
+        mRequestedItem = idx; // <FS:Trish/> Set here instead of before the region lookup
     }
     else
     {

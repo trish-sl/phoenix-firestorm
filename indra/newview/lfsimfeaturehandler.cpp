@@ -202,9 +202,9 @@ void LFSimFeatureHandler::setSupportedFeatures()
             {
                 mAvatarPickerURL = extras["avatar-picker-url"].asString();
             }
-            else if (LLLoginInstance::getInstance()->hasResponse("avatar-picker-url"))
+            else if (LLLoginInstance::getInstance()->hasResponse("avatar_picker_url"))
             {
-                mAvatarPickerURL = LLLoginInstance::getInstance()->getResponse("avatar-picker-url").asString();
+                mAvatarPickerURL = LLLoginInstance::getInstance()->getResponse("avatar_picker_url").asString();
             }
             else if (LLGridManager::instance().isInSecondLife())
             {
@@ -239,20 +239,16 @@ void LFSimFeatureHandler::setSupportedFeatures()
             }
             // </COLOSI opensim multi-currency support>
             // Adding feature extensions adopted from Aurora to OpenSim
+            // A missing value falls back to the grid default (the setters treat 0 as "use default")
+            // instead of keeping whatever the previous region announced.
             auto regionSettings=LLWorld::getInstance();
-            if(extras.has("MinPrimScale"))
-            {
-                regionSettings->setRegionMinPrimScale((F32)extras["MinPrimScale"].asReal());
-            }
-            if(extras.has("MaxPrimScale"))
-            {
-                regionSettings->setRegionMaxPrimScale((F32)extras["MaxPrimScale"].asReal());
-                regionSettings->setRegionMaxPrimScaleNoMesh((F32)extras["MaxPrimScale"].asReal());
-            }
-            if(extras.has("MaxPhysPrimScale"))
-            {
-                regionSettings->setMaxPhysPrimScale((F32)extras["MaxPhysPrimScale"].asReal());
-            }
+            const F32 min_prim_scale = extras.has("MinPrimScale") ? (F32)extras["MinPrimScale"].asReal() : 0.f;
+            regionSettings->setRegionMinPrimScale(min_prim_scale);
+            const F32 max_prim_scale = extras.has("MaxPrimScale") ? (F32)extras["MaxPrimScale"].asReal() : 0.f;
+            regionSettings->setRegionMaxPrimScale(max_prim_scale);
+            regionSettings->setRegionMaxPrimScaleNoMesh(max_prim_scale);
+            const F32 max_phys_prim_scale = extras.has("MaxPhysPrimScale") ? (F32)extras["MaxPhysPrimScale"].asReal() : 0.f;
+            regionSettings->setMaxPhysPrimScale(max_phys_prim_scale);
         }
         else // OpenSim specifics are unsupported reset all to default
         {
@@ -294,9 +290,10 @@ void LFSimFeatureHandler::setSupportedFeatures()
                 mDestinationGuideURL = LLStringUtil::null;
             }
 
-            if (LLLoginInstance::getInstance()->hasResponse("avatar-picker-url"))
+            // Second Life keeps using the AvatarWelcomePack setting, as the avatar picker floater does
+            if (!in_sl && LLLoginInstance::getInstance()->hasResponse("avatar_picker_url"))
             {
-                mAvatarPickerURL = LLLoginInstance::getInstance()->getResponse("avatar-picker-url").asString();
+                mAvatarPickerURL = LLLoginInstance::getInstance()->getResponse("avatar_picker_url").asString();
             }
             else if (in_sl)
             {

@@ -2653,7 +2653,10 @@ void LLFloaterPreference::onClickResetLogPath()
 bool LLFloaterPreference::moveTranscriptsAndLog()
 {
     std::string instantMessageLogPath(gSavedPerAccountSettings.getString("InstantMessageLogPath"));
-    std::string chatLogPath = gDirUtilp->add(instantMessageLogPath, gDirUtilp->getUserName());
+    // <FS:Trish> Use the same per grid folder name as LLDir::updatePerAccountChatLogsDir()
+    //std::string chatLogPath = gDirUtilp->add(instantMessageLogPath, gDirUtilp->getUserName());
+    std::string chatLogPath = gDirUtilp->add(instantMessageLogPath, gDirUtilp->getUserName()) + gDirUtilp->getPerAccountChatLogsGridSuffix();
+    // </FS:Trish>
 
     bool madeDirectory = false;
 
@@ -6437,7 +6440,10 @@ void LLPanelPreferenceOpensim::onClickAddGrid()
         {
             mGridAddedCallbackConnection.disconnect();
         }
-        LLGridManager::getInstance()->addGridListChangedCallback(boost::bind(&LLPanelPreferenceOpensim::addedGrid, this, _1));
+        // <FS:Trish> Keep the connection so it is dropped after the grid was added and when the panel goes away
+        //LLGridManager::getInstance()->addGridListChangedCallback(boost::bind(&LLPanelPreferenceOpensim::addedGrid, this, _1));
+        mGridAddedCallbackConnection = LLGridManager::getInstance()->addGridListChangedCallback(boost::bind(&LLPanelPreferenceOpensim::addedGrid, this, _1));
+        // </FS:Trish>
         LLGridManager::getInstance()->addGrid(new_grid);
     }
 }

@@ -1090,6 +1090,9 @@ void LLDir::setChatLogsDir(const std::string &path)
 void LLDir::updatePerAccountChatLogsDir()
 {
     mPerAccountChatLogsDir = add(getChatLogsDir(), mUserName);
+    // <FS:Trish> Keep the per grid suffix when the chat log folder is recomputed later (log folder or skin change)
+    mPerAccountChatLogsDir += mPerAccountChatLogsGridSuffix;
+    // </FS:Trish>
 }
 
 // <FS:CR> Seperate user directories per grid
@@ -1111,12 +1114,21 @@ void LLDir::setPerAccountChatLogsDir(const std::string &username, const std::str
         LLStringUtil::replaceChar(gridlower, ' ', '_');
 // </FS:CR>
         mUserName = userlower;
-        updatePerAccountChatLogsDir();
-// <FS:CR> Seperate user directories per grid
+        // <FS:Trish> Store the grid suffix so updatePerAccountChatLogsDir() applies it too
+        mPerAccountChatLogsGridSuffix.clear();
         if (!gridname.empty() && gridlower != "second_life")
         {
-            mPerAccountChatLogsDir += "." + gridlower;
+            mPerAccountChatLogsGridSuffix = "." + gridlower;
         }
+        // </FS:Trish>
+        updatePerAccountChatLogsDir();
+// <FS:CR> Seperate user directories per grid
+        // <FS:Trish> Suffix is now appended inside updatePerAccountChatLogsDir()
+        //if (!gridname.empty() && gridlower != "second_life")
+        //{
+        //    mPerAccountChatLogsDir += "." + gridlower;
+        //}
+        // </FS:Trish>
 // </FS:CR>
     }
     else

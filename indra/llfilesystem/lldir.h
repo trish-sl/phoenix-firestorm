@@ -153,6 +153,7 @@ class LLDir
     const std::string getSkinBaseDir() const;       // folder that contains all installed skins (not user modifications). e.g. c:\program files\second life\skins
     const std::string &getLLPluginDir() const;      // Directory containing plugins and plugin shell
     const std::string &getUserName() const;
+    const std::string &getPerAccountChatLogsGridSuffix() const { return mPerAccountChatLogsGridSuffix; } // <FS:Trish/> ".gridname" on non-SL grids, else empty
     // <FS:Ansariel> Sound cache
     const std::string &getSoundCacheDir() const;
     // </FS:Ansariel>
@@ -347,6 +348,7 @@ protected:
     std::string mOSUserAppDir;           // OS Specific user app directory
     std::string mLindenUserDir;      // Location for Linden user-specific data
     std::string mPerAccountChatLogsDir;      // Location for chat logs.
+    std::string mPerAccountChatLogsGridSuffix; // <FS:Trish/> ".gridname" appended to per account chat logs on non-SL grids
     std::string mChatLogsDir;        // Location for chat logs.
     std::string mCAFile;                 // Location of the TLS certificate authority PEM file.
     std::string mTempDir;

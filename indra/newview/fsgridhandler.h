@@ -206,11 +206,12 @@ public:
     bool isTemporary(const std::string& grid) const { return mGridList[grid].has("FLAG_TEMPORARY"); }
 
     // tell if we got this from a Hypergrid SLURL
-    bool isHyperGrid(const std::string& grid) { return mGridList[grid].has("HG"); }
+    // const, so looking up an unknown grid doesn't add an empty entry for it to the grid list
+    bool isHyperGrid(const std::string& grid) const { return mGridList[grid].has("HG"); }
 
     // tell if we know how to acess this grid via Hypergrid
-    std::string getGatekeeper() { return getGatekeeper(mGrid); }
-    std::string getGatekeeper(const std::string& grid)
+    std::string getGatekeeper() const { return getGatekeeper(mGrid); }
+    std::string getGatekeeper(const std::string& grid) const
     {
         return mGridList[grid].has("gatekeeper") ? mGridList[grid]["gatekeeper"].asString() : std::string();
     }

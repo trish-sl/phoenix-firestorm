@@ -1126,7 +1126,15 @@ std::string LLGridManager::getGridId(const std::string& grid)
 // this assumes that there is anyway only one uri saved
 std::string LLGridManager::getLoginURI(const std::string& grid)
 {
-    return mGridList[grid][GRID_LOGIN_URI_VALUE].beginArray()->asString();
+    // A hand edited grid entry may have no login URI; don't dereference an empty array
+    // and don't add the grid to the list by looking it up
+    const LLSD& grid_list = mGridList;
+    const LLSD& uris = grid_list[grid][GRID_LOGIN_URI_VALUE];
+    if (uris.isArray())
+    {
+        return uris.size() > 0 ? uris[0].asString() : std::string();
+    }
+    return uris.asString();
 }
 
 void LLGridManager::getLoginURIs(std::vector<std::string>& uris)
@@ -1299,8 +1307,12 @@ std::string LLGridManager::trimHypergrid(const std::string& trim)
     std::size_t pos;
     std::string grid = trim;
 
+    // Don't mistake the colon of a scheme ("https://grid.example.com") for a region separator
+    std::size_t start = grid.find("://");
+    start = (start == std::string::npos) ? 0 : start + 3;
+
     pos = grid.find_last_of(":");
-    if (pos != std::string::npos)
+    if (pos != std::string::npos && pos >= start)
     {
         std::string part = grid.substr(pos + 1, grid.length() - 1);
         // in hope numbers only is a good guess for it's a port number

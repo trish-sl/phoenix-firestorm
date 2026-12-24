@@ -154,7 +154,7 @@ bool hypergrid::sendExactNamedRegionRequest(const std::string& region_name, cons
     {
         return false;
     }
-    region_name_queries.try_emplace(key, AdoptedRegionNameQuery{ key, region_name, callback, callback_url, teleport });
+    region_name_queries.insert_or_assign(key, AdoptedRegionNameQuery{ key, region_name, callback, callback_url, teleport });
     htxhop_log("Send Region Name '%s' (key: %s)", region_name.c_str(), key.c_str());
     sendMapNameRequest(region_name, EXACT_FLAG);
     return true;
