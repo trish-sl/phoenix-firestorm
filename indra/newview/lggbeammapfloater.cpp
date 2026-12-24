@@ -112,7 +112,7 @@ bool lggBeamMapFloater::handleRightMouseDown(S32 x, S32 y, MASK mask)
     }
     mDots = newDots;
 
-    return LLFloater::handleMouseDown(x, y, mask);
+    return LLFloater::handleRightMouseDown(x, y, mask);
 }
 
 void lggBeamMapFloater::onBackgroundChange()
@@ -158,6 +158,8 @@ void lggBeamMapFloater::onSaveCallback(const std::vector<std::string>& filenames
     LLSDSerialize::toPrettyXML(export_data, export_file);
     export_file.close();
     gSavedSettings.setString("FSBeamShape", gDirUtilp->getBaseFileName(filename, true));
+    // Reload even if the saved file kept the current name
+    gLggBeamMaps.forceUpdate();
 
     if (mFSPanel)
     {

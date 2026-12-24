@@ -109,6 +109,7 @@ LLColor4U lggBeamMaps::getCurrentColor(const LLColor4U& agentColor)
     if (settingName() != mLastColorFileName)
     {
         mLastColorFileName = settingName;
+        mColorFileFound = false;
 
         std::string path_name(gDirUtilp->getExpandedFilename(LL_PATH_APP_SETTINGS, "beamsColors", ""));
         std::string path_name2(gDirUtilp->getExpandedFilename(LL_PATH_USER_SETTINGS , "beamsColors", ""));
@@ -123,6 +124,12 @@ LLColor4U lggBeamMaps::getCurrentColor(const LLColor4U& agentColor)
         }
 
         mLastColorsData = lggBeamsColors::fromLLSD(getPic(filename));
+        mColorFileFound = true;
+    }
+
+    if (!mColorFileFound)
+    {
+        return agentColor;
     }
 
     return beamColorFromData(mLastColorsData);
@@ -210,6 +217,8 @@ void lggBeamMaps::forceUpdate()
     mDots.clear();
     mScale = 0.0f;
     mLastFileName = "";
+    mLastColorFileName = "";
+    mColorFileFound = false;
 }
 
 F32 lggBeamMaps::setUpAndGetDuration()
@@ -248,7 +257,9 @@ F32 lggBeamMaps::setUpAndGetDuration()
 
             static LLCachedControl<F32> FSMaxBeamsPerSecond(gSavedSettings, "FSMaxBeamsPerSecond");
             F32 maxBPerQS = FSMaxBeamsPerSecond / 4.0f;
-            mDuration = llceil((F32)(myPicture.size()) / maxBPerQS) * 0.25f;
+            // A missing, unreadable or empty shape file has no dots. Never let the
+            // duration drop to 0, or the beam would be re-sent to the sim every frame.
+            mDuration = llmax(llceil((F32)(myPicture.size()) / maxBPerQS) * 0.25f, 0.25f);
             LL_INFOS("LGG_Beams") << "reading it all now size is " << myPicture.size() << " and duration is " << mDuration << LL_ENDL;
         }
         else

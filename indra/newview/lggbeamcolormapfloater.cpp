@@ -250,6 +250,8 @@ void lggBeamColorMapFloater::onSaveCallback(const std::vector<std::string>& file
     export_file.close();
 
     gSavedSettings.setString("FSBeamColorFile", gDirUtilp->getBaseFileName(filename, true));
+    // Reload even if the saved file kept the current name
+    gLggBeamMaps.forceUpdate();
 
     if (mFSPanel)
     {

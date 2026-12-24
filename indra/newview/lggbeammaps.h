@@ -48,6 +48,7 @@ private:
     lggBeamsColors  mLastColorsData{};
     F32             mDuration{ 0.25f };
     F32             mScale{ 0.0f };
+    bool            mColorFileFound{ false };
     bool            mPartsNow{ false };
     LLVector3d      mBeamLastAt{ LLVector3d::zero };
 
