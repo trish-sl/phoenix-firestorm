@@ -725,8 +725,10 @@ void FSRadar::updateRadarList()
         {
             LLUUID avId = mRadarOffsetRequests.back();
             mRadarOffsetRequests.pop_back();
-            msg = llformat("%s%s,", msg.c_str(), avId.asString().c_str());
-            if (++updatesPerRequest > FSRADAR_MAX_OFFSET_REQUESTS)
+            // Append directly: llformat() truncates its output at 1023 characters
+            msg += avId.asString();
+            msg += ',';
+            if (++updatesPerRequest >= FSRADAR_MAX_OFFSET_REQUESTS)
             {
                 msg = msg.substr(0, msg.size() - 1);
                 bridge.viewerToLSL(prefix + msg, FSLSLBridgeRequestRadarPos_Success);

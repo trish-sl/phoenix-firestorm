@@ -38,7 +38,7 @@ class LLAvatarName;
 
 constexpr U32 FSRADAR_MAX_AVATARS_PER_ALERT{ 6 };   // maximum number of UUIDs we can cram into a single channel radar alert message
 constexpr S64 FSRADAR_COARSE_OFFSET_INTERVAL{ 7 };  // seconds after which we query the bridge for a coarse location adjustment
-constexpr U32 FSRADAR_MAX_OFFSET_REQUESTS{ 60 };    // 2048 / UUID size, leaving overhead space
+constexpr U32 FSRADAR_MAX_OFFSET_REQUESTS{ 50 };    // 2048 / (UUID string + separator), leaving overhead space
 constexpr U32 FSRADAR_CHAT_MIN_SPACING{ 6 };        // minimum delay between radar chat messages
 
 typedef enum e_radar_name_format

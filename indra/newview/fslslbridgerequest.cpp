@@ -66,7 +66,12 @@ void FSLSLBridgeRequestRadarPos_Success(LLSD const &aData)
         tokenizer tokens(strContent, sep);
         for (tokenizer::iterator tok_iter = tokens.begin(); tok_iter != tokens.end(); ++tok_iter)
         {
-            targetAv = LLUUID(*(tok_iter++));
+            targetAv = LLUUID(*tok_iter);
+            // Tokens come in pairs; a reply cut short ends with a UUID that has no height
+            if (++tok_iter == tokens.end())
+            {
+                break;
+            }
             targetZ = (F32)::atof((*tok_iter).c_str());
 
             if (auto entry = FSRadar::getInstance()->getEntry(targetAv); entry)
