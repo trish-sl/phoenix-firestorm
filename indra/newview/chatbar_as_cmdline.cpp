@@ -103,7 +103,8 @@ public:
         mStack(stack),
         mDestination(dest),
         mFolderName(sFolder),
-        mDropUUID(sUUID)
+        mDropUUID(sUUID),
+        mErrorCode(0)
     { }
 
     ~JCZdrop()
@@ -114,6 +115,10 @@ public:
             FSCommon::report_cmdline_result(llformat("The object with the UUID of \"%s\" can no longer be found in-world.", mDropUUID.c_str()));
             FSCommon::report_cmdline_result("This can occur if the object was returned or deleted, or if your client is no longer rendering it.");
             FSCommon::report_cmdline_result(llformat("Transfer from \"%s\" to \"%s\" aborted.", mFolderName.c_str(), mDropUUID.c_str()));
+        }
+        else if (mErrorCode == 2)
+        {
+            FSCommon::report_cmdline_result(llformat("Nothing was transferred to \"%s\": none of the objects arrived in the folder \"%s\" in time. Check your inventory and the region for them.", mDropUUID.c_str(), mFolderName.c_str()));
         }
         else
         {
@@ -133,6 +138,13 @@ public:
 
     bool tick()
     {
+        // The packager can hand over an empty stack when its take phase times out
+        if (mStack.empty())
+        {
+            mErrorCode = 2;
+            return true;
+        }
+
         LLViewerInventoryItem* subj = mStack.top();
         mStack.pop();
         LLViewerObject* objectp = gObjectList.findObject(mDestination);
@@ -2208,7 +2220,8 @@ bool cmdline_packager(std::string_view message, const LLUUID& fromID, const LLUU
     std::string_view cmd = message.substr(0, 12);
 
     if (cmd == "kpackageradd") {
-        std::string_view csv = message.substr(13, -1);
+        // A bare "kpackageradd" has no list; substr(13) would throw std::out_of_range
+        std::string_view csv = message.size() > 13 ? message.substr(13) : std::string_view();
         std::string::size_type start = 0;
         std::string::size_type comma = 0;
         do
