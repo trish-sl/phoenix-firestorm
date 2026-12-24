@@ -565,13 +565,27 @@ bool LLHUDEffectLookAt::setLookAt(ELookAtType target_type, LLViewerObject *objec
 
 
     static LLCachedControl<bool> s_EnableLimiter(gSavedSettings, "FSLookAtTargetLimitDistance");
+    // <FS:Trish> Decide on the type being set, not the previous one, so the first look-at after
+    // e.g. Idle (a one-shot select) is limited too. Clear keeps the normal send path.
+    //bool lookAtShouldClamp = s_EnableLimiter &&
+    //                    (*mAttentions)[mTargetType].mName != "None" &&
+    //                    (*mAttentions)[mTargetType].mName != "Idle" &&
+    //                    (*mAttentions)[mTargetType].mName != "Respond" &&
+    //                    (*mAttentions)[mTargetType].mName != "Conversation" &&
+    //                    (*mAttentions)[mTargetType].mName != "FreeLook" &&
+    //                    (*mAttentions)[mTargetType].mName != "AutoListen";
     bool lookAtShouldClamp = s_EnableLimiter &&
-                        (*mAttentions)[mTargetType].mName != "None" &&
-                        (*mAttentions)[mTargetType].mName != "Idle" &&
-                        (*mAttentions)[mTargetType].mName != "Respond" &&
-                        (*mAttentions)[mTargetType].mName != "Conversation" &&
-                        (*mAttentions)[mTargetType].mName != "FreeLook" &&
-                        (*mAttentions)[mTargetType].mName != "AutoListen";
+                        target_type != LOOKAT_TARGET_CLEAR &&
+                        (*mAttentions)[target_type].mName != "None" &&
+                        (*mAttentions)[target_type].mName != "Idle" &&
+                        (*mAttentions)[target_type].mName != "Respond" &&
+                        (*mAttentions)[target_type].mName != "Conversation" &&
+                        (*mAttentions)[target_type].mName != "FreeLook" &&
+                        (*mAttentions)[target_type].mName != "AutoListen";
+    // Remember this before mTargetType is overwritten below
+    const bool target_type_changed = (target_type != mTargetType);
+    const bool target_object_changed = (object != mTargetObject);
+    // </FS:Trish>
 
     if (!lookAtShouldClamp) //We do a similar but seperate calculation if we are doing limited distances
     {
@@ -653,7 +667,10 @@ bool LLHUDEffectLookAt::setLookAt(ELookAtType target_type, LLViewerObject *objec
 
             //Do the changed calculation except this time for limited distances
             // type of lookat behavior or target object has changed
-            bool lookAtChanged = (target_type != mTargetType);
+            // <FS:Trish> mTargetType was already set to target_type above, so this was always false
+            //bool lookAtChanged = (target_type != mTargetType);
+            bool lookAtChanged = target_type_changed;
+            // </FS:Trish>
 
             // lookat position has moved a certain amount and we haven't just sent an update
             lookAtChanged = lookAtChanged ||
@@ -668,6 +685,23 @@ bool LLHUDEffectLookAt::setLookAt(ELookAtType target_type, LLViewerObject *objec
                 setNeedsSendToSim(true);
             }
         }
+        // <FS:Trish> Looking at ourself is not clamped (mTargetObject is kept), so it still
+        // needs the normal change check or the new look-at would never be sent
+        else if (lookAtShouldClamp)
+        {
+            bool lookAtChanged = target_type_changed || target_object_changed;
+            lookAtChanged = lookAtChanged || ((dist_vec_squared(position, mLastSentOffsetGlobal) > MIN_DELTAPOS_FOR_UPDATE_SQUARED) &&
+                ((current_time - mLastSendTime) > (1.f / MAX_SENDS_PER_SEC)));
+
+            if (lookAtChanged)
+            {
+                mLastSentOffsetGlobal = position;
+                F32 timeout = (*mAttentions)[target_type].mTimeout;
+                setDuration(timeout);
+                setNeedsSendToSim(true);
+            }
+        }
+        // </FS:Trish>
         //</FS:LO> FIRE-23524 Option to limit look at target to a sphere around the avatar's head.
 
         mKillTime = mTimer.getElapsedTimeF32() + mDuration;

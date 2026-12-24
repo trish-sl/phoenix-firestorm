@@ -863,7 +863,10 @@ bool LLToolPie::teleportToClickedLocation()
     // <FS:Ansariel> FIRE-1765: Allow double-click walk/teleport to scripted objects
     //if (pos_non_zero && (is_land || (is_in_world && !has_click_action)))
     bool allowDoubleClickOnScriptedObjects = gSavedSettings.getBOOL("FSAllowDoubleClickOnScriptedObjects");
-    if (pos_non_zero && (is_land || (is_in_world && ((allowDoubleClickOnScriptedObjects && objp->getClickAction() != CLICK_ACTION_SIT) || !has_click_action))))
+    // <FS:Trish> Use the effective click action so a child prim of a sit-on-click linkset is not teleported onto
+    //if (pos_non_zero && (is_land || (is_in_world && ((allowDoubleClickOnScriptedObjects && objp->getClickAction() != CLICK_ACTION_SIT) || !has_click_action))))
+    if (pos_non_zero && (is_land || (is_in_world && ((allowDoubleClickOnScriptedObjects && click_action != CLICK_ACTION_SIT) || !has_click_action))))
+    // </FS:Trish>
     // </FS:Ansariel>
     {
 // [RLVa:KB] - Checked: RLVa-2.0.0
@@ -1168,7 +1171,10 @@ bool LLToolPie::handleDoubleClick(S32 x, S32 y, MASK mask)
     // }
     bool canDoubleClickTP = gSavedSettings.getBOOL("DoubleClickTeleport");
     bool allowDoubleClickOnScriptedObjects = gSavedSettings.getBOOL("FSAllowDoubleClickOnScriptedObjects");
-    if ( canDoubleClickTP && allowDoubleClickOnScriptedObjects )
+    // FIRE-34080: Never swallow a double-click on a HUD, HUD scripts must still receive it
+    LLViewerObject* pick_object = mPick.getObject();
+    bool is_hud_pick = pick_object && pick_object->isHUDAttachment();
+    if ( canDoubleClickTP && allowDoubleClickOnScriptedObjects && !is_hud_pick )
     {
         mDoubleClickTimer.stop();
         teleportToClickedLocation();

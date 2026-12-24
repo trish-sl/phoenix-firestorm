@@ -1793,6 +1793,12 @@ void LLViewerJoystick::setSNDefaults()
 U32 LLViewerJoystick::getNumOfJoystickAxes() const
 {
 #if LIB_NDOF
+    // <FS:Trish> mNdofDev is null after a hot-unplug, a failed ndof init or shutdown
+    if (!mNdofDev)
+    {
+        return 0;
+    }
+    // </FS:Trish>
     // return number of axes or the maximum supported number of axes, whichever is smaller
     return llmin((U32) mNdofDev->axes_count, (U32) MAX_JOYSTICK_AXES);
 #else
@@ -1803,6 +1809,12 @@ U32 LLViewerJoystick::getNumOfJoystickAxes() const
 U32 LLViewerJoystick::getNumOfJoystickButtons() const
 {
 #if LIB_NDOF
+    // <FS:Trish> mNdofDev is null after a hot-unplug, a failed ndof init or shutdown
+    if (!mNdofDev)
+    {
+        return 0;
+    }
+    // </FS:Trish>
     // return number of buttons or the maximum supported number of buttons, whichever is smaller
     return llmin((U32) mNdofDev->btn_count, (U32) MAX_JOYSTICK_BUTTONS);
 #else

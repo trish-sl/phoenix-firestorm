@@ -815,13 +815,15 @@ LLWindowWin32::LLWindowWin32(LLWindowCallbacks* callbacks,
     // Make an instance of our window then define the window class
     mhInstance = GetModuleHandle(NULL);
     // <FS:Dax> [FIRE-10419] Add notification filters for device notifcations for HID device handling
-    DEV_BROADCAST_DEVICEINTERFACE notificationFilter;
-
-    ZeroMemory(&notificationFilter, sizeof(notificationFilter));
-    notificationFilter.dbcc_size       = sizeof(DEV_BROADCAST_DEVICEINTERFACE);
-    notificationFilter.dbcc_devicetype = DBT_DEVTYP_DEVICEINTERFACE;
-
-    HDEVNOTIFY deviceNotification = RegisterDeviceNotification(mWindowHandle, &notificationFilter, DEVICE_NOTIFY_WINDOW_HANDLE | DEVICE_NOTIFY_ALL_INTERFACE_CLASSES);
+    // <FS:Trish> mWindowHandle is still NULL here; the window registers when it is created in recreateWindow()
+    //DEV_BROADCAST_DEVICEINTERFACE notificationFilter;
+    //
+    //ZeroMemory(&notificationFilter, sizeof(notificationFilter));
+    //notificationFilter.dbcc_size       = sizeof(DEV_BROADCAST_DEVICEINTERFACE);
+    //notificationFilter.dbcc_devicetype = DBT_DEVTYP_DEVICEINTERFACE;
+    //
+    //HDEVNOTIFY deviceNotification = RegisterDeviceNotification(mWindowHandle, &notificationFilter, DEVICE_NOTIFY_WINDOW_HANDLE | DEVICE_NOTIFY_ALL_INTERFACE_CLASSES);
+    // </FS:Trish>
     // </FS>
     // Init Direct Input - needed for joystick / Spacemouse
 
@@ -2078,6 +2080,18 @@ void LLWindowWin32::recreateWindow(RECT window_rect, DWORD dw_ex_style, DWORD dw
                 // Update mWindowThread's own mWindowHandle and mhDC.
                 self->mWindowHandleThrd = handle;
                 self->mhDCThrd = GetDC(handle);
+
+                // <FS:Trish> [FIRE-10419] Register for device interface notifications on the window
+                // that exists now; the registration in the constructor ran before there was one
+                DEV_BROADCAST_DEVICEINTERFACE notificationFilter;
+                ZeroMemory(&notificationFilter, sizeof(notificationFilter));
+                notificationFilter.dbcc_size       = sizeof(DEV_BROADCAST_DEVICEINTERFACE);
+                notificationFilter.dbcc_devicetype = DBT_DEVTYP_DEVICEINTERFACE;
+                if (!RegisterDeviceNotification(handle, &notificationFilter, DEVICE_NOTIFY_WINDOW_HANDLE | DEVICE_NOTIFY_ALL_INTERFACE_CLASSES))
+                {
+                    LL_WARNS("Window") << "RegisterDeviceNotification failed, code: " << GetLastError() << LL_ENDL;
+                }
+                // </FS:Trish>
             }
 
             updateWindowRect();
@@ -2578,6 +2592,8 @@ void LLWindowWin32::gatherInput(bool app_has_focus)
 
     updateCursor();
 
+    updateImeCache(); // <FS:Trish/> IME requests answered from a main thread cache
+
     LLGameControl::processEvents(app_has_focus);
 }
 
@@ -2674,10 +2690,18 @@ LRESULT CALLBACK LLWindowWin32::mainWindowProc(HWND h_wnd, UINT u_msg, WPARAM w_
 
             // <FS> [FIRE-10419] Prevent all devices from being scanned on each change
             // Only bother initalizing when needed.
-            if (deviceCLSIDWhitelist.empty())
+            // <FS:Trish> A std::array is never empty; remember whether the whitelist was filled in
+            //if (deviceCLSIDWhitelist.empty())
+            //{
+            //    initializeDeviceCLSIDArray();
+            //}
+            static bool device_clsid_whitelist_initialized = false;
+            if (!device_clsid_whitelist_initialized)
             {
                 initializeDeviceCLSIDArray();
+                device_clsid_whitelist_initialized = true;
             }
+            // </FS:Trish>
             if (w_param == DBT_DEVICEARRIVAL || w_param == DBT_DEVICEREMOVECOMPLETE)
             {
                 DEV_BROADCAST_HDR* dtype = (DEV_BROADCAST_HDR*)l_param;
