@@ -1422,6 +1422,11 @@ void FSManipRotateJoint::onMouseCaptureLost()
     // capture can be taken away without a mouse-up, such as on a change of focus, which must still end the drag
     if (auto* poser = LLFloaterReg::findTypedInstance<FSFloaterPoser>("fs_poser"))
         poser->endPosedBoneDrag();
+
+    // while a part is held only its ring is drawn, so let go of it or the other rings stay hidden
+    mManipPart = LL_NO_PART;
+    mLastAngle = 0.0f;
+    mCamEdgeOn = false;
 }
 
 // We use mouseUp to update the UI, updating it during the drag is too slow.
@@ -1873,13 +1878,14 @@ bool FSManipRotateJoint::isAvatarSafeToUse()
     if (!mAvatar)
         return false;
 
-    if (mAvatar->isDead() || !mAvatar->isFullyLoaded())
+    if (mAvatar->isDead())
     {
         setAvatar(nullptr);
         return false;
     }
 
-    return true;
+    // An avatar loads again after an outfit change: keep it, so the gimbal returns once it has loaded
+    return mAvatar->isFullyLoaded();
 }
 
 bool FSManipRotateJoint::isJointSafeToUse()

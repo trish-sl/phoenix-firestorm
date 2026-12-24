@@ -1728,13 +1728,11 @@ void FSPoserAnimator::setJointScale(LLVOAvatar* avatar, const FSPoserJoint* join
 
     LLVector3 oppositeJointScale = oppositeJointPose->getPublicScale();
 
+    // scale is unchanged by reflection, so a mirrored joint scales the same way as a sympathetic one
     switch (style)
     {
         case MIRROR:
         case MIRROR_DELTA:
-            oppositeJointPose->setPublicScale(oppositeJointScale + scaleDelta);
-            break;
-
         case SYMPATHETIC_DELTA:
         case SYMPATHETIC:
             oppositeJointPose->setPublicScale(oppositeJointScale - scaleDelta);

@@ -636,16 +636,23 @@ void FSFloaterPoser::onClickPoseSave()
         // show a modal dialog, passing the pose name along
         LLSD args;
         args["POSE_NAME"] = filename;
-       
+
+        // the floater may close, or the avatar leave, before the user answers: hold neither by pointer
+        LLHandle<FSFloaterPoser> handle   = getDerivedHandle<FSFloaterPoser>();
+        LLUUID                   avatarId = avatar->getID();
+
         LLNotificationsUtil::add("ConfirmPoserOverwrite", args, LLSD(), // no payload
-            [this, avatar, filename](const LLSD& notification, const LLSD& response)
+            [handle, avatarId, filename](const LLSD& notification, const LLSD& response)
             {
-                if (LLNotificationsUtil::getSelectedOption(notification, response) == 0)
-                {
-                    // user clicked “Yes”
-                    doPoseSave(avatar, filename);
-                }
-                // else do nothing (cancel)
+                if (LLNotificationsUtil::getSelectedOption(notification, response) != 0)
+                    return; // cancel
+
+                FSFloaterPoser* self = handle.get();
+                if (!self)
+                    return;
+
+                // user clicked “Yes”
+                self->doPoseSave(self->getAvatarByUuid(avatarId), filename);
             });
     }
 }

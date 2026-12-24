@@ -365,7 +365,13 @@ std::string FSPoseState::encodeVectorToString(const std::vector<S32>& vector)
             number -= 63;
         }
 
-        encoded += char(number + int('?'));
+        // 61 and 62 would encode as '|' and '}', which decode as prefixes; so they use '=' and '>' instead
+        if (number == 61)
+            encoded += '=';
+        else if (number == 62)
+            encoded += '>';
+        else
+            encoded += char(number + int('?'));
     }
 
     return encoded;
@@ -380,6 +386,13 @@ std::vector<S32> FSPoseState::decodeStringToVector(std::string_view vector)
     S32 number = 0;
     for (char ch : vector)
     {
+        if (ch == '=' || ch == '>')
+        {
+            decoded.push_back(number + (ch == '=' ? 61 : 62));
+            number = 0;
+            continue;
+        }
+
         if (ch > '~' || ch < '?')
             continue;
 

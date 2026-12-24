@@ -554,6 +554,8 @@ bool FSVirtualTrackpad::handleMouseDown(S32 x, S32 y, MASK mask)
     if (isPointInTouchArea(x, y))
     {
         mWheelClicksSinceLastDelta = 0;
+        // a drag which lost the mouse without a mouse-up leaves the Ctrl anchor of that drag behind
+        mHeldDownControlBefore = false;
 
         determineThumbClickError(x, y);
         updateClickErrorIfInfiniteScrolling();

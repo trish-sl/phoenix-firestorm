@@ -667,6 +667,9 @@ void FSManipTranslateJoint::onMouseCaptureLost()
     // capture can be taken away without a mouse-up, such as on a change of focus, which must still end the drag
     if (auto* poser = LLFloaterReg::findTypedInstance<FSFloaterPoser>("fs_poser"))
         poser->endPosedBoneDrag();
+
+    // while a part is held the other handles are hidden, so let go of it or they stay hidden
+    mManipPart = LL_NO_PART;
 }
 
 bool FSManipTranslateJoint::handleMouseUp(S32 x, S32 y, MASK mask)
@@ -1172,13 +1175,14 @@ bool FSManipTranslateJoint::isAvatarAndJointSafeToUse()
     if (!mJoint || !mAvatar)
         return false;
 
-    if (mAvatar->isDead() || !mAvatar->isFullyLoaded())
+    if (mAvatar->isDead())
     {
         setAvatar(nullptr);
         return false;
     }
 
-    return true;
+    // An avatar loads again after an outfit change: keep it, so the gimbal returns once it has loaded
+    return mAvatar->isFullyLoaded();
 }
 
 LLQuaternion FSManipTranslateJoint::getHandleRotation()
