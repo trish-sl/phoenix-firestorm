@@ -524,6 +524,11 @@ U64 fsGDDPassTextureHandle(LLViewerTexture* tex, U32 frame)
             if (tex->mFSGDDHandle)
             {
                 tex->setActive();
+                // and counts as bound this frame (getBoundRecently), as a real bind would
+                if (LLImageGL* gl = tex->getGLTexture())
+                {
+                    gl->updateBindStats();
+                }
             }
         }
         if (sRecordedTextures)

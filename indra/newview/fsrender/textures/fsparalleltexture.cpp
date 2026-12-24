@@ -375,6 +375,20 @@ FSTextureFaceBias FSTextureFaceBias::current()
     bias.mCameraBoostCap = camera_boost_levels >= 0.f ? exp2f(2.f * llmin((F32)camera_boost_levels, 4.f)) : 0.f;
     static LLCachedControl<bool> map_reduce(gSavedSettings, "FSTextureMaterialMapReduce", true);
     static LLCachedControl<F32> map_reduce_distance(gSavedSettings, "FSTextureMaterialMapDistance", 16.f);
+    bias.mMapReduceDistance = -1.f;
+    if (map_reduce)
+    {
+        // Only once video memory is needed: from 3/4 of the texture target, until it is back under half
+        static bool memory_needed = false;
+        memory_needed = LLViewerTexture::sVRAMUsedMegabytes >
+                        LLViewerTexture::sVRAMTargetMegabytes * (memory_needed ? 0.5f : 0.75f);
+        if (memory_needed)
+        {
+            // zoomed in, a surface looks as close as calcLOD takes it to be
+            bias.mMapReduceDistance = llclamp((F32)map_reduce_distance, 0.f, 256.f) *
+                                      DEFAULT_FIELD_OF_VIEW / LLViewerCamera::getInstance()->getDefaultFOV();
+        }
+    }
     static LLCachedControl<bool> avatar_small_parts(gSavedSettings, "FSTextureAvatarSmallParts", false);
     static LLCachedControl<U32> avatar_small_parts_size(gSavedSettings, "FSTextureAvatarSmallPartsSize", 128);
     if (avatar_small_parts)
@@ -497,6 +511,38 @@ F32 FSTextureFaceBias::scale(const LLViewerObject* objp, const LLTextureEntry* t
     F32 min_scale = te ? repeats(te, channel) : 1.f;
     // texture animations that show one frame at a time screw up their own resolution
     if (te && objp->getPCode() == LL_PCODE_VOLUME)
+    {
+        const LLViewerTextureAnim* anim = static_cast<const LLVOVolume*>(objp)->mTextureAnimp;
+        if (anim && (anim->mMode & LLTextureAnim::ON) && !(anim->mMode & (LLTextureAnim::ROTATE | LLTextureAnim::SCALE))
+            && anim->mSizeX && anim->mSizeY && (anim->mFace < 0 || anim->mFace == te_offset))
+        {
+            min_scale = llmin(1.f / anim->mSizeX, 1.f / anim->mSizeY);
+        }
+        else
+        {
+            min_scale *= meshUVSpan(objp, te, te_offset);
+        }
+    }
+    return llclamp(min_scale * min_scale, scale_min, scale_max);
+}
+
+// static
+F32 FSTextureFaceBias::meshUVSpan(const LLViewerObject* objp, const LLTextureEntry* te, S32 te_offset)
+{
+    const LLVolume* volume = objp->getVolume();
+    if (!volume || (volume->getParams().getSculptType() & LL_SCULPT_TYPE_MASK) != LL_SCULPT_TYPE_MESH ||
+        te_offset >= volume->getNumVolumeFaces() || te->getTexGen() != LLTextureEntry::TEX_GEN_DEFAULT ||
+        objp->isHUDAttachment())
+    {
+        return 1.f;
+    }
+    const LLVector2* extents = volume->getVolumeFace(te_offset).mTexCoordExtents;
+    // The longer side: a long thin strip of the texture on a long thin face is not magnified
+    const F32 span = llmax(extents[1].mV[VX] - extents[0].mV[VX], extents[1].mV[VY] - extents[0].mV[VY]);
+    // A tiny spot is a colour picked from a palette, with no detail to load. The comparison also drops NaN.
+    return span >= 1.f / 32.f ? llclamp(span, 0.125f, 1.f) : 1.f;
+}
+
 F32 FSTextureFaceBias::repeats(const LLTextureEntry* te, U32 channel) const
 {
     if (mGLTFScale && channel >= LLRender::BASECOLOR_MAP && channel <= LLRender::EMISSIVE_MAP)

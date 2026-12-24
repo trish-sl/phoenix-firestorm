@@ -75,6 +75,7 @@ struct FSTextureFaceBias
     bool mBiasRamp = false; // FSTextureBiasRamp
     F32 mDistanceScale = 0.f; // FSTextureBiasDistanceScale: per metre, 0 when off
     F32 mCameraBoostCap = 0.f; // FSTextureCameraBoostMaxLevels as a multiplier (4 for one level), 0 when off
+    F32 mMapReduceDistance = -1.f; // FSTextureMaterialMapReduce: metres, below 0 when off or memory is plentiful
 
     static FSTextureFaceBias current();
     // Compute visibility and occlusion together: both use the same self and hidden-group tests.
@@ -94,6 +95,12 @@ struct FSTextureFaceBias
     F32 avatarFloor(const LLViewerObject* objp, F32 vsize) const;
     // the smaller of the face's texture repeats in S and T for a texture in channel (LLRender::eTexIndex)
     F32 repeats(const LLTextureEntry* te, U32 channel) const;
+    // How much of its texture a mesh face shows, along the longer side (0.125 to 1): a face with its own corner of
+    // a shared texture needs that texture larger than its size on screen says. 1 for anything but mesh.
+    static F32 meshUVSpan(const LLViewerObject* objp, const LLTextureEntry* te, S32 te_offset);
+    // The scale a face's virtual size is divided by: its repeats times its mesh UV span (above), or the frame size of a texture
+    // animation that shows one frame at a time, squared and clamped to [scale_min, scale_max]
+    // (TextureScaleMinAreaFactor, TextureScaleMaxAreaFactor). te may be null (scale 1).
     F32 scale(const LLViewerObject* objp, const LLTextureEntry* te, S32 te_offset, U32 channel, F32 scale_min,
               F32 scale_max) const;
     // Convert a bias level to the divisor of an off-screen face's virtual size.
