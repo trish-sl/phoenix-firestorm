@@ -768,7 +768,10 @@ public:
             {
                 if (cache_dir.ends_with("_old"))
                 {
-                    std::string cef_cache_path = mCefCachePath + "\\" + cache_dir;
+                    // <FS:Trish> Use the platform path delimiter; a backslash is not a separator on macOS and Linux
+                    //std::string cef_cache_path = mCefCachePath + "\\" + cache_dir;
+                    std::string cef_cache_path = mCefCachePath + gDirUtilp->getDirDelimiter() + cache_dir;
+                    // </FS:Trish>
                     gDirUtilp->deleteDirAndContents(cef_cache_path);
                 }
             }
@@ -6545,7 +6548,10 @@ void LLAppViewer::startCefCachePurge()
             {
                 if (!cache_dir.ends_with("_old"))
                 {
-                    std::string cef_cache_path = browser_parent_cache + "\\" + cache_dir;
+                    // <FS:Trish> Use the platform path delimiter; a backslash is not a separator on macOS and Linux
+                    //std::string cef_cache_path = browser_parent_cache + "\\" + cache_dir;
+                    std::string cef_cache_path = browser_parent_cache + gDirUtilp->getDirDelimiter() + cache_dir;
+                    // </FS:Trish>
                     LLFile::rename(cef_cache_path, cef_cache_path + "_old", -1);
                 }
             }

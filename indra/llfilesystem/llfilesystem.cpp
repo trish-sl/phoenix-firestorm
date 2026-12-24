@@ -175,6 +175,12 @@ bool LLFileSystem::read(U8* buffer, S32 bytes)
                 success = true;
             }
         }
+        // <FS:Trish> Close the file when the seek fails too
+        else
+        {
+            fclose(file);
+        }
+        // </FS:Trish>
     }
     // </FS:Ansariel>
 
@@ -270,6 +276,12 @@ bool LLFileSystem::write(const U8* buffer, S32 bytes)
                 fclose(ofs);
                 success = (bytes_written == bytes);
             }
+            // <FS:Trish> Close the file when the seek fails too
+            else
+            {
+                fclose(ofs);
+            }
+            // </FS:Trish>
         }
         else
         {

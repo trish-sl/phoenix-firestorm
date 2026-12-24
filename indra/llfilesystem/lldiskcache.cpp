@@ -197,6 +197,9 @@ void LLDiskCache::purge()
     {
         // Nothing to do here 
         LL_DEBUGS("LLDiskCache") << "Not exceded high water - do nothing" << LL_ENDL;
+        // <FS:Trish> Keep the stored size current, getCacheInfo() trusts it whenever it is non-zero
+        updateCacheSize(file_size_total);
+        // </FS:Trish>
         return;
     }
     // If we reach here we are above the trigger level so we must purge until we've removed enough to take us down to the low water mark.

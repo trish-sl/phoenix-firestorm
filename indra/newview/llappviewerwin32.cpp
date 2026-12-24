@@ -1959,6 +1959,10 @@ DWORD WINAPI purgeThread( LPVOID lpParameter )
     if( strPath.empty() )
         return 0;
 
+    // <FS:Trish> THREAD_MODE_BACKGROUND_BEGIN only works on the calling thread's own handle
+    ::SetThreadPriority( ::GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN );
+    // </FS:Trish>
+
     if( strPath[ strPath.size() -1 ] != '\\' || strPath[ strPath.size() -1 ] != '/' )
         strPath += L"\\";
 
@@ -2000,8 +2004,12 @@ void LLAppViewerWin32::startCachePurge(const std::string& strCacheDir)
     {
         LL_WARNS("LLDiskCache") << "CreateThread failed: "  << GetLastError() << LL_ENDL; // <FS:Beq/> consistent tagging to help searching log files
     }
+    // <FS:Trish> The purge thread lowers its own priority; THREAD_MODE_BACKGROUND_BEGIN fails on another thread's handle. Close the handle so it is not leaked
+    //else
+    //    SetThreadPriority( hThread, THREAD_MODE_BACKGROUND_BEGIN );
     else
-        SetThreadPriority( hThread, THREAD_MODE_BACKGROUND_BEGIN );
+        ::CloseHandle( hThread );
+    // </FS:Trish>
 }
 // </FS:ND>
 
