@@ -83,7 +83,7 @@ public:
     void setBridge(LLViewerInventoryItem* item) { mpBridge = item; };
     LLViewerInventoryItem* getBridge() const { return mpBridge; };
     bool canUseBridge();
-    bool isBridgeValid() const { return nullptr != mpBridge; }
+    bool isBridgeValid() const { return mpBridge.notNull(); }
 
     void checkBridgeScriptName();
     std::string currentFullName() const { return mCurrentFullName; }
@@ -108,7 +108,8 @@ private:
     bool                    mAllowDetach;
     bool                    mFinishCreation;
 
-    LLViewerInventoryItem*  mpBridge;
+    // Held by reference so the item outlives its removal from the inventory model while we still refer to it
+    LLPointer<LLViewerInventoryItem> mpBridge;
     std::string             mCurrentFullName;
     LLUUID                  mScriptItemID;  //internal script ID
     LLUUID                  mBridgeFolderID;

@@ -1545,8 +1545,17 @@ void FSLSLBridge::checkBridgeScriptName()
         return;
     }
 
+    LLViewerInventoryItem* script_item = gInventory.getItem(mScriptItemID);
+    if (!script_item)
+    {
+        // The script item is gone (e.g. bridge folder cleanup removed it while the upload was running)
+        LL_WARNS("FSLSLBridge") << "Couldn't find bridge script " << mScriptItemID.asString() << " in inventory" << LL_ENDL;
+        cleanUpBridge();
+        return;
+    }
+
     LL_INFOS("FSLSLBridge") << "Saving script " << mScriptItemID.asString() << " in object" << LL_ENDL;
-    obj->saveScript(gInventory.getItem(mScriptItemID), true, true, LLUUID::null);
+    obj->saveScript(script_item, true, true, LLUUID::null);
     new FSLSLBridgeCleanupTimer();
 }
 
