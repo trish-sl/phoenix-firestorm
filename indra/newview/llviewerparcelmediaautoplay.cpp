@@ -176,7 +176,17 @@ void LLViewerParcelMediaAutoPlay::onStartMediaResponse(const LLUUID &region_id, 
         // make sure we are still there
         if (parcel->getLocalID() == parcel_id && gAgent.getRegion()->getRegionID() == region_id)
         {
-            LLViewerParcelMedia::getInstance()->play(parcel);
+            // <FS:Trish> Playing after the ask prompt must still respect the media filter, as autoplay does
+            //LLViewerParcelMedia::getInstance()->play(parcel);
+            if (gSavedSettings.getBOOL("MediaEnableFilter"))
+            {
+                LLViewerParcelMedia::getInstance()->filterMediaUrl(parcel);
+            }
+            else
+            {
+                LLViewerParcelMedia::getInstance()->play(parcel);
+            }
+            // </FS:Trish>
         }
     }
 }

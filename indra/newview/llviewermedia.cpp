@@ -1091,7 +1091,13 @@ void LLViewerMedia::setAllMediaPaused(bool val)
     {
         if (!LLViewerMedia::isParcelMediaPlaying() && LLViewerMedia::hasParcelMedia())
         {
-            LLViewerParcelMedia::getInstance()->play(agent_parcel);
+            // <FS:Trish> Resuming media must go through the media filter like setAllMediaEnabled does
+            //LLViewerParcelMedia::getInstance()->play(agent_parcel);
+            if (gSavedSettings.getBOOL("MediaEnableFilter"))
+                LLViewerParcelMedia::getInstance()->filterMediaUrl(agent_parcel);
+            else
+                LLViewerParcelMedia::getInstance()->play(agent_parcel);
+            // </FS:Trish>
         }
 
         static LLCachedControl<bool> audio_streaming_music(gSavedSettings, "AudioStreamingMusic", true);
@@ -1105,10 +1111,20 @@ void LLViewerMedia::setAllMediaPaused(bool val)
                 // 'false' means unpause
                 gAudiop->pauseInternetStream(false);
             }
+            // <FS:Trish> Starting parcel music must go through the media filter too
+            //else
+            //{
+            //    LLViewerAudio::getInstance()->startInternetStreamWithAutoFade(LLViewerMedia::getParcelAudioURL());
+            //}
+            else if (gSavedSettings.getBOOL("MediaEnableFilter"))
+            {
+                LLViewerParcelMedia::getInstance()->filterAudioUrl(LLViewerMedia::getParcelAudioURL());
+            }
             else
             {
                 LLViewerAudio::getInstance()->startInternetStreamWithAutoFade(LLViewerMedia::getParcelAudioURL());
             }
+            // </FS:Trish>
         }
     }
     else {

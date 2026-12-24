@@ -782,6 +782,23 @@ bool callback_enable_media_filter(const LLSD& notification, const LLSD& response
     return false;
 }
 
+// <FS:Trish> Match a filter list entry against a host only on a label boundary:
+//  "example.com" matches "example.com" and "www.example.com", not "badexample.com"
+static bool media_filter_domain_matches(const std::string& domain, const std::string& listed_domain)
+{
+    if (listed_domain.empty() || domain.length() < listed_domain.length())
+    {
+        return false;
+    }
+    const size_t pos = domain.length() - listed_domain.length();
+    if (domain.compare(pos, std::string::npos, listed_domain) != 0)
+    {
+        return false;
+    }
+    return pos == 0 || domain[pos - 1] == '.' || listed_domain[0] == '.';
+}
+// </FS:Trish>
+
 void LLViewerParcelMedia::filterMediaUrl(LLParcel* parcel)
 {
     // First use dialog
@@ -888,15 +905,21 @@ void LLViewerParcelMedia::filterMediaUrl(LLParcel* parcel)
         {
             found = true;
         }
-        else if (domain.length() >= listed_domain.length())
+        // <FS:Trish> Only match whole domain labels
+        //else if (domain.length() >= listed_domain.length())
+        //{
+        //    size_t pos = domain.rfind(listed_domain);
+        //    if ((pos != std::string::npos)
+        //        && (pos == domain.length()-listed_domain.length()))
+        //    {
+        //        found = true;
+        //    }
+        //}
+        else if (media_filter_domain_matches(domain, listed_domain))
         {
-            size_t pos = domain.rfind(listed_domain);
-            if ((pos != std::string::npos)
-                && (pos == domain.length()-listed_domain.length()))
-            {
-                found = true;
-            }
+            found = true;
         }
+        // </FS:Trish>
         if (found)
         {
             media_action = (*it)["action"].asString();
@@ -1056,13 +1079,19 @@ void callback_media_alert2(const LLSD &notification, const LLSD &response, LLPar
         // There's a queued audio stream. Ask about it.
         inst->filterAudioUrl(inst->mQueuedMusic);
     }
-    else if (!inst->mMediaQueueEmpty)
+    // <FS:Trish> Go on to the next queue if the previous one did not open a new alert
+    //else if (!inst->mMediaQueueEmpty)
+    if (!inst->mMediaFilterAlertActive && !inst->mMediaQueueEmpty)
+    // </FS:Trish>
     {
         // There's a queued media stream. Ask about it.
         LLParcel* pParcel = &inst->mQueuedMedia;
         inst->filterMediaUrl(pParcel);
     }
-    else if (inst->mMediaCommandQueue != 0)
+    // <FS:Trish> Go on to the queued command if the queued streams did not open a new alert
+    //else if (inst->mMediaCommandQueue != 0)
+    if (!inst->mMediaFilterAlertActive && inst->mMediaCommandQueue != 0)
+    // </FS:Trish>
     {
         // There's a queued media command. Process it.
         if (inst->mMediaCommandQueue == PARCEL_MEDIA_COMMAND_STOP)
@@ -1146,13 +1175,19 @@ void callback_media_alert_single(const LLSD &notification, const LLSD &response,
         // There's a queued audio stream. Ask about it.
         inst->filterAudioUrl(inst->mQueuedMusic);
     }
-    else if (!inst->mMediaQueueEmpty)
+    // <FS:Trish> Go on to the next queue if the previous one did not open a new alert
+    //else if (!inst->mMediaQueueEmpty)
+    if (!inst->mMediaFilterAlertActive && !inst->mMediaQueueEmpty)
+    // </FS:Trish>
     {
         // There's a queued media stream. Ask about it.
         LLParcel* pParcel = &inst->mQueuedMedia;
         inst->filterMediaUrl(pParcel);
     }
-    else if (inst->mMediaCommandQueue != 0)
+    // <FS:Trish> Go on to the queued command if the queued streams did not open a new alert
+    //else if (inst->mMediaCommandQueue != 0)
+    if (!inst->mMediaFilterAlertActive && inst->mMediaCommandQueue != 0)
+    // </FS:Trish>
     {
         // There's a queued media command. Process it.
         if (inst->mMediaCommandQueue == PARCEL_MEDIA_COMMAND_STOP)
@@ -1295,15 +1330,21 @@ void LLViewerParcelMedia::filterAudioUrl(std::string media_url)
         {
             found = true;
         }
-        else if (domain.length() >= listed_domain.length())
+        // <FS:Trish> Only match whole domain labels
+        //else if (domain.length() >= listed_domain.length())
+        //{
+        //    size_t pos = domain.rfind(listed_domain);
+        //    if ((pos != std::string::npos) &&
+        //        (pos == domain.length() - listed_domain.length()))
+        //    {
+        //        found = true;
+        //    }
+        //}
+        else if (media_filter_domain_matches(domain, listed_domain))
         {
-            size_t pos = domain.rfind(listed_domain);
-            if ((pos != std::string::npos) &&
-                (pos == domain.length() - listed_domain.length()))
-            {
-                found = true;
-            }
+            found = true;
         }
+        // </FS:Trish>
         if (found)
         {
             media_action = (*it)["action"].asString();
@@ -1474,12 +1515,18 @@ void callback_audio_alert2(const LLSD &notification, const LLSD &response, std::
     {
         inst->filterAudioUrl(inst->mQueuedMusic);
     }
-    else if (!inst->mMediaQueueEmpty)
+    // <FS:Trish> Go on to the next queue if the previous one did not open a new alert
+    //else if (!inst->mMediaQueueEmpty)
+    if (!inst->mMediaFilterAlertActive && !inst->mMediaQueueEmpty)
+    // </FS:Trish>
     {
         LLParcel* pParcel = &inst->mQueuedMedia;
         inst->filterMediaUrl(pParcel);
     }
-    else if (inst->mMediaCommandQueue != 0)
+    // <FS:Trish> Go on to the queued command if the queued streams did not open a new alert
+    //else if (inst->mMediaCommandQueue != 0)
+    if (!inst->mMediaFilterAlertActive && inst->mMediaCommandQueue != 0)
+    // </FS:Trish>
     {
         // There's a queued media command. Process it.
         if (inst->mMediaCommandQueue == PARCEL_MEDIA_COMMAND_STOP)
@@ -1549,7 +1596,10 @@ void callback_audio_alert_single(const LLSD &notification, const LLSD &response,
         }
         inst->mAudioLastActionPlay = true;
     }
-    else if (option == 4) //Blacklist domain
+    // <FS:Trish> AudioAlertSingle's Blacklist Domain button is index 2, there is no index 4
+    //else if (option == 4) //Blacklist domain
+    else if (option == 2) //Blacklist domain
+    // </FS:Trish>
     {
         LLSD newmedia;
         newmedia["domain"] = domain;
@@ -1573,12 +1623,18 @@ void callback_audio_alert_single(const LLSD &notification, const LLSD &response,
     {
         inst->filterAudioUrl(inst->mQueuedMusic);
     }
-    else if (!inst->mMediaQueueEmpty)
+    // <FS:Trish> Go on to the next queue if the previous one did not open a new alert
+    //else if (!inst->mMediaQueueEmpty)
+    if (!inst->mMediaFilterAlertActive && !inst->mMediaQueueEmpty)
+    // </FS:Trish>
     {
         LLParcel* pParcel = &inst->mQueuedMedia;
         inst->filterMediaUrl(pParcel);
     }
-    else if (inst->mMediaCommandQueue != 0)
+    // <FS:Trish> Go on to the queued command if the queued streams did not open a new alert
+    //else if (inst->mMediaCommandQueue != 0)
+    if (!inst->mMediaFilterAlertActive && inst->mMediaCommandQueue != 0)
+    // </FS:Trish>
     {
         // There's a queued media command. Process it.
         if (inst->mMediaCommandQueue == PARCEL_MEDIA_COMMAND_STOP)
@@ -1648,7 +1704,11 @@ std::string LLViewerParcelMedia::extractDomain(std::string url)
 
     // Now, look for a / marking a local part; if there is one,
     //  strip it and anything after.
-    pos = url.find("/");
+    // <FS:Trish> A query, fragment or backslash also ends the host: "http://evil.com?@good.com"
+    //  must not be filtered as good.com
+    //pos = url.find("/");
+    pos = url.find_first_of("/?#\\");
+    // </FS:Trish>
 
     if (pos != std::string::npos)
     {

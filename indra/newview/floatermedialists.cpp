@@ -91,7 +91,8 @@ void FloaterMediaLists::onWhitelistRemove()
         LLViewerParcelMedia* inst = LLViewerParcelMedia::getInstance();
         for (S32 i = 0; i < (S32)inst->mMediaFilterList.size(); ++i)
         {
-            if (inst->mMediaFilterList[i]["domain"].asString() == domain)
+            // Only remove the whitelist entry, the same domain may also be blacklisted
+            if (inst->mMediaFilterList[i]["domain"].asString() == domain && inst->mMediaFilterList[i]["action"].asString() == "allow")
             {
                 inst->mMediaFilterList.erase(i);
                 inst->saveDomainFilterList();
@@ -126,7 +127,8 @@ void FloaterMediaLists::onBlacklistRemove()
         LLViewerParcelMedia* inst = LLViewerParcelMedia::getInstance();
         for (S32 i = 0; i < (S32)inst->mMediaFilterList.size(); ++i)
         {
-            if (inst->mMediaFilterList[i]["domain"].asString() == domain)
+            // Only remove the blacklist entry, the same domain may also be whitelisted
+            if (inst->mMediaFilterList[i]["domain"].asString() == domain && inst->mMediaFilterList[i]["action"].asString() == "deny")
             {
                 inst->mMediaFilterList.erase(i);
                 inst->saveDomainFilterList();
@@ -163,6 +165,11 @@ bool FloaterMediaLists::handleAddDomainCallback(const LLSD& notification, const 
         newmedia["action"] = (whitelist ? "allow" : "deny");
         inst->mMediaFilterList.append(newmedia);
         inst->saveDomainFilterList();
+        // Forget the last decision so the new entry applies to the current streams
+        //  instead of the remembered allow or deny for the same URL
+        inst->mMediaLastURL = "";
+        inst->mAudioLastURL = "";
+        inst->mMediaReFilter = true;
 
         LLFloater* floater = LLFloaterReg::findInstance("media_lists");
         if (floater)
