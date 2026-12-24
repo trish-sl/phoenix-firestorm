@@ -7124,16 +7124,31 @@ void LLViewerObject::setAttachedSound(const LLUUID &audio_uuid, const LLUUID& ow
     {
         return;
     }
-    else if (isAttachment() && blacklist.isBlacklisted(owner_id, LLAssetType::AT_SOUND, FSAssetBlacklist::eBlacklistFlag::WORN))
+    // <FS:Trish> Attachments only check the worn flag, so a rezzed-only block no longer mutes worn attachments (matches is_sound_blacklisted)
+    //else if (isAttachment() && blacklist.isBlacklisted(owner_id, LLAssetType::AT_SOUND, FSAssetBlacklist::eBlacklistFlag::WORN))
+    //{
+    //    // Attachment sound
+    //    return;
+    //}
+    //else if (blacklist.isBlacklisted(owner_id, LLAssetType::AT_SOUND, FSAssetBlacklist::eBlacklistFlag::REZZED))
+    //{
+    //    // Rezzed object sound
+    //    return;
+    //}
+    else if (isAttachment())
     {
-        // Attachment sound
-        return;
+        if (blacklist.isBlacklisted(owner_id, LLAssetType::AT_SOUND, FSAssetBlacklist::eBlacklistFlag::WORN))
+        {
+            // Attachment sound
+            return;
+        }
     }
     else if (blacklist.isBlacklisted(owner_id, LLAssetType::AT_SOUND, FSAssetBlacklist::eBlacklistFlag::REZZED))
     {
         // Rezzed object sound
         return;
     }
+    // </FS:Trish>
     // </FS:Ansariel>
 
     if (flags & LL_SOUND_FLAG_LOOP

@@ -168,6 +168,15 @@ void FSPanelBlockList::showPanelAndSelect(const LLUUID& idToSelect)
 //////////////////////////////////////////////////////////////////////////
 void FSPanelBlockList::refreshBlockedList()
 {
+    // The list is rebuilt from scratch on every mute list change, so remember
+    // the selection and scroll position and restore them afterwards.
+    std::set<std::pair<LLUUID, std::string>> selected_mutes;
+    for (auto item : mBlockedList->getAllSelected())
+    {
+        selected_mutes.emplace(item->getColumn(COL_UUID)->getValue().asUUID(), item->getColumn(COL_NAME)->getValue().asString());
+    }
+    S32 scroll_pos = mBlockedList->getScrollPos();
+
     mBlockedList->deleteAllItems();
 
     const LLMuteList* mute_list = LLMuteList::getInstance();
@@ -181,9 +190,15 @@ void FSPanelBlockList::refreshBlockedList()
         item_p.columns.add().column("item_mute_type").value(mute.mType);
         item_p.columns.add().column("item_mute_uuid").value(mute.mID);
 
-        mBlockedList->addRow(item_p, ADD_BOTTOM);
+        LLScrollListItem* item = mBlockedList->addRow(item_p, ADD_BOTTOM);
+        if (item && !selected_mutes.empty() && selected_mutes.contains({ mute.mID, mute.mName }))
+        {
+            item->setSelected(true);
+        }
     }
     mBlockedList->refreshLineHeight();
+    mBlockedList->setScrollPos(scroll_pos);
+    updateButtons();
 
     LLUICtrl* block_limit = getChild<LLUICtrl>("block_limit");
     block_limit->setTextArg("[COUNT]", llformat("%d", mute_list->getMutes().size()));
