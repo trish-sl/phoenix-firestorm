@@ -222,10 +222,7 @@ void FSFloaterDiscord::onClose(bool app_quitting)
         LLSD save = LLSD::emptyArray();
         for (itor = items.begin(); itor != items.end(); ++itor)
         {
-            if ((*itor)->getSelected())
-            {
-                continue;
-            }
+            // Save every entry: a selected row has not been removed
             save.append((*itor)->getValue());
         }
         gSavedPerAccountSettings.setLLSD("FSBlacklistedRegionNames", save);

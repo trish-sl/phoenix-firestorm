@@ -48,6 +48,8 @@
 std::unique_ptr<LLEventPump> FSDiscordConnect::sStateWatcher = std::make_unique<LLEventStream>("DiscordConnectState");
 std::unique_ptr<LLEventPump> FSDiscordConnect::sInfoWatcher = std::make_unique<LLEventStream>("DiscordConnectInfo");
 
+constexpr F32 PRESENCE_UPDATE_INTERVAL = 2.f; // seconds
+
 
 // Returns false when the file exists and has not our UUID
 // Or, put simply, returns true if someone else is using it
@@ -285,7 +287,13 @@ void FSDiscordConnect::checkConnectionToDiscord(bool auto_connect)
 bool FSDiscordConnect::Tick(const LLSD&)
 {
     Discord_RunCallbacks();
-    updateRichPresence();
+    // Discord only applies a presence update every few seconds; sending one every frame
+    // rebuilt it and wrote it to the Discord pipe at the frame rate for nothing.
+    if (mPresenceUpdateTimer.hasExpired())
+    {
+        mPresenceUpdateTimer.resetWithExpiry(PRESENCE_UPDATE_INTERVAL);
+        updateRichPresence();
+    }
 
     return false;
 }
