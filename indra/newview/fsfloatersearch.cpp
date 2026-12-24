@@ -240,7 +240,8 @@ SearchQuery::SearchQuery()
 ////////////////////////////////////////
 
 FSFloaterSearch::FSFloaterSearch(const Params& key)
-:   LLFloater(key)
+:   LLFloater(key),
+    mGroupPropertiesRequest(nullptr)
 {
     mRemoteParcelObserver = new FSSearchRemoteParcelInfoObserver(this, false);
     mRemoteParcelEventLocationObserver = new FSSearchRemoteParcelInfoObserver(this, true);
@@ -252,6 +253,7 @@ FSFloaterSearch::~FSFloaterSearch()
     delete mRemoteParcelObserver;
     delete mRemoteParcelEventLocationObserver;
     delete mAvatarPropertiesObserver;
+    delete mGroupPropertiesRequest;
     gGenericDispatcher.addHandler("classifiedclickthrough", nullptr);
 }
 
@@ -399,6 +401,8 @@ void FSFloaterSearch::onSelectedItem(const LLUUID& selected_item, ESearchCategor
                     LLAvatarPropertiesProcessor::getInstance()->sendAvatarLegacyPropertiesRequest(selected_item);
                 break;
             case SC_GROUP:
+                // drop the previous request so it neither leaks nor overwrites the new details
+                delete mGroupPropertiesRequest;
                 mGroupPropertiesRequest = new FSSearchGroupInfoObserver(selected_item, this);
                 break;
             case SC_PLACE:
@@ -2033,10 +2037,9 @@ void FSPanelSearchLand::processSearchReply(LLMessageSystem* msg, void**)
     S32 num_new_rows = msg->getNumberOfBlocks("QueryReplies");
     if (num_new_rows == 0 && self->mResultsReceived == 0)
     {
-        LLStringUtil::format_map_t map;
-        map["[TEXT]"] = self->getChild<LLUICtrl>("events_edit")->getValue().asString();
+        // land search has no search text to quote back
         search_results->setEnabled(false);
-        search_results->setCommentText(LLTrans::getString("not_found", map));
+        search_results->setCommentText(LLTrans::getString("no_results"));
     }
     self->mResultsReceived += num_new_rows;
 
