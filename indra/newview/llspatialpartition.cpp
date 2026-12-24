@@ -3878,6 +3878,11 @@ public:
     bool getNodeDataChanged() const
     { return mNodeDataChanged; }
 
+    // <FS:Trish> Let callers acknowledge a data change so one change does not restart every later step
+    void clearNodeDataChanged()
+    { mNodeDataChanged = false; }
+    // </FS:Trish>
+
     // FS:ND This is kind of hackery, poking into the internals of mNode like that. But there's no removeListener function.
     // To keep change locality for merges I decided to put the implemention here.
     // This is what you get for making your member public/protected.
@@ -3951,13 +3956,22 @@ public:
             // <FS:ND> Check for any change that happened during check, it is possible the tree changes due to calling it.
             // If it does, we need to restart again as pointers might be invalidated.
 
-            if( !nodeObserver->getNodeDataChanged() )
-                ++i;
-            else
-            {
-                i = branch->getDataBegin();
-                LL_WARNS() << "Warning, resetting data iterator to branch->getDataBegin due to tree change." << LL_ENDL;
-            }
+            // <FS:Trish> Check for a dead node before touching it, and clear the change flag after restarting
+            // so that a single change does not send every following step back to the start forever.
+            //if( !nodeObserver->getNodeDataChanged() )
+            //    ++i;
+            //else
+            //{
+            //    i = branch->getDataBegin();
+            //    LL_WARNS() << "Warning, resetting data iterator to branch->getDataBegin due to tree change." << LL_ENDL;
+            //}
+            //
+            //// FS:ND Can this really happen? I seriously hope not.
+            //if( nodeObserver->getNodeIsDead() )
+            //{
+            //    LL_WARNS() << "Warning, node died. Exiting iteration" << LL_ENDL;
+            //    break;
+            //}
 
             // FS:ND Can this really happen? I seriously hope not.
             if( nodeObserver->getNodeIsDead() )
@@ -3965,6 +3979,16 @@ public:
                 LL_WARNS() << "Warning, node died. Exiting iteration" << LL_ENDL;
                 break;
             }
+
+            if( !nodeObserver->getNodeDataChanged() )
+                ++i;
+            else
+            {
+                nodeObserver->clearNodeDataChanged();
+                i = branch->getDataBegin();
+                LL_WARNS() << "Warning, resetting data iterator to branch->getDataBegin due to tree change." << LL_ENDL;
+            }
+            // </FS:Trish>
 
             // </FS:ND>
         }

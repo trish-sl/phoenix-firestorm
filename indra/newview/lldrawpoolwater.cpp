@@ -63,8 +63,11 @@ extern bool gCubeSnapshot;
 LLDrawPoolWater::LLDrawPoolWater() : LLFacePool(POOL_WATER)
 {
     // <FS:Zi> Render speedup for water parameters
-    gSavedSettings.getControl("RenderWaterMipNormal")->getCommitSignal()->connect(boost::bind(&LLDrawPoolWater::onRenderWaterMipNormalChanged, this));
-    onRenderWaterMipNormalChanged();
+    // <FS:Trish> The water pool is deleted when it has no faces (e.g. on teleport), leaving this connection
+    // pointing at a freed pool; read the setting through an LLCachedControl in renderPostDeferred instead.
+    //gSavedSettings.getControl("RenderWaterMipNormal")->getCommitSignal()->connect(boost::bind(&LLDrawPoolWater::onRenderWaterMipNormalChanged, this));
+    //onRenderWaterMipNormalChanged();
+    // </FS:Trish>
     // </FS:Zi>
 }
 
@@ -179,7 +182,11 @@ void LLDrawPoolWater::renderPostDeferred(S32 pass)
     bool                   moon_up         = environment.getIsMoonUp();
     // <FS:Zi> Render speedup for water parameters
     //bool                   has_normal_mips = gSavedSettings.getBOOL("RenderWaterMipNormal");
-    bool                   has_normal_mips = mRenderWaterMipNormal;
+    // <FS:Trish> Cached control instead of a commit-signal member that outlived the pool
+    //bool                   has_normal_mips = mRenderWaterMipNormal;
+    static LLCachedControl<bool> render_water_mip_normal(gSavedSettings, "RenderWaterMipNormal");
+    bool                   has_normal_mips = render_water_mip_normal;
+    // </FS:Trish>
     bool                   underwater      = LLViewerCamera::getInstance()->cameraUnderWater();
     // LLColor4               fog_color       = LLColor4(pwater->getWaterFogColor(), 0.f); // <FS:Beq/> set but unused
     // LLColor3               fog_color_linear = linearColor3(fog_color); // <FS:Beq/> set but unused

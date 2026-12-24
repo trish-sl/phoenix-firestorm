@@ -1822,11 +1822,13 @@ void render_ui(F32 zoom_factor, int subfield)
             render_ui_2d();
         }
         // <FS:Beq> FIRE-33239 - particles do not sie when UI is disabled
-        if (!render_ui)
-        {
-            // Make sure particle effects disappear
-            LLHUDObject::renderAllForTimer();
-        }
+        // <FS:Trish> LL's #1965 fix (the else branch above) already does this; avoid a second pass per frame
+        //if (!render_ui)
+        //{
+        //    // Make sure particle effects disappear
+        //    LLHUDObject::renderAllForTimer();
+        //}
+        // </FS:Trish>
         // </FS:Beq>
 
         gViewerWindow->setup2DRender();

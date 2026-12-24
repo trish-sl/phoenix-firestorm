@@ -596,6 +596,15 @@ void LLRenderPass::pushBatch(LLDrawInfo& params, bool texture, bool batch_textur
         return;
     }
 
+    // <FS:Trish> Check the vertex buffer before any state is changed: returning after the texture matrix
+    // was loaded left the matrix mode on MM_TEXTURE with the animated matrix for the following batches.
+    if (params.mVertexBuffer.isNull())
+    {
+        LL_WARNS() << "LLRenderPass::pushBatch: params.mVertexBuffer is nullptr. drawRange skipped." << LL_ENDL;
+        return;
+    }
+    // </FS:Trish>
+
     applyModelMatrix(params);
 
     bool tex_setup = false;
@@ -632,11 +641,13 @@ void LLRenderPass::pushBatch(LLDrawInfo& params, bool texture, bool batch_textur
         }
     }
     // <FS:Beq> FIRE-34518 bugsplat access violation - place guard on unchecked mVertexBuffer access
-    if (params.mVertexBuffer == nullptr)
-    {
-        LL_WARNS() << "LLRenderPass::pushBatch: params.mVertexBuffer is nullptr. drawRange skipped." << LL_ENDL;
-        return;
-    }
+    // <FS:Trish> Moved to the top of pushBatch
+    //if (params.mVertexBuffer == nullptr)
+    //{
+    //    LL_WARNS() << "LLRenderPass::pushBatch: params.mVertexBuffer is nullptr. drawRange skipped." << LL_ENDL;
+    //    return;
+    //}
+    // </FS:Trish>
     // </FS:Beq>
     params.mVertexBuffer->setBuffer();
     params.mVertexBuffer->drawRange(LLRender::TRIANGLES, params.mStart, params.mEnd, params.mCount, params.mOffset);
