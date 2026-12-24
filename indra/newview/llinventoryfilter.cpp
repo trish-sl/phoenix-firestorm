@@ -434,9 +434,17 @@ bool LLInventoryFilter::checkAgainstFilterType(const LLFolderViewModelItemInvent
         }
         const LLUUID& cat_id = object->getParentUUID();
         const LLViewerInventoryCategory* cat = gInventory.getCategory(cat_id);
-        return !LLAppearanceMgr::instance().getIsInCOF(object_id)           // Not a link in COF
-            && (!cat || cat->getPreferredType() != LLFolderType::FT_OUTFIT) // Not a link in an outfit folder
-            && get_is_item_worn(object_id);
+        // <FS:Trish> Only reject here, so the date and wearable type checks below still apply to the Worn tab
+        //return !LLAppearanceMgr::instance().getIsInCOF(object_id)           // Not a link in COF
+        //    && (!cat || cat->getPreferredType() != LLFolderType::FT_OUTFIT) // Not a link in an outfit folder
+        //    && get_is_item_worn(object_id);
+        if (LLAppearanceMgr::instance().getIsInCOF(object_id)              // A link in COF
+            || (cat && cat->getPreferredType() == LLFolderType::FT_OUTFIT) // A link in an outfit folder
+            || !get_is_item_worn(object_id))
+        {
+            return false;
+        }
+        // </FS:Trish>
     }
     // </FS>
 

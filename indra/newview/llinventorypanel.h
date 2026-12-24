@@ -351,6 +351,11 @@ protected:
     bool mBuildChildrenViews; // build root and children
     bool mRootInited;
 
+    // <FS:Trish> Setting listeners bound to this panel; scoped so they disconnect when the panel is destroyed
+    boost::signals2::scoped_connection mHideEmptySystemFoldersConnection;
+    boost::signals2::scoped_connection mShowInboxFolderConnection;
+    // </FS:Trish>
+
 
     //--------------------------------------------------------------------
     // Sorting
