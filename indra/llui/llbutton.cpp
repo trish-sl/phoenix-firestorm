@@ -1131,12 +1131,20 @@ void LLButton::draw()
     }
 
     // <FS:Zi> Add checkbox control toggle
-    if(mCheckboxControlPanel)
+    // <FS:Trish> The panel is a child of this button, so LLUICtrl::draw() below already draws it;
+    // drawing it here too drew the checkbox twice every frame. Only fix up its rect when it changed.
+    //if(mCheckboxControlPanel)
+    //{
+    //    mCheckboxControlPanel->setOrigin(0,0);
+    //    mCheckboxControlPanel->reshape(getRect().getWidth(),getRect().getHeight());
+    //    mCheckboxControlPanel->draw();
+    //}
+    if (mCheckboxControlPanel && mCheckboxControlPanel->getRect() != getLocalRect())
     {
         mCheckboxControlPanel->setOrigin(0,0);
         mCheckboxControlPanel->reshape(getRect().getWidth(),getRect().getHeight());
-        mCheckboxControlPanel->draw();
     }
+    // </FS:Trish>
     // <FS:Zi>
 
     LLUICtrl::draw();

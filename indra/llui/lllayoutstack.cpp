@@ -393,6 +393,8 @@ bool LLLayoutStack::addChild(LLView* child, S32 tab_group)
             S32 width = panelp->getRect().getWidth();
             S32 height = panelp->getRect().getHeight();
 
+            // <FS:Trish/> Not the panel index: the second panel has to get 0 here. The toolbar in it is placed by left_pad,
+            // which starts it at its panel's width, so with the real size it ends up squeezed against the right edge.
             S32 dim = mSavedSizes[getChildCount()];
 
             if (mOrientation == LLLayoutStack::HORIZONTAL)

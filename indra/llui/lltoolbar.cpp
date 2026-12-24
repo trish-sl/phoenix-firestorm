@@ -818,6 +818,10 @@ void LLToolBar::updateLayoutAsNeeded()
 
     for (LLToolBarButton* button : mButtons)
     {
+        // <FS:Trish> Start from the width range the button was built with: the equalize/fill code below
+        // narrows it, and without this a button stayed squeezed after switching to another layout style
+        button->mWidthRange = button->mOriginalWidthRange;
+        // </FS:Trish>
         // <FS:Zi> Add equalized and fill layout options
         // button->reshape(button->mWidthRange.getMin(), button->mDesiredHeight);
         if (equalized_width)
@@ -1341,8 +1345,11 @@ LLToolBarButton::LLToolBarButton(const Params& p)
     // <FS:Zi> Added initial width initialisation
     // mOriginalImageOverlaySelectedColor(p.image_overlay_selected_color)
     mOriginalImageOverlaySelectedColor(p.image_overlay_selected_color),
-    mInitialWidth(0)
+    mInitialWidth(0),
     // </FS:Zi>
+    // <FS:Trish> Keep the width range as built
+    mOriginalWidthRange(p.button_width)
+    // </FS:Trish>
 {
 }
 
