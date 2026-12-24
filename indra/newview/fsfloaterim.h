@@ -292,7 +292,7 @@ private:
     bool mSessionInitialized;
     LLSD mQueuedMsgsForInit;
 
-    bool mIsP2PChat;
+    bool mIsP2PChat{ false };
 
     LLVoiceChannel* mVoiceChannel;
 
@@ -310,6 +310,7 @@ private:
 
     boost::signals2::connection mRecentEmojisUpdatedCallbackConnection{};
     boost::signals2::connection mEmojiCloseConn{};
+    boost::signals2::scoped_connection mSysinfoButtonVisibilityConnection{};
     U32 mEmojiHelperLastCallbackFrame{ 0 };
 
     bool mChatLoadingVisible;

@@ -992,7 +992,7 @@ bool FSFloaterIM::postBuild()
                 // this needs to be extended to fsdata awareness, once we have it. -Zi
                 // mIsSupportIM=fsdata(partnerUUID).isSupport(); // pseudocode something like this
                 onSysinfoButtonVisibilityChanged(gSavedSettings.getBOOL("SysinfoButtonInIM"));
-                gSavedSettings.getControl("SysinfoButtonInIM")->getCommitSignal()->connect(boost::bind(&FSFloaterIM::onSysinfoButtonVisibilityChanged, this, _2));
+                mSysinfoButtonVisibilityConnection = gSavedSettings.getControl("SysinfoButtonInIM")->getCommitSignal()->connect(boost::bind(&FSFloaterIM::onSysinfoButtonVisibilityChanged, this, _2));
                 // support sysinfo button -Zi
 
                 break;

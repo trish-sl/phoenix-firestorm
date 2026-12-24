@@ -2651,8 +2651,11 @@ bool LLChatServiceHistory::loadStitchedHistory(
         ? resident.snapshot.head_preview : std::vector<Row>();
     const LLUUID agent_id = sRuntime.agent_id;
     const std::string archive_path = archivePath(sRuntime.account_chat_dir, id);
-    std::vector<std::string> legacy_paths;
-    LLLogChat::getTranscriptFamily(legacy_stem, legacy_paths);
+    // <FS:Trish> Looked up in the read below: checking for the files can block for seconds on a
+    // busy disk, and this runs while handling the message that opens a conversation
+    //std::vector<std::string> legacy_paths;
+    //LLLogChat::getTranscriptFamily(legacy_stem, legacy_paths);
+    // </FS:Trish>
 
     LL::WorkQueue::ptr_t main = LL::WorkQueue::getInstance("mainloop");
     LL::WorkQueue::ptr_t general = LL::WorkQueue::getInstance("General");
@@ -2666,11 +2669,13 @@ bool LLChatServiceHistory::loadStitchedHistory(
     // WorkQueue copies reply closures, so share the result until the main-thread
     // callback can take its message list without copying its LLSD rows.
     return main->postTo(general,
-        [id, agent_id, archive_path, legacy_paths, limit, epoch, serial, boundary,
+        [id, agent_id, archive_path, legacy_stem, limit, epoch, serial, boundary, // <FS:Trish/> legacy_stem, was legacy_paths
          include_service, preview]()
         {
-            return readStitched(id, agent_id, archive_path, legacy_paths, limit, epoch,
-                                serial, boundary, include_service, preview);
+            // <FS:Trish> Moved from above, off the main thread
+            std::vector<std::string> legacy_paths;
+            LLLogChat::getTranscriptFamily(legacy_stem, legacy_paths);
+            // </FS:Trish>
             return std::make_shared<HistoryResult>(
                 readStitched(id, agent_id, archive_path, legacy_paths, limit, epoch,
                              serial, boundary, include_service, preview));

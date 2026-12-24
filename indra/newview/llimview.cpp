@@ -4663,11 +4663,24 @@ bool LLIMMgr::isSnoozedSession(const LLUUID& session_id) const
 
 bool LLIMMgr::restoreSnoozedSession(const LLUUID& session_id)
 {
+    // <FS:Trish> A group muted while its chat was snoozed must not come back;
+    //            leave the session the snooze kept open instead
+    if (exoGroupMuteList::instance().isMuted(session_id))
+    {
+        if (mSnoozedSessions.erase(session_id) > 0)
+        {
+            LLIMModel::getInstance()->sendLeaveSession(session_id, session_id);
+        }
+        return false;
+    }
+    // </FS:Trish>
+
     snoozed_sessions_t::iterator itSession = mSnoozedSessions.find(session_id);
     if (mSnoozedSessions.end() != itSession)
     {
-        mSnoozedSessions.erase(itSession);
-
+        // <FS:Trish> Snooze duration menu: keep the entry unless the group can be restored
+        //mSnoozedSessions.erase(itSession);
+        //
         // </FS:Trish>
         LLGroupData groupData;
         if (gAgent.getGroupData(session_id, groupData))
