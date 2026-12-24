@@ -328,7 +328,10 @@ void LLFlickrPhotoPanel::attachPreview()
 void LLFlickrPhotoPanel::onSend()
 {
     LLEventPumps::instance().obtain("FlickrConnectState").stopListening("LLFlickrPhotoPanel"); // just in case it is already listening
-    LLEventPumps::instance().obtain("FlickrConnectState").listen("LLFlickrPhotoPanel", boost::bind(&LLFlickrPhotoPanel::onFlickrConnectStateChange, this, _1));
+    // <FS:Trish> The photo is sent directly below; a listener left behind after a failed
+    //  upload sent the old photo again on the next FLICKR_CONNECTED, i.e. when reopening the floater
+    //LLEventPumps::instance().obtain("FlickrConnectState").listen("LLFlickrPhotoPanel", boost::bind(&LLFlickrPhotoPanel::onFlickrConnectStateChange, this, _1));
+    // </FS:Trish>
 
 // <FS:Ansariel> Exodus' flickr upload
     sendPhoto();

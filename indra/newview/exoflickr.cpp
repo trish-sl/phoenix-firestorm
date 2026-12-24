@@ -230,6 +230,7 @@ void exoFlickr::uploadPhoto(const LLSD& args, LLImageFormatted *image, response_
         {
             callback(false, LLSD());
         }
+        return;
     }
 
     // We have a post body! Now we can go about building the actual request...
