@@ -101,7 +101,12 @@ bool FSPanelContactSets::postBuild()
     childSetAction("remove_displayname_btn", boost::bind(&FSPanelContactSets::onClickRemoveDisplayName, this));
 
     mContactSetCombo = getChild<LLComboBox>("combo_sets");
-    mContactSetCombo->setCommitCallback(boost::bind(&FSPanelContactSets::refreshSetList, this));
+    mContactSetCombo->setCommitCallback([this](LLUICtrl*, const LLSD&)
+    {
+        // The avatars selected in the previous set are no longer shown
+        mAvatarSelections.clear();
+        refreshSetList();
+    });
     refreshContactSets();
 
     if (LLFilterEditor* filter = getChild<LLFilterEditor>("contact_sets_filter_input", false))

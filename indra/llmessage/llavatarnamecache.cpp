@@ -750,8 +750,11 @@ LLAvatarNameCache::callback_connection_t LLAvatarNameCache::getNameCallback(cons
         cache_t::iterator it = mCache.find(agent_id);
         if (it != mCache.end())
         {
-            LLAvatarName& av_name = it->second;
-            LLSD test = av_name.asLLSD();
+            // <FS:Trish> Work on a copy so the contact set alias below is not written into the cache entry
+            //LLAvatarName& av_name = it->second;
+            //LLSD test = av_name.asLLSD();
+            LLAvatarName av_name = it->second;
+            // </FS:Trish>
 
             // <FS> Contact sets alias
             bool dn_removed;
