@@ -2810,8 +2810,32 @@ bool LLScrollListCtrl::handleKeyHere(KEY key,MASK mask )
                 break;
             }
         }
-        else if (mask == MASK_SHIFT)
+        // <FS:Trish> Only extend the selection in lists that allow several selected items
+        //else if (mask == MASK_SHIFT)
+        else if (mask == MASK_SHIFT && mAllowMultipleSelection)
+        // </FS:Trish>
         {
+            // <FS:Trish> As Shift and a click: rows the filter hides and disabled ones are passed over, and the list's
+            // maximum holds. fs_extend is false once that is reached.
+            auto fs_can_select = [this](const LLScrollListItem* item) { return item->getEnabled() && !isFiltered(item); };
+            auto fs_extend = [this, &fs_can_select](LLScrollListItem* item)
+            {
+                if (item->getSelected() || !fs_can_select(item))
+                {
+                    return true;
+                }
+                if (mMaxSelectable > 0 && getAllSelected().size() >= mMaxSelectable)
+                {
+                    if (mOnMaximumSelectCallback)
+                    {
+                        mOnMaximumSelectCallback();
+                    }
+                    return false;
+                }
+                selectItem(item, -1, false);
+                return true;
+            };
+            // </FS:Trish>
             switch (key)
             {
             case KEY_UP:
@@ -2826,10 +2850,20 @@ bool LLScrollListCtrl::handleKeyHere(KEY key,MASK mask )
                     {
                         auto items = getAllData();
                         auto first = std::find(items.begin(), items.end(), selected_items.front());
-                        if (first != items.end() && first > items.begin())
+                        // <FS:Trish> Second argument is the cell since SL-6109; add the next row shown to the selection
+                        //if (first != items.end() && first > items.begin())
+                        //{
+                        //    selectItem(*(--first), false);
+                        //}
+                        while (first != items.end() && first > items.begin())
                         {
-                            selectItem(*(--first), false);
+                            if (fs_can_select(*(--first)))
+                            {
+                                fs_extend(*first);
+                                break;
+                            }
                         }
+                        // </FS:Trish>
                     }
 
                     handled = true;
@@ -2848,51 +2882,77 @@ bool LLScrollListCtrl::handleKeyHere(KEY key,MASK mask )
                     {
                         auto items = getAllData();
                         auto last = std::find(items.begin(), items.end(), selected_items.back());
-                        if (last != items.end() && last < items.end() - 1)
+                        // <FS:Trish> Second argument is the cell since SL-6109; add the next row shown to the selection
+                        //if (last != items.end() && last < items.end() - 1)
+                        //{
+                        //    selectItem(*(++last), false);
+                        //}
+                        while (last != items.end() && last < items.end() - 1)
                         {
-                            selectItem(*(++last), false);
+                            if (fs_can_select(*(++last)))
+                            {
+                                fs_extend(*last);
+                                break;
+                            }
                         }
+                        // </FS:Trish>
                     }
 
                     handled = true;
                 }
                 break;
             case KEY_HOME:
-                if (mAllowKeyboardMovement || hasFocus())
+                // <FS:Trish> Don't read the first selected item when nothing is selected
+                //if (mAllowKeyboardMovement || hasFocus())
+                if (getFirstSelected() && (mAllowKeyboardMovement || hasFocus()))
+                // </FS:Trish>
                 {
                     auto items = getAllData();
                     auto first = std::find(items.begin(), items.end(), getAllSelected().front());
-                    for (auto it = items.begin(); it != items.end(); ++it)
-                    {
-                        if (it <= first)
-                        {
-                            selectItem(*it, false);
-                        }
-                        else
-                        {
-                            deselectItem(*it);
-                        }
-                    }
+                    // <FS:Trish> Second argument is the cell since SL-6109; add the rows shown to the selection, from the
+                    // selected one outwards in case the list's maximum ends it
+                    //for (auto it = items.begin(); it != items.end(); ++it)
+                    //{
+                    //    if (it <= first)
+                    //    {
+                    //        selectItem(*it, false);
+                    //    }
+                    //    else
+                    //    {
+                    //        deselectItem(*it);
+                    //    }
+                    //}
+                    std::for_each(first + 1, items.end(), [this](LLScrollListItem* item) { deselectItem(item); });
+                    for (auto it = first; fs_extend(*it) && it != items.begin(); --it);
+                    // </FS:Trish>
 
                     handled = true;
                 }
                 break;
             case KEY_END:
-                if (mAllowKeyboardMovement || hasFocus())
+                // <FS:Trish> Don't read the last selected item when nothing is selected
+                //if (mAllowKeyboardMovement || hasFocus())
+                if (getFirstSelected() && (mAllowKeyboardMovement || hasFocus()))
+                // </FS:Trish>
                 {
                     auto items = getAllData();
                     auto last = std::find(items.begin(), items.end(), getAllSelected().back());
-                    for (auto it = items.begin(); it != items.end(); ++it)
-                    {
-                        if (it >= last)
-                        {
-                            selectItem(*it, false);
-                        }
-                        else
-                        {
-                            deselectItem(*it);
-                        }
-                    }
+                    // <FS:Trish> Second argument is the cell since SL-6109; add the rows shown to the selection, from the
+                    // selected one outwards in case the list's maximum ends it
+                    //for (auto it = items.begin(); it != items.end(); ++it)
+                    //{
+                    //    if (it >= last)
+                    //    {
+                    //        selectItem(*it, false);
+                    //    }
+                    //    else
+                    //    {
+                    //        deselectItem(*it);
+                    //    }
+                    //}
+                    std::for_each(items.begin(), last, [this](LLScrollListItem* item) { deselectItem(item); });
+                    for (auto it = last; it != items.end() && fs_extend(*it); ++it);
+                    // </FS:Trish>
 
                     handled = true;
                 }
@@ -2900,6 +2960,12 @@ bool LLScrollListCtrl::handleKeyHere(KEY key,MASK mask )
             default:
                 break;
             }
+            // <FS:Trish> Buttons that go by the selection follow it
+            if (handled && mCommitOnSelectionChange)
+            {
+                commitIfChanged();
+            }
+            // </FS:Trish>
         }
         // </FS:Ansariel>
     }

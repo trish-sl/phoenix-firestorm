@@ -2058,7 +2058,10 @@ bool LLTextEditor::handleSpecialKey(const KEY key, const MASK mask)
                 S32 chars_to_remove = 0;
 
                 LLWString text = getWText();
-                if (mEnableTabRemove && text[mCursorPos - 1] == ' ')
+                // <FS:Trish> Don't read before the text with the cursor at its start
+                //if (mEnableTabRemove && text[mCursorPos - 1] == ' ')
+                if (mEnableTabRemove && mCursorPos > 0 && text[mCursorPos - 1] == ' ')
+                // </FS:Trish>
                 {
                     // Try to remove a "tab"
                     S32 offset = getLineOffsetFromDocIndex(mCursorPos);
