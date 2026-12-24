@@ -491,10 +491,21 @@ void LLViewerParcelMgr::selectCollisionParcel()
     //mWestSouth = gAgent.getRegion()->getOriginGlobal();
     //mEastNorth = mWestSouth;
     //mEastNorth += LLVector3d(PARCEL_GRID_STEP_METERS, PARCEL_GRID_STEP_METERS, 0.0);
-    mWestSouth = getSelectionRegion()->getOriginGlobal();
+    // <FS:Trish> The selection region comes from the old mWestSouth and can be null or another region; use the agent's region like upstream
+    //mWestSouth = getSelectionRegion()->getOriginGlobal();
+    //mEastNorth = mWestSouth;
+    //mEastNorth += LLVector3d((getSelectionRegion()->getWidth() / REGION_WIDTH_METERS) * PARCEL_GRID_STEP_METERS,
+    //                         (getSelectionRegion()->getWidth() / REGION_WIDTH_METERS) * PARCEL_GRID_STEP_METERS, 0.0);
+    LLViewerRegion* agent_region = gAgent.getRegion();
+    if (!agent_region)
+    {
+        return;
+    }
+    mWestSouth = agent_region->getOriginGlobal();
     mEastNorth = mWestSouth;
-    mEastNorth += LLVector3d((getSelectionRegion()->getWidth() / REGION_WIDTH_METERS) * PARCEL_GRID_STEP_METERS,
-                             (getSelectionRegion()->getWidth() / REGION_WIDTH_METERS) * PARCEL_GRID_STEP_METERS, 0.0);
+    mEastNorth += LLVector3d((agent_region->getWidth() / REGION_WIDTH_METERS) * PARCEL_GRID_STEP_METERS,
+                             (agent_region->getWidth() / REGION_WIDTH_METERS) * PARCEL_GRID_STEP_METERS, 0.0);
+    // </FS:Trish>
 // </FS:CR> Aurora Sim
 
     // BUG: must be in the sim you are in

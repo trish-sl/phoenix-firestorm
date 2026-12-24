@@ -284,7 +284,19 @@ void LLFloaterLand::onOpen(const LLSD& key)
     LLViewerRegion* selected_region = LLViewerParcelMgr::getInstance()->getSelectionRegion();
     if (!selected_region || !selected_region->isCapabilityAvailable("RegionExperiences"))
     {
-        mTabLand->removeTabPanel(mTabLand->getPanelByName("land_experiences_panel"));
+        // <FS:Trish> removeTabPanel() only detaches the panel, it never deletes it, so it leaked
+        // every time About Land was opened on such a region
+        //mTabLand->removeTabPanel(mTabLand->getPanelByName("land_experiences_panel"));
+        if (LLPanel* experiences_panel = mTabLand->getPanelByName("land_experiences_panel"))
+        {
+            mTabLand->removeTabPanel(experiences_panel);
+            if (experiences_panel == mPanelExperiences)
+            {
+                mPanelExperiences = nullptr;
+            }
+            delete experiences_panel;
+        }
+        // </FS:Trish>
     }
     // </FS:Ansariel>
 
@@ -358,7 +370,13 @@ void LLFloaterLand::refresh()
     mPanelMedia->refresh();
     mPanelAccess->refresh();
     mPanelCovenant->refresh();
-    mPanelExperiences->refresh();
+    // <FS:Trish> Deleted in onOpen() when the region has no experiences support
+    //mPanelExperiences->refresh();
+    if (mPanelExperiences)
+    {
+        mPanelExperiences->refresh();
+    }
+    // </FS:Trish>
     mPanelEnvironment->refresh();
 }
 
