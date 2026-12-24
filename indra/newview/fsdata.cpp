@@ -795,7 +795,15 @@ void FSData::saveLLSD(const LLSD& data, const std::string& filename, const LLDat
 
     // Share the portable conversion used by local mesh reloading.
     const auto new_time = fs_file_time_from_time_t(static_cast<std::time_t>(last_modified.secondsSinceEpoch()));
-    std::filesystem::last_write_time(fsyspath(filename), new_time);
+    // <FS:Trish> Without an error code this throws when the file is held, by a virus scanner for one
+    //std::filesystem::last_write_time(fsyspath(filename), new_time);
+    std::error_code ec;
+    std::filesystem::last_write_time(fsyspath(filename), new_time, ec);
+    if (ec)
+    {
+        LL_WARNS("fsdata") << "Couldn't set the time of " << filename << ": " << ec.message() << LL_ENDL;
+    }
+    // </FS:Trish>
 }
 
 std::optional<S32> FSData::getAgentFlags(const LLUUID& avatar_id) const

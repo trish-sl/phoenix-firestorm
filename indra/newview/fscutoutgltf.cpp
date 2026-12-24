@@ -28,6 +28,7 @@
 #include "linden_common.h"
 
 #include "fscutoutgltf.h"
+#include "fsyspath.h"
 
 // Header only here; the implementation is defined in gltf/llgltfloader.cpp.
 #define TINYGLTF_USE_CPP14
@@ -85,6 +86,8 @@ bool fs_write_cutout_gltf(const std::string& gltf_path, const std::string& png_f
     model.asset.generator = "Firestorm paper cutout";
     model.buffers.emplace_back();
     // External .bin beside the .gltf: the viewer's mesh loader (LL::GLTF::Buffer::prep) rejects data URIs.
+    // fsyspath: the path is UTF-8, and a plain path throws on a temp folder the system's code page can't hold.
+    model.buffers[0].uri = fsyspath(fsyspath(gltf_path).stem()).string() + ".bin";
 
     tinygltf::Mesh gmesh;
     gmesh.name = name;
