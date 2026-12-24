@@ -486,7 +486,10 @@ void LLToastNotifyPanel::init( LLRect rect, bool show_images )
     if (mIsScriptDialog)
     {
         S32 rows = gSavedSettings.getS32("FSRowsPerScriptDialog");
-        llclamp(rows, 2, LLToastPanel::MAX_TEXT_LENGTH);
+        // <FS:Trish> The clamped value was discarded, so a 0 or negative setting collapsed the dialog text
+        //llclamp(rows, 2, LLToastPanel::MAX_TEXT_LENGTH);
+        rows = llclamp(rows, 2, LLToastPanel::MAX_TEXT_LENGTH);
+        // </FS:Trish>
         snapToMessageHeight(mTextBox, rows);
     }
     else

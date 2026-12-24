@@ -1682,7 +1682,7 @@ void LLScriptEdCore::doSave(bool close_after_save, bool sync /*= true*/)
     }
     else
     {
-        enableSave(true); // <FS:Trish> FIRE-37113 Necessary while Lua skips the preprocessor
+        enableSave(true); // <FS:Trish/> FIRE-37113 Necessary while Lua skips the preprocessor
         if( mSaveCallback )
         {
             mSaveCallback( mUserdata, close_after_save, sync );
@@ -1792,6 +1792,7 @@ void LLScriptEdCore::openInExternalEditor()
         if (!mContainer->mLiveFile)
         {
             mContainer->mLiveFile = new LLLiveLSLFile(filename, boost::bind(&LLScriptEdContainer::onExternalChange, mContainer, _1));
+            mContainer->mLiveFile->ignoreNextUpdate(); // <FS:Trish/> FIRE-36978: The first poll sees the new temp file as a change; do not upload it
             mContainer->mLiveFile->addToEventTimer();
         }
 
@@ -1983,7 +1984,20 @@ void LLScriptEdCore::onBtnSaveToFile( void* userdata )
 
     if( self->mSaveCallback )
     {
-        LLFilePickerReplyThread::startPicker(boost::bind(&LLScriptEdCore::saveScriptToFile, _1, userdata), LLFilePicker::FFSAVE_SCRIPT, self->mScriptName);
+        // <FS:Trish> [FIRE-34850] A script name containing a dot (e.g. "test 1.0") looks like it already has an
+        // extension, so the file dialog did not add one. Suggest the name with the script extension already on it.
+        //LLFilePickerReplyThread::startPicker(boost::bind(&LLScriptEdCore::saveScriptToFile, _1, userdata), LLFilePicker::FFSAVE_SCRIPT, self->mScriptName);
+        std::string suggested_name = self->mScriptName;
+        if (!suggested_name.empty())
+        {
+            const std::string extension = gDirUtilp->getExtension(suggested_name);
+            if (extension != "lsl" && extension != "lua" && extension != "luau")
+            {
+                suggested_name += self->mEditor->getIsLuauLanguage() ? ".luau" : ".lsl";
+            }
+        }
+        LLFilePickerReplyThread::startPicker(boost::bind(&LLScriptEdCore::saveScriptToFile, _1, userdata), LLFilePicker::FFSAVE_SCRIPT, suggested_name);
+        // </FS:Trish>
     }
 }
 
@@ -2470,8 +2484,12 @@ void LLScriptEdContainer::updateStyle()
 {
     if (mScriptEd && mScriptEd->mEditor)
     {
-        mScriptEd->mEditor->initKeywords(mScriptEd->mEditor->getIsLuauLanguage());
-        mScriptEd->mEditor->loadKeywords();
+        // <FS:Trish> Rebuild the keywords the same way processKeywords() does, so the preprocessor
+        // keywords stay highlighted and the preprocessed view picks up the new colors as well
+        //mScriptEd->mEditor->initKeywords(mScriptEd->mEditor->getIsLuauLanguage());
+        //mScriptEd->mEditor->loadKeywords();
+        mScriptEd->processKeywords();
+        // </FS:Trish>
     }
 }
 // </FS:Ansariel>
@@ -2992,7 +3010,13 @@ void LLPreviewLSL::onLoadComplete(const LLUUID& asset_uuid, LLAssetType::EType t
 
 // [SL:KB] - Patch: Build-ScriptRecover | Checked: 2011-11-23 (Catznip-3.2.0) | Added: Catznip-3.2.0
             // Start the timer which will perform regular backup saves
-            preview->mBackupTimer = setupCallbackTimer(60.0f, boost::bind(&LLPreviewLSL::onBackupTimer, preview));
+            // <FS:Trish> [FIRE-35943] Loading the asset again leaked the first timer, which then fired after the editor was gone
+            //preview->mBackupTimer = setupCallbackTimer(60.0f, boost::bind(&LLPreviewLSL::onBackupTimer, preview));
+            if (!preview->mBackupTimer)
+            {
+                preview->mBackupTimer = setupCallbackTimer(60.0f, boost::bind(&LLPreviewLSL::onBackupTimer, preview));
+            }
+            // </FS:Trish>
 // [/SL:KB]
         }
         else
@@ -3297,7 +3321,13 @@ void LLLiveLSLEditor::onLoadComplete(const LLUUID& asset_id,
 
 // [SL:KB] - Patch: Build-ScriptRecover | Checked: 2011-11-23 (Catznip-3.2.0) | Added: Catznip-3.2.0
             // Start the timer which will perform regular backup saves
-            instance->mBackupTimer = setupCallbackTimer(60.0f, boost::bind(&LLLiveLSLEditor::onBackupTimer, instance));
+            // <FS:Trish> [FIRE-35943] Loading the asset again leaked the first timer, which then fired after the editor was gone
+            //instance->mBackupTimer = setupCallbackTimer(60.0f, boost::bind(&LLLiveLSLEditor::onBackupTimer, instance));
+            if (!instance->mBackupTimer)
+            {
+                instance->mBackupTimer = setupCallbackTimer(60.0f, boost::bind(&LLLiveLSLEditor::onBackupTimer, instance));
+            }
+            // </FS:Trish>
 // [/SL:KB]
         }
         else
@@ -3538,6 +3568,7 @@ void LLLiveLSLEditor::saveIfNeeded(bool sync /*= true*/)
     if (!object)
     {
         LLNotificationsUtil::add("SaveScriptFailObjectNotFound");
+        mScriptEd->updateIndicators(false, false); // <FS:Trish/> Nothing is saved, stop the compile indicator started by doSave()
         return;
     }
 
@@ -3546,6 +3577,7 @@ void LLLiveLSLEditor::saveIfNeeded(bool sync /*= true*/)
         // $NOTE: While the error message may not be exactly correct,
         // it's pretty close.
         LLNotificationsUtil::add("SaveScriptFailObjectNotFound");
+        mScriptEd->updateIndicators(false, false); // <FS:Trish/> Nothing is saved, stop the compile indicator started by doSave()
         return;
     }
 
@@ -3553,6 +3585,7 @@ void LLLiveLSLEditor::saveIfNeeded(bool sync /*= true*/)
     if ( (rlv_handler_t::isEnabled()) && (gRlvAttachmentLocks.isLockedAttachment(object->getRootEdit())) )
     {
         RlvUtil::notifyBlockedGeneric();
+        mScriptEd->updateIndicators(false, false); // <FS:Trish/> Nothing is saved, stop the compile indicator started by doSave()
         return;
     }
 // [/RLVa:KB]

@@ -46,11 +46,27 @@ class FSLSLPreprocessor
 public:
     FSLSLPreprocessor(LLScriptEdCore* corep)
         : mCore(corep), mWaving(false), mClose(false), mSync(false), mStandalone(false)
-    {}
+    {
+        sInstances.insert(this);
+    }
 
     FSLSLPreprocessor()
         : mWaving(false), mClose(false), mSync(false), mStandalone(true)
-    {}
+    {
+        sInstances.insert(this);
+    }
+
+    ~FSLSLPreprocessor()
+    {
+        sInstances.erase(this);
+    }
+
+    FSLSLPreprocessor(const FSLSLPreprocessor&) = delete;
+    FSLSLPreprocessor& operator=(const FSLSLPreprocessor&) = delete;
+
+    // Include fetches complete asynchronously and may arrive after the script editor or
+    // compile queue that owns the preprocessor has been closed and deleted it
+    static bool isAlive(const FSLSLPreprocessor* proc) { return proc && sInstances.find(proc) != sInstances.end(); }
 
     static bool mono_directive(std::string_view text, bool agent_inv = true);
     std::string encode(const std::string& script);
@@ -96,6 +112,9 @@ public:
     LLUUID mAssetID;
     LLScriptQueueData* mData;
     LLAssetType::EType mType;
+
+private:
+    static std::set<const FSLSLPreprocessor*> sInstances;
 };
 
 #endif // FS_LSLPREPROC_H
