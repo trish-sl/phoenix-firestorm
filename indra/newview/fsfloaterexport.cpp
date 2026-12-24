@@ -302,6 +302,12 @@ bool FSFloaterObjectExport::exportSelection()
         return false;
     }
     LLObjectSelection::valid_root_iterator iter = mObjectSelection->valid_root_begin();
+    // The selection can be emptied while the file picker is open
+    if (iter == mObjectSelection->valid_root_end())
+    {
+        LL_WARNS("export") << "Selection is empty; Bailing!" << LL_ENDL;
+        return false;
+    }
     LLSelectNode* node = *iter;
     if (!node)
     {

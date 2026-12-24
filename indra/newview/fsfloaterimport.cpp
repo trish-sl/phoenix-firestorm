@@ -40,6 +40,7 @@
 #include "llfloaterperms.h"
 #include "llinventorydefines.h"
 #include "llinventoryfunctions.h"
+#include "llmaterialmgr.h"
 #include "llmultigesture.h"
 #include "llnotificationsutil.h"
 #include "llsdserialize.h"
@@ -339,6 +340,21 @@ void FSFloaterImport::processPrim(LLSD& prim)
             ++texture_iter)
         {
             addAsset((*texture_iter)["imageid"].asUUID(), LLAssetType::AT_TEXTURE);
+        }
+    }
+
+    if (prim.has("materials"))
+    {
+        LLSD& materials = prim["materials"];
+        for (LLSD::array_iterator material_iter = materials.beginArray();
+            material_iter != materials.endArray();
+            ++material_iter)
+        {
+            if (material_iter->isMap())
+            {
+                addAsset((*material_iter)["NormMap"].asUUID(), LLAssetType::AT_TEXTURE);
+                addAsset((*material_iter)["SpecMap"].asUUID(), LLAssetType::AT_TEXTURE);
+            }
         }
     }
 
@@ -810,10 +826,25 @@ bool FSFloaterImport::processPrimCreated(LLViewerObject* object)
                 ++te;
                 continue;
             }
+            if (te >= texture_count)
+            {
+                break;
+            }
             LL_DEBUGS("import") << "Setting materials" << LL_ENDL;
-            LLMaterial* mat = new LLMaterial();
+            LLMaterialPtr mat = new LLMaterial();
             mat->fromLLSD(*m_itr);
+            // Use the uploaded copies of the normal and specular maps, like the diffuse textures above
+            if (const LLUUID new_normal_id = mAssetMap[mat->getNormalID()]; new_normal_id.notNull())
+            {
+                mat->setNormalID(new_normal_id);
+            }
+            if (const LLUUID new_specular_id = mAssetMap[mat->getSpecularID()]; new_specular_id.notNull())
+            {
+                mat->setSpecularID(new_specular_id);
+            }
             object->setTEMaterialParams(te, mat);
+            // setTEMaterialParams() only changes the local copy, the region needs the material too
+            LLMaterialMgr::getInstance()->put(object->getID(), te, *mat);
             ++te;
         }
     }
@@ -1309,7 +1340,8 @@ void FSFloaterImport::uploadAsset(LLUUID asset_id, LLUUID inventory_item)
                 LLUUID texture_id = LLUUID(m1->str());
                 if (mAssetMap[texture_id].notNull())
                 {
-                    asset.replace(m1->position(), m1->length(), mAssetMap[texture_id].asString());
+                    // m1->position() counts from where the search started, not from the start of the asset
+                    asset.replace(position + m1->position(), m1->length(), mAssetMap[texture_id].asString());
                     replace = true;
                     LL_DEBUGS("export") << "Replaced wearable texture " << m1->str() << " with " << mAssetMap[texture_id].asString() << LL_ENDL;
                 }
