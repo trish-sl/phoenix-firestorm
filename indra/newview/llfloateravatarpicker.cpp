@@ -255,7 +255,10 @@ void LLFloaterAvatarPicker::onBtnFindUUID()
     {
         mFindUUIDAvatarNameCacheConnection.disconnect();
     }
-    LLAvatarNameCache::get(LLUUID(getChild<LLLineEditor>("EditUUID")->getText()), boost::bind(&LLFloaterAvatarPicker::onFindUUIDAvatarNameCache, this, _1, _2));
+    // <FS:Trish> Keep the connection so closing the picker before the lookup finishes disconnects the callback
+    //LLAvatarNameCache::get(LLUUID(getChild<LLLineEditor>("EditUUID")->getText()), boost::bind(&LLFloaterAvatarPicker::onFindUUIDAvatarNameCache, this, _1, _2));
+    mFindUUIDAvatarNameCacheConnection = LLAvatarNameCache::get(LLUUID(getChild<LLLineEditor>("EditUUID")->getText()), boost::bind(&LLFloaterAvatarPicker::onFindUUIDAvatarNameCache, this, _1, _2));
+    // </FS:Trish>
 }
 
 void LLFloaterAvatarPicker::onFindUUIDAvatarNameCache(const LLUUID& av_id, const LLAvatarName& av_name)

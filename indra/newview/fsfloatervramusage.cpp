@@ -55,7 +55,7 @@ struct FSFloaterVRAMUsage::ImplData
 {
     LLScrollListCtrl*       mList;
     LLObjectSelectionHandle mSelection;
-    U32                     mPending;
+    uuid_set_t              mPending;
     LLFrameTimer            mPropTimer;
 
     std::deque<ObjectStat> mObjects;
@@ -70,7 +70,6 @@ FSFloaterVRAMUsage::FSFloaterVRAMUsage(const LLSD& seed) : LLFloater(seed)
 {
     mData           = new ImplData();
     mData->mList    = 0;
-    mData->mPending = 0;
 
     gIdleCallbacks.addFunction(&::onIdle, this);
 }
@@ -102,30 +101,38 @@ bool FSFloaterVRAMUsage::postBuild()
 
 void FSFloaterVRAMUsage::onIdle()
 {
-    if (!mData->mPending && mData->mObjects.empty())
+    if (mData->mPending.empty() && mData->mObjects.empty())
     {
-        LLSelectMgr::instance().deselectAll();
+        // Scan finished: release our last batch selection once instead of
+        // deselecting every frame, which made it impossible to select anything
+        // while the floater is open.
+        if (mData->mSelection)
+        {
+            LLSelectMgr::instance().deselectAll();
+            mData->mSelection.clear();
+        }
         return;
     }
 
-    if (mData->mPending && mData->mPropTimer.getElapsedTimeF32() < PROPERTIES_REQUEST_TIMEOUT)
+    if (!mData->mPending.empty() && mData->mPropTimer.getElapsedTimeF32() < PROPERTIES_REQUEST_TIMEOUT)
         return;
 
-    if (!mData->mPending && mData->mPropTimer.getStarted() && mData->mPropTimer.getElapsedTimeF32() < PROPERY_REQUEST_INTERVAL)
+    if (mData->mPending.empty() && mData->mPropTimer.getStarted() && mData->mPropTimer.getElapsedTimeF32() < PROPERY_REQUEST_INTERVAL)
         return;
 
     LLSelectMgr::instance().deselectAll();
-    mData->mPending = 0;
+    mData->mSelection.clear();
+    mData->mPending.clear();
 
     std::vector<LLViewerObject*> vctSelection;
     std::deque<ObjectStat>       withoutRegion;
 
-    while (mData->mPending < PROPERTIES_MAX_REQUEST_COUNT && !mData->mObjects.empty())
+    while (mData->mPending.size() < PROPERTIES_MAX_REQUEST_COUNT && !mData->mObjects.empty())
     {
         LLViewerObject* pObj = gObjectList.findObject(mData->mObjects[0].mId);
         if (pObj && pObj->getRegion())
         {
-            ++mData->mPending;
+            mData->mPending.insert(pObj->getID());
             vctSelection.push_back(pObj);
         }
         else if (pObj)
@@ -198,9 +205,10 @@ void FSFloaterVRAMUsage::doRefresh()
     mData->mList->deleteAllItems();
     S32 numObjects = gObjectList.getNumObjects();
 
-    mData->mPending = 0;
+    mData->mPending.clear();
     mData->mObjects.clear();
     LLSelectMgr::instance().deselectAll();
+    mData->mSelection.clear();
 
     for (S32 i = 0; i < numObjects; ++i)
     {
@@ -334,5 +342,9 @@ void FSFloaterVRAMUsage::onProperties(LLSelectNode const* aProps)
 
     LLUUID          id   = aProps->getObject()->getID();
     LLViewerObject* pObj = gObjectList.findObject(id);
+    if (!pObj)
+        return;
+
+    mData->mPending.erase(id);
     addObjectToList(pObj, aProps->mName);
 }

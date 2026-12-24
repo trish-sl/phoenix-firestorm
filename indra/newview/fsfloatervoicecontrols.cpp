@@ -83,9 +83,19 @@ FSFloaterVoiceControls::FSFloaterVoiceControls(const LLSD& key)
     LLTransientFloaterMgr::getInstance()->addControlView(this);
 
     // update the agent's name if display name setting change
-    LLAvatarNameCache::getInstance()->addUseDisplayNamesCallback(boost::bind(&FSFloaterVoiceControls::updateAgentModeratorState, this));
+    // These signals cannot be disconnected and outlive the floater, which is
+    // destroyed on close, so only call back through a handle.
+    LLHandle<FSFloaterVoiceControls> handle = getDerivedHandle<FSFloaterVoiceControls>();
+    auto update_moderator_state = [handle]()
+    {
+        if (FSFloaterVoiceControls* floater = handle.get())
+        {
+            floater->updateAgentModeratorState();
+        }
+    };
+    LLAvatarNameCache::getInstance()->addUseDisplayNamesCallback(update_moderator_state);
 
-    LLViewerDisplayName::addNameChangedCallback(boost::bind(&FSFloaterVoiceControls::updateAgentModeratorState, this));
+    LLViewerDisplayName::addNameChangedCallback(update_moderator_state);
 }
 
 FSFloaterVoiceControls::~FSFloaterVoiceControls()
@@ -415,9 +425,15 @@ void FSFloaterVoiceControls::updateTitle()
             LLIMModel::getInstance()->findIMSession(session_id);
         if (im_session)
         {
+            LLHandle<FSFloaterVoiceControls> handle = getDerivedHandle<FSFloaterVoiceControls>();
             LLAvatarNameCache::get(im_session->mOtherParticipantID,
-                boost::bind(&FSFloaterVoiceControls::onAvatarNameCache,
-                    this, _1, _2));
+                [handle](const LLUUID& agent_id, const LLAvatarName& av_name)
+                {
+                    if (FSFloaterVoiceControls* floater = handle.get())
+                    {
+                        floater->onAvatarNameCache(agent_id, av_name);
+                    }
+                });
             return;
         }
     }
@@ -504,7 +520,14 @@ void FSFloaterVoiceControls::onModeratorNameCache(const LLAvatarName& av_name)
 
 void FSFloaterVoiceControls::updateAgentModeratorState()
 {
-    LLAvatarNameCache::get(gAgentID, boost::bind(&FSFloaterVoiceControls::onModeratorNameCache, this, _2));
+    LLHandle<FSFloaterVoiceControls> handle = getDerivedHandle<FSFloaterVoiceControls>();
+    LLAvatarNameCache::get(gAgentID, [handle](const LLUUID&, const LLAvatarName& av_name)
+    {
+        if (FSFloaterVoiceControls* floater = handle.get())
+        {
+            floater->onModeratorNameCache(av_name);
+        }
+    });
 }
 
 static void get_voice_participants_uuids(uuid_vec_t& speakers_uuids)

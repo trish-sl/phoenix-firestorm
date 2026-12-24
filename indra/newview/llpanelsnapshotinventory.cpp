@@ -121,11 +121,20 @@ void LLPanelSnapshotInventory::onOpen(const LLSD& key)
     updateUploadCost();
 
     // <FS:CR> FIRE-10537 - Temp texture uploads aren't functional on SSB regions
-    if (LLAgentBenefitsMgr::current().getTextureUploadCost() == 0 || gAgent.getRegion()->getCentralBakeVersion() > 0)
+    // <FS:Trish> No region after a disconnect: treat it like a region without temp uploads instead of crashing
+    //if (LLAgentBenefitsMgr::current().getTextureUploadCost() == 0 || gAgent.getRegion()->getCentralBakeVersion() > 0)
+    //{
+    //    gSavedSettings.setBOOL("TemporaryUpload", false);
+    //}
+    //getChild<LLCheckBoxCtrl>("inventory_temp_upload")->setVisible(LLAgentBenefitsMgr::current().getTextureUploadCost() > 0 && gAgent.getRegion()->getCentralBakeVersion() == 0);
+    LLViewerRegion* region = gAgent.getRegion();
+    bool temp_upload_possible = LLAgentBenefitsMgr::current().getTextureUploadCost() > 0 && region && region->getCentralBakeVersion() == 0;
+    if (!temp_upload_possible)
     {
         gSavedSettings.setBOOL("TemporaryUpload", false);
     }
-    getChild<LLCheckBoxCtrl>("inventory_temp_upload")->setVisible(LLAgentBenefitsMgr::current().getTextureUploadCost() > 0 && gAgent.getRegion()->getCentralBakeVersion() == 0);
+    getChild<LLCheckBoxCtrl>("inventory_temp_upload")->setVisible(temp_upload_possible);
+    // </FS:Trish>
     // </FS:CR>
     LLPanelSnapshot::onOpen(key);
 }
