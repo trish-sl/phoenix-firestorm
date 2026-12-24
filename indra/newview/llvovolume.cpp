@@ -4937,7 +4937,12 @@ U32 LLVOVolume::getLODTriangleCount(S32 lod)
     { //default sculpts have a constant number of triangles
         // <FS:Beq> Beq: left shift by 2 for each lower LOD
         //ret = 31*2*31;  //31 rows of 31 columns of quads for a 32x32 vertex patch
-        ret = (31 * 2 * 31)>>3*(3-lod);  //31 rows of 31 columns of quads for a 32x32 vertex patch
+        // <FS:Trish> ">>3*(3-lod)" divides by 8 per LOD step (3 is multiplied before the shift), so lower
+        // LODs read 240/30/3. Use the sculpt grid of each LOD (6, 8, 16, 32 sides, see sculpt_sides()) instead.
+        //ret = (31 * 2 * 31)>>3*(3-lod);  //31 rows of 31 columns of quads for a 32x32 vertex patch
+        static constexpr U32 sculpt_lod_tris[] = { 5 * 2 * 5, 7 * 2 * 7, 15 * 2 * 15, 31 * 2 * 31 };
+        ret = sculpt_lod_tris[llclamp(lod, 0, 3)];
+        // </FS:Trish>
     }
 
     return ret;

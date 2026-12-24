@@ -1066,7 +1066,10 @@ void LLPanelPermissions::refresh()
             else
             {
                 getChild<LLUICtrl>("checkbox allow export")->setValue(true);
-                getChild<LLUICtrl>("checkbox allow export")->setValue(  true);
+                // <FS:Trish> Mixed selection must show the export checkbox as tentative, not set the value twice
+                //getChild<LLUICtrl>("checkbox allow export")->setValue(  true);
+                getChild<LLUICtrl>("checkbox allow export")->setTentative(true);
+                // </FS:Trish>
             }
         }
         else

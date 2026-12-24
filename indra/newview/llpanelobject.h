@@ -105,7 +105,10 @@ protected:
     void            deactivateStandardFields();
     void            activateMeshFields(LLViewerObject * objectp);
     void            setLODDistValues(LLTextBox * tb, F32 factor, F32 dmid, F32 dlow, F32 dlowest);
-    void            deactivateMeshFields();
+    // <FS:Trish> Only reset the LOD override when the edited object changed
+    //void            deactivateMeshFields();
+    void            deactivateMeshFields(bool reset_lod_override = true);
+    // </FS:Trish>
     //</FS:Beq>
     void            sendRotation(bool btn_down);
     void            sendScale(bool btn_down);

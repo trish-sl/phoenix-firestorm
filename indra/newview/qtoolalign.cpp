@@ -178,6 +178,16 @@ bool QToolAlign::handleHover(S32 x, S32 y, MASK mask)
     }
 
     gViewerWindow->setCursor(UI_CURSOR_ARROW);
+
+    // render() only draws the handles (and refreshes mBBox) for a selection we may move,
+    // don't let invisible handles of a stale bounding box catch the click
+    if (!canAffectSelection())
+    {
+        mHighlightedAxis = -1;
+        mHighlightedDirection = 0.f;
+        return false;
+    }
+
     return findSelectedManipulator(x, y);
 }
 

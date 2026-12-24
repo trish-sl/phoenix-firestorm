@@ -472,7 +472,10 @@ void LLPanelObject::getState( )
                 root_objectp = objectp;
             }
         }
-        deactivateMeshFields();
+        // <FS:Trish> Only reset the LOD override when the edited object changed
+        //deactivateMeshFields();
+        deactivateMeshFields(mObject != objectp);
+        // </FS:Trish>
     }
 
     LLCalc* calcp = LLCalc::getInstance();
@@ -1343,7 +1346,10 @@ void LLPanelObject::getState( )
     mLabelSculptType->setVisible(sculpt_texture_visible);
     mCtrlSculptType->setVisible(sculpt_texture_visible);
     //<FS:Beq> FIRE-21445 + Mesh Info in object panel
-    deactivateMeshFields();
+    // <FS:Trish> Only reset the LOD override when the edited object changed, not on every refresh
+    //deactivateMeshFields();
+    deactivateMeshFields(mObject != objectp);
+    // </FS:Trish>
     //</FS:Beq>
 
     // sculpt texture
@@ -1611,18 +1617,31 @@ void LLPanelObject::setLODDistValues(LLTextBox* tb, F32 factor, F32 dmid, F32 dl
     }
 }
 
-void LLPanelObject::deactivateMeshFields()
+// <FS:Trish> Only reset the LOD override when the edited object changed. getState() runs on
+// every tools floater refresh (any update to a selected object), which kept throwing away the
+// LOD the user had just picked.
+//void LLPanelObject::deactivateMeshFields()
+void LLPanelObject::deactivateMeshFields(bool reset_lod_override)
+// </FS:Trish>
 {
     childSetVisible("mesh_info_label", false);
     childSetVisible("lod_label", false);
     childSetVisible("lod_num_tris", false);
     childSetVisible("mesh_lod_num_tris", false);
     childSetVisible("mesh_lod_label", false);
-    // reset the debug setting as we are editing a new object
-    gSavedSettings.setS32("ShowSpecificLODInEdit", -1);
-    // </FS:Beq>
-
-    mComboLOD->setCurrentByIndex(0);
+    // <FS:Trish> Only when the edited object changed
+    //// reset the debug setting as we are editing a new object
+    //gSavedSettings.setS32("ShowSpecificLODInEdit", -1);
+    //// </FS:Beq>
+    //
+    //mComboLOD->setCurrentByIndex(0);
+    if (reset_lod_override)
+    {
+        // reset the debug setting as we are editing a new object
+        gSavedSettings.setS32("ShowSpecificLODInEdit", -1);
+        mComboLOD->setCurrentByIndex(0);
+    }
+    // </FS:Trish>
     mComboLOD->setEnabled(false);
     mComboLOD->setVisible(false);
 

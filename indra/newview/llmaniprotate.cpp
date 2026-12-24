@@ -356,7 +356,10 @@ void LLManipRotate::render()
                         // default
                         // <FS:AR> [FIRE-36909] Build Tools - Provide Accessibility(Color Config)
                         //gl_ring( mRadiusMeters, width_meters, LLColor4( 0.8f, 0.f, 0.f, 0.8f ), LLColor4( 0.8f, 0.f, 0.f, 0.4f ), CIRCLE_STEPS, i);
-                        gl_ring(mRadiusMeters, width_meters, getUserEditColor(VX), getUserEditColor(VX, 0.4f), CIRCLE_STEPS, i);
+                        // <FS:Trish> Use the same dimmed alpha as the Y and Z rings when not hovered
+                        //gl_ring(mRadiusMeters, width_meters, getUserEditColor(VX), getUserEditColor(VX, 0.4f), CIRCLE_STEPS, i);
+                        gl_ring(mRadiusMeters, width_meters, getUserEditColor(VX, 0.8f), getUserEditColor(VX, 0.4f), CIRCLE_STEPS, i);
+                        // </FS:Trish>
                         // </FS:AR> [FIRE-36909]
                     }
                 }

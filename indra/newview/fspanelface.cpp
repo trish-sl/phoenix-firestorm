@@ -205,6 +205,13 @@ static void get_item_and_permissions(
     LLViewerInventoryItem* itemp_res = NULL;
 
     // No asset, no item: the search below by asset id would walk the whole inventory (trash too) for a null
+    // id, once per face, and could take an empty notecard or calling card as the item
+    if (id.isNull())
+    {
+        itemp = NULL;
+        return;
+    }
+
     if (data.has(prefix + "itemid"))
     {
         LLUUID item_id = data.get(prefix + "itemid").asUUID();
@@ -5607,7 +5614,10 @@ void FSPanelFace::onPasteTexture(LLViewerObject* objectp, S32 te)
             }
 
             // PBR/GLTF
-            if (te_data["te"].has("pbr"))
+            // A Blinn-Phong face is copied with a null "pbr": it clears the target's material as before, rather
+            // than going through the permission checks (which found no item for it and kept the material)
+            //if (te_data["te"].has("pbr"))
+            if (te_data["te"].has("pbr") && te_data["te"]["pbr"].asUUID().notNull())
             {
                 const LLUUID pbr_id = te_data["te"]["pbr"].asUUID();
                 bool pbr_full_perm = false;
@@ -5628,6 +5638,10 @@ void FSPanelFace::onPasteTexture(LLViewerObject* objectp, S32 te)
                         {
                             LLUUID tex_id = te_data["te"][prefix + "imageid"];
                             // No texture in this slot: nothing to protect
+                            if (tex_id.isNull())
+                            {
+                                continue;
+                            }
 
                             bool full_perm = false;
                             bool from_library = false;

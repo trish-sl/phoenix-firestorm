@@ -35,10 +35,10 @@ private:
     bool findSelectedManipulator(S32 x, S32 y);
 
     LLBBox mBBox;
-    F32    mManipulatorSize;
-    S32    mHighlightedAxis;
-    F32    mHighlightedDirection;
-    bool   mForce;
+    F32    mManipulatorSize{ 0.f };
+    S32    mHighlightedAxis{ -1 };
+    F32    mHighlightedDirection{ 0.f };
+    bool   mForce{ false };
 };
 
 #endif // Q_QTOOLALIGN_H

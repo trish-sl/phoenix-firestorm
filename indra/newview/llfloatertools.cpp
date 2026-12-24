@@ -1109,7 +1109,12 @@ void LLFloaterTools::updatePopup(LLCoordGL center, MASK mask)
 
     // <FS:Ansariel> FIRE-7802: Grass and tree selection in build tool
     if (mTreeGrassCombo) mTreeGrassCombo->setVisible(create_visible);
-    if (create_visible) buildTreeGrassCombo();
+    // <FS:Trish> updatePopup() runs every frame while the create tool is active. setObjectType()
+    // already rebuilds the combo when the plant type changes, so only build it here if it was
+    // never filled instead of clearing and refilling it (and resetting its selection) every frame.
+    //if (create_visible) buildTreeGrassCombo();
+    if (create_visible && mTreeGrassCombo && mTreeGrassCombo->getItemCount() == 0) buildTreeGrassCombo();
+    // </FS:Trish>
 
     mBtnCreate  ->setToggleState(   tool == LLToolCompCreate::getInstance() );
 

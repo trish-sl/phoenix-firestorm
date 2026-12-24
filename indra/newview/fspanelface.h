@@ -644,7 +644,7 @@ private:
 
     void setMaterialOverridesFromSelection();
 
-    bool mIsAlpha;
+    bool mIsAlpha = false;
     bool mExcludeWater;
 
     LLSD mClipboardParams;
