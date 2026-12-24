@@ -203,6 +203,14 @@ FSAreaSearch::~FSAreaSearch()
         LLViewerParcelMgr::getInstance()->removeObserver(mParcelChangedObserver.get());
         mParcelChangedObserver = nullptr;
     }
+
+    // LLTabContainer::removeTabPanel() detaches the advanced panel without deleting it,
+    // so it is no longer destroyed along with the floater's children.
+    if (mPanelAdvanced && !mPanelAdvanced->getParent())
+    {
+        delete mPanelAdvanced;
+        mPanelAdvanced = nullptr;
+    }
 }
 
 bool FSAreaSearch::postBuild()
@@ -1369,7 +1377,8 @@ void FSAreaSearch::matchObject(FSObjectProperties& details, LLViewerObject* obje
         }
     }
 
-    mPanelList->getResultList()->refreshLineHeight();
+    //mPanelList->getResultList()->refreshLineHeight();
+    mPanelList->getResultList()->refreshLineHeight(list_row); // the new row only, not the whole list again
 }
 
 void FSAreaSearch::updateObjectCosts(const LLUUID& object_id, F32 object_cost, F32 link_cost, F32 physics_cost, F32 link_physics_cost)

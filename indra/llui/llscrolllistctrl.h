@@ -491,10 +491,15 @@ public:
     // <FS:Beq/> FIRE-30667 et al. Avoid hangs on large list updates
     mutable U32     mLastUpdateFrame;
 
+// <FS:Trish> FSScrollListCtrl::refreshLineHeight(item): one row's cells instead of the whole list
+protected:
+    void            updateLineHeightInsert(LLScrollListItem* item);
+// </FS:Trish>
+
 private:
     void            drawItems();
 
-    void            updateLineHeightInsert(LLScrollListItem* item);
+    //void            updateLineHeightInsert(LLScrollListItem* item); // <FS:Trish/> protected
     void            reportInvalidInput();
     bool            isRepeatedChars(const LLWString& string) const;
     void            selectItem(LLScrollListItem* itemp, S32 cell, bool single_select = true);
