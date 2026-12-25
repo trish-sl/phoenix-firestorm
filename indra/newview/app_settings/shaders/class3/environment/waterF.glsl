@@ -84,6 +84,7 @@ uniform float kd;
 uniform vec3 normScale;
 uniform float fresnelScale;
 uniform float fresnelOffset;
+uniform float fs_water_reflectance; // <FS:Trish/> FSRenderWaterReflectance: 1 on, 0 the stock strength
 
 //bigWave is (refCoord.w, view.w);
 in vec4 refCoord;
@@ -483,8 +484,28 @@ void main()
         punctual = clamp(nl * (diffPunc + specPunc), vec3(0), vec3(10)) * sunlit_linear * shadow * atten;
     }
     // </FS:Trish>
+    // <FS:Trish> FSRenderWaterReflectance: the stock mix below dims the reflection by one angle factor and blends it
+    // over the water by another, so up to a third of the light is lost and low angle reflections come out about
+    // half as strong as on real water. Here the reflection gets what water reflects at this angle (Schlick, 2%
+    // seen straight down) and the water beneath gets the rest. The normal is the one the reflection is bent by.
+    //radiance *= df2.y;
+    float fs_reflect = min(1, df2.x);
+    if (fs_water_reflectance > 0.0)
+    {
+        float fs_graze = 1.0 - clamp(dot(wave_ibl, v), 0.0, 1.0);
+        float fs_graze2 = fs_graze * fs_graze;
+        fs_reflect = 0.02 + 0.98 * fs_graze2 * fs_graze2 * fs_graze;
+    }
+    else
+    {
+        radiance *= df2.y;
+    }
     //radiance = toneMapNoExposure(radiance);
     vec3 color = vec3(0);
+    //color = mix(fb.rgb, radiance, min(1, df2.x)) + punctual.rgb;
+    color = mix(fb.rgb, radiance, fs_reflect) + punctual.rgb;
+    // </FS:Trish>
+
     // <FS:Trish> FSRenderShoreSwellsTranslucency: light through the thin water at the swells'
     // crests (after Rare, "The Technical Art of Sea of Thieves", SIGGRAPH 2018). Strongest
     // looking toward the sun through the wave at a low angle, plus a weaker part from the sky.

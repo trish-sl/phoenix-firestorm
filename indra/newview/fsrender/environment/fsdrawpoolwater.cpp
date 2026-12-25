@@ -294,6 +294,10 @@ void fs_bind_water_view_extras(LLGLSLShader* shader)
     static LLCachedControl<F32> fs_snell_window(gSavedSettings, "FSRenderSnellsWindow", 0.f);
     static LLStaticHashedString s_snell_window("fs_snell_window");
     shader->uniform1f(s_snell_window, llclamp((F32)fs_snell_window, 0.f, 1.f));
+    // How much the water reflects, seen from above (waterF.glsl)
+    static LLCachedControl<bool> fs_water_reflectance(gSavedSettings, "FSRenderWaterReflectance", false);
+    static LLStaticHashedString s_water_reflectance("fs_water_reflectance");
+    shader->uniform1f(s_water_reflectance, fs_water_reflectance ? 1.f : 0.f);
 }
 
 // Called from LLDrawPoolWater::renderPostDeferred after the water planes are drawn
