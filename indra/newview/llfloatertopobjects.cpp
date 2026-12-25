@@ -407,7 +407,17 @@ void LLFloaterTopObjects::updateSelectionInfo()
     {
         getChild<LLButton>("profile_btn")->setEnabled(false);
         getChild<LLButton>("estate_kick_btn")->setEnabled(false);
-        LLAvatarNameCache::get(object_id, boost::bind(&LLFloaterTopObjects::onAvatarCheck, this, _1, _2));
+        // <FS:Trish> The floater is destroyed on close; don't call back into it after that
+        //LLAvatarNameCache::get(object_id, boost::bind(&LLFloaterTopObjects::onAvatarCheck, this, _1, _2));
+        LLHandle<LLFloater> handle = getHandle();
+        LLAvatarNameCache::get(object_id, [handle](const LLUUID& id, const LLAvatarName& name)
+        {
+            if (LLFloaterTopObjects* self = static_cast<LLFloaterTopObjects*>(handle.get()))
+            {
+                self->onAvatarCheck(id, name);
+            }
+        });
+        // </FS:Trish>
     }
     // </FS:Ansariel>
 
@@ -659,10 +669,17 @@ void LLFloaterTopObjects::onSelectionChanged()
 {
     bool enabled = mObjectsScrollList->getNumSelected() == 1;
     childSetEnabled("teleport_to_btn", enabled);
-    childSetEnabled("profile_btn", enabled);
+    // <FS:Trish> This runs after updateSelectionInfo(), which enables Profile and Estate Kick
+    // only for avatars; don't override that, only disable them when the selection isn't single
+    //childSetEnabled("profile_btn", enabled);
     childSetEnabled("script_info_btn", enabled);
+    //childSetEnabled("estate_kick_btn", enabled);
+    if (!enabled)
+    {
+        childSetEnabled("profile_btn", false);
         childSetEnabled("estate_kick_btn", false);
     }
+    // </FS:Trish>
     updateManagerButtons(); // <FS:Trish/>
 }
 
