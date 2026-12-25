@@ -57,6 +57,8 @@
 #include "llgiveinventory.h"
 
 #include "llviewercontrol.h"    // <FS:CR> FIRE-11247 - gSavedSettings
+#include "rlvactions.h"         // <FS:Trish/> @sendgroupnotice
+#include "rlvcommon.h"          // <FS:Trish/> @sendgroupnotice
 
 static LLPanelInjector<LLPanelGroupNotices> t_panel_group_notices("panel_group_notices");
 
@@ -204,7 +206,10 @@ std::string build_notice_date(const U32& the_time)
     //                          + LLTrans::getString("LTimeHour") + "]:["
     //                          + LLTrans::getString("LTimeMin") + "]:["
     //                          + LLTrans::getString("LTimeSec") + "]";
-    static bool use_24h = gSavedSettings.getBOOL("Use24HourClock");
+    // <FS:Trish> Follow changes to the clock setting instead of caching the first value
+    //static bool use_24h = gSavedSettings.getBOOL("Use24HourClock");
+    static LLCachedControl<bool> use_24h(gSavedSettings, "Use24HourClock");
+    // </FS:Trish>
     std::string dateStr = use_24h ? LLTrans::getString("GroupNoticesPanelDateString") : LLTrans::getString("GroupNoticesPanelDateStringAMPM");
     // </FS:Ansariel>
 

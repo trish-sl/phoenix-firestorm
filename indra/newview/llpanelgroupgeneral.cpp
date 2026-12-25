@@ -1000,14 +1000,28 @@ void LLPanelGroupGeneral::updateMembers()
     // </FS:ND> FIRE-6074
 
     // <FS:Ansariel> Clear old callbacks so we don't end up adding people twice
-    for (avatar_name_cache_connection_map_t::iterator it = mAvatarNameCacheConnections.begin(); it != mAvatarNameCacheConnections.end(); ++it)
+    // <FS:Trish> Only on the first pass; later passes continue the same list and
+    //            must keep the name lookups queued by earlier passes alive
+    //for (avatar_name_cache_connection_map_t::iterator it = mAvatarNameCacheConnections.begin(); it != mAvatarNameCacheConnections.end(); ++it)
+    //{
+    //    if (it->second.connected())
+    //    {
+    //        it->second.disconnect();
+    //    }
+    //}
+    //mAvatarNameCacheConnections.clear();
+    if (mMemberProgress == gdatap->mMembers.begin())
     {
-        if (it->second.connected())
+        for (avatar_name_cache_connection_map_t::iterator it = mAvatarNameCacheConnections.begin(); it != mAvatarNameCacheConnections.end(); ++it)
         {
-            it->second.disconnect();
+            if (it->second.connected())
+            {
+                it->second.disconnect();
+            }
         }
+        mAvatarNameCacheConnections.clear();
     }
-    mAvatarNameCacheConnections.clear();
+    // </FS:Trish>
     // </FS:Ansariel>
 
     LLAvatarName av_name;
