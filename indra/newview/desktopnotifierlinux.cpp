@@ -300,7 +300,12 @@ void DesktopNotifierLinux::showNotification( const std::string& notification_tit
     }
     else
     {
-        LL_WARNS( "DesktopNotifierLinux" ) << "Linux desktop notification type " << notification_type << " FAILED to send, error was " << error->message << LL_ENDL;
+        LL_WARNS( "DesktopNotifierLinux" ) << "Linux desktop notification type " << notification_type << " FAILED to send, error was " << (error ? error->message : "unknown") << LL_ENDL;
+    }
+
+    if ( error )
+    {
+        g_error_free( error );
     }
 }
 

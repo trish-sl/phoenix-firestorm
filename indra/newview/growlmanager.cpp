@@ -254,7 +254,7 @@ void GrowlManager::performNotification(const std::string& title, const std::stri
 
     {
         LL_RECORD_BLOCK_TIME(FTM_GROWL_NOTIFY);
-        mNotifier->showNotification(title, message.substr(0, GROWL_MAX_BODY_LENGTH), type);
+        mNotifier->showNotification(title, utf8str_truncate(message, GROWL_MAX_BODY_LENGTH), type);
     }
 }
 
