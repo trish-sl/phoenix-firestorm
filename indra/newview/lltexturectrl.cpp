@@ -1111,6 +1111,11 @@ void LLFloaterTexturePicker::onBtnTransparent(void* userdata)
     LLFloaterTexturePicker* self = (LLFloaterTexturePicker*) userdata;
     self->setCanApply(true, true);
     self->setImageID( self->mTransparentImageAssetID );
+    // <FS:Trish> Clear the "multiple textures" state like Blank does, or OK stays disabled
+    self->setTentative(false);
+    // Deselect in case inventory has a selected item with the same id
+    self->mInventoryPanel->getRootFolder()->clearSelection();
+    // </FS:Trish>
     self->commitIfImmediateSet();
 }
 // </FS:PP> FIRE-5082: "Transparent" button in Texture Panel
@@ -1133,8 +1138,24 @@ void LLFloaterTexturePicker::onBtnNone(void* userdata)
 void LLFloaterTexturePicker::onBtnApplyTexture(void* userdata)
 {
     LLFloaterTexturePicker* self = (LLFloaterTexturePicker*) userdata;
+    // <FS:Trish> Ignore text that is not a UUID (it parsed to the null UUID), and the null UUID where "None" is not allowed
+    //self->setCanApply(true, true);
+    //self->setImageID(LLUUID(self->getChild<LLLineEditor>("TextureKey")->getText()));
+    std::string key_text = self->getChild<LLLineEditor>("TextureKey")->getText();
+    LLStringUtil::trim(key_text);
+    if (!LLUUID::validate(key_text))
+    {
+        return;
+    }
+    LLUUID key_id(key_text);
+    if (key_id.isNull() && !self->mAllowNoTexture)
+    {
+        return;
+    }
     self->setCanApply(true, true);
-    self->setImageID(LLUUID(self->getChild<LLLineEditor>("TextureKey")->getText()));
+    self->setImageID(key_id);
+    self->setTentative(false); // Clear the "multiple textures" state, or OK stays disabled
+    // </FS:Trish>
     self->commitIfImmediateSet();
 }
 //</FS:Chaser>
