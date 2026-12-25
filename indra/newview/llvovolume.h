@@ -64,7 +64,8 @@ class LLRiggedVolume : public LLVolume
 {
 public:
     LLRiggedVolume(const LLVolumeParams& params)
-        : LLVolume(params, 0.f)
+        //: LLVolume(params, 0.f)
+        : LLVolume(params, 0.f, false, true) // <FS:Trish/> unique: a pick tests its triangles, see update
     {
     }
 

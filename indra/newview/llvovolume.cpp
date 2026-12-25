@@ -5517,6 +5517,7 @@ void LLRiggedVolume::update(
     {
         const LLVolumeFace& src_face = volume->getVolumeFace(i);
         const LLVolumeFace& dst_face = getVolumeFace(i);
+        if (mFSPick.isMissing(i)) continue; // <FS:Trish/> FSPerfFastRiggedPick: left out of the copy so far
 
         if (src_face.mNumIndices != dst_face.mNumIndices ||
             src_face.mNumVertices != dst_face.mNumVertices)
@@ -5527,7 +5528,22 @@ void LLRiggedVolume::update(
 
     if (copy)
     {
-        copyVolumeFaces(volume);
+        // <FS:Trish> FSPerfFastRiggedPick: a pick asks for one face at a time, so each is copied when it is first asked for
+        //copyVolumeFaces(volume);
+        if (FSRiggedPickCache::enabled() && face_index != UPDATE_ALL_FACES)
+        {
+            mVolumeFaces.clear();
+            mVolumeFaces.resize(volume->getNumVolumeFaces());
+            mSculptLevel = 0;
+            mFSPick.setMissing(volume->getNumVolumeFaces());
+        }
+        else
+        {
+            copyVolumeFaces(volume);
+            mFSPick.setMissing(0);
+        }
+        mFSPick.reset(); // nothing skinned is current
+        // </FS:Trish>
     }
     else
     {
@@ -5535,7 +5551,9 @@ void LLRiggedVolume::update(
         if (is_paused)
         {
             S32 frames_paused = LLFrameTimer::getFrameCount() - avatar->getMotionController().getPausedFrame();
-            if (frames_paused > 1)
+            //if (frames_paused > 1)
+            // <FS:Trish/> a face not copied yet, or last skinned for a pose before the pause, still has to be
+            if (frames_paused > 1 && !FSRiggedPickCache::enabled() && !mFSPick.isMissing(face_index))
             {
                 return;
             }
@@ -5585,6 +5603,13 @@ void LLRiggedVolume::update(
     }
     for (S32 i = face_begin; i < face_end; ++i)
     {
+        // <FS:Trish> FSPerfFastRiggedPick: copied now if the copy above left it out. Skinned for this pose already (or,
+        // for the mouse-over pick, recently enough): kept
+        if (mFSPick.isMissing(i))
+        {
+            mVolumeFaces[i] = volume->getVolumeFace(i);
+            mFSPick.noteCopied(i);
+        }
         if (fs_fast_pick && mFSPick.isSkinned(i, fs_pose))
         {
             continue;
@@ -5676,12 +5701,20 @@ void LLRiggedVolume::update(
 
             }
 
-            if (rebuild_face_octrees)
+            // <FS:Trish> No octrees: a pick skins a face without building one (rebuild_face_octrees false), so an
+            // octree from an earlier pose stayed, and a click on an avatar that had moved since could miss it.
+            // Building one also takes far longer than testing the face's triangles once, which picks do instead
+            // (the volume is unique, LLVolume::lineSegmentIntersect).
+            //if (rebuild_face_octrees)
+            //{
+            //    dst_face.destroyOctree();
+            //    dst_face.createOctree();
+            //}
+            // </FS:Trish>
             // <FS:Trish> FSPerfFastRiggedPick
             if (fs_fast_pick)
             {
-                dst_face.destroyOctree();
-                dst_face.createOctree();
+                mFSPick.noteSkinned(i, fs_pose);
             }
             // </FS:Trish>
         }

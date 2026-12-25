@@ -35,6 +35,8 @@
 #include "llviewercontrol.h"
 #include "llvolume.h"
 
+#include <algorithm>
+
 namespace
 {
     // A hovered rigged face is skinned again at most this often while the pose moves
@@ -71,6 +73,15 @@ void FSRiggedPickCache::reset()
     mPose = 0;
     mSkin = nullptr;
     mSrc = nullptr;
+}
+
+bool FSRiggedPickCache::isMissing(S32 i) const
+{
+    if (i < 0)
+    {
+        return std::find(mMissing.begin(), mMissing.end(), true) != mMissing.end();
+    }
+    return (size_t)i < mMissing.size() && mMissing[i];
 }
 
 FSRiggedPickCache::FaceState& FSRiggedPickCache::face(S32 i)
@@ -126,6 +137,7 @@ bool FSRiggedPickCache::isSkinned(S32 i, U64 pose) const
     return sHovering && LLFrameTimer::getElapsedSeconds() - state.mSkinnedAt < HOVER_RESKIN_SECONDS;
 }
 
+void FSRiggedPickCache::noteSkinned(S32 i, U64 pose)
 {
     if (i < 0)
     {

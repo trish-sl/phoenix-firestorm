@@ -59,12 +59,20 @@ public:
     // The rigged volume's faces were made again from the source volume: nothing skinned is current
     void reset();
 
+    // Faces the rigged volume has only an empty place for so far: a pick copies a face of the source volume when the ray
+    // may touch it. Copying every face of every worn mesh along the ray took most of a hover's time.
+    void setMissing(S32 count) { mMissing.assign(count, true); }    // all of them, 0: none
+    void noteCopied(S32 face) { mMissing[face] = false; }
+    // face, or any of them for a negative one (LLRiggedVolume::UPDATE_ALL_FACES, DO_NOT_UPDATE_FACES)
+    bool isMissing(S32 face) const;
+
     // The pose of this update: the palette LLRiggedVolume::update built (count matrices) with the skin and
     // the source volume. Returns its key, never 0.
     U64 notePose(const LLMatrix4a* palette, U32 count, const LLMatrix4a& bind_shape, const LLMeshSkinInfo* skin,
                  const LLVolume* src);
     // Face skinned for this pose already (or, hovering, recently enough)
     bool isSkinned(S32 face, U64 pose) const;
+    void noteSkinned(S32 face, U64 pose);
 
     // True when the segment (in the rigged volume's space) can't touch face of src under the pose last noted.
     // False whenever that can't be told (weights out of the palette, nothing noted).
@@ -97,6 +105,7 @@ private:
     void buildInfo(FaceState& state, S32 i, const LLVolume* src);
 
     std::vector<FaceState> mFaces;
+    std::vector<bool> mMissing;         // not cleared by reset(): the volume's faces, not their pose
     std::vector<LLMatrix4a> mPalette;   // of the last noted pose
     LLMatrix4a mBindShape;
     U64 mPose = 0;
