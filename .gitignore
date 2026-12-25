@@ -143,6 +143,7 @@ checks.json
 # <FS:Trish> render-architecture working notes: kept local, never pushed
 /RENDER-REWORK.md
 /RENDERING.md
+/render-pipeline.html
 /AGENTS.local.md
 /CLAUDE.local.md
 /indra/fsr3gl/NOTES.md
