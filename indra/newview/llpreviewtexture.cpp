@@ -1117,7 +1117,16 @@ void LLPreviewTexture::loadAsset()
     // mImageOldBoostLevel = mImage->getBoostLevel();
     // mImage->setBoostLevel(LLGLTexture::BOOST_PREVIEW);
     mImage = LLViewerTextureManager::getFetchedTexture(mImageID, FTT_DEFAULT, MIPMAP_TRUE, LLGLTexture::BOOST_PREVIEW, LLViewerTexture::LOD_TEXTURE);
+    // <FS:Trish> The boost level passed above only applies to a newly created texture. A texture that
+    //            already exists keeps its own level: remember it, restore it on close and boost it now.
+    //mImageOldBoostLevel = LLGLTexture::BOOST_NONE;
     mImageOldBoostLevel = LLGLTexture::BOOST_NONE;
+    if (mImage->getBoostLevel() != LLGLTexture::BOOST_PREVIEW)
+    {
+        mImageOldBoostLevel = mImage->getBoostLevel();
+        mImage->setBoostLevel(LLGLTexture::BOOST_PREVIEW);
+    }
+    // </FS:Trish>
     // </FS:Beq>
     mImage->forceToSaveRawImage(0) ;
     // <FS:Techwolf Lupindo> texture comment decoder

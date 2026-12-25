@@ -133,6 +133,10 @@ LLFloaterBvhPreview::LLFloaterBvhPreview(const LLSD& args) :
 {
     mLastMouseX = 0;
     mLastMouseY = 0;
+    // <FS:Trish> Frame count stays 0 until a BVH loads; the loop validators read it even if loading failed
+    mNumFrames = 0;
+    mAOEnabled = false;
+    // </FS:Trish>
 
     // <FS> Preview on own avatar
     mUseOwnAvatar = gSavedSettings.getBOOL("FSUploadAnimationOnOwnAvatar");
@@ -543,6 +547,13 @@ LLFloaterBvhPreview::~LLFloaterBvhPreview()
 
         if (mMotionID.notNull())
         {
+            // <FS:Trish> Remove the preview motion from our own avatar before freeing its keyframe
+            // data, otherwise it keeps running (or gets deactivated later) on freed joint motion data
+            if (isAgentAvatarValid())
+            {
+                gAgentAvatarp->removeMotion(mMotionID);
+            }
+            // </FS:Trish>
             LLKeyframeDataCache::removeKeyframeData(mMotionID);
         }
 

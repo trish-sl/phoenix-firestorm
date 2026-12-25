@@ -275,21 +275,30 @@ bool LLFloaterImagePreview::imageEmptyAlphaCallback(const LLSD& notification, co
 
 void LLFloaterImagePreview::onBtnUpload()
 {
-    if(mEmptyAlphaCheck->getValue())
+    // <FS:Trish> onBtnOK() encodes mRawImagep directly since the 2k resize rework, so a stripped
+    // temporary PNG in mFilenameAndPath is never read. Strip the alpha channel in mRawImagep instead.
+    //if(mEmptyAlphaCheck->getValue())
+    //{
+    //    LLPointer<LLImageRaw> stripped_image = new LLImageRaw(mRawImagep->getWidth(), mRawImagep->getHeight(), 3);
+    //    stripped_image->copyUnscaled4onto3(mRawImagep);
+    //
+    //    LLPointer<LLImageFormatted> stripped_png = new LLImagePNG;
+    //
+    //    // 0.0 = encode time, apparently not used in the encode() function
+    //    stripped_png->encode(stripped_image, 0.0f);
+    //
+    //    mFilenameAndPath = gDirUtilp->getTempFilename() + "." + stripped_png->getExtension();
+    //    stripped_png->save(mFilenameAndPath);
+    //
+    //    mDeleteTempFile = mFilenameAndPath;
+    //}
+    if (mEmptyAlphaCheck && mEmptyAlphaCheck->getValue() && mRawImagep.notNull() && mRawImagep->getComponents() == 4)
     {
         LLPointer<LLImageRaw> stripped_image = new LLImageRaw(mRawImagep->getWidth(), mRawImagep->getHeight(), 3);
         stripped_image->copyUnscaled4onto3(mRawImagep);
-
-        LLPointer<LLImageFormatted> stripped_png = new LLImagePNG;
-
-        // 0.0 = encode time, apparently not used in the encode() function
-        stripped_png->encode(stripped_image, 0.0f);
-
-        mFilenameAndPath = gDirUtilp->getTempFilename() + "." + stripped_png->getExtension();
-        stripped_png->save(mFilenameAndPath);
-
-        mDeleteTempFile = mFilenameAndPath;
+        mRawImagep = stripped_image;
     }
+    // </FS:Trish>
 
     onBtnOK();
 }

@@ -1879,6 +1879,15 @@ const void import_windlight_bulk(const std::vector<std::string>& filenames, LLFi
     LLSettingsBase::ptr_t settings;
     if (filenames.size() < 1) return;
 
+    // <FS:Trish> createInventoryItem() returns without calling back when the region does not
+    // support settings inventory, which would leave the modal upload dialog up forever.
+    if (!LLEnvironment::instance().isInventoryEnabled())
+    {
+        LLNotificationsUtil::add("SettingsUnsuported");
+        return;
+    }
+    // </FS:Trish>
+
     bulk_windlight_import_active = true;
     LLUploadDialog::modalUploadDialog(LLTrans::getString("ImportingWindlightBulk"));
 
