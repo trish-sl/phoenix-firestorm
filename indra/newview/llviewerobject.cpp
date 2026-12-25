@@ -116,6 +116,7 @@
 #include "fsassetblacklist.h"
 #include "fslinknumbers.h" // <FS:Trish/>
 #include "fsrender/geometry/fsobjectmotion.h" // <FS:Trish/> FSRenderObjectCorrectionBlend
+#include "fsrender/geometry/fsvovolume.h" // <FS:Trish/> fs_same_gltf_override
 
 // <FS:Ansariel> [Legacy Bake]
 #ifdef OPENSIM
@@ -6401,6 +6402,13 @@ S32 LLViewerObject::setTEGLTFMaterialOverride(U8 te, LLGLTFMaterial* override_ma
         // if still fetching, we need to wait until it is done and try again
         return retval;
     }
+
+    // <FS:Trish> The same override sent again changes nothing: no rebuild of the whole linkset
+    if (fs_same_gltf_override(tep, override_mat))
+    {
+        return retval;
+    }
+    // </FS:Trish>
 
     retval = tep->setGLTFMaterialOverride(override_mat);
 

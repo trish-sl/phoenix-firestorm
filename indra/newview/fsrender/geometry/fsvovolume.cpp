@@ -801,3 +801,20 @@ void fs_note_lod_group_move(EFSLODMove outcome)
     ++sFSLODMoves[llmin((U32)outcome, (U32)FS_LOD_MOVE_COUNT - 1)];
     fs_lod_log_stats();
 }
+
+bool fs_same_gltf_override(const LLTextureEntry* tep, const LLGLTFMaterial* override_mat)
+{
+    LLGLTFMaterial* base = tep->getGLTFMaterial();
+    LLGLTFMaterial* render = tep->getGLTFRenderMaterial();
+    LLGLTFMaterial* current = tep->getGLTFMaterialOverride();
+    if (!override_mat || !current || !base || !render || render == base || !(*current == *override_mat) ||
+        !override_mat->mTrackingIdToLocalTexture.empty() || !current->mTrackingIdToLocalTexture.empty())
+    {
+        return false;
+    }
+    // The build tools set an override without making the face's material again: only the same when what is drawn is
+    // the base material with this override
+    LLPointer<LLGLTFMaterial> expected = new LLGLTFMaterial(*base);
+    expected->applyOverride(*override_mat);
+    return *expected == *render;
+}

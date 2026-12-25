@@ -483,6 +483,7 @@ namespace
             bool mBridge = false;
             bool mSelected = false;
             bool mWaited = false;
+            LLUUID mId; // the linkset's root
         };
         const char* mWhat;
         F32 mTotalMs = 0.f;
@@ -527,6 +528,10 @@ namespace
             n.mBridge = bridge != nullptr;
             n.mSelected = bridge && bridge->mDrawable && bridge->mDrawable->getVObj() &&
                           bridge->mDrawable->getVObj()->isSelected();
+            if (n.mBridge && bridge->mDrawable && bridge->mDrawable->getVObj())
+            {
+                n.mId = bridge->mDrawable->getVObj()->getID();
+            }
             n.mWaited = waited;
             U32 at = 2;
             while (at > 0 && mTop[at - 1].mMs < ms)
@@ -559,6 +564,7 @@ namespace
                     break;
                 }
                 out << " " << n.mMs << " ms (" << n.mObjects << " objects, " << n.mKB << " KB of geometry"
+                    << (n.mBridge ? ", a linkset of its own " + n.mId.asString().substr(0, 8) : std::string(", static")) << (n.mSelected ? ", selected" : "")
                     << (n.mWaited ? ", had waited" : "") << ");";
             }
             if (mPendingMs >= 0.1f)

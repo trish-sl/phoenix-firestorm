@@ -108,4 +108,9 @@ enum EFSLODMove : U32 { FS_LOD_MOVE_KEPT = 0, FS_LOD_MOVE_ROOT, FS_LOD_MOVE_OUTS
                          FS_LOD_MOVE_COUNT };
 void fs_note_lod_group_move(EFSLODMove outcome);
 
+// LLViewerObject::setTEGLTFMaterialOverride: whether a PBR material change from the region (an override) says what the
+// face already shows. Every such message makes new material objects, and they were compared by pointer: the same values
+// sent again (as when a vehicle arrives in the next region) rebuilt the whole linkset.
+bool fs_same_gltf_override(const LLTextureEntry* tep, const LLGLTFMaterial* override_mat);
+
 #endif // FS_VOVOLUME_H
