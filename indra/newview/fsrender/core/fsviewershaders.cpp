@@ -1235,6 +1235,10 @@ void fsLoadBatchedSpotLights(LLViewerShaderMgr& mgr, bool success)
             add_common_permutations(&shiny);
             shiny.addPermutation("FS_TILE_NO_ATMOS", "1");
             shiny.addPermutation("FS_SPOT_SHINY", "1");
+            if (LLGLSLShader::sGlobalDefines.count("FS_WEATHER"))
+            {   // fs_weather_gbuffer, which the lights' own program gets from fs_add_skin_lighting
+                shiny.mShaderFiles.push_back(make_pair("deferred/fsWeatherLayerF.glsl", GL_FRAGMENT_SHADER));
+            }
             fs_create_optional(mgr, shiny, [](bool built)
             {
                 if (built)
