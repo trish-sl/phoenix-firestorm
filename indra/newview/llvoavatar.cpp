@@ -4214,9 +4214,15 @@ void LLVOAvatar::idleUpdateNameTagText(bool new_name)
     // </FS:Trish>
 
     // <FS:Ansariel> OpenSim chat distance compatibility
-    static const F32 chat_range_whisper_squared = (F32)(LFSimFeatureHandler::getInstance()->whisperRange() * LFSimFeatureHandler::getInstance()->whisperRange());
-    static const F32 chat_range_say_squared = (F32)(LFSimFeatureHandler::getInstance()->sayRange() * LFSimFeatureHandler::getInstance()->sayRange());
-    static const F32 chat_range_shout_squared = (F32)(LFSimFeatureHandler::getInstance()->shoutRange() * LFSimFeatureHandler::getInstance()->shoutRange());
+    // <FS:Trish> Read the ranges every time; they change with the region, a static kept the first region's values
+    //static const F32 chat_range_whisper_squared = (F32)(LFSimFeatureHandler::getInstance()->whisperRange() * LFSimFeatureHandler::getInstance()->whisperRange());
+    //static const F32 chat_range_say_squared = (F32)(LFSimFeatureHandler::getInstance()->sayRange() * LFSimFeatureHandler::getInstance()->sayRange());
+    //static const F32 chat_range_shout_squared = (F32)(LFSimFeatureHandler::getInstance()->shoutRange() * LFSimFeatureHandler::getInstance()->shoutRange());
+    const LFSimFeatureHandler* sim_features = LFSimFeatureHandler::getInstance();
+    const F32 chat_range_whisper_squared = (F32)(sim_features->whisperRange() * sim_features->whisperRange());
+    const F32 chat_range_say_squared = (F32)(sim_features->sayRange() * sim_features->sayRange());
+    const F32 chat_range_shout_squared = (F32)(sim_features->shoutRange() * sim_features->shoutRange());
+    // </FS:Trish>
     // </FS:Ansariel>
 
     fsUpdateNameTagPill(chat_range_whisper_squared, chat_range_say_squared, chat_range_shout_squared); // <FS:Trish/> pill style name tags
@@ -4538,6 +4544,9 @@ void LLVOAvatar::idleUpdateNameTagText(bool new_name)
         }
         else  // DISPLAY NAMES OFF
         {
+            // <FS:Trish> The legacy name comes from the simulator; a stale flag from the display name path rebuilt the tag every frame
+            mNameIsTemporary = false;
+            // </FS:Trish>
             const LLFontGL* font = LLFontGL::getFontSansSerif();
             std::string full_name = LLCacheName::buildFullName( firstname->getString(), lastname->getString() );
 // [RLVa:KB] - Checked: RLVa-1.2.2
@@ -11936,6 +11945,12 @@ void LLVOAvatar::onBakedTextureMasksLoaded( bool success, LLViewerFetchedTexture
                 //LL_ERRS() << "No auxiliary source (morph mask) data for image id " << id << LL_ENDL;
                 LL_WARNS() << "No auxiliary source (morph mask) data for image id " << id << LL_ENDL;
                 // </FS:Ansariel>
+                // <FS:Trish> Free the callback data on the final callback, as the end of this function would
+                if (final)
+                {
+                    delete maskData;
+                }
+                // </FS:Trish>
                 return;
             }
 
@@ -12209,8 +12224,21 @@ void LLVOAvatar::dumpArchetypeXML(const std::string& prefix, bool group_by_weara
     std::string outfilename = get_sequential_numbered_file_name(outprefix, ".xml");
 
 // <FS:CR> FIRE-8893  - Dump archetype xml to user defined location
-    LLFilePickerReplyThread::startPicker(boost::bind(&LLVOAvatar::dumpArchetypeXMLCallback, this, _1, group_by_wearables),
+    // <FS:Trish> Look the avatar up again when a file was picked; it may have left while the picker was open
+    //LLFilePickerReplyThread::startPicker(boost::bind(&LLVOAvatar::dumpArchetypeXMLCallback, this, _1, group_by_wearables),
+    //    LLFilePicker::FFSAVE_XML, outfilename);
+    const LLUUID avatar_id = getID();
+    LLFilePickerReplyThread::startPicker(
+        [avatar_id, group_by_wearables](const std::vector<std::string>& filenames, LLFilePicker::ELoadFilter, LLFilePicker::ESaveFilter)
+        {
+            LLVOAvatar* avatar = dynamic_cast<LLVOAvatar*>(gObjectList.findObject(avatar_id));
+            if (avatar && !avatar->isDead())
+            {
+                avatar->dumpArchetypeXMLCallback(filenames, group_by_wearables);
+            }
+        },
         LLFilePicker::FFSAVE_XML, outfilename);
+    // </FS:Trish>
 }
 
 void LLVOAvatar::dumpArchetypeXMLCallback(const std::vector<std::string>& filenames, bool group_by_wearables)
