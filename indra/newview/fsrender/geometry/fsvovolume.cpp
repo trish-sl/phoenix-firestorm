@@ -32,6 +32,7 @@
 #include "fsrender/geometry/fsvovolume.h"
 
 #include "llvovolume.h"
+#include "fsrender/gpudriven/fsgpudrivenpbr.h" // fsGDDPBRMaterialChanged
 
 #include <unordered_map>
 
@@ -817,4 +818,79 @@ bool fs_same_gltf_override(const LLTextureEntry* tep, const LLGLTFMaterial* over
     LLPointer<LLGLTFMaterial> expected = new LLGLTFMaterial(*base);
     expected->applyOverride(*override_mat);
     return *expected == *render;
+}
+
+bool fs_change_gltf_in_place(LLViewerObject* object, U8 te, LLGLTFMaterial* override_mat)
+{
+    LLTextureEntry* tep = object->getTE(te);
+    LLGLTFMaterial* base = tep->getGLTFMaterial();
+    LLFetchedGLTFMaterial* render = (LLFetchedGLTFMaterial*)tep->getGLTFRenderMaterial();
+    LLGLTFMaterial* current = tep->getGLTFMaterialOverride();
+    // render is this face's own material only when it isn't the base one, which other objects use too
+    if (!override_mat || !current || !base || !render || render == base || tep->isSelected() || object->mDrawable.isNull() ||
+        object->mDrawable->isDead() || !override_mat->mTrackingIdToLocalTexture.empty() ||
+        !current->mTrackingIdToLocalTexture.empty())
+    {
+        return false;
+    }
+    LLPointer<LLGLTFMaterial> changed = new LLGLTFMaterial(*base);
+    changed->applyOverride(*override_mat);
+    const LLColor4 colour = changed->mBaseColor;
+    const LLColor3 emissive = changed->mEmissiveColor;
+    const F32 metallic = changed->mMetallicFactor;
+    const F32 roughness = changed->mRoughnessFactor;
+    // the alpha, and whether it is emissive at all, decide how the face is drawn
+    if (colour.mV[VALPHA] != render->mBaseColor.mV[VALPHA] ||
+        (emissive == LLColor3::black) != (render->mEmissiveColor == LLColor3::black))
+    {
+        return false;
+    }
+    // and nothing else may differ
+    changed->mBaseColor = render->mBaseColor;
+    changed->mEmissiveColor = render->mEmissiveColor;
+    changed->mMetallicFactor = render->mMetallicFactor;
+    changed->mRoughnessFactor = render->mRoughnessFactor;
+    if (!(*changed == *render))
+    {
+        return false;
+    }
+
+    tep->setGLTFMaterialOverride(override_mat);
+    const bool recolour = colour != render->mBaseColor;
+    render->mBaseColor = colour;
+    render->mEmissiveColor = emissive;
+    render->mMetallicFactor = metallic;
+    render->mRoughnessFactor = roughness;
+    fsGDDPBRMaterialChanged(render);
+    if (!render->mFSOwnDraws)
+    {   // the first time only: the face may share a draw with one whose material had the same values
+        render->mFSOwnDraws = true;
+        object->dirtySpatialGroup();
+    }
+    if (recolour)
+    {   // the vertices carry the colour
+        gPipeline.markRebuild(object->mDrawable, LLDrawable::REBUILD_COLOR);
+    }
+    return true;
+}
+
+bool fs_gltf_may_share_draw(const LLFetchedGLTFMaterial* a, const LLFetchedGLTFMaterial* b)
+{
+    return a == b || !((a && a->mFSOwnDraws) || (b && b->mFSOwnDraws));
+}
+
+bool fs_glow_refill_only(LLVOVolume* vol, U8 te, F32 glow)
+{
+    // as LLFace::getGeometryVolume writes it; one that is 0 there is drawn differently (LLDrawInfo::mFSGlowFree)
+    auto stored = [](F32 value) { return llclamp((S32)(value * 255), 0, 255); };
+    const LLTextureEntry* tep = vol->getTE(te);
+    const LLDrawable* drawable = vol->mDrawable;
+    if (!tep || tep->isSelected() || !drawable || drawable->isDead() || te >= drawable->getNumFaces() ||
+        !stored(tep->getGlow()) || !stored(glow))
+    {
+        return false;
+    }
+    const LLFace* face = drawable->getFace(te);
+    const LLVertexBuffer* buffer = face ? face->getVertexBuffer() : nullptr;
+    return buffer && buffer->hasDataType(LLVertexBuffer::TYPE_EMISSIVE);
 }

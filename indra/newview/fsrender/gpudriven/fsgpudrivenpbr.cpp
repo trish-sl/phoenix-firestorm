@@ -2584,6 +2584,15 @@ bool draw_pbr(U32 type, bool rigged)
 }
 } // namespace
 
+void fsGDDPBRMaterialChanged(const LLFetchedGLTFMaterial* mat)
+{
+    if (mat->mFSGDDRecordSlot < sMaterialRecords.size() && sMaterialRecords[mat->mFSGDDRecordSlot].mMat == mat)
+    {
+        sMaterialRecords[mat->mFSGDDRecordSlot].mNames[0] = 0; // it no longer stands past its epoch
+        ++sHandleEpoch; // and the kept passes check theirs now, not in a few frames
+    }
+}
+
 U32 fsGDDKeptCheckFrames()
 {
     return material_check_frames();

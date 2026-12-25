@@ -6403,8 +6403,9 @@ S32 LLViewerObject::setTEGLTFMaterialOverride(U8 te, LLGLTFMaterial* override_ma
         return retval;
     }
 
-    // <FS:Trish> The same override sent again changes nothing: no rebuild of the whole linkset
-    if (fs_same_gltf_override(tep, override_mat))
+    // <FS:Trish> The same override sent again changes nothing, and one that only changes values (a script pulsing the
+    // emissive colour) goes into the material in use: no rebuild of the whole linkset
+    if (fs_same_gltf_override(tep, override_mat) || fs_change_gltf_in_place(this, te, override_mat))
     {
         return retval;
     }

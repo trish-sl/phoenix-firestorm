@@ -2865,6 +2865,19 @@ S32 LLVOVolume::setTEMediaFlags(const U8 te, const U8 media_flags)
 
 S32 LLVOVolume::setTEGlow(const U8 te, const F32 glow)
 {
+    // <FS:Trish> A glowing face that glows more or less: its glow is filled in again, not the whole linkset
+    if (fs_glow_refill_only(this, te, glow))
+    {
+        const S32 changed = LLPrimitive::setTEGlow(te, glow);
+        if (changed)
+        {
+            setChanged(TEXTURE);
+            shrinkWrap();
+            gPipeline.markRebuild(mDrawable, LLDrawable::REBUILD_COLOR);
+        }
+        return changed;
+    }
+    // </FS:Trish>
     S32 res = LLViewerObject::setTEGlow(te, glow);
     if (res)
     {
@@ -6108,6 +6121,7 @@ void LLVolumeGeometryManager::registerFace(LLSpatialGroup* group, LLFace* facep,
         info->mCount + facep->getIndicesCount() <= (U32) gGLManager.mGLMaxIndexRange &&
 #endif
         info->mMaterialID == mat_id &&
+        fs_gltf_may_share_draw(info->mGLTFMaterial, gltf_mat) && // <FS:Trish/> materials whose values change in place
         info->mFullbright == fullbright &&
         info->mBump == bump &&
         (!mat || (info->mShiny == shiny)) && // need to break batches when a material is shared, but legacy settings are different

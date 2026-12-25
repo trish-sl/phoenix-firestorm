@@ -43,6 +43,7 @@
 #include "fsrender/geometry/fsspatialpartition.h" // FSLODMoveScope
 
 class LLDrawable;
+class LLFetchedGLTFMaterial;
 class LLGLTFMaterial;
 class LLMeshSkinInfo;
 class LLTextureEntry;
@@ -112,5 +113,14 @@ void fs_note_lod_group_move(EFSLODMove outcome);
 // face already shows. Every such message makes new material objects, and they were compared by pointer: the same values
 // sent again (as when a vehicle arrives in the next region) rebuilt the whole linkset.
 bool fs_same_gltf_override(const LLTextureEntry* tep, const LLGLTFMaterial* override_mat);
+// The same, for a change of values only (colour without its alpha, emissive colour, metalness, roughness): applied to the
+// material the face is drawn with, without rebuilding the linkset. False, with nothing done, for any other change. A
+// script that pulses the emissive colour of worn clothes ten times a second had 9.5 MB of geometry rebuilt each time.
+bool fs_change_gltf_in_place(LLViewerObject* object, U8 te, LLGLTFMaterial* override_mat);
+// LLVolumeGeometryManager::registerFace: whether faces with these two materials, equal in value, may share a draw
+bool fs_gltf_may_share_draw(const LLFetchedGLTFMaterial* a, const LLFetchedGLTFMaterial* b);
+// LLVOVolume::setTEGlow: whether a glow change only needs the face's glow filled in again (it glowed before, and still
+// does), not the whole linkset
+bool fs_glow_refill_only(LLVOVolume* vol, U8 te, F32 glow);
 
 #endif // FS_VOVOLUME_H

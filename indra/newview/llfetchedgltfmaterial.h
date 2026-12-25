@@ -82,6 +82,8 @@ public:
     mutable bool mFSGDDBindless = false;
     // and where its record is in the list kept from frame to frame, if that entry is this material's
     mutable U32 mFSGDDRecordSlot = 0xFFFFFFFF;
+    // its values were changed in place (fs_change_gltf_in_place): its faces are never drawn with another material's
+    bool mFSOwnDraws = false;
     // </FS:Trish>
 protected:
     // Lifetime management

@@ -30,6 +30,7 @@
 
 #include "stdtypes.h"
 
+class LLFetchedGLTFMaterial;
 class LLGLSLShader;
 
 // gDeferredPBROpaqueProgram built with FS_GDD (matrices and material from storage buffers, textures bound
@@ -47,6 +48,8 @@ void fsGDDPBRPrepareInputs();     // after a shader load, outside the compile ba
 void fsGDDPBRUnloadShaders();
 // Frees the arena, the per draw buffers and every bindless handle and sampler.
 void fsGDDPBRReleaseGL();
+// A material's values changed in place (fs_change_gltf_in_place): its record is made again for the next pass.
+void fsGDDPBRMaterialChanged(const LLFetchedGLTFMaterial* mat);
 
 // LLDrawPoolGLTFPBR::renderDeferred, in place of pushGLTFBatches(type) with gDeferredPBROpaqueProgram bound.
 // Draws the pass's batches grouped (fsgpudrivenpbr.cpp): runs that can come from the arena as multi-draws, the
