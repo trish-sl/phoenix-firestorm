@@ -492,9 +492,20 @@ namespace
     U32 sStatPreviousHandle = 0;
     S32 sBindlessTested = 0;                                    // 0 not yet, 1 works, -1 doesn't
     U32 sLastHandleSweep = 0;
-    // Moves on whenever a handle stops being usable (dropped, or made non resident), which invalidates the
-    // handles textures remember (LLViewerTexture::mFSGDDCacheHandle) and the frame's material records. Main thread only.
+    // Moves on whenever a handle stops being usable (dropped, or made non resident): the kept passes then check
+    // all they hold again. Main thread only.
     U32 sHandleEpoch = 1;
+    // The same for one texture, by its GL name (names that share an entry only cost each other a lookup), which
+    // invalidates the handle the texture remembers (LLViewerTexture::mFSGDDCacheHandle) and the records of the
+    // materials that use it. While the camera moves, textures change size every frame; with the one epoch for them
+    // all, each such change had every texture of every material looked up again. Main thread only.
+    constexpr U32 FS_GDD_NAME_EPOCHS = 65536;
+    U32 sNameEpochs[FS_GDD_NAME_EPOCHS] = {};
+
+    U32& name_epoch(U32 name)
+    {
+        return sNameEpochs[name & (FS_GDD_NAME_EPOCHS - 1)];
+    }
     static_assert(sizeof(SamplerState) == sizeof(LLViewerTexture::mFSGDDCacheState), "cache layout");
 
     // As LLTexUnit::setTextureAddressModeFast and setTextureFilteringOptionFast would set the texture up.
@@ -531,10 +542,11 @@ namespace
     // Drops every handle of a texture: no lookup finds them from now on, and they are retired (FSGLRetire):
     // made non resident and their samplers deleted (which deletes the handles) once the GPU has finished the
     // frames already recorded, which may sample them. Releasing them right away made the GPU read through a
-    // handle that was gone. sHandleMutex held, main thread.
-    void drop_slots(std::vector<HandleSlot>& slots)
+    // handle that was gone. name: the texture's. sHandleMutex held, main thread.
+    void drop_slots(U32 name, std::vector<HandleSlot>& slots)
     {
         ++sHandleEpoch;
+        ++name_epoch(name);
 #if FS_GDD_BINDLESS_API
         for (HandleSlot& slot : slots)
         {
@@ -681,7 +693,7 @@ namespace
         {
             return;
         }
-        drop_slots(it->second);
+        drop_slots(tex_name, it->second);
         sHandles.erase(it);
         update_handle_count();
         ++sStatUnlocks;
@@ -693,6 +705,10 @@ namespace
         std::vector<std::unique_ptr<HandleBatch>> finished;         // as queue
         std::lock_guard<std::mutex> lock(sHandleMutex);
         ++sHandleEpoch;     // no texture's cached handle stands after this
+        for (U32& epoch : sNameEpochs)
+        {
+            ++epoch;
+        }
         queue.swap(sHandleQueue);
         cancel_in_flight(0);
         for (auto it = sHandleBatches.begin(); it != sHandleBatches.end(); )
@@ -709,7 +725,7 @@ namespace
         }
         for (auto& texture : sHandles)
         {
-            drop_slots(texture.second);
+            drop_slots(texture.first, texture.second);
         }
         sHandles.clear();
         sHandleTextures.store(0, std::memory_order_relaxed);
@@ -1049,11 +1065,11 @@ namespace
             return 0;
         }
         const SamplerState state = sampler_state(gl);
-        // Every pass of every frame asks again, for every material. While the table is unchanged (its epoch: any
-        // handle made non resident or dropped changes it) the cached handle stands, with no lock and no table search.
+        // Every pass of every frame asks again, for every material. While the texture's handles are unchanged (its
+        // epoch: one made non resident or dropped changes it) the cached handle stands, with no lock and no table search.
         // The table is asked again every FS_GDD_HANDLE_REFRESH_FRAMES, which keeps the handle's last use recent, so
         // the sweep never takes a handle still in use as idle.
-        if (frame - tex->mFSGDDCacheFrame < FS_GDD_HANDLE_REFRESH_FRAMES && tex->mFSGDDCacheEpoch == sHandleEpoch &&
+        if (frame - tex->mFSGDDCacheFrame < FS_GDD_HANDLE_REFRESH_FRAMES && tex->mFSGDDCacheEpoch == name_epoch(name) &&
             tex->mFSGDDCacheName == name && !memcmp(tex->mFSGDDCacheState, &state, sizeof(state)))
         {
             return tex->mFSGDDCacheHandle;
@@ -1061,7 +1077,7 @@ namespace
         auto remember = [tex, frame, name, &state](GLuint64 handle)
         {
             tex->mFSGDDCacheFrame = frame;
-            tex->mFSGDDCacheEpoch = sHandleEpoch;
+            tex->mFSGDDCacheEpoch = name_epoch(name);
             tex->mFSGDDCacheName = name;
             memcpy(tex->mFSGDDCacheState, &state, sizeof(state));
             tex->mFSGDDCacheHandle = handle;
@@ -1176,13 +1192,14 @@ namespace
                 if (idle >= FS_GDD_HANDLE_DROP_FRAMES)
                 {
                     std::vector<HandleSlot> one(1, slot);
-                    drop_slots(one);
+                    drop_slots(it->first, one);
                     slots.erase(slots.begin() + i);
                     continue;
                 }
                 if (idle >= FS_GDD_HANDLE_IDLE_FRAMES && slot.mResident)
                 {
                     ++sHandleEpoch;
+                    ++name_epoch(it->first);
                     fsMakeNonResident(slot.mHandle);
                     slot.mResident = false;
                     --sResident;
@@ -1459,10 +1476,12 @@ namespace
     // The material's record: what LLFetchedGLTFMaterial::bind(nullptr) sets in the deferred pass, and, when
     // bindless is wanted and every texture can have a handle, the handles of what it would bind. True when
     // it has handles (then its textures were marked in use, as a bind would). The build and the check of a
-    // kept pass (the build cache) both make it here, so they find the same.
-    bool make_material(LLFetchedGLTFMaterial* mat, bool want_bindless, U32 frame, Material& record)
+    // kept pass (the build cache) both make it here, so they find the same. names: the textures' GL names; all 0
+    // when a handle isn't the texture's own (none, or its previous texture's while its own is being made).
+    bool make_material(LLFetchedGLTFMaterial* mat, bool want_bindless, U32 frame, Material& record, U32 (&names)[4])
     {
         record = {};
+        memset(names, 0, sizeof(names));
         static const LLGLTFMaterial::TextureInfo infos[4] = { LLGLTFMaterial::GLTF_TEXTURE_INFO_BASE_COLOR,
                                                               LLGLTFMaterial::GLTF_TEXTURE_INFO_NORMAL,
                                                               LLGLTFMaterial::GLTF_TEXTURE_INFO_METALLIC_ROUGHNESS,
@@ -1500,54 +1519,112 @@ namespace
             }
             if (bindless)
             {
-                for (LLViewerTexture* tex : textures)
+                bool own = true;
+                for (U32 i = 0; i < 4; ++i)
                 {
+                    LLViewerTexture* tex = textures[i];
                     tex->setActive();   // as LLTexUnit::bindFast does, so the texture stays wanted
                     // and counts as bound this frame (isJustBound, getBoundRecently), as a real bind would
                     if (LLImageGL* gl = tex->getGLTexture())
                     {
                         gl->updateBindStats();
+                        names[i] = gl->getTexName();
                     }
+                    own = own && names[i] && tex->mFSGDDCacheName == names[i];
+                }
+                if (!own)
+                {
+                    memset(names, 0, sizeof(names));
                 }
             }
         }
         return bindless;
     }
 
-    // The records made this frame, so the frame's passes (the main view, a probe face, the check of a kept pass)
-    // make each material's once. One stands while the handle table is unchanged (its epoch), as the handles in it do.
-    struct FrameRecord
+    // Frames between two checks of a material whose handles are unchanged (a kept pass's, or one with a record kept
+    // from an earlier frame): up to 8, and at most about a quarter second, so its textures still count as bound
+    // within half a second (LLImageGL::isJustBound) and their handles' last use stays well inside
+    // FS_GDD_HANDLE_REFRESH_FRAMES
+    U32 material_check_frames()
+    {
+        constexpr U32 MOST = 8;
+        static_assert(MOST < FS_GDD_HANDLE_REFRESH_FRAMES, "a checked material keeps its handles' last use recent");
+        const F32 interval = gFrameIntervalSeconds.value();
+        return interval > 0.f ? (U32)llclamp((S32)(0.25f / interval), 1, (S32)MOST) : 1;
+    }
+
+    // The materials' records, kept from frame to frame. One with handles of its textures' own stands until one of
+    // those textures drops its handle (name_epoch), and is made again every material_check_frames, so a material's
+    // changed values show a few frames later, as in a kept pass. Any other is made once a frame, for all its passes.
+    // While the camera moves few passes can be kept, and making each material's record again every frame was half of
+    // their build.
+    struct MaterialRecord
     {
         Material mRecord;
-        U32 mEpoch;
+        const LLFetchedGLTFMaterial* mMat;  // compared, never used
+        U32 mNames[4];                      // its textures' GL names, 0 when it stands for its frame only
+        U32 mNameEpochs[4];
+        U32 mEpoch;                         // the handle table's when made
+        U32 mFrame;                         // made in it
+        U32 mCheckedFrame;                  // as mFrame, but the first ones spread, so they aren't all due at once
         bool mWantBindless;
         bool mBindless;
     };
-    std::vector<FrameRecord> sFrameRecords;
-    U32 sFrameRecordsFrame = 0;
+    std::vector<MaterialRecord> sMaterialRecords;
+    constexpr size_t FS_GDD_MATERIAL_RECORDS = 32768;   // then started again: materials that are gone leave theirs
 
-    // make_material, once a frame for each material and wish for handles
-    bool frame_material(LLFetchedGLTFMaterial* mat, bool want_bindless, U32 frame, Material& record)
+    // make_material, or the record it made before while that stands. fresh: only one made this frame will do (the
+    // check of a kept pass, which has its own count of the frames). checked: the frame it counts as checked in.
+    bool frame_material(LLFetchedGLTFMaterial* mat, bool want_bindless, U32 frame, bool fresh, Material& record,
+                        U32& checked)
     {
-        if (sFrameRecordsFrame != frame)
+        MaterialRecord* made = mat->mFSGDDRecordSlot < sMaterialRecords.size() ? &sMaterialRecords[mat->mFSGDDRecordSlot] : nullptr;
+        if (made && made->mMat != mat)
         {
-            sFrameRecords.clear();
-            sFrameRecordsFrame = frame;
+            made = nullptr;
         }
-        if (mat->mFSGDDRecordFrame == frame && mat->mFSGDDRecordSlot < sFrameRecords.size())
+        if (made && made->mWantBindless == want_bindless)
         {
-            const FrameRecord& made = sFrameRecords[mat->mFSGDDRecordSlot];
-            if (made.mEpoch == sHandleEpoch && made.mWantBindless == want_bindless)
+            bool stands = made->mFrame == frame && made->mEpoch == sHandleEpoch;
+            if (!stands && made->mNames[0] && (made->mFrame == frame || (!fresh && frame - made->mCheckedFrame < material_check_frames())))
             {
-                record = made.mRecord;
-                return made.mBindless;
+                stands = true;
+                for (U32 i = 0; i < 4; ++i)
+                {
+                    stands = stands && name_epoch(made->mNames[i]) == made->mNameEpochs[i];
+                }
+            }
+            if (stands)
+            {
+                record = made->mRecord;
+                checked = made->mCheckedFrame;
+                return made->mBindless;
             }
         }
-        const bool bindless = make_material(mat, want_bindless, frame, record);
-        mat->mFSGDDRecordFrame = frame;
-        mat->mFSGDDRecordSlot = (U32)sFrameRecords.size();
-        sFrameRecords.push_back({ record, sHandleEpoch, want_bindless, bindless });
-        return bindless;
+        checked = frame;
+        if (!made)
+        {
+            if (sMaterialRecords.size() >= FS_GDD_MATERIAL_RECORDS)
+            {
+                sMaterialRecords.clear();
+            }
+            mat->mFSGDDRecordSlot = (U32)sMaterialRecords.size();
+            sMaterialRecords.emplace_back();
+            made = &sMaterialRecords.back();
+            made->mMat = mat;
+            checked = frame - (mat->mFSGDDRecordSlot & 7);
+        }
+        made->mBindless = make_material(mat, want_bindless, frame, record, made->mNames);
+        for (U32 i = 0; i < 4; ++i)
+        {
+            made->mNameEpochs[i] = name_epoch(made->mNames[i]);
+        }
+        made->mRecord = record;
+        made->mWantBindless = want_bindless;
+        made->mEpoch = sHandleEpoch;
+        made->mFrame = frame;
+        made->mCheckedFrame = checked;
+        return made->mBindless;
     }
 
     MaterialInfo material_index(LLFetchedGLTFMaterial* mat, bool want_bindless, U32 frame)
@@ -1557,10 +1634,11 @@ namespace
             return { mat->mFSGDDIndex, mat->mFSGDDBindless };
         }
         Material record;
-        const bool bindless = frame_material(mat, want_bindless, frame, record);
+        U32 checked = frame;
+        const bool bindless = frame_material(mat, want_bindless, frame, false, record, checked);
         const MaterialInfo info = { (U32)sMaterials.size(), bindless };
         sMaterials.push_back(record);
-        sMaterialSources.push_back({ mat, mat->mDoubleSided, bindless });  // the build cache
+        sMaterialSources.push_back({ mat, mat->mDoubleSided, bindless, checked });  // the build cache
         mat->mFSGDDPass = sMaterialPass;
         mat->mFSGDDIndex = info.mIndex;
         mat->mFSGDDBindless = info.mBindless;
@@ -1723,17 +1801,6 @@ namespace
     // again (its values, the textures bind() would pick, their handles) is the kept one, with the same face culling,
     // and every arena copy is still where it was. Then its ops, commands, records and materials are the pass's, its
     // buffers the ones drawn from, and the matrix table holds its matrices. False, with nothing taken, otherwise.
-    // Frames between two checks of a kept pass's material: up to 8, and at most about a quarter second, so its
-    // textures still count as bound within half a second (LLImageGL::isJustBound) and their handles' last use
-    // stays well inside FS_GDD_HANDLE_REFRESH_FRAMES
-    U32 material_check_frames()
-    {
-        constexpr U32 MOST = 8;
-        static_assert(MOST < FS_GDD_HANDLE_REFRESH_FRAMES, "a checked material keeps its handles' last use recent");
-        const F32 interval = gFrameIntervalSeconds.value();
-        return interval > 0.f ? (U32)llclamp((S32)(0.25f / interval), 1, (S32)MOST) : 1;
-    }
-
     bool use_kept(FSGDDKeptPass& kept, FSGDDArena& arena, U32 frame, const glm::mat4& proj, const glm::mat4& view,
                   bool bindless)
     {
@@ -1755,7 +1822,8 @@ namespace
                 continue;
             }
             Material record;
-            if (frame_material(source.mMat, bindless, frame, record) != source.mBindless ||
+            U32 checked = frame;
+            if (frame_material(source.mMat, bindless, frame, true, record, checked) != source.mBindless ||
                 source.mMat->mDoubleSided != source.mDoubleSided || memcmp(&record, &k.mLists.mMaterials[m], sizeof(Material)))
             {
                 return false;
@@ -1845,12 +1913,7 @@ namespace
         // the lists move to the kept pass, which is drawn from now (sBuild gets its old ones, cleared at the next build)
         k.mLists.swap(sBuild);
         sCur = &k.mLists;
-        // the records were just made; their first checks spread over the next frames
         const U32 frame = LLFrameTimer::getFrameCount();
-        for (size_t m = 0; m < k.mLists.mSources.size(); ++m)
-        {
-            k.mLists.mSources[m].mCheckedFrame = frame - (U32)(m % 8);
-        }
         k.mCheckedEpoch = sBuildEpoch;  // a handle dropped during the build makes the next use check them all
         // the arena entries as the build found them; anything moved since its start makes the next use look again
         k.mArenaCheckedFrame = frame;

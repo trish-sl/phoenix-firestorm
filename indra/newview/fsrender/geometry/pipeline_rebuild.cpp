@@ -216,9 +216,11 @@ static bool fs_is_priority_drawable_rebuild(LLDrawable* drawablep)
 // of the priority groups and of the delayed mesh refills wait for a later frame, the most important first, and keep
 // drawing their previous geometry meanwhile, as a group in the normal rebuild queue does. A group that has waited
 // FS_REBUILD_MAX_WAIT_SECONDS goes ahead past the budget, oldest first, up to FS_REBUILD_FORCED_BUDGETS budgets in
-// all; past that even those wait, unless they have waited FS_REBUILD_HARD_WAIT_SECONDS. (Every group that had waited
-// two frames used to go ahead whatever the frame had spent: under a steady load the budget only delayed the work and
-// released it in lumps of 40 to 80 ms, and two frames were 14 ms at 144 fps but 100 ms at 20.) Groups that never wait:
+// all; one that has waited FS_REBUILD_HARD_WAIT_SECONDS up to FS_REBUILD_HARD_BUDGETS, and past that one such group a
+// frame, so none waits for good. (Every group that had waited two frames used to go ahead whatever the frame had
+// spent: under a steady load the budget only delayed the work and released it in lumps of 40 to 80 ms, and two frames
+// were 14 ms at 144 fps but 100 ms at 20. Then every group past the hard wait did: moving the camera through a busy
+// place at a low frame rate, that was one lump of 280 ms.) Groups that never wait:
 // HUDs, snapshots, avatars, and selected or the agent's own linksets (their bridges), so what you edit follows at once.
 namespace
 {
@@ -226,7 +228,8 @@ namespace
     constexpr F32 FS_REBUILD_LOG_INTERVAL = 10.f;   // seconds between two spike lines, and between two stats lines
     constexpr F32 FS_REBUILD_MAX_WAIT_SECONDS = 0.1f;
     constexpr F32 FS_REBUILD_HARD_WAIT_SECONDS = 0.5f;
-    constexpr F32 FS_REBUILD_FORCED_BUDGETS = 3.f;
+    constexpr F32 FS_REBUILD_FORCED_BUDGETS = 2.f;
+    constexpr F32 FS_REBUILD_HARD_BUDGETS = 3.f;
     constexpr U32 FS_REBUILD_BATCH_BYTES = 2u * 1024u * 1024u; // geometry queued before a batch's fills run
 
     U32 sFSBudgetFrame = U32_MAX;
@@ -235,6 +238,7 @@ namespace
     U32 sFSBudgetWaited = 0;        // frames a group waited (once a frame each), since the last stats line
     U32 sFSBudgetForced = 0;        // rebuilds over the budget because the group had waited its limit
     U32 sFSBudgetHeld = 0;          // groups past their wait held back again by the forced ceiling
+    bool sFSBudgetHardPassed = false; // a group past the hard wait went ahead over every ceiling this frame
     F32 sFSBudgetLastLog = -1.f;
     F32 sFSSpikeLastLog = -100.f;
     U32 sFSSpikesUnlogged = 0;
@@ -285,6 +289,7 @@ namespace
         sFSBudgetFrame = frame;
         sFSBudgetWorstMs = llmax(sFSBudgetWorstMs, sFSBudgetSpentMs);
         sFSBudgetSpentMs = 0.f;
+        sFSBudgetHardPassed = false;
         const F32 now = (F32)gFrameTimeSeconds;
         if (sFSBudgetLastLog < 0.f)
         {
@@ -333,9 +338,9 @@ namespace
     }
 
     // a group that is rebuilt whatever the frame has spent
-    bool fs_group_rebuilds_now(LLSpatialGroup* group, F32 now)
+    bool fs_group_rebuilds_now(LLSpatialGroup* group)
     {
-        if (gSnapshot || group->isHUDGroup() || fs_group_waited_seconds(group, now) >= FS_REBUILD_HARD_WAIT_SECONDS)
+        if (gSnapshot || group->isHUDGroup())
         {
             return true;
         }
@@ -344,19 +349,26 @@ namespace
     }
 
     // Whether the group is rebuilt now: inside the budget anything is; past it, those that never wait, and those that
-    // have waited their time while the frame is under the forced ceiling. counted: when it is let through over the
+    // have waited their time while the frame is under the ceiling for it. forced: when it is let through over the
     // budget for having waited.
     bool fs_group_may_rebuild(LLSpatialGroup* group, F32 now, F32 budget_ms, bool& forced)
     {
         forced = false;
-        if (sFSBudgetSpentMs < budget_ms || fs_group_rebuilds_now(group, now))
+        if (sFSBudgetSpentMs < budget_ms || fs_group_rebuilds_now(group))
         {
             return true;
         }
         if (fs_group_waited_enough(group, now))
         {
-            if (sFSBudgetSpentMs < budget_ms * FS_REBUILD_FORCED_BUDGETS)
+            const bool hard = fs_group_waited_seconds(group, now) >= FS_REBUILD_HARD_WAIT_SECONDS;
+            if (sFSBudgetSpentMs < budget_ms * (hard ? FS_REBUILD_HARD_BUDGETS : FS_REBUILD_FORCED_BUDGETS))
             {
+                forced = true;
+                return true;
+            }
+            if (hard && !sFSBudgetHardPassed)
+            {
+                sFSBudgetHardPassed = true;
                 forced = true;
                 return true;
             }
@@ -442,7 +454,7 @@ namespace
             Key key{ -1, 0.f, i };
             if (group && !group->isDead())
             {
-                if (fs_group_rebuilds_now(group, now))
+                if (fs_group_rebuilds_now(group))
                 {
                     key.mTier = 2;
                 }
@@ -614,6 +626,79 @@ void fs_note_rebuild_cause(const LLDrawable* drawable, bool lod_only)
     ++sFSRebuildCauses[place][cause];
 }
 
+namespace
+{
+    // FSPerfParallelGeometryAcrossGroups: the groups' fills are queued, and run together on the workers once about
+    // FS_REBUILD_BATCH_BYTES of geometry is queued and at the end, followed by one buffer flush. A group's time is its
+    // own queueing plus its share (by geometry size) of its batch's fills and upload. The caller holds the groups.
+    class FSRebuildBatch
+    {
+    public:
+        explicit FSRebuildBatch(FSRebuildPass& pass) : mPass(pass) {}
+
+        // before a group is rebuilt; false when nothing is batched (the setting is off)
+        bool open()
+        {
+            if (!mOpen)
+            {
+                mOpen = FSParallelGeometry::beginBatch();
+            }
+            return mOpen;
+        }
+
+        bool full() const { return mBytes >= FS_REBUILD_BATCH_BYTES; }
+
+        void add(LLSpatialGroup* group, F32 queue_ms, bool waited)
+        {
+            mPass.mQueueMs += queue_ms;
+            mGroups.push_back({ group, queue_ms, waited, group->mGeometryBytes });
+            mBytes += group->mGeometryBytes;
+        }
+
+        // runs the fills and uploads them; the milliseconds they took, charged to the budget
+        F32 run()
+        {
+            if (!mOpen)
+            {
+                return 0.f;
+            }
+            mOpen = false;
+            LLTimer timer;
+            FSParallelGeometry::endBatch();
+            const F32 fill_ms = timer.getElapsedTimeF32().value() * 1000.f;
+            timer.reset();
+            LLVertexBuffer::flushBuffers();
+            const F32 upload_ms = timer.getElapsedTimeF32().value() * 1000.f;
+            const F32 shared_ms = fill_ms + upload_ms;
+            sFSBudgetSpentMs += shared_ms;
+            mPass.mFillMs += fill_ms;
+            mPass.mUploadMs += upload_ms;
+            ++mPass.mBatches;
+            for (const Batched& b : mGroups)
+            {
+                const F32 share = mBytes ? shared_ms * (F32)b.mBytes / (F32)mBytes : shared_ms / (F32)mGroups.size();
+                mPass.note(b.mGroup, b.mQueueMs + share, b.mWaited);
+            }
+            mGroups.clear();
+            mBytes = 0;
+            return shared_ms;
+        }
+
+    private:
+        struct Batched
+        {
+            LLSpatialGroup* mGroup;
+            F32 mQueueMs;
+            bool mWaited;
+            U32 mBytes;
+        };
+        FSRebuildPass& mPass;
+        std::vector<Batched> mGroups;
+        U32 mBytes = 0;
+        bool mOpen = false;
+    };
+}
+
 void fs_rebuild_budget_charge(F32 ms)
 {
     fs_budget_frame();
@@ -647,48 +732,7 @@ void fs_rebuild_mesh_groups(LLSpatialGroup::sg_vector_t& groups)
         pass.flushPending(); // what earlier rebuilds left mapped, not charged to these groups
     }
 
-    // FSPerfParallelGeometryAcrossGroups: the groups' fills are queued, and run together once about
-    // FS_REBUILD_BATCH_BYTES of geometry is queued and at the end, followed by one buffer flush. A group's time is its
-    // own queueing plus its share (by geometry size) of its batch's fills and upload.
-    struct Batched
-    {
-        LLSpatialGroup* mGroup;
-        F32 mQueueMs;
-        bool mWaited;
-        U32 mBytes;
-    };
-    static std::vector<Batched> batched;
-    batched.clear();
-    U32 batched_bytes = 0;
-    bool in_batch = false;
-    auto run_batch = [&]()
-    {
-        if (!in_batch)
-        {
-            return;
-        }
-        in_batch = false;
-        timer.reset();
-        FSParallelGeometry::endBatch();
-        const F32 fill_ms = timer.getElapsedTimeF32().value() * 1000.f;
-        timer.reset();
-        LLVertexBuffer::flushBuffers();
-        const F32 upload_ms = timer.getElapsedTimeF32().value() * 1000.f;
-        const F32 shared_ms = fill_ms + upload_ms;
-        sFSBudgetSpentMs += shared_ms;
-        sFSGroupRebuildMs += shared_ms;
-        pass.mFillMs += fill_ms;
-        pass.mUploadMs += upload_ms;
-        ++pass.mBatches;
-        for (const Batched& b : batched)
-        {
-            const F32 share = batched_bytes ? shared_ms * (F32)b.mBytes / (F32)batched_bytes
-                                            : shared_ms / (F32)batched.size();
-            pass.note(b.mGroup, b.mQueueMs + share, b.mWaited);
-        }
-        batched.clear();
-        batched_bytes = 0;
-    };
+    FSRebuildBatch batch(pass);
 
     for (LLPointer<LLSpatialGroup>& group : groups)
     {
@@ -696,9 +740,9 @@ void fs_rebuild_mesh_groups(LLSpatialGroup::sg_vector_t& groups)
         {
             continue;
         }
-        if (batched_bytes >= FS_REBUILD_BATCH_BYTES)
+        if (batch.full())
         {
-            run_batch(); // its time counts against the budget before the next group is let through
+            sFSGroupRebuildMs += batch.run(); // its time counts against the budget before the next group is let through
         }
         bool forced = false;
         if (budgeted && !fs_group_may_rebuild(group, now, budget_ms, forced))
@@ -712,10 +756,7 @@ void fs_rebuild_mesh_groups(LLSpatialGroup::sg_vector_t& groups)
         {
             ++sFSBudgetForced;
         }
-        if (!in_batch)
-        {
-            in_batch = FSParallelGeometry::beginBatch();
-        }
+        const bool in_batch = batch.open();
         timer.reset();
         group->rebuildMesh();
         const F32 ms = timer.getElapsedTimeF32().value() * 1000.f;
@@ -724,16 +765,14 @@ void fs_rebuild_mesh_groups(LLSpatialGroup::sg_vector_t& groups)
         sFSGroupRebuildMs += ms;
         if (in_batch)
         {   // groups holds a reference to it until the batch has run
-            pass.mQueueMs += ms;
-            batched.push_back({ group.get(), ms, waited, group->mGeometryBytes });
-            batched_bytes += group->mGeometryBytes;
+            batch.add(group, ms, waited);
         }
         else
         {
             pass.note(group, ms, waited);
         }
     }
-    run_batch();
+    sFSGroupRebuildMs += batch.run();
     FSParallelGeometry::takeSerialCounts(pass.mSerialFaces, pass.mSerialVerts);
     groups.swap(waiting);
 }
@@ -851,6 +890,10 @@ void LLPipeline::rebuildPriorityGroups()
         fs_order_for_rebuild(mGroupQ1, fs_now);
     }
     FSRebuildPass fs_pass("priority groups");
+    FSRebuildBatch fs_batch(fs_pass);   // most groups are too small to wake the workers for: filled together
+    U32 fs_serial_faces = 0;
+    U32 fs_serial_verts = 0;
+    FSParallelGeometry::takeSerialCounts(fs_serial_faces, fs_serial_verts); // count from here on
     LLTimer fs_group_timer;
     if (fs_budgeted)
     {
@@ -875,6 +918,10 @@ void LLPipeline::rebuildPriorityGroups()
             fs_held.push_back(group);
             continue;
         }
+        if (fs_batch.full())
+        {
+            fs_batch.run(); // its time counts against the budget before the next group is let through
+        }
         // FSPerfInViewRebuildBudgetMs: one that waits is still IN_BUILD_Q1 too, and keeps its old draw infos
         bool fs_forced = false;
         if (fs_budgeted && !fs_group_may_rebuild(group, fs_now, fs_inview_budget, fs_forced))
@@ -888,26 +935,39 @@ void LLPipeline::rebuildPriorityGroups()
             ++sFSBudgetForced;
         }
         const bool fs_waited = group->mFSRebuildWaitSince > 0.f;
+        const bool fs_in_batch = fs_budgeted && fs_batch.open();
         fs_group_timer.reset();
         // </FS:Trish>
         group->rebuildGeom();
         group->clearState(LLSpatialGroup::IN_BUILD_Q1);
         // <FS:Trish> FSPerfInViewRebuildBudgetMs and the spike log. With the budget on, the group's upload is counted
         // with it: rebuildGeom leaves its buffers mapped, and the next flush (the first mesh refill in postSort) took
-        // every group's upload, 30 to 40 ms after a big build changed, outside any budget.
-        if (fs_budgeted)
+        // every group's upload, 30 to 40 ms after a big build changed, outside any budget. In a batch the upload
+        // comes with the fills, and is shared out then.
+        if (fs_budgeted && !fs_in_batch)
         {
             LLVertexBuffer::flushBuffers();
         }
         const F32 fs_ms = fs_group_timer.getElapsedTimeF32().value() * 1000.f;
         group->mFSRebuildWaitSince = 0.f;
         sFSBudgetSpentMs += fs_ms;
-        fs_pass.note(group, fs_ms, fs_waited);
+        if (fs_in_batch)
+        {   // mGroupQ1 holds a reference to it until the batch has run
+            fs_batch.add(group, fs_ms, fs_waited);
+        }
+        else
+        {
+            fs_pass.note(group, fs_ms, fs_waited);
+        }
         ++sFSRebuiltGroups;
         sFSRebuiltBytes += group->mGeometryBytes;
         // </FS:Trish>
     }
-    sFSGroupRebuildMs += fs_rebuild_timer.getElapsedTimeF32().value() * 1000.f; // <FS:Trish/>
+    // <FS:Trish>
+    fs_batch.run();
+    FSParallelGeometry::takeSerialCounts(fs_pass.mSerialFaces, fs_pass.mSerialVerts);
+    sFSGroupRebuildMs += fs_rebuild_timer.getElapsedTimeF32().value() * 1000.f;
+    // </FS:Trish>
 
     // <FS:Trish> Swap instead of copying the pointers, the old saved groups are released by the clear just the same
     //mGroupSaveQ1 = mGroupQ1;

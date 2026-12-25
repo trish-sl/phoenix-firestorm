@@ -77,9 +77,11 @@ public:
     // Clear drawable state once queued fills have run, unless a pending drawable update still needs it.
     static void clearStateAfterFill(LLDrawable* drawablep, unsigned int state);
 
-    // Several groups' mesh refills in one fill (fs_rebuild_mesh_groups, FSPerfParallelGeometryAcrossGroups).
-    // Between beginBatch and endBatch the Scopes that rebuildMesh opens queue their fills without running them,
-    // and rebuildMesh leaves the buffer flush to the caller. endBatch runs every queued fill (on the workers when
+    // Several groups' rebuilds or mesh refills in one fill (LLPipeline::rebuildPriorityGroups and
+    // fs_rebuild_mesh_groups, FSPerfParallelGeometryAcrossGroups).
+    // Between beginBatch and endBatch the Scopes that rebuildGeom and rebuildMesh open queue their fills without
+    // running them, and rebuildMesh leaves the buffer flush to the caller. rebuildGeom clears its drawables' rebuild
+    // state before they run, which they don't read (its fills are forced). endBatch runs every queued fill (on the workers when
     // the batch is big enough); the caller then calls LLVertexBuffer::flushBuffers once. Many small groups, each
     // too small for the workers alone, so share one parallel fill.
     static bool beginBatch();   // false: off (either setting), nothing is batched

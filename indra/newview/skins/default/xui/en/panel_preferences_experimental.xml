@@ -15714,7 +15714,7 @@
                              layout="topleft"
                              left="35"
                              name="fs_fsperfinviewrebuildbudgetms_label"
-                             tool_tip="How many milliseconds a frame may spend rebuilding objects in view that changed (selecting or editing a big build, many objects updating at once) before the rest wait for the next frame, the biggest on screen first. Those that wait keep showing as they were, for at most two frames. What you edit, your avatar and HUDs never wait. Stops single frames of 100 to 300 ms when a large build is selected or changes. 0: all are rebuilt at once, as before."
+                             tool_tip="How many milliseconds a frame may spend rebuilding objects in view that changed (selecting or editing a big build, many objects updating at once) before the rest wait for the next frame, the biggest on screen first. Those that wait keep showing as they were, usually for well under half a second. What you edit, your avatar and HUDs never wait. Stops single frames of 100 to 300 ms when a large build is selected or changes. 0: all are rebuilt at once, as before."
                              top="116"
                              width="285">
                                 Rebuild time for changed objects (ms, 0 off)
@@ -15730,7 +15730,7 @@
                              max_val="100"
                              min_val="0"
                              name="fs_fsperfinviewrebuildbudgetms"
-                             tool_tip="How many milliseconds a frame may spend rebuilding objects in view that changed (selecting or editing a big build, many objects updating at once) before the rest wait for the next frame, the biggest on screen first. Those that wait keep showing as they were, for at most two frames. What you edit, your avatar and HUDs never wait. Stops single frames of 100 to 300 ms when a large build is selected or changes. 0: all are rebuilt at once, as before."
+                             tool_tip="How many milliseconds a frame may spend rebuilding objects in view that changed (selecting or editing a big build, many objects updating at once) before the rest wait for the next frame, the biggest on screen first. Those that wait keep showing as they were, usually for well under half a second. What you edit, your avatar and HUDs never wait. Stops single frames of 100 to 300 ms when a large build is selected or changes. 0: all are rebuilt at once, as before."
                              top="114"
                              width="100" />
                             <check_box

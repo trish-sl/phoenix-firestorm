@@ -291,7 +291,9 @@ namespace
     // touching megabytes for every media frame is costly.
     constexpr size_t CHUNK_SIZE = 64 * 1024;
     constexpr size_t SUBMIT_BYTES = 32 * 1024;   // hand chunks over early so replay overlaps recording
-    constexpr size_t MAX_FREE_CHUNKS = 256;
+    // 32 MB: a big linkset's geometry (28 MB, in 60 KB pieces) fits. With 256 kept, the rest was allocated, first
+    // touched and freed again at every rebuild, 7 ms of it on the main thread.
+    constexpr size_t MAX_FREE_CHUNKS = 512;
     // A geometry rebuild burst uploads dozens of vertex and index buffers over CHUNK_SIZE in one
     // frame, each in a chunk of its own: with only a few kept, most were allocated, first touched
     // and freed (large blocks go back to the OS) again every burst, several ms on the main thread.

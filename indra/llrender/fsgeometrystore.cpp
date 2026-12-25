@@ -33,6 +33,7 @@
 #include "llformat.h"
 #include "llgl.h"
 #include "llglheaders.h"
+#include "llsimdmath.h"
 #include "llthread.h" // on_main_thread
 #include "llvertexbuffer.h"
 
@@ -721,38 +722,35 @@ U32 FSGeometryStore::typeSize(const FSGeomChunk* chunk, U32 type)
     return packedType(chunk, type) ? (U32)sizeof(U32) : LLVertexBuffer::sTypeSize[type];
 }
 
-namespace
-{
-    // x clamped to -lim..lim and rounded to the nearest whole number (NaN gives 0). lrintf did this per component, but
-    // MSVC's saves and restores the floating point exception flags on every call, and packing a scene's normals took
-    // over 300 ms on the main thread at login
-    inline S32 fs_round_clamped(F32 x, F32 lim)
-    {
-        x = x > lim ? lim : (x < -lim ? -lim : x);
-        if (!(x == x))
-        {
-            return 0;
-        }
-        return (S32)(x + (x >= 0.f ? 0.5f : -0.5f));
-    }
-}
-
+// Each component clamped and rounded to the nearest whole number, halves away from zero (NaN gives 0). Four at a time:
+// this runs on the main thread for every normal and tangent uploaded, and one by one a 28 MB linkset took 16 ms.
 void FSGeometryStore::packVectors(const U8* src, U32 src_stride, U32* dst, U32 count)
 {
+    const __m128 sign = _mm_set1_ps(-0.f);
+    const __m128 one = _mm_set1_ps(1.f);
+    const __m128 half = _mm_set1_ps(0.5f);
+    const __m128 limit = _mm_setr_ps(511.f, 511.f, 511.f, 1.f);
+    const __m128 xyz = _mm_castsi128_ps(_mm_setr_epi32(-1, -1, -1, 0));
+    const __m128i bits = _mm_setr_epi32(0x3ff, 0x3ff, 0x3ff, 0x3);
     for (U32 i = 0; i < count; ++i, src += src_stride)
     {
-        F32 v[4];
-        memcpy(v, src, sizeof(v));
+        __m128 v = _mm_loadu_ps((const F32*)src);
         // a component out of -1..1 (a normal not quite unit length): the vector scaled down whole, keeping its direction
-        const F32 big = llmax(fabsf(v[0]), llmax(fabsf(v[1]), fabsf(v[2])));
-        const F32 scale = big > 1.f ? 1.f / big : 1.f;
-        S32 c[4];
-        for (U32 k = 0; k < 3; ++k)
+        const __m128 size = _mm_andnot_ps(sign, v);
+        const __m128 big = _mm_max_ss(size, _mm_max_ss(_mm_shuffle_ps(size, size, _MM_SHUFFLE(1, 1, 1, 1)),
+                                                       _mm_shuffle_ps(size, size, _MM_SHUFFLE(2, 2, 2, 2))));
+        if (_mm_comigt_ss(big, one))
         {
-            c[k] = fs_round_clamped(v[k] * scale * 511.f, 511.f);
+            const __m128 scale = _mm_div_ss(one, big);
+            v = _mm_mul_ps(v, _mm_or_ps(_mm_and_ps(xyz, _mm_shuffle_ps(scale, scale, 0)), _mm_andnot_ps(xyz, one)));
         }
-        c[3] = fs_round_clamped(v[3], 1.f);
-        dst[i] = ((U32)c[0] & 0x3ffu) | (((U32)c[1] & 0x3ffu) << 10) | (((U32)c[2] & 0x3ffu) << 20) | (((U32)c[3] & 0x3u) << 30);
+        v = _mm_mul_ps(v, limit);
+        v = _mm_and_ps(v, _mm_cmpord_ps(v, v));
+        v = _mm_max_ps(_mm_min_ps(v, limit), _mm_xor_ps(limit, sign));
+        v = _mm_add_ps(v, _mm_or_ps(_mm_and_ps(v, sign), half));
+        alignas(16) U32 c[4];
+        _mm_store_si128((__m128i*)c, _mm_and_si128(_mm_cvttps_epi32(v), bits));
+        dst[i] = c[0] | (c[1] << 10) | (c[2] << 20) | (c[3] << 30);
     }
 }
 
